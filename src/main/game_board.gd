@@ -139,6 +139,17 @@ extends Control
 ##   15.25: a layout flip or a language change) opens it again at that step,
 ##   and one taken while the cue showed ("cue") writes the cue again.
 ##
+## UPRIGHT LINE (spec 15.35 draft, C.3)
+##   In the sideways phone form only (UiStyle.FORM_SIDEWAYS; a desktop window
+##   is never in it), when the plan's cell is under its floor, the help
+##   sentence says UPRIGHT_LINE once per level visit (_maybe_upright_line(),
+##   checked after each layout and when the tutorial closes; also
+##   announced). It waits while the cue, the tutorial or a dialog shows, and
+##   during a replay. Any player action (_log_add()) or any other status line
+##   ends it. The resume state carries "upright_said" (it was shown on this
+##   visit: a flip or a language change does not show it again) and
+##   "upright" (it is on screen: written again, not announced).
+##
 ## GUIDE (simpler start: silent arming, facing reset, guide glow)
 ##   - Silent arming (_arm_silently()): on a level that offers exactly one
 ##     operator type (LevelData.stock_of(); a level fact, not what is left
@@ -566,6 +577,9 @@ const GUIDE_BREATH_FLOOR: float = 0.55
 ## The largest cell (BoardLayout's number, spec 15.34 draft, aliased here).
 const MAX_CELL_SIZE: float = BoardLayout.MAX_CELL
 const MIN_CELL_SIZE: float = 12.0
+## UPRIGHT LINE (spec 15.35 draft, C.3): the help sentence once per level
+## in the sideways phone form when the cell is under its floor. Key-free.
+const UPRIGHT_LINE: String = "Turn your phone upright for a bigger board."
 ## How far, in cells, a lost particle's grey cross reaches past the grid's
 ## edge (_clamp_to_board() lets it sit 0.25 cell out, its arms 0.175 more,
 ## and the line's width). The layout plan keeps this much room beside the
@@ -790,6 +804,13 @@ var _cue_shown: bool = false
 ## True only while _show_cue() writes the status line (any other _set_status()
 ## replaces the cue).
 var _writing_cue: bool = false
+## UPRIGHT LINE: it was shown on this visit; it is on the status line now;
+## true only while _show_upright_line() writes it.
+var _upright_said: bool = false
+var _upright_shown: bool = false
+var _writing_upright: bool = false
+## UPRIGHT LINE: the level the line belongs to (a restart keeps the visit).
+var _upright_level: int = 0
 ## The tutorial being opened was asked for by the player (the Tutorial key or
 ## pill, the hint chip's or the Hint panel's button): its "tut_open" says
 ## again = true (spec 15.30). The automatic openings leave it false.
@@ -1049,6 +1070,13 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	_guide_level = 0.0
 	_guide_glow_cell = NO_CELL
 	_guide_spent = resumed and bool(resume.get("guide_spent", false))
+	# UPRIGHT LINE: once per visit of a level (a restart keeps the visit).
+	if resumed:
+		_upright_said = bool(resume.get("upright_said", false))
+	elif _upright_level != level.number:
+		_upright_said = false
+	_upright_level = level.number
+	_upright_shown = false
 	_cursor = _default_cursor()
 
 	var events: GameEventsScript = _events()
@@ -1092,6 +1120,8 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	else:
 		if resumed and resume.get("cue", false) == true:
 			_show_cue(false)
+		elif resumed and resume.get("upright", false) == true:
+			_show_upright_line(false)
 		_focus_cursor()
 	return true
 
@@ -1882,6 +1912,8 @@ func get_resume_state() -> Dictionary:
 	state["hint_mark"] = _hint_mark()
 	state["tutorial_step"] = _tutorial.step_index() if is_tutorial_open() and _tutorial != null else -1
 	state["cue"] = _cue_shown
+	state["upright_said"] = _upright_said
+	state["upright"] = _upright_shown
 	state["guide_spent"] = _guide_spent
 	_log_save(state)
 	return state
@@ -2563,6 +2595,8 @@ func _layout() -> void:
 	_stage_dirty = true
 	queue_redraw()
 	_refresh_context()
+	if not _upright_said and UiStyle.form() == UiStyle.FORM_SIDEWAYS:
+		_maybe_upright_line.call_deferred()
 
 
 ## The room under the grid's `bottom` edge, where the stage's floor and its
@@ -2838,6 +2872,8 @@ func _announce(text: String) -> void:
 func _set_status(text: String, is_error: bool = false, spoken: String = "") -> void:
 	if not _writing_cue:
 		_cue_shown = false
+	if not _writing_upright:
+		_upright_shown = false
 	if _hud != null:
 		_hud.set_status(text, is_error, spoken, _writing_cue, cue_short_text() if _writing_cue else "")
 
@@ -2854,6 +2890,47 @@ func _show_cue(announce: bool = true) -> void:
 	_cue_shown = true
 	if announce:
 		_announce(cue_text(false))
+
+
+## True while UPRIGHT_LINE is on the status line (UPRIGHT LINE).
+func is_upright_line_shown() -> bool:
+	return _upright_shown
+
+
+## UPRIGHT LINE: shows it when it is due (sideways, the cell under the
+## plan's floor, not yet said on this visit, nothing else on the status
+## line that it would replace, the board open for planning).
+func _maybe_upright_line() -> void:
+	if _upright_said or _upright_shown or _cue_shown or UiStyle.form() != UiStyle.FORM_SIDEWAYS:
+		return
+	if _hud == null or not _can_edit() or _grid_size.x <= 0:
+		return
+	var floor_px: float = float(_hud.layout_plan().get(&"floor", 0.0))
+	if _cell_size >= floor_px - 0.001:
+		return
+	_show_upright_line(true)
+
+
+## Writes UPRIGHT_LINE on the status line (`announce`: and to screen
+## readers).
+func _show_upright_line(announce: bool) -> void:
+	var line: String = I18n.t(UPRIGHT_LINE)
+	_writing_upright = true
+	_set_status(line)
+	_writing_upright = false
+	_upright_shown = true
+	_upright_said = true
+	if announce:
+		_announce(line)
+
+
+## A player action ends the upright line: the plan status comes back.
+func _dismiss_upright_line() -> void:
+	if not _upright_shown:
+		return
+	_upright_shown = false
+	if session != null and not session.is_finished and not _replaying and not _ending:
+		_set_plan_status()
 
 
 ## The first board action ends the cue: the plan status comes back, unless
@@ -3275,6 +3352,8 @@ func _on_key_bindings_changed(_action: StringName) -> void:
 	_update_all_cell_a11y()
 	if _cue_shown:
 		_show_cue(false)
+	elif _upright_shown:
+		_show_upright_line(false)
 	elif _can_edit():
 		_set_plan_status()
 
@@ -4226,6 +4305,7 @@ func _on_tutorial_closed() -> void:
 	if session != null and not session.is_finished:
 		_set_plan_status()
 		_announce(I18n.t("Tutorial closed. %s") % _plan_status(false))
+		_maybe_upright_line.call_deferred()
 
 
 func _on_dialog_tutorial_pressed() -> void:
@@ -6044,6 +6124,8 @@ func _log_add(kind: String, extra: Dictionary = {}) -> void:
 	# The first board action ends the level's cue (spec 15.30).
 	if _cue_shown and (kind == "pulse" or ActionLog.PLAYER_KINDS.has(kind)):
 		_dismiss_cue()
+	if _upright_shown and (kind == "pulse" or ActionLog.PLAYER_KINDS.has(kind)):
+		_dismiss_upright_line()
 	if _log != null:
 		_log.add(kind, _log_wave(), extra)
 

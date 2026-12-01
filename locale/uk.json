@@ -1565,5 +1565,6 @@
 	"Shows or hides the notes from your last try on the cells.": "Показує або ховає в клітинках нотатки про останню спробу.",
 	"Needs: %s": "Потрібно: %s",
 	"%s waits": "%s чекає",
-	"%s: %d of %d satisfied.": "%s: задоволені %d з %d."
+	"%s: %d of %d satisfied.": "%s: задоволені %d з %d.",
+	"Turn your phone upright for a bigger board.": "Поверніть телефон вертикально — поле буде більшим."
 }

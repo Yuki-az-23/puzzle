@@ -159,6 +159,7 @@ const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
 const HudIcons := preload("res://src/ui/hud_icons.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const KeyHints := preload("res://src/ui/key_hints.gd")
 const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
 const CalmShadeBox := preload("res://src/ui/calm_shade_box.gd")
 const Hud := preload("res://src/ui/hud.gd")
@@ -400,6 +401,7 @@ func _run() -> void:
 	await _test_show_all_controls()
 	await _test_context_buttons()
 	await _test_tutorial_pill()
+	await _test_upright_line()
 	await _test_tutorials()
 	if _detail > 0:
 		await _test_inside_main()
@@ -1863,6 +1865,57 @@ func _test_contrast_eases(board: Control, label: String) -> void:
 		_check(film.visible != into, "%s: %s high contrast the film is %s" % [label, way, "hidden" if into else "shown"])
 		backdrop.set_process(true)
 	_check_no_errors("%s: the high-contrast ease" % label)
+
+
+## The upright line (spec 15.35, C.3) on touch phones held sideways: a
+## 12x12 board at 752x290 is under the plan's floor, so the line shows once
+## and the first action ends it; a 5x5 board at 750x340 keeps its floor and
+## shows no line; a desktop 900x400 window stays in the landscape form and
+## never shows it.
+func _test_upright_line() -> void:
+	print("")
+	print("--- the upright line on a sideways phone ---")
+	KeyHints.touch_override = 1
+	KeyHints.shared().reset()
+	var board: Control = await _make_framed_board(25, Vector2(752.0, 290.0), false)
+	UiStyle.set_form(UiStyle.FORM_SIDEWAYS)
+	board.get_parent().size = Vector2(752.0, 291.0)
+	board.get_parent().size = Vector2(752.0, 290.0)
+	await _frames(4)
+	var hud: Node = board.get("_hud")
+	var floor_px: float = float((hud.call("layout_plan") as Dictionary).get(&"floor", 0.0))
+	var cell: float = float(board.get("_cell_size"))
+	_check(cell < floor_px, "752x290 level 25: the cell (%.1f) is under the floor (%.1f)" % [cell, floor_px])
+	_check(bool(board.call("is_upright_line_shown")), "752x290 level 25: the upright line is shown")
+	_check(bool(board.call("play_solution_step")), "752x290 level 25: a solution step is placed")
+	await _frames(2)
+	_check(not bool(board.call("is_upright_line_shown")), "752x290 level 25: an action ends the upright line")
+	board.call("_maybe_upright_line")
+	_check(not bool(board.call("is_upright_line_shown")), "752x290 level 25: the line is said once per visit")
+	await _free_framed_board(board)
+
+	board = await _make_framed_board(1, Vector2(750.0, 340.0), false)
+	UiStyle.set_form(UiStyle.FORM_SIDEWAYS)
+	board.get_parent().size = Vector2(750.0, 341.0)
+	board.get_parent().size = Vector2(750.0, 340.0)
+	await _frames(4)
+	hud = board.get("_hud")
+	floor_px = float((hud.call("layout_plan") as Dictionary).get(&"floor", 0.0))
+	cell = float(board.get("_cell_size"))
+	_check(cell >= floor_px - 0.001, "750x340 level 1: the 5x5 cell (%.1f) keeps the floor (%.1f)" % [cell, floor_px])
+	board.set("_cue_shown", false)
+	board.call("_maybe_upright_line")
+	_check(not bool(board.call("is_upright_line_shown")), "750x340 level 1: no upright line")
+	await _free_framed_board(board)
+
+	KeyHints.touch_override = -1
+	KeyHints.shared().reset()
+	board = await _make_framed_board(25, Vector2(900.0, 400.0), false)
+	_check(UiStyle.form() == UiStyle.FORM_LANDSCAPE, "900x400 desktop: the landscape form")
+	board.call("_maybe_upright_line")
+	_check(not bool(board.call("is_upright_line_shown")), "900x400 desktop: no upright line")
+	await _free_framed_board(board)
+	_check_no_errors("the upright line")
 
 
 ## A board of level `n` in a `frame` sized holder, in the portrait form or

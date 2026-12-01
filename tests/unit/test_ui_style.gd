@@ -676,7 +676,50 @@ func test_landscape_base_unchanged() -> void:
 	assert_eq(UiStyle.content_base_size(Vector2(640, 360), 1.0, &"landscape"), Vector2i(960, 540))
 	assert_eq(UiStyle.content_base_size(Vector2(2200, 1240), 2.0, &"landscape"), Vector2i(1100, 619))
 	assert_eq(UiStyle.content_base_size(Vector2(390, 844), 1.0, &"landscape"), UiStyle.content_base_size(Vector2(390, 844)), "the landscape form is the default argument")
-	assert_eq(UiStyle.content_base_size(Vector2(844, 390), 1.0, &"sideways"), UiStyle.content_base_size(Vector2(844, 390), 1.0, &"landscape"), "the sideways form is laid out as landscape for now")
+	assert_eq(UiStyle.content_base_size(Vector2(640, 360), 1.0, &"landscape"), Vector2i(960, 540), "a short landscape window (a desktop one) keeps the scaled 16:9 base")
+
+
+## Spec 15.35 draft (design C.3): the sideways phone form. A landscape
+## window on a touch-only device enters it under SIDEWAYS_ENTER_H points
+## tall and leaves it at SIDEWAYS_LEAVE_H; upright by is_portrait() first.
+func test_form_for() -> void:
+	assert_eq(UiStyle.SIDEWAYS_ENTER_H, 540.0)
+	assert_eq(UiStyle.SIDEWAYS_LEAVE_H, 560.0)
+	assert_eq(UiStyle.SIDEWAYS_MIN_H, 280.0)
+	var land: StringName = UiStyle.FORM_LANDSCAPE
+	var side: StringName = UiStyle.FORM_SIDEWAYS
+	var up: StringName = UiStyle.FORM_UPRIGHT
+	assert_eq(UiStyle.form_for(Vector2(750, 340), land, true), side, "an iPhone 13 held sideways is a sideways phone")
+	assert_eq(UiStyle.form_for(Vector2(750, 340), land, false), land, "a short desktop window stays landscape")
+	assert_eq(UiStyle.form_for(Vector2(750, 340), side, false), land, "a device that is not touch-only leaves the sideways form")
+	assert_eq(UiStyle.form_for(Vector2(752, 550), side, true), side, "550 tall keeps the sideways form (hysteresis)")
+	assert_eq(UiStyle.form_for(Vector2(752, 550), land, true), land, "550 tall does not enter it")
+	assert_eq(UiStyle.form_for(Vector2(752, 560), side, true), land, "560 tall leaves it")
+	assert_eq(UiStyle.form_for(Vector2(752, 539), land, true), side, "539 tall enters it")
+	assert_eq(UiStyle.form_for(Vector2(390, 664), land, true), up, "a phone upright is upright")
+	assert_eq(UiStyle.form_for(Vector2(390, 664), side, true), up, "turned upright from sideways")
+	assert_eq(UiStyle.form_for(Vector2(750, 340), up, true), side, "turned sideways from upright")
+	assert_eq(UiStyle.form_for(Vector2(1000, 1100), up, true), up, "a near-square window keeps upright (is_portrait()'s hysteresis)")
+	assert_eq(UiStyle.form_for(Vector2(1280, 720), land, true), land, "a touch tablet sideways is landscape")
+
+
+## The sideways base: the window's own size at scale 1 down to
+## SIDEWAYS_MIN_H tall; shorter, scaled evenly to that height.
+func test_sideways_base_size() -> void:
+	var side: StringName = UiStyle.FORM_SIDEWAYS
+	assert_eq(UiStyle.content_base_size(Vector2(752, 290), 1.0, side), Vector2i(752, 290), "the S20 sideways at scale 1")
+	assert_eq(UiStyle.content_base_size(Vector2(750, 340), 1.0, side), Vector2i(750, 340), "the iPhone 13 sideways at scale 1")
+	var se: Vector2i = UiStyle.content_base_size(Vector2(568, 270), 1.0, side)
+	assert_eq(se.y, 280, "the SE 1st gen is scaled to 280 tall")
+	assert_eq(se.x, roundi(568.0 * 280.0 / 270.0), "with the window's aspect")
+	assert_eq(UiStyle.content_base_size(Vector2(844, 390), 1.0, side), Vector2i(844, 390), "844x390 at scale 1")
+	# DPR 2, 3 (iPhone 13, S20 FHD+) and 4 (S20 WQHD+): the same points.
+	for dpr: float in [2.0, 3.0, 4.0]:
+		assert_eq(UiStyle.content_base_size(Vector2(752, 290) * dpr, dpr, side), Vector2i(752, 290), "752x290 points at DPR %s" % str(dpr))
+		assert_eq(UiStyle.content_base_size(Vector2(568, 270) * dpr, dpr, side), se, "568x270 points at DPR %s" % str(dpr))
+	# DPR 2.625 (Pixel 7: 2400x1080 px is 914.29x411.43 points).
+	assert_eq(UiStyle.content_base_size(Vector2(2400, 1080), 2.625, side), Vector2i(914, 411), "a Pixel 7 sideways in points")
+	assert_eq(UiStyle.form_for(Vector2(2400, 1080) / 2.625, UiStyle.FORM_LANDSCAPE, true), side, "and it is a sideways phone")
 
 
 func test_compact_in_portrait() -> void:

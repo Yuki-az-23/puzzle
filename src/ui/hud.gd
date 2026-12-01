@@ -70,7 +70,8 @@ extends Control
 ##   set_grid_size() tells the HUD the grid; board_area_changed tells the
 ##   board to lay out again. arrangement() gives the plan's arrangement
 ##   (BoardLayout.STACKED or WINGS). The sideways phone form
-##   (UiStyle.FORM_SIDEWAYS) is still laid out as landscape (Task 17).
+##   (UiStyle.FORM_SIDEWAYS, spec 15.35 draft) is planned as itself: always
+##   wings, EDGE_SIDEWAYS from the sides.
 ##
 ## WINGS (design B.2): a grid whose stacked cell is under the floor takes
 ##   the wings when they give the larger cell (BoardLayout.plan(); which
@@ -83,7 +84,16 @@ extends Control
 ##   when the plan took tray_44). The right wing: the flag and Settings, the
 ##   button row (Hint, Tutorial, Restart, Notes, Rewind and To wave 1,
 ##   aligned to the end, wrapped) and Pulse the wing's full width at its
-##   bottom. No key line in wings. _arrange() moves the tray out of the
+##   bottom. No key line in wings. When the plan took combo_icons the combo
+##   goals show their marks only (ComboGoals.icons_only; the names stay in
+##   their accessible text and tooltip). WING SCROLL: a wing the plan gives a
+##   page (&"wing_pages", its last give-way step wing_scroll) scrolls inside
+##   itself: its parts keep their plan places less the wing's offset (no
+##   container, so no part changes parent and the Tab links stay), a wheel
+##   or a touch drag over the wing moves it, a part that takes the keyboard
+##   focus is scrolled into view, and a thin bar (WingScrollLeft /
+##   WingScrollRight, drawn on the wing's inner side) shows where the wing
+##   stands. wing_scroll_offset() gives the offset (tests). _arrange() moves the tray out of the
 ##   control row (a child of the HUD) and back, only when the arrangement
 ##   changes, and emits focus_order_changed (deferred) so the board links
 ##   the Tab order again (the links are paths). In right to left the wings
@@ -371,6 +381,11 @@ const TABLET_PULSE_MAX: float = BoardLayout.TABLET_PULSE_MAX
 ## LAYOUT: the gap between the parts of a header line, and the help
 ## sentence's widest width (before the font scale).
 const HEADER_GAP: int = 12
+## WING SCROLL: the bar's width and its gap from the wing, and one wheel
+## step (points at scale 1).
+const WING_BAR_W: int = 3
+const WING_BAR_GAP: int = 2
+const WING_WHEEL_STEP: int = 40
 const HELP_MAX_W: int = 640
 var entropy_gauge: EntropyGauge = null
 var operator_tray: OperatorTray = null
@@ -485,6 +500,9 @@ var _page_need: float = 0.0
 var _relayout_queued: bool = false
 ## TAB ORDER: the instance ids of the stops at the last _note_focus_order().
 var _focus_key: Array[int] = []
+## WING SCROLL: the wings that scroll (_setup_wing_scroll()) and their bars.
+var _wing_scroll: Dictionary = {}
+var _wing_bars: Dictionary = {}
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	theme = UiStyle.theme()
@@ -494,6 +512,9 @@ func _ready() -> void:
 	_apply_compact(UiStyle.is_compact(size) or _portrait, true)
 	_layout_panel()
 	set_mode(MODE_PLAN)
+	var viewport: Viewport = get_viewport()
+	if viewport != null and not viewport.gui_focus_changed.is_connected(_on_focus_changed):
+		viewport.gui_focus_changed.connect(_on_focus_changed)
 
 
 func _process(delta: float) -> void:
@@ -1478,11 +1499,9 @@ func _view_size() -> Vector2:
 	return size
 
 
-## The form the plan is made for: the sideways phone form is laid out as
-## landscape until the wings arrive (Task 14 of the plan).
+## The form the plan is made for: the window's form (UiStyle.form()).
 static func _plan_form() -> StringName:
-	var form: StringName = UiStyle.form()
-	return UiStyle.FORM_LANDSCAPE if form == UiStyle.FORM_SIDEWAYS else form
+	return UiStyle.form()
 
 
 ## LAYOUT: measures the parts, asks BoardLayout.plan() for the view, places
@@ -1520,7 +1539,7 @@ func _relayout(notify: bool = true) -> void:
 	if (plan.get(&"steps", []) as Array).has(&"page_scroll"):
 		for id: Variant in rects:
 			need = maxf(need, (rects[id] as Rect2).end.y)
-		need += _bpx(BoardLayout.EDGE_UPRIGHT if form == UiStyle.FORM_UPRIGHT else BoardLayout.EDGE, fs)
+		need += _bpx(_edge_for(form), fs)
 	_page_need = ceilf(need)
 	_laying_out = false
 	_note_focus_order()
@@ -1528,6 +1547,16 @@ func _relayout(notify: bool = true) -> void:
 		_board_area = area
 		if notify:
 			board_area_changed.emit()
+
+
+## The plan's edge for `form` (BoardLayout: EDGE, EDGE_UPRIGHT upright,
+## EDGE_SIDEWAYS sideways), before the font scale.
+static func _edge_for(form: StringName) -> int:
+	if form == UiStyle.FORM_UPRIGHT:
+		return BoardLayout.EDGE_UPRIGHT
+	if form == UiStyle.FORM_SIDEWAYS:
+		return BoardLayout.EDGE_SIDEWAYS
+	return BoardLayout.EDGE
 
 
 ## BoardLayout's px rule (its _px()): `base` scaled by the font scale,
@@ -1539,7 +1568,7 @@ static func _bpx(base: int, font_scale: float) -> float:
 ## LAYOUT: the parts' natural sizes for BoardLayout.plan() (see its INPUT).
 func _measure_parts(view: Vector2, form: StringName, fs: float) -> Dictionary:
 	var upright: bool = form == UiStyle.FORM_UPRIGHT
-	var edge: float = _bpx(BoardLayout.EDGE_UPRIGHT if upright else BoardLayout.EDGE, fs)
+	var edge: float = _bpx(_edge_for(form), fs)
 	var inner: float = maxf(1.0, view.x - 2.0 * edge)
 	var parts: Dictionary = {}
 	if language_picker.visible:
@@ -1678,6 +1707,8 @@ func _apply_plan(plan: Dictionary, fs: float) -> void:
 	if wings:
 		_apply_wings(plan, fs)
 		return
+	combo_goals.icons_only = false
+	_setup_wing_scroll({})
 	_put(menu_button, rects.get(&"levels"))
 	_put(settings_button, rects.get(&"settings"))
 	if rects.has(&"flag"):
@@ -1731,10 +1762,14 @@ func _measure_wings(parts: Dictionary, fs: float) -> void:
 	items.append([&"levels", Vector2(round_px, round_px)])
 	items.append([&"level_line", Vector2(left_w, _level_line_size().y)])
 	items.append([&"count_line", _line_size([wave_indicator, score_display, observers_readout] as Array[Control], left_w, float(HEADER_GAP))])
-	# The combo goals have no icons form yet (the sideways form, Task 17):
-	# combo_icons gives them nothing.
+	# The combo goals' icons form (combo_icons): the marks only, one line.
+	var was_icons: bool = combo_goals.icons_only
+	combo_goals.icons_only = false
 	var combo: Vector2 = _line_size([combo_goals] as Array[Control], left_w, float(HEADER_GAP))
-	items.append([&"combo_line", combo, combo])
+	combo_goals.icons_only = true
+	var combo_icons: Vector2 = _line_size([combo_goals] as Array[Control], left_w, float(HEADER_GAP))
+	combo_goals.icons_only = was_icons
+	items.append([&"combo_line", combo, combo_icons if combo_icons != Vector2.ZERO else combo])
 	if entropy_gauge.visible:
 		items.append([&"gauge", Vector2(left_w, _bpx(BoardLayout.GAUGE_H, fs))])
 	var line: float = _status_line_height()
@@ -1758,6 +1793,7 @@ func _apply_wings(plan: Dictionary, fs: float) -> void:
 	var parts: Dictionary = plan.get(&"wing_parts", {}) as Dictionary
 	var steps: Array = plan.get(&"steps", []) as Array
 	var left: Rect2 = rects.get(&"wing_left", Rect2())
+	combo_goals.icons_only = steps.has(&"combo_icons")
 	_line_size([wave_indicator, score_display, observers_readout] as Array[Control], left.size.x, float(HEADER_GAP))
 	_line_size([combo_goals] as Array[Control], left.size.x, float(HEADER_GAP))
 	_put(menu_button, parts.get(&"levels"))
@@ -1779,6 +1815,155 @@ func _apply_wings(plan: Dictionary, fs: float) -> void:
 	_put(_button_row, parts.get(&"row"))
 	_fit_pulse(parts.get(&"pulse"), fs)
 	key_line.visible = false
+	_setup_wing_scroll(plan)
+
+
+# ----------------------------------------------------------------------------
+# WING SCROLL (see WINGS in the header)
+# ----------------------------------------------------------------------------
+
+## The parts of the wing `id` (&"wing_left" or &"wing_right"; the ids keep
+## their wing in right to left, only the rects move).
+func _wing_controls(id: StringName) -> Array[Control]:
+	if id == &"wing_left":
+		return [menu_button, _level_label, _count_line, _combo_line, entropy_gauge, _status_label, operator_tray]
+	return [settings_button, language_picker, _button_row, pulse_button]
+
+
+## The wing's scroll offset (0 when it does not scroll; for tests).
+func wing_scroll_offset(id: StringName) -> float:
+	return float((_wing_scroll.get(id, {}) as Dictionary).get("offset", 0.0))
+
+
+## The wings that scroll: id -> {rect, page, offset, parts, base}.
+func wing_scrolls() -> Dictionary:
+	return _wing_scroll
+
+
+## Takes the plan's wing pages (none: no wing scrolls). A wing that still
+## scrolls keeps its offset, held inside its new range.
+func _setup_wing_scroll(plan: Dictionary) -> void:
+	var pages: Dictionary = plan.get(&"wing_pages", {}) as Dictionary
+	var rects: Dictionary = plan.get(&"rects", {}) as Dictionary
+	var old: Dictionary = _wing_scroll
+	_wing_scroll = {}
+	for id: StringName in [&"wing_left", &"wing_right"]:
+		var bar: Control = _wing_bars.get(id) as Control
+		if not pages.has(id) or not rects.has(id):
+			if bar != null:
+				bar.visible = false
+			continue
+		var parts: Array[Control] = []
+		var base: Array[float] = []
+		for part: Control in _wing_controls(id):
+			if part != null and part.visible and part.get_parent() == self:
+				parts.append(part)
+				base.append(part.position.y)
+		var rect: Rect2 = rects[id]
+		var entry: Dictionary = {"rect": rect, "page": float(pages[id]), "offset": 0.0, "parts": parts, "base": base}
+		if old.has(id):
+			entry["offset"] = float((old[id] as Dictionary).get("offset", 0.0))
+		_wing_scroll[id] = entry
+		if bar == null:
+			bar = Control.new()
+			bar.name = "WingScrollLeft" if id == &"wing_left" else "WingScrollRight"
+			bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			bar.focus_mode = Control.FOCUS_NONE
+			bar.draw.connect(_draw_wing_bar.bind(bar, id))
+			add_child(bar)
+			_wing_bars[id] = bar
+		var inner_right: bool = rect.get_center().x < size.x * 0.5
+		var x: float = rect.end.x + WING_BAR_GAP if inner_right else rect.position.x - WING_BAR_GAP - WING_BAR_W
+		bar.position = Vector2(x, rect.position.y)
+		bar.size = Vector2(WING_BAR_W, rect.size.y)
+		bar.visible = true
+		_scroll_wing(id, 0.0)
+
+
+## Moves the wing `id` by `delta` points (down the content when positive),
+## held between 0 and its page less its height.
+func _scroll_wing(id: StringName, delta: float) -> void:
+	if not _wing_scroll.has(id):
+		return
+	var entry: Dictionary = _wing_scroll[id]
+	var rect: Rect2 = entry["rect"]
+	var most: float = maxf(0.0, float(entry["page"]) - rect.size.y)
+	var offset: float = clampf(float(entry["offset"]) + delta, 0.0, most)
+	entry["offset"] = offset
+	var parts: Array[Control] = entry["parts"]
+	var base: Array[float] = entry["base"]
+	for i: int in parts.size():
+		if is_instance_valid(parts[i]):
+			parts[i].position.y = base[i] - roundf(offset)
+	var bar: Control = _wing_bars.get(id) as Control
+	if bar != null:
+		bar.queue_redraw()
+
+
+## The wing a point (HUD coordinates) is over, or &"".
+func _wing_at(point: Vector2) -> StringName:
+	for id: StringName in _wing_scroll:
+		var rect: Rect2 = (_wing_scroll[id] as Dictionary)["rect"]
+		if rect.has_point(point):
+			return id
+	return &""
+
+
+## A wheel or a touch drag over a wing that scrolls moves it (see WINGS).
+func _input(event: InputEvent) -> void:
+	if _wing_scroll.is_empty() or not is_visible_in_tree():
+		return
+	var to_local: Transform2D = get_global_transform_with_canvas().affine_inverse()
+	if event is InputEventMouseButton:
+		var button: InputEventMouseButton = event as InputEventMouseButton
+		if not button.pressed or (button.button_index != MOUSE_BUTTON_WHEEL_UP and button.button_index != MOUSE_BUTTON_WHEEL_DOWN):
+			return
+		var id: StringName = _wing_at(to_local * button.position)
+		if id == &"":
+			return
+		var step: float = _bpx(WING_WHEEL_STEP, ThemePalette.font_scale()) * maxf(1.0, button.factor)
+		_scroll_wing(id, step if button.button_index == MOUSE_BUTTON_WHEEL_DOWN else -step)
+		get_viewport().set_input_as_handled()
+	elif event is InputEventScreenDrag:
+		var drag: InputEventScreenDrag = event as InputEventScreenDrag
+		var id: StringName = _wing_at(to_local * drag.position)
+		if id != &"":
+			_scroll_wing(id, -drag.relative.y)
+
+
+## A part of a scrolling wing that takes the focus is scrolled into view.
+func _on_focus_changed(control: Control) -> void:
+	if control == null or _wing_scroll.is_empty():
+		return
+	for id: StringName in _wing_scroll:
+		var entry: Dictionary = _wing_scroll[id]
+		for part: Control in (entry["parts"] as Array[Control]):
+			if not is_instance_valid(part) or (part != control and not part.is_ancestor_of(control)):
+				continue
+			var rect: Rect2 = entry["rect"]
+			var top: float = control.global_position.y - global_position.y
+			var bottom: float = top + control.size.y
+			if top < rect.position.y:
+				_scroll_wing(id, top - rect.position.y)
+			elif bottom > rect.end.y:
+				_scroll_wing(id, bottom - rect.end.y)
+			return
+
+
+## The wing's thin bar: a faint track and the part on screen.
+func _draw_wing_bar(bar: Control, id: StringName) -> void:
+	if not _wing_scroll.has(id):
+		return
+	var entry: Dictionary = _wing_scroll[id]
+	var height: float = bar.size.y
+	var page: float = maxf(height, float(entry["page"]))
+	var track: Color = UiStyle.color(&"stage.muted")
+	track.a *= 0.3
+	bar.draw_rect(Rect2(Vector2.ZERO, bar.size), track)
+	var thumb_h: float = maxf(_bpx(WING_BAR_W * 4, 1.0), height * height / page)
+	var most: float = maxf(1.0, page - height)
+	var y: float = (height - thumb_h) * clampf(float(entry["offset"]) / most, 0.0, 1.0)
+	bar.draw_rect(Rect2(0.0, y, bar.size.x, thumb_h), UiStyle.color(&"stage.muted"))
 
 
 ## WINGS: moves the parts between the arrangements (landscape only; the

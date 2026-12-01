@@ -12,7 +12,9 @@ extends SceneTree
 ## Passes:
 ##  - CLEAN BOARD (_test_clean_board()): levels CLEAN_LEVELS at CLEAN_SIZES
 ##    (window sizes; the board gets UiStyle.content_base_size() of each, in
-##    the form Main would pick), and every level at 1280x720 and 960x540,
+##    the form Main would pick), CLEAN_LEVELS at SIDEWAYS_CLEAN_SIZES on a
+##    touch phone (the sideways form, spec 15.35; recorded for
+##    LAYOUT_FALLBACKS though key hints are hidden), and every level at 1280x720 and 960x540,
 ##    through every wave (planning, replay, after the replay). _check_clean():
 ##    no node named Panel, ControlPanel, InfoStrip, StripFlow or TrayLine in
 ##    the HUD; every visible button at least 44 x 44; every visible text at
@@ -32,7 +34,9 @@ extends SceneTree
 ##    2.0; the dialog and the HUD language popup upright.
 ##  - Waiting Observers (spec 15.29) and REVEAL (HudReveal).
 ##  - TAB ORDER (_test_tab_walk()): levels 1, 5 and 19 (and 5 with the
-##    Notes toggle) at 1280x720 and 390x664, in English and Hebrew: Tab from
+##    Notes toggle) at 1280x720 and 390x664, and 752x290 sideways on a touch
+##    phone (spec 15.35, the wings; every stop must also lie inside the
+##    window, a scrolling wing brings it there), in English and Hebrew: Tab from
 ##    Levels visits exactly the expected stops and returns to Levels,
 ##    Shift+Tab walks them backwards, every focused control is on screen
 ##    and every readout on the walk has a description.
@@ -68,6 +72,8 @@ const ObserversReadout := preload("res://src/ui/observers_readout.gd")
 ## Remove, one with every control of the first levels, one with waiting
 ## Observers and a gauge).
 const TAB_WALK_LEVELS: Array[int] = [1, 5, 19]
+## TAB ORDER: the sideways phone of the walk (the Galaxy S20, spec 15.35).
+const SIDEWAYS_TAB_FRAME: Vector2 = Vector2(752.0, 290.0)
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_hud_layout_save.cfg"
@@ -78,6 +84,10 @@ const CLEAN_SIZES: Array[Vector2] = [
 	Vector2(1280.0, 720.0), Vector2(1024.0, 600.0), Vector2(960.0, 540.0),
 	Vector2(1366.0, 1024.0), Vector2(390.0, 664.0), Vector2(360.0, 560.0),
 ]
+## Sideways phones (spec 15.35, touch only): CLEAN_LEVELS at these sizes too,
+## in the sideways form; their give-way steps join LAYOUT_FALLBACKS (key
+## hints are always hidden there, so they are recorded without them).
+const SIDEWAYS_CLEAN_SIZES: Array[Vector2] = [Vector2(752.0, 290.0), Vector2(750.0, 340.0)]
 ## Every level is also measured at these two sizes.
 const SWEEP_SIZES: Array[Vector2] = [Vector2(1280.0, 720.0), Vector2(960.0, 540.0)]
 ## The nodes of the side panel and the info strip, which are gone.
@@ -146,6 +156,53 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"360x560 25 page_scroll header lines until Tasks 10 and 16",
 	"360x560 25 tray_words four tiles and Pulse need more than 340 points",
 	"360x560 25 tray_row four tiles and Pulse need more than 340 points",
+	"752x290 1 help_one_line sideways wings: the help sentence keeps one line",
+	"752x290 5 help_one_line sideways wings: the help sentence keeps one line",
+	"752x290 5 tray_44 sideways wings: the tray tiles go to 44 px",
+	"752x290 5 combo_icons sideways wings: the combo goals show their icons",
+	"752x290 5 wing_scroll sideways wings: the right wing is taller than the phone",
+	"752x290 9 help_one_line sideways wings: the help sentence keeps one line",
+	"752x290 9 tray_44 sideways wings: the tray tiles go to 44 px",
+	"752x290 9 combo_icons sideways wings: the combo goals show their icons",
+	"752x290 9 wing_scroll sideways wings: the right wing is taller than the phone",
+	"752x290 13 help_one_line sideways wings: the help sentence keeps one line",
+	"752x290 13 tray_44 sideways wings: the tray tiles go to 44 px",
+	"752x290 13 combo_icons sideways wings: the combo goals show their icons",
+	"752x290 13 wing_scroll sideways wings: the right wing is taller than the phone",
+	"752x290 18 help_one_line sideways wings: the help sentence keeps one line",
+	"752x290 18 tray_44 sideways wings: the tray tiles go to 44 px",
+	"752x290 18 combo_icons sideways wings: the combo goals show their icons",
+	"752x290 18 wing_scroll sideways wings: the right wing is taller than the phone",
+	"752x290 23 help_one_line sideways wings: the help sentence keeps one line",
+	"752x290 23 tray_44 sideways wings: the tray tiles go to 44 px",
+	"752x290 23 combo_icons sideways wings: the combo goals show their icons",
+	"752x290 23 wing_scroll sideways wings: the right wing is taller than the phone",
+	"752x290 25 help_one_line sideways wings: the help sentence keeps one line",
+	"752x290 25 tray_44 sideways wings: the tray tiles go to 44 px",
+	"752x290 25 combo_icons sideways wings: the combo goals show their icons",
+	"752x290 25 wing_scroll sideways wings: the right wing is taller than the phone",
+	"752x290 25 cell_to_fit sideways: 12 rows do not fit at 24 px, the cell that fits (F7)",
+	"750x340 5 help_one_line sideways wings: the help sentence keeps one line",
+	"750x340 5 tray_44 sideways wings: the tray tiles go to 44 px",
+	"750x340 9 help_one_line sideways wings: the help sentence keeps one line",
+	"750x340 9 tray_44 sideways wings: the tray tiles go to 44 px",
+	"750x340 9 combo_icons sideways wings: the combo goals show their icons",
+	"750x340 13 help_one_line sideways wings: the help sentence keeps one line",
+	"750x340 13 tray_44 sideways wings: the tray tiles go to 44 px",
+	"750x340 13 combo_icons sideways wings: the combo goals show their icons",
+	"750x340 13 wing_scroll sideways wings: the right wing is taller than the phone",
+	"750x340 18 help_one_line sideways wings: the help sentence keeps one line",
+	"750x340 18 tray_44 sideways wings: the tray tiles go to 44 px",
+	"750x340 18 combo_icons sideways wings: the combo goals show their icons",
+	"750x340 18 wing_scroll sideways wings: the right wing is taller than the phone",
+	"750x340 23 help_one_line sideways wings: the help sentence keeps one line",
+	"750x340 23 tray_44 sideways wings: the tray tiles go to 44 px",
+	"750x340 23 combo_icons sideways wings: the combo goals show their icons",
+	"750x340 23 wing_scroll sideways wings: the right wing is taller than the phone",
+	"750x340 25 help_one_line sideways wings: the help sentence keeps one line",
+	"750x340 25 tray_44 sideways wings: the tray tiles go to 44 px",
+	"750x340 25 combo_icons sideways wings: the combo goals show their icons",
+	"750x340 25 wing_scroll sideways wings: the right wing is taller than the phone",
 ]
 ## Languages whose replay is measured (_test_replay_fit()): English and the
 ## longest "Skip" + Space labels.
@@ -256,6 +313,13 @@ func _run() -> void:
 		for n: int in range(1, count + 1):
 			if not done.has("%s %d" % [_size_name(window), n]):
 				await _test_clean_board(n, window)
+	KeyHints.touch_override = 1
+	KeyHints.shared().reset()
+	for window: Vector2 in SIDEWAYS_CLEAN_SIZES:
+		for n: int in CLEAN_LEVELS:
+			await _test_clean_board(n, window)
+	KeyHints.touch_override = -1
+	KeyHints.shared().reset()
 	_recording = false
 	_check_fallbacks()
 
@@ -395,8 +459,13 @@ static func _upright(window: Vector2) -> bool:
 ## The board's frame for a window of `window` points (Main's content scale
 ## size), in the form Main would pick.
 static func _frame_for(window: Vector2) -> Vector2:
-	var form: StringName = UiStyle.FORM_UPRIGHT if _upright(window) else UiStyle.FORM_LANDSCAPE
-	return Vector2(UiStyle.content_base_size(window, 1.0, form))
+	return Vector2(UiStyle.content_base_size(window, 1.0, _form_of(window)))
+
+
+## The form Main would pick for `window` on this device (touch only while
+## KeyHints.touch_override is 1).
+static func _form_of(window: Vector2) -> StringName:
+	return UiStyle.form_for(window, UiStyle.FORM_LANDSCAPE, KeyHints.touch_override == 1)
 
 
 ## A board for a window of `window` points: the form set as Main sets it
@@ -404,6 +473,8 @@ static func _frame_for(window: Vector2) -> Vector2:
 func _make_any_board(n: int, window: Vector2) -> Control:
 	if _upright(window):
 		return await _make_portrait_board(n, _frame_for(window))
+	if _form_of(window) == UiStyle.FORM_SIDEWAYS:
+		UiStyle.set_form(UiStyle.FORM_SIDEWAYS)
 	return await _make_board(n, _frame_for(window))
 
 
@@ -748,7 +819,9 @@ func _compare(wrong: PackedStringArray, id: String, part: Control, rect: Rect2, 
 ## CLEAN BOARD: notes every give-way step past key_line and gaps in `steps`
 ## (font scale 1.0, English, key hints only).
 func _record_steps(window: Vector2, n: int, steps: Array) -> void:
-	if not _recording or not is_equal_approx(ThemePalette.font_scale(), 1.0) or I18n.language() != I18n.ENGLISH or not Keycap.hints_shown():
+	if not _recording or not is_equal_approx(ThemePalette.font_scale(), 1.0) or I18n.language() != I18n.ENGLISH:
+		return
+	if not Keycap.hints_shown() and UiStyle.form() != UiStyle.FORM_SIDEWAYS:
 		return
 	for step: Variant in steps:
 		if step == &"key_line" or step == &"gaps":
@@ -947,7 +1020,10 @@ func _check_one_readout(board: Control, label: String, caption: String) -> void:
 	var extra: PackedStringArray = PackedStringArray()
 	for node: Node in hud.find_children("*", "Label", true, false):
 		var text: String = (node as Label).text
-		if text.begins_with("Turn ") or text.to_upper() == "NEXT WAVE" or text.begins_with("Wave "):
+		# "Turn 3 of 5" (a turn number), not a sentence that starts with the
+		# verb, such as GameBoard.UPRIGHT_LINE.
+		var turn_label: bool = text.begins_with("Turn ") and text.length() > 5 and text.substr(5, 1).is_valid_int()
+		if turn_label or text.to_upper() == "NEXT WAVE" or text.begins_with("Wave "):
 			extra.append(text)
 	_check(indicators.size() == 1 and previews.is_empty() and extra.is_empty() and _part(hud, "TurnLabel") == null,
 		"%s: one wave readout, no wave chips, no other turn or wave label %s" % [label, str(extra)])
@@ -1361,7 +1437,7 @@ func _test_reveal(n: int, frame: Vector2) -> void:
 func _tab_walks() -> void:
 	for code: StringName in [I18n.ENGLISH, &"he"]:
 		_settings.call("set_language", code)
-		for frame: Vector2 in [Vector2(1280.0, 720.0), Vector2(390.0, 664.0)]:
+		for frame: Vector2 in [Vector2(1280.0, 720.0), Vector2(390.0, 664.0), SIDEWAYS_TAB_FRAME]:
 			for n: int in TAB_WALK_LEVELS:
 				await _test_tab_walk(n, frame, false)
 			await _test_tab_walk(5, frame, true)
@@ -1376,11 +1452,17 @@ func _tab_walks() -> void:
 ## description.
 func _test_tab_walk(n: int, frame: Vector2, notes: bool) -> void:
 	var upright: bool = frame.y > frame.x
-	var at: String = "%dx%d %s%s" % [roundi(frame.x), roundi(frame.y), I18n.language(), " notes" if notes else ""]
+	var sideways: bool = frame == SIDEWAYS_TAB_FRAME
+	var at: String = "%dx%d %s%s%s" % [roundi(frame.x), roundi(frame.y), I18n.language(), " sideways touch" if sideways else "", " notes" if notes else ""]
 	_section("Tab walk on level %d at %s" % [n, at])
 	var board: Control = null
 	if upright:
 		board = await _make_portrait_board(n, frame)
+	elif sideways:
+		KeyHints.touch_override = 1
+		(KeyHints.shared() as KeyHints).reset()
+		UiStyle.set_form(UiStyle.FORM_SIDEWAYS)
+		board = await _make_board(n, frame)
 	else:
 		board = await _make_board(n, frame)
 	var hud: Control = _any_hud(board)
@@ -1393,6 +1475,9 @@ func _test_tab_walk(n: int, frame: Vector2, notes: bool) -> void:
 		names.append(str(control.name))
 	(hud.get("menu_button") as Control).grab_focus()
 	await _frames(1)
+	# The screen is the frame's own rect: under right to left the harness's
+	# top-level frame is mirrored (it lands at x 1280), the HUD inside it is not.
+	var screen: Rect2 = (board.get_parent() as Control).get_global_rect().grow(0.5)
 	for shift: bool in [false, true]:
 		var walked: PackedStringArray = PackedStringArray()
 		var wrong: PackedStringArray = PackedStringArray()
@@ -1407,6 +1492,8 @@ func _test_tab_walk(n: int, frame: Vector2, notes: bool) -> void:
 				wrong.append("%d: %s, not %s" % [i + 1, walked[walked.size() - 1], str(want.name)])
 			elif not owner.is_visible_in_tree():
 				wrong.append("%d: %s hidden" % [i + 1, str(owner.name)])
+			elif sideways and not screen.encloses(owner.get_global_rect()):
+				wrong.append("%d: %s off screen at %s" % [i + 1, str(owner.name), str(owner.get_global_rect())])
 		_check(wrong.is_empty(), "Tab walk level %d %s%s: exactly %s and back to Levels (walked %s; %s)"
 			% [n, at, " (Shift)" if shift else "", ", ".join(names), ", ".join(walked), str(wrong)])
 	var silent: PackedStringArray = PackedStringArray()
@@ -1416,7 +1503,12 @@ func _test_tab_walk(n: int, frame: Vector2, notes: bool) -> void:
 			silent.append(id)
 	_check(silent.is_empty(), "Tab walk level %d %s: every readout on the walk has a description (missing %s)" % [n, at, str(silent)])
 	_check_no_errors("in the Tab walk, level %d at %s" % [n, at])
-	if upright:
+	if sideways:
+		await _free_board(board)
+		UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
+		KeyHints.touch_override = -1
+		(KeyHints.shared() as KeyHints).reset()
+	elif upright:
 		await _free_portrait_board(board)
 	else:
 		await _free_board(board)

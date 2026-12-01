@@ -1549,5 +1549,6 @@
 	"Shows or hides the notes from your last try on the cells.": "Pokazuje lub ukrywa na polach notatki z ostatniej próby.",
 	"Needs: %s": "Wymagane: %s",
 	"%s waits": "%s czeka",
-	"%s: %d of %d satisfied.": "%s: zadowolone %d z %d."
+	"%s: %d of %d satisfied.": "%s: zadowolone %d z %d.",
+	"Turn your phone upright for a bigger board.": "Obróć telefon pionowo, a plansza będzie większa."
 }

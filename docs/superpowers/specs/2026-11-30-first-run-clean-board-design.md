@@ -335,11 +335,22 @@ Two arrangements:
   (names in the accessible text) → gaps 12 -> 8 px → only then the wing
   scrolls inside itself (never the board, never the page). The tray stays in
   the left wing. Each use past the first step is a `LAYOUT_FALLBACKS` entry.
+  *Amended 2026-12-01 (Task 17):* the wing scroll is drawn (a thin bar at the
+  wing's edge; wheel, drag and focus move it; `Hud.wing_scrolls()`), so it is
+  allowed in landscape too, not only sideways (`test_board_layout::
+  test_scrolling_wing`, which replaces `test_landscape_takes_no_scrolling_wing`).
+  The `WINGS_MIDDLE_MIN` refusal stays: wings are never taken when the middle
+  would be too narrow for the board.
 
 **The rule.** Compute the cell for both arrangements. Use stacked when its
 cell is at least the level's floor (B.4) or at least the wings cell; else
 wings. The cell is never above `GameBoard.MAX_CELL_SIZE` (104 px) and never
-below 24 px. The arrangement is chosen at load and at each re-fit; a level may
+below 24 px, with one exception (amended 2026-12-01, ruling F7): in the
+sideways phone form a board whose rows do not fit at 24 px (a 12-row board at
+752x290) takes the cell that fits, at least `BoardLayout.CELL_MIN_SIDEWAYS`
+(22 px), bounded by the width as well; each such case is a `LAYOUT_FALLBACKS`
+entry and the tests assert cell >= min(24, fit). The upright line (15.35)
+offers the bigger board. The arrangement is chosen at load and at each re-fit; a level may
 be stacked and the next one wings.
 
 Estimated outcomes (hand estimates from the mock, not measured; the plan's
@@ -437,6 +448,8 @@ must not be re-done twice: coordinate with that work.
 - Upright: 44 px on levels 1-12, 28 px after (`PORTRAIT_FLOOR_EARLY` /
   `_LATE`, `hud.gd:1877-1878`), never below 24 (`PORTRAIT_MIN_CELL`).
 - The small-phone rule changes (Part C): 360-wide Androids are not small.
+- Sideways phone (Part C, amended 2026-12-01, F7): the cell that fits, never
+  below 22 px (`CELL_MIN_SIDEWAYS`); under the floor the upright line shows.
 
 ### Part C — Phones, old to new
 
@@ -991,7 +1004,11 @@ visible area with its bars shown, and include the Galaxy S20 (about 360x664 /
 device is a sideways phone (left again at 560 tall; entering or leaving it is
 a flip as in 15.25; a short desktop window stays landscape): it is laid out
 at its own size down to 280 tall, in the wings arrangement, and offers "Turn your phone upright for a bigger board." when the cell falls
-under the level's floor; the orientation is never locked. Below 280 tall it
+under the level's floor (once per visit of a level, key-free, ended by any
+board action); the orientation is never locked. A board whose rows do not fit
+at 24 px there takes the cell that fits, never below 22 px (amended
+2026-12-01). Only the board screen uses the sideways size; the menus keep the
+landscape base until they get their own sideways layout. Below 280 tall it
 scales evenly; the iPhone SE 1st gen held sideways (~270) is the one named
 case under 44 px targets and 12 px text. A phone is "small"
 (cell floor 24) when it is under 360 wide or 600 tall. The page behind the

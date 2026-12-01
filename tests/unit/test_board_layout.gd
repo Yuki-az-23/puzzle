@@ -6,7 +6,8 @@ extends "res://tests/test_base.gd"
 ## the spare height upright, every rect inside the view and apart, absent
 ## parts, the right to left mirror, and the constants hud.gd and
 ## game_board.gd alias. Views come from UiStyle.content_base_size(size, 1.0,
-## form) (ruling F6); the sideways phone sizes join in Task 17.
+## form) (ruling F6), the sideways phone sizes too (Task 17: wings always,
+## a 12-row board at the cell that fits, ruling F7).
 ##
 ## The PARTS_* fixtures are natural sizes measured on the HUD of Task 9 (a
 ## scratch script, not committed, calling Hud._measure_parts() on level 9 at
@@ -40,7 +41,7 @@ const PARTS_UPRIGHT: Dictionary = {
 	&"tray": Vector2(120, 66), &"tray_bare": Vector2(124, 56), &"row_upright": Vector2(361, 44), &"tray_types": 2,
 }
 
-## C.4 sizes by form (sideways in Task 17). 1000x1100 is the hysteresis edge
+## C.4 sizes by form. 1000x1100 is the hysteresis edge
 ## kept landscape; 673x841 (Fold inner) is upright.
 const UPRIGHT_SIZES: Array[Vector2] = [
 	Vector2(320, 460), Vector2(360, 560), Vector2(360, 664), Vector2(360, 712), Vector2(375, 553),
@@ -49,6 +50,11 @@ const UPRIGHT_SIZES: Array[Vector2] = [
 ]
 const LANDSCAPE_SIZES: Array[Vector2] = [
 	Vector2(960, 540), Vector2(1024, 600), Vector2(1280, 720), Vector2(1024, 768), Vector2(1366, 1024), Vector2(1000, 1100),
+]
+## The sideways phone sizes (C.4, touch only: UiStyle.form_for()).
+const SIDEWAYS_SIZES: Array[Vector2] = [
+	Vector2(568, 270), Vector2(667, 325), Vector2(750, 340), Vector2(752, 290), Vector2(800, 360),
+	Vector2(844, 390), Vector2(870, 350),
 ]
 const GRIDS: Array[Vector2i] = [Vector2i(3, 3), Vector2i(5, 5), Vector2i(8, 8), Vector2i(10, 10), Vector2i(12, 10), Vector2i(12, 12)]
 
@@ -60,6 +66,8 @@ func _view(size: Vector2, form: StringName) -> Vector2:
 func _parts_for(view: Vector2, form: StringName) -> Dictionary:
 	if form == UiStyle.FORM_UPRIGHT:
 		return PARTS_UPRIGHT
+	if form == UiStyle.FORM_SIDEWAYS:
+		return _wing_inputs(PARTS_COMPACT, 4)
 	return PARTS_LANDSCAPE if not UiStyle.is_compact(view) else PARTS_COMPACT
 
 
@@ -70,6 +78,8 @@ func _cases() -> Array:
 		out.append(["%dx%d upright" % [roundi(size.x), roundi(size.y)], _view(size, UiStyle.FORM_UPRIGHT), UiStyle.FORM_UPRIGHT])
 	for size: Vector2 in LANDSCAPE_SIZES:
 		out.append(["%dx%d landscape" % [roundi(size.x), roundi(size.y)], _view(size, UiStyle.FORM_LANDSCAPE), UiStyle.FORM_LANDSCAPE])
+	for size: Vector2 in SIDEWAYS_SIZES:
+		out.append(["%dx%d sideways" % [roundi(size.x), roundi(size.y)], _view(size, UiStyle.FORM_SIDEWAYS), UiStyle.FORM_SIDEWAYS])
 	return out
 
 
@@ -199,18 +209,57 @@ func test_wing_parts_inside_their_wings() -> void:
 		assert_eq(plan[&"rects"][&"board"], result[&"rects"][&"board"], "%s: the board stays where it is (centred)" % where)
 
 
-## A landscape window takes no wings that would scroll (the HUD draws the
-## wing's scroll with the sideways form, Task 17): stacked, whose page
-## scrolls, instead.
-func test_landscape_takes_no_scrolling_wing() -> void:
-	var view: Vector2 = _view(Vector2(960, 540), UiStyle.FORM_LANDSCAPE)
+## A wing taller than the view scrolls inside itself (wing_scroll), in
+## landscape too since Task 17 draws it (the HUD's WingScroll): the wing's
+## rect stays the view's height less two edges, &"wing_pages" holds its
+## content's height, and Pulse sits at the end of that content.
+func test_scrolling_wing() -> void:
 	var parts: Dictionary = _wing_inputs(PARTS_COMPACT, 4)
 	parts[&"wing_row"] = Vector2(186, 600)
-	var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(12, 12), 25, 1.0, parts)
-	assert_eq(result[&"arrangement"], BoardLayout.STACKED, "a right wing taller than the view: stacked")
-	var sideways: Dictionary = BoardLayout.plan(Vector2(752, 290), UiStyle.FORM_SIDEWAYS, Vector2i(5, 5), 9, 1.0, parts)
-	assert_eq(sideways[&"arrangement"], BoardLayout.WINGS, "sideways still takes the wings")
-	assert_true((sideways[&"steps"] as Array).has(&"wing_scroll"), "and its wing scrolls")
+	var view: Vector2 = _view(Vector2(960, 540), UiStyle.FORM_LANDSCAPE)
+	var land: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(12, 12), 25, 1.0, parts)
+	assert_eq(land[&"arrangement"], BoardLayout.WINGS, "960x540 12x12 with a tall right wing: wings, its wing scrolls")
+	for case: Array in [[view, UiStyle.FORM_LANDSCAPE, Vector2i(12, 12), land],
+			[Vector2(752, 290), UiStyle.FORM_SIDEWAYS, Vector2i(5, 5), BoardLayout.plan(Vector2(752, 290), UiStyle.FORM_SIDEWAYS, Vector2i(5, 5), 9, 1.0, parts)]]:
+		var v: Vector2 = case[0]
+		var result: Dictionary = case[3]
+		var where: String = "%s %s" % [case[1], str(v)]
+		assert_eq(result[&"arrangement"], BoardLayout.WINGS, "%s: wings" % where)
+		assert_true((result[&"steps"] as Array).has(&"wing_scroll"), "%s: its wing scrolls" % where)
+		var edge: float = float(BoardLayout.EDGE_SIDEWAYS if case[1] == UiStyle.FORM_SIDEWAYS else BoardLayout.EDGE)
+		var right: Rect2 = result[&"rects"][&"wing_right"]
+		assert_near(right.size.y, v.y - 2.0 * edge, "%s: the right wing is the view less two edges" % where, 0.5)
+		var pages: Dictionary = result[&"wing_pages"]
+		assert_true(pages.has(&"wing_right"), "%s: the right wing has a page" % where)
+		var page: float = float(pages.get(&"wing_right", 0.0))
+		assert_true(page > right.size.y, "%s: its page (%.0f) is taller than the wing" % [where, page])
+		var pulse: Rect2 = result[&"wing_parts"][&"pulse"]
+		assert_near(pulse.end.y, right.position.y + page, "%s: Pulse at the end of the page" % where, 0.5)
+		assert_true((result[&"wing_parts"][&"row"] as Rect2).end.y <= pulse.position.y, "%s: the row on top of Pulse" % where)
+	var fits: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(12, 12), 25, 1.0, _wing_inputs(PARTS_COMPACT, 4))
+	assert_true((fits[&"wing_pages"] as Dictionary).is_empty(), "a wing that fits has no page")
+
+
+## The sideways phone form (spec 15.35 draft, ruling F7): always wings; a
+## 12-row board at 752x290 takes the cell that fits (22, under CELL_MIN) and
+## the step cell_to_fit; a 5x5 board at 750x340 keeps 44 px cells.
+func test_sideways_cells() -> void:
+	var low: Vector2 = _view(Vector2(752, 290), UiStyle.FORM_SIDEWAYS)
+	assert_eq(low, Vector2(752, 290), "752x290 is laid out at its own size")
+	var l25: Dictionary = BoardLayout.plan(low, UiStyle.FORM_SIDEWAYS, Vector2i(12, 12), 25, 1.0, _wing_inputs(PARTS_COMPACT, 4))
+	assert_eq(l25[&"arrangement"], BoardLayout.WINGS, "752x290 12x12: wings")
+	var cell: float = float(l25[&"cell"])
+	var fit: float = floorf((low.y - 2.0 * float(BoardLayout.EDGE_SIDEWAYS)) / 12.0)
+	assert_true(cell >= minf(BoardLayout.CELL_MIN, fit), "752x290 12x12: %.0f px, at least min(24, fit %.0f)" % [cell, fit])
+	assert_true(cell >= BoardLayout.CELL_MIN_SIDEWAYS, "and never under CELL_MIN_SIDEWAYS")
+	assert_true(cell < BoardLayout.CELL_MIN, "the rows do not fit at 24 (%.0f)" % cell)
+	assert_true((l25[&"steps"] as Array).has(BoardLayout.SIDEWAYS_FIT_STEP), "the plan says it took the cell that fits")
+	assert_true(Vector2(12, 12) * cell <= low - Vector2(0, 2.0 * float(BoardLayout.EDGE_SIDEWAYS)) + Vector2(1, 1) * 0.5, "the board fits the height")
+	var mid: Vector2 = _view(Vector2(750, 340), UiStyle.FORM_SIDEWAYS)
+	var l5: Dictionary = BoardLayout.plan(mid, UiStyle.FORM_SIDEWAYS, Vector2i(5, 5), 5, 1.0, _wing_inputs(PARTS_COMPACT, 1))
+	assert_eq(l5[&"arrangement"], BoardLayout.WINGS, "750x340 5x5: wings")
+	assert_true(float(l5[&"cell"]) >= 44.0, "750x340 5x5: a %.0f px cell" % float(l5[&"cell"]))
+	assert_false((l5[&"steps"] as Array).has(BoardLayout.SIDEWAYS_FIT_STEP), "5x5 needs no smaller cell")
 
 
 ## Wings leave the board a middle column at least WINGS_MIDDLE_MIN wide
@@ -273,7 +322,18 @@ func test_cell_bounds() -> void:
 				var view: Vector2 = case[1]
 				var result: Dictionary = BoardLayout.plan(view, case[2], grid, level, 1.0, _parts_for(view, case[2]))
 				var cell: float = float(result[&"cell"])
-				assert_true(cell >= BoardLayout.CELL_MIN and cell <= BoardLayout.MAX_CELL,
+				# Sideways, a board whose rows do not fit at CELL_MIN takes
+				# the cell that fits, never under CELL_MIN_SIDEWAYS (F7).
+				# A board too wide for the column between the wings keeps the
+				# width's cell (test_rects_inside_and_apart: never under a wing).
+				var least: float = BoardLayout.CELL_MIN
+				if (result[&"steps"] as Array).has(BoardLayout.SIDEWAYS_FIT_STEP):
+					assert_eq(case[2], UiStyle.FORM_SIDEWAYS, "%s: only sideways takes the cell that fits" % case[0])
+					var rects: Dictionary = result[&"rects"]
+					var column: float = (rects[&"wing_right"] as Rect2).position.x - (rects[&"wing_left"] as Rect2).end.x
+					var width_cell: float = floorf((column - 2.0 * float(BoardLayout.EDGE_SIDEWAYS)) / float(grid.x))
+					least = minf(BoardLayout.CELL_MIN_SIDEWAYS, width_cell)
+				assert_true(cell >= least and cell <= BoardLayout.MAX_CELL,
 					"%s %s level %d: a %.0f px cell" % [case[0], str(grid), level, cell])
 
 
@@ -309,7 +369,7 @@ func test_round_corners_keep_the_target() -> void:
 	for case: Array in _cases():
 		var view: Vector2 = case[1]
 		var result: Dictionary = BoardLayout.plan(view, case[2], Vector2i(5, 5), 9, 0.8, _parts_for(view, case[2]))
-		var rects: Dictionary = result[&"rects"]
+		var rects: Dictionary = result[&"wing_parts"] if result[&"arrangement"] == BoardLayout.WINGS else result[&"rects"]
 		var settings: Rect2 = rects[&"settings"]
 		assert_true(settings.size.x >= UiStyle.SIZE_TARGET and settings.size.y >= UiStyle.SIZE_TARGET, "%s font 0.8: Settings is 44 px (%s)" % [case[0], str(settings)])
 		assert_true(settings.end.x <= view.x + 0.5, "%s font 0.8: Settings inside the view (%s)" % [case[0], str(settings)])

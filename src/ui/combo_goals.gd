@@ -27,6 +27,10 @@ extends Control
 ## COMPACT (`compact`, set by the HUD's compact layout): the names at 12 px
 ## (UiStyle.MIN_TEXT_PX) and a COMPACT_GAP between entries, so the rows are
 ## shorter.
+## ICONS (`icons_only`, set by the HUD when the wings plan took combo_icons,
+## design B.2): the sentence and the marks only, one line, no names; the
+## names stay in the accessible name, the description and the tooltip, which
+## do not change.
 ## SENTENCE. The template is one catalog key, I18n.t("Needs: %s"); the text
 ## before its "%s" is drawn before the first entry, the text after it after
 ## the last (sentence_parts()), in the dim text colour.
@@ -57,6 +61,12 @@ var compact: bool = false:
 	set(value):
 		if compact != value:
 			compact = value
+			_refresh()
+## The icons form (see ICONS in the header).
+var icons_only: bool = false:
+	set(value):
+		if icons_only != value:
+			icons_only = value
 			_refresh()
 
 
@@ -184,7 +194,9 @@ func _layout(width: float) -> Dictionary:
 	var entries: Array[Rect2] = []
 	for index: int in goals.size():
 		var combo_id: StringName = goals[index]
-		var w: float = face.get_string_size(GameTypes.combo_name(combo_id), HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px).x + 6.0 + mark
+		var w: float = mark
+		if not icons_only:
+			w += face.get_string_size(GameTypes.combo_name(combo_id), HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px).x + 6.0
 		if index == goals.size() - 1:
 			w += tail_w
 		if x > heading_w and x + w > width:
@@ -254,14 +266,18 @@ func _draw() -> void:
 		var rect: Rect2 = entries[index]
 		var combo_id: StringName = goals[index]
 		var finished: bool = is_done(combo_id)
-		var name_text: String = GameTypes.combo_name(combo_id)
-		var name_w: float = face.get_string_size(name_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px).x
+		var name_text: String = "" if icons_only else GameTypes.combo_name(combo_id)
+		var name_w: float = face.get_string_size(name_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px).x if not icons_only else 0.0
 		var last: bool = index == goals.size() - 1
-		# The name leads, its mark after it (left of it right to left).
+		# The name leads, its mark after it (left of it right to left); in
+		# the icons form the mark alone.
 		var text_x: float = rect.end.x - name_w if rtl else rect.position.x
 		var mark_x: float = text_x - 6.0 - mark * 0.5 if rtl else text_x + name_w + 6.0 + mark * 0.5
-		draw_string(face, Vector2(text_x, rect.position.y + baseline), name_text,
-			HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px, ThemePalette.good() if finished else ThemePalette.text())
+		if icons_only:
+			mark_x = rect.end.x - mark * 0.5 if rtl else rect.position.x + mark * 0.5
+		else:
+			draw_string(face, Vector2(text_x, rect.position.y + baseline), name_text,
+				HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px, ThemePalette.good() if finished else ThemePalette.text())
 		_draw_mark(Vector2(mark_x, rect.position.y + line_h * 0.5), mark * 0.5, finished)
 		if last and tail_w > 0.0:
 			var tail_x: float = rect.position.x if rtl else rect.end.x - tail_w

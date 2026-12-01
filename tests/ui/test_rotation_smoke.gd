@@ -42,6 +42,12 @@ extends SceneTree
 ##     the facing (right, as after a fresh load);
 ##   - 390x664 -> 390x750 -> 390x664 (Safari's toolbar) mid-wave: the base
 ##     re-fits, the screen is the same node and the focus owner is the same;
+##   - the sideways phone form (spec 15.35; KeyHints forced to a touch phone,
+##     put back): 390x664 -> 750x340 -> 390x664 with wave 2 planned keeps
+##     the wave, the played waves, the operators and the timer; the board
+##     is laid out at 750x340 itself; 750x340 -> 750x370 only re-fits (the
+##     same node, the same focus); a flip to sideways during a replay waits
+##     for its end; a desktop window of 750x340 (not touch) stays landscape;
 ##   - after every reload the focus owner is the screen's default control:
 ##     the cursor cell on the board, the tutorial's Next button, the result
 ##     screen's main button, the first control of the Settings tab, the
@@ -54,6 +60,7 @@ extends SceneTree
 ## Exit code = number of failed checks (99 = the run hung).
 
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const KeyHints := preload("res://src/ui/key_hints.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
@@ -67,6 +74,10 @@ const WATCHDOG_SEC: float = 180.0
 const LANDSCAPE: Vector2i = Vector2i(1280, 720)
 const UPRIGHT: Vector2i = Vector2i(390, 664)
 const UPRIGHT_TALL: Vector2i = Vector2i(390, 750)
+## The sideways phone form (spec 15.35): the iPhone 13 held sideways, and
+## the same phone with Safari's toolbar slid away.
+const SIDEWAYS: Vector2i = Vector2i(750, 340)
+const SIDEWAYS_TALL: Vector2i = Vector2i(750, 370)
 ## A board level with several waves (the language and rewind smokes use it).
 const LEVEL: int = 10
 ## The board's own frame for the replay and the end banner.
@@ -273,6 +284,7 @@ func _run() -> void:
 	await _test_cue_flip()
 	await _test_guided_flip()
 	await _test_consent()
+	await _test_sideways()
 
 	_section("teardown")
 	await _turn(LANDSCAPE)
@@ -365,6 +377,92 @@ func _test_mid_wave() -> void:
 		log_before = log_now
 		_check_board_focus(now, "-> %s" % form)
 		last = now
+
+
+# ----------------------------------------------------------------------------
+# The sideways phone form (spec 15.35)
+# ----------------------------------------------------------------------------
+
+func _test_sideways() -> void:
+	_section("sideways phone: 390x664 -> 750x340 -> 390x664 mid wave 2")
+	KeyHints.touch_override = 1
+	(KeyHints.shared() as KeyHints).reset()
+	await _turn(UPRIGHT)
+	var board: Control = await _open_level()
+	if _check(board != null and UiStyle.portrait_form(), "level %d is open upright (%s)" % [LEVEL, _form()]):
+		board.call(&"play_solution_step")
+		board.call(&"start_pulse")
+		await _frames(2)
+		board.call(&"skip_replay")
+		await _frames(2)
+		board.call(&"play_solution_step")
+		_pacer_of(board).call(&"step", PLAN_SEC)
+		await _frames(2)
+		var before: Dictionary = _board_state(board)
+		_check(int(before["wave"]) == 1 and not (before["current"] as Array).is_empty(), "wave 2 is planned with operators")
+		var last: Control = board
+		for size: Vector2i in [SIDEWAYS, UPRIGHT]:
+			await _turn(size)
+			var now: Control = _screen()
+			var want: StringName = UiStyle.FORM_SIDEWAYS if size == SIDEWAYS else UiStyle.FORM_UPRIGHT
+			if not _check(UiStyle.form() == want and _screen_id() == &"game" and now != null and now != last,
+					"-> %dx%d: the %s form, Main reopened the board (%s)" % [size.x, size.y, want, UiStyle.form()]):
+				break
+			_hold_time(now)
+			_check_kept(before, _board_state(now), "-> %dx%d" % [size.x, size.y])
+			_check_board_focus(now, "-> %dx%d" % [size.x, size.y])
+			if size == SIDEWAYS:
+				_check(root.content_scale_size == SIDEWAYS, "sideways: the board is laid out at the phone's own size (%s)" % root.content_scale_size)
+			last = now
+
+	_section("sideways phone: 750x340 -> 750x370 -> 750x340, no reload")
+	await _turn(SIDEWAYS)
+	board = _screen()
+	if _check(_screen_id() == &"game" and board != null and UiStyle.form() == UiStyle.FORM_SIDEWAYS, "the board is sideways (%s)" % UiStyle.form()):
+		_hold_time(board)
+		var cells: Dictionary = board.get(&"_cells")
+		var other: Control = cells.get(Vector2i(1, 1)) as Control
+		other.grab_focus()
+		await _frames(1)
+		for size: Vector2i in [SIDEWAYS_TALL, SIDEWAYS]:
+			await _turn(size)
+			_check(_screen() == board, "%dx%d: the screen is the same node (no reload)" % [size.x, size.y])
+			_check(UiStyle.form() == UiStyle.FORM_SIDEWAYS, "%dx%d: still the sideways form" % [size.x, size.y])
+			_check(root.content_scale_size == size, "%dx%d: the base re-fits to %s" % [size.x, size.y, root.content_scale_size])
+			_check(_focus() == other, "%dx%d: the focus owner is unchanged (%s)" % [size.x, size.y, _focus()])
+
+	_section("sideways phone: a flip during a replay waits for its end")
+	await _turn(UPRIGHT)
+	board = await _open_level()
+	if _check(board != null and UiStyle.portrait_form(), "level %d is open upright" % LEVEL):
+		board.call(&"play_solution_step")
+		board.call(&"start_pulse")
+		_check(bool(board.call(&"is_replaying")), "wave 1 is being replayed")
+		await _turn(SIDEWAYS)
+		_check(_screen() == board and bool(board.call(&"is_replaying")) and UiStyle.portrait_form() and bool(_main.get(&"_flip_pending")),
+			"the same board keeps replaying, the form waits (%s, pending)" % UiStyle.form())
+		var steps: int = _step_replay(board)
+		_check(steps > 1, "the replay played to its end (%d steps)" % steps)
+		await _frames(6)
+		var now: Control = _screen()
+		_check(UiStyle.form() == UiStyle.FORM_SIDEWAYS and now != board and _screen_id() == &"game",
+			"then the board reopened sideways (%s)" % UiStyle.form())
+		if now != null:
+			_hold_time(now)
+
+	_section("a desktop window of 750x340 stays landscape")
+	await _turn(UPRIGHT)
+	KeyHints.touch_override = 0
+	(KeyHints.shared() as KeyHints).reset()
+	await _turn(SIDEWAYS)
+	_check(UiStyle.form() == UiStyle.FORM_LANDSCAPE, "not a touch phone: the landscape form (%s)" % UiStyle.form())
+	_check(root.content_scale_size == Vector2i(960, 540),
+		"and the landscape base (%s)" % root.content_scale_size)
+	KeyHints.touch_override = -1
+	(KeyHints.shared() as KeyHints).reset()
+	var left: Control = _screen()
+	if left != null and _screen_id() == &"game":
+		_hold_time(left)
 
 
 # ----------------------------------------------------------------------------

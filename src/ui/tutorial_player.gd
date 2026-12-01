@@ -57,6 +57,15 @@ extends Control
 ## screen readers still get the caption with its key. When the hints come
 ## back (KeyHints.changed) the step is shown again with its keys.
 ##
+## SIDEWAYS PHONES (spec 15.35): in the sideways phone form (UiStyle.form()
+## is FORM_SIDEWAYS; a flip reopens the board, so the panel is built once per
+## form) the panel is short and wide: the picture (Stage) stands beside the
+## words (Column/Sides: Stage, then Caption, the words taking
+## SIDE_WORDS_SHARE of the width), and the pips and the buttons share one
+## row under both (Column/Foot) instead of all of them stacked. In right to
+## left the sides swap with the language; the picture stays left to right
+## inside.
+##
 ## Tests drive it with next() / back() / replay() / skip() and read state().
 
 ## The tutorial was closed (skipped, finished, or close() was called).
@@ -101,6 +110,11 @@ const POINT_SENTENCES: Dictionary = {
 }
 const PANEL_MAX: Vector2 = Vector2(880.0, 680.0)
 const PANEL_MIN: Vector2 = Vector2(280.0, 260.0)
+## SIDEWAYS PHONES: the share of the panel's inner width the words column
+## takes beside the picture.
+const SIDE_WORDS_SHARE: float = 0.64
+## SIDEWAYS PHONES: the gap between the picture and the words.
+const SIDE_GAP: int = 12
 ## The least height of a demo picture with the compact spacing.
 const STAGE_MIN_COMPACT: float = 72.0
 ## A step ties at most this many emphasised words to things in the picture.
@@ -166,6 +180,8 @@ var _bare_caps: bool = false
 var _header: HBoxContainer = null
 var _margin: MarginContainer = null
 var _column: VBoxContainer = null
+## SIDEWAYS PHONES: true when the picture stands beside the words.
+var _side_by_side: bool = false
 var _buttons: HFlowContainer = null
 
 var _dim: Control = null
@@ -435,10 +451,27 @@ func _build() -> void:
 	_title.clip_text = true
 	header.add_child(_title)
 
+	# SIDEWAYS PHONES (see the header): the picture beside the words.
+	_side_by_side = UiStyle.form() == UiStyle.FORM_SIDEWAYS
+	var sides: HBoxContainer = null
+	var foot: BoxContainer = column
+	if _side_by_side:
+		sides = HBoxContainer.new()
+		sides.name = "Sides"
+		sides.mouse_filter = Control.MOUSE_FILTER_PASS
+		sides.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		sides.add_theme_constant_override(&"separation", SIDE_GAP)
+		column.add_child(sides)
+		foot = HBoxContainer.new()
+		foot.name = "Foot"
+		foot.mouse_filter = Control.MOUSE_FILTER_PASS
+		foot.add_theme_constant_override(&"separation", SIDE_GAP)
+
 	_caption = TutorialCaption.new()
 	_caption.name = "Caption"
 	_caption.resized.connect(_redraw_leaders)
-	column.add_child(_caption)
+	if sides == null:
+		column.add_child(_caption)
 
 	_stage = TutorialStage.new()
 	_stage.name = "Stage"
@@ -446,13 +479,25 @@ func _build() -> void:
 	_stage.resized.connect(_redraw_leaders)
 	_stage.cue_reached.connect(_on_cue_reached)
 	_stage.finished.connect(_redraw_leaders)
-	column.add_child(_stage)
+	if sides != null:
+		_stage.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sides.add_child(_stage)
+		_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_caption.size_flags_stretch_ratio = SIDE_WORDS_SHARE / (1.0 - SIDE_WORDS_SHARE)
+		sides.add_child(_caption)
+		column.add_child(foot)
+	else:
+		column.add_child(_stage)
 
 	# Step progress: centred under the picture, above the buttons.
 	_progress = StepProgress.new()
 	_progress.step_chosen.connect(_on_pip_chosen)
 	_progress.pip_focused.connect(_on_pip_focused)
-	column.add_child(_progress)
+	if _side_by_side:
+		_progress.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		_progress.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	foot.add_child(_progress)
 
 	var buttons: HFlowContainer = HFlowContainer.new()
 	buttons.name = "Buttons"
@@ -460,7 +505,9 @@ func _build() -> void:
 	buttons.alignment = FlowContainer.ALIGNMENT_CENTER
 	buttons.add_theme_constant_override(&"h_separation", 10)
 	buttons.add_theme_constant_override(&"v_separation", 8)
-	column.add_child(buttons)
+	if _side_by_side:
+		buttons.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	foot.add_child(buttons)
 	_buttons = buttons
 	_skip_button = Keycap.make_button(I18n.t("Skip"), I18n.t("Skip the tutorial"), "", 16)
 	_skip_button.name = "SkipButton"
@@ -592,6 +639,10 @@ func _layout_panel_in(width: float, top: float = 0.0, bottom: float = 0.0) -> vo
 	_stage.tight_chip = _density >= 3 and UiStyle.portrait_form()
 	_stage.custom_minimum_size = Vector2(0.0, float(ThemePalette.font_size(20)) * _stage.chip_lines() + 8.0 if compact else (STAGE_MIN_COMPACT if _density > 0 else 110.0))
 	_panel.custom_minimum_size = Vector2.ZERO
+	if _side_by_side:
+		# SIDEWAYS PHONES: the pips keep one line beside the buttons.
+		_progress.custom_minimum_size.x = 0.0
+		_progress.custom_minimum_size.x = _one_line_width(_progress)
 	# The flows (pips, buttons) and the caption are as tall as the width
 	# they were last sorted at, so sort now, at this width, before measuring
 	# (twice: a child's new height can change its parent's sort).
@@ -617,6 +668,18 @@ func _layout_panel_in(width: float, top: float = 0.0, bottom: float = 0.0) -> vo
 	_redraw_leaders()
 
 
+## The width `flow` needs to show all its visible children on one line.
+static func _one_line_width(flow: FlowContainer) -> float:
+	var width: float = 0.0
+	var count: int = 0
+	for child: Node in flow.get_children():
+		var item: Control = child as Control
+		if item != null and item.visible:
+			width += item.get_combined_minimum_size().x
+			count += 1
+	return width + float(maxi(0, count - 1) * flow.get_theme_constant(&"h_separation"))
+
+
 ## Sorts `control` and every container below it now, top down, instead of
 ## in the deferred flush (whose order between nested containers is not
 ## fixed), so their minimum sizes are those of the size just given.
@@ -630,12 +693,16 @@ static func _sort_now(control: Control) -> void:
 
 
 ## The caption's width in a panel `panel_width` pixels wide: the panel's
-## box and the margins taken off.
+## box and the margins taken off (beside the picture, SIDEWAYS PHONES, only
+## the words column's share).
 func _caption_width(panel_width: float) -> float:
 	var box: StyleBox = _panel.get_theme_stylebox(&"panel")
 	var sides: float = box.get_minimum_size().x if box != null else 0.0
 	sides += float(_margin.get_theme_constant(&"margin_left") + _margin.get_theme_constant(&"margin_right"))
-	return maxf(60.0, panel_width - sides)
+	var inner: float = panel_width - sides
+	if _side_by_side:
+		inner = floorf((inner - float(SIDE_GAP)) * SIDE_WORDS_SHARE)
+	return maxf(60.0, inner)
 
 
 func _queue_relayout() -> void:

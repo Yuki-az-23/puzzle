@@ -30,11 +30,13 @@ extends SceneTree
 ## per fixed region ("page", "squeeze", "parent", every scroll, "text"), each
 ## "short by N" px. On the board and the tutorial it also checks that the HUD
 ## has no side rail (spec 15.34: row "rail", short by 1 while a HUD/Panel is
-## there). The layout form follows --size (UiStyle.set_form).
+## there). The layout form follows --size (UiStyle.form_for(); with --touch
+## a sideways size under 540 points tall is the sideways form, spec 15.35).
 ## Vertical scrolling is allowed only in the regions spec section 4 / 5.4
 ## names (SCROLL_OK; the board screen's PageScroll only where the HUD's
 ## layout_plan() took page_scroll, or above font scale 1.0; the result's
-## outcome column only above font scale 1.0;
+## outcome column only above font scale 1.0; the HUD's wing parts where its
+## plan took wing_scroll, spec 15.35;
 ## upright, above font scale 1.0, also the splash and title pages and the
 ## play data question's text, SCROLL_OK_PORTRAIT_LARGE; the play data
 ## cards' text where card_may_scroll() says so, SCROLL_OK_CARD, spec 15.28
@@ -329,7 +331,8 @@ func _run() -> void:
 	# The title's stage picks its takes from the visit count: pin it.
 	TitleScreen.stage_visit_override = 0
 	root.size = Vector2i(Vector2(_size) * DisplayServer.screen_get_scale())
-	UiStyle.set_form(UiStyle.FORM_UPRIGHT if UiStyle.is_portrait(Vector2(_size), false) else UiStyle.FORM_LANDSCAPE)
+	# With --touch a short sideways size is the sideways form (spec 15.35).
+	UiStyle.set_form(UiStyle.form_for(Vector2(_size), UiStyle.FORM_LANDSCAPE, _touch))
 	await _frames(2)
 	_main = (load(MAIN_SCENE) as PackedScene).instantiate() as Control
 	root.add_child(_main)
@@ -767,8 +770,16 @@ func _shoot(shot: String, kind: StringName) -> void:
 		allowed.append_array(PackedStringArray(SCROLL_OK_LARGE.get(kind, [])))
 		if UiStyle.portrait_form():
 			allowed.append_array(PackedStringArray(SCROLL_OK_PORTRAIT_LARGE.get(kind, [])))
+	# A wing that scrolls (BoardLayout's wing_scroll, spec 15.35) moves its
+	# parts past the window's edges by design: they count as scrolled.
+	var scrolled: Array[Control] = []
+	if (kind == &"game" or kind == &"tutorial") and hud != null and hud.has_method(&"wing_scrolls"):
+		var wings: Dictionary = hud.call(&"wing_scrolls") as Dictionary
+		for id: Variant in wings:
+			for part: Control in ((wings[id] as Dictionary)["parts"] as Array[Control]):
+				scrolled.append(part)
 	var view: Rect2 = root.get_visible_rect()
-	var rows: Array[Dictionary] = LayoutMeasurer.measure(screen, view, allowed, _scale)
+	var rows: Array[Dictionary] = LayoutMeasurer.measure(screen, view, allowed, _scale, scrolled)
 	if kind == &"game" or kind == &"tutorial":
 		# No side rail any more (spec 15.34): the HUD's parts stand on the
 		# stage in their plan rects.
@@ -797,3 +808,4 @@ func _shoot(shot: String, kind: StringName) -> void:
 			_shots += 1
 		else:
 			print("  could not save %s" % path)
+

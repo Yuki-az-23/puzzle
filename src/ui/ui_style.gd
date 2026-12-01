@@ -59,10 +59,13 @@ extends RefCounted
 ##                  the COMPACT_* constants are the compact rail, gaps, board
 ##                  margin and primary button height (never below SIZE_TARGET).
 ##   Portrait       (spec 15.25) is_portrait(view, was_portrait) is the form
-##                  with hysteresis (PORTRAIT_ENTER_RATIO); form() / set_form()
-##                  the window form Main uses now (spec 15.35 draft: FORM_LANDSCAPE
-##                  by default, FORM_UPRIGHT, FORM_SIDEWAYS, which is laid out
-##                  as landscape for now); portrait_form() is form() ==
+##                  with hysteresis (PORTRAIT_ENTER_RATIO); form_for(points,
+##                  was, touch_only) the whole form rule (spec 15.35 draft:
+##                  upright, else the sideways phone form on a touch-only
+##                  device under SIDEWAYS_ENTER_H, kept under
+##                  SIDEWAYS_LEAVE_H, else landscape); form() / set_form()
+##                  the window form Main uses now (FORM_LANDSCAPE by
+##                  default); portrait_form() is form() ==
 ##                  FORM_UPRIGHT (screens that build another tree upright ask
 ##                  it); the PORTRAIT_* constants are the base size range and
 ##                  the smallest board cell upright.
@@ -608,10 +611,17 @@ const LABEL_VARIATIONS: Dictionary = {
 }
 
 ## The window forms (spec 15.35 draft, C.3): landscape, upright (spec 15.25)
-## and the sideways phone (laid out as landscape until it gets its own base).
+## and the sideways phone (laid out at its own size, with wings).
 const FORM_LANDSCAPE: StringName = &"landscape"
 const FORM_UPRIGHT: StringName = &"upright"
 const FORM_SIDEWAYS: StringName = &"sideways"
+## The sideways phone form (C.3): a touch-only device lower than
+## SIDEWAYS_ENTER_H points enters it, one in it leaves it at
+## SIDEWAYS_LEAVE_H (hysteresis, as upright has); it is laid out at its own
+## size down to SIDEWAYS_MIN_H points high, scaled down below that.
+const SIDEWAYS_ENTER_H: float = 540.0
+const SIDEWAYS_LEAVE_H: float = 560.0
+const SIDEWAYS_MIN_H: float = 280.0
 
 ## The window form Main uses now (one of the FORM_* names). Main sets it
 ## (set_form()); tests that set it put it back to FORM_LANDSCAPE.
@@ -848,12 +858,16 @@ static func text_px(base: int) -> int:
 ## and at least 540 high; narrower or shorter, scaled down uniformly to at
 ## least 320x540 (PORTRAIT_MIN, the window's aspect kept); wider than 600, at
 ## its own width at the scale portrait_scale() (at most
-## PORTRAIT_TABLET_SCALE). FORM_SIDEWAYS is laid out as FORM_LANDSCAPE for
-## now. Pure.
+## PORTRAIT_TABLET_SCALE). FORM_SIDEWAYS (15.35 draft, C.3): the window
+## itself at scale 1 down to SIDEWAYS_MIN_H points high; lower, scaled down
+## uniformly to that height (568x270 -> 589x280). Pure.
 static func content_base_size(window_px: Vector2, screen_scale: float = 1.0, window_form: StringName = FORM_LANDSCAPE) -> Vector2i:
 	var points: Vector2 = window_px / maxf(1.0, screen_scale)
 	if window_form == FORM_UPRIGHT:
 		return _portrait_base(points)
+	if window_form == FORM_SIDEWAYS:
+		var k: float = maxf(1.0, SIDEWAYS_MIN_H / maxf(1.0, points.y))
+		return Vector2i(roundi(points.x * k), roundi(points.y * k))
 	if is_tall_landscape(points):
 		var k: float = clampf(points.x / BASE_WIDTH, COMPACT_MIN_WIDTH / BASE_WIDTH, 1.0) * BASE_WIDTH / points.x
 		return Vector2i(roundi(points.x * k), roundi(points.y * k))
@@ -898,6 +912,23 @@ static func is_portrait(view: Vector2, was_portrait: bool) -> bool:
 	if was_portrait:
 		return view.x < view.y
 	return view.y >= view.x * PORTRAIT_ENTER_RATIO
+
+
+## The form for a window of `points` (spec 15.35 draft, C.3), given the
+## form it is in now (`was`) and whether the device is touch only
+## (KeyHints.is_touch_only()): upright by is_portrait(); else the sideways
+## phone form on a touch-only device lower than SIDEWAYS_ENTER_H, kept while
+## it was sideways and lower than SIDEWAYS_LEAVE_H; else landscape. A
+## desktop window is never sideways, however low. Pure.
+static func form_for(points: Vector2, was: StringName, touch_only: bool) -> StringName:
+	if is_portrait(points, was == FORM_UPRIGHT):
+		return FORM_UPRIGHT
+	if touch_only:
+		if points.y < SIDEWAYS_ENTER_H:
+			return FORM_SIDEWAYS
+		if was == FORM_SIDEWAYS and points.y < SIDEWAYS_LEAVE_H:
+			return FORM_SIDEWAYS
+	return FORM_LANDSCAPE
 
 
 ## The window form Main uses now (one of the FORM_* names; FORM_LANDSCAPE

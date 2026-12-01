@@ -56,7 +56,9 @@ extends RefCounted
 ## &"stacked_cell", &"wings_cell" (each arrangement's cell; 0 when it was not
 ## tried), &"wing_parts" (wings only: id -> Rect2 of each wing part, ids
 ## levels, level_line, count_line, combo_line, gauge, help, tray in the left
-## wing, settings, flag, row, pulse in the right)}. Rect ids: &"levels", &"flag", &"settings", &"level_line",
+## wing, settings, flag, row, pulse in the right), &"wing_pages" (wings
+## only: wing id -> the height of its content, for each wing that scrolls;
+## its wing_parts run past the wing's rect down to that height)}. Rect ids: &"levels", &"flag", &"settings", &"level_line",
 ## &"count_line", &"combo_line", &"help", &"gauge", &"board" (the grid
 ## itself, without its margin), &"row", &"row_2", &"row_3" (control lines
 ## counted from the bottom, Pulse not in them), &"pulse", &"key_line",
@@ -70,10 +72,17 @@ extends RefCounted
 ## THE RULE. Compute the cell for both arrangements. Use stacked when its
 ## cell is at least the level's floor or at least the wings cell (a tie is
 ## stacked); else wings. Upright never uses wings; the sideways phone form
-## always does. Landscape takes no wings plan that needs wing_scroll (only
-## the sideways form draws a wing that scrolls), nor one whose wings leave
-## the board's column narrower than WINGS_MIDDLE_MIN (the hint chip needs
-## it: a large font scale on a small window); it stays stacked. The cell is clamped to [CELL_MIN, MAX_CELL].
+## always does. Landscape takes no wings plan whose wings leave the board's
+## column narrower than WINGS_MIDDLE_MIN (the hint chip needs it: a large
+## font scale on a small window); it stays stacked. A wing that scrolls
+## (wing_scroll) is drawn in every form (the HUD's WingScroll). The cell is
+## clamped to [CELL_MIN, MAX_CELL], with one exception (ruling F7, spec
+## 15.35 draft): in the sideways phone form a board whose rows do not fit at
+## CELL_MIN takes the cell that fits, at least CELL_MIN_SIDEWAYS (22) while
+## its rows set it (a board too wide for the column between the wings, 12
+## columns at 568x270, keeps the width's cell, under 22: it never runs under
+## a wing), and the plan adds the step cell_to_fit (each such case is a
+## LAYOUT_FALLBACKS line in test_hud_layout_smoke).
 ##
 ## STACKED, top to bottom: the corner row (Levels left; flag and Settings
 ## right; ROUND tall, EDGE from the edges, EDGE_UPRIGHT upright), GAP, the
@@ -119,7 +128,8 @@ extends RefCounted
 ## -> TRAY_TILE_TIGHT), combo_icons (the combo goals keep their icons,
 ## COMBO_ICONS_H), gaps (GAP -> GAP_TIGHT between the wing's parts), then
 ## wing_scroll (the wing is the view's height less two edges and scrolls
-## inside itself). The HUD measures each wing as it lays it out; the plan's
+## inside itself: its parts run on to the height in &"wing_pages", and the
+## right wing keeps Pulse at the end of its content). The HUD measures each wing as it lays it out; the plan's
 ## steps tell it which forms to use.
 
 const UiStyle := preload("res://src/ui/ui_style.gd")
@@ -156,6 +166,11 @@ const WINGS_MIDDLE_MIN: int = 128
 const WING_ITEM_STEP: Dictionary = {&"help": &"help_one_line", &"tray": &"tray_44", &"combo_line": &"combo_icons"}
 ## Board sizes (never scaled with the font).
 const CELL_MIN: float = 24.0
+## The sideways phone form's least cell (ruling F7): a board whose rows do
+## not fit at CELL_MIN takes the cell that fits, never under this.
+const CELL_MIN_SIDEWAYS: float = 22.0
+## The step a sideways plan takes when its cell is under CELL_MIN.
+const SIDEWAYS_FIT_STEP: StringName = &"cell_to_fit"
 const MAX_CELL: float = 104.0
 const TABLET_PULSE_MAX: float = 220.0
 ## How far, in cells, a lost particle's grey cross reaches past the grid's
@@ -238,12 +253,9 @@ static func plan(view: Vector2, window_form: StringName, grid: Vector2i, level_n
 		stacked = _stacked(view, window_form, g, level_number, font_scale, parts)
 	if window_form != UiStyle.FORM_UPRIGHT:
 		wings = _wings(view, window_form, g, font_scale, parts)
-		# Landscape takes no wing that scrolls: stacked (its page scrolls)
-		# instead. Only the sideways form draws the wing's scroll (Task 17).
-		# Nor wings that leave the board's column narrower than
-		# WINGS_MIDDLE_MIN (a large font scale on a small window).
-		if window_form == UiStyle.FORM_LANDSCAPE and ((wings[&"steps"] as Array).has(&"wing_scroll")
-				or _wings_middle(wings) < _px(WINGS_MIDDLE_MIN, font_scale)):
+		# Landscape takes no wings that leave the board's column narrower
+		# than WINGS_MIDDLE_MIN (a large font scale on a small window).
+		if window_form == UiStyle.FORM_LANDSCAPE and _wings_middle(wings) < _px(WINGS_MIDDLE_MIN, font_scale):
 			wings = {}
 	var chosen: Dictionary = wings
 	if not stacked.is_empty():
@@ -617,11 +629,16 @@ static func _wings(view: Vector2, window_form: StringName, g: Vector2i, font_sca
 		hl = _left_height(items, steps, font_scale)
 	if measured_right:
 		hr = _right_height(parts, steps, font_scale)
+	var pages: Dictionary = {}
 	for step: StringName in WINGS_STEPS:
 		if maxf(hl, hr) <= avail_h + 0.001:
 			break
 		steps.append(step)
 		if step == &"wing_scroll":
+			if hl > avail_h + 0.001 and left != Vector2.ZERO:
+				pages[&"wing_left"] = ceilf(hl)
+			if hr > avail_h + 0.001 and right != Vector2.ZERO:
+				pages[&"wing_right"] = ceilf(hr)
 			hl = minf(hl, avail_h)
 			hr = minf(hr, avail_h)
 			continue
@@ -629,7 +646,16 @@ static func _wings(view: Vector2, window_form: StringName, g: Vector2i, font_sca
 		hl = _left_height(items, steps, font_scale) if not items.is_empty() else maxf(0.0, hl - s.x)
 		hr = _right_height(parts, steps, font_scale) if measured_right else maxf(0.0, hr - s.y)
 	var area: Vector2 = Vector2(view.x - 2.0 * edge - left.x - right.x, view.y)
-	var cell: float = clampf(_fit(area, g, view, window_form), CELL_MIN, MAX_CELL)
+	var fit: float = _fit(area, g, view, window_form)
+	var cell: float = clampf(fit, CELL_MIN, MAX_CELL)
+	if sideways and fit < CELL_MIN:
+		# Ruling F7: the board does not fit at CELL_MIN; the cell that fits,
+		# at least CELL_MIN_SIDEWAYS while the rows set it. A board too wide
+		# for the column between the wings (12 columns at 568x270) keeps the
+		# width's cell: it never runs under a wing.
+		var width_cell: float = _fit(Vector2(area.x, INF), g, view, window_form)
+		cell = minf(maxf(fit, CELL_MIN_SIDEWAYS), width_cell)
+		steps.append(SIDEWAYS_FIT_STEP)
 	var m: float = margin(view, window_form, cell)
 	var board_size: Vector2 = Vector2(g) * cell
 	var inner_l: float = edge + left.x
@@ -647,8 +673,9 @@ static func _wings(view: Vector2, window_form: StringName, g: Vector2i, font_sca
 	if not items.is_empty() and rects.has(&"wing_left"):
 		_place_left_wing(rects[&"wing_left"], items, steps, font_scale, wing_parts)
 	if measured_right and rects.has(&"wing_right"):
-		_place_right_wing(rects[&"wing_right"], parts, steps, font_scale, wing_parts)
-	return {&"arrangement": WINGS, &"cell": cell, &"steps": steps, &"rects": rects, &"wing_parts": wing_parts, &"row_holds": {}}
+		_place_right_wing(rects[&"wing_right"], float(pages.get(&"wing_right", 0.0)), parts, steps, font_scale, wing_parts)
+	return {&"arrangement": WINGS, &"cell": cell, &"steps": steps, &"rects": rects, &"wing_parts": wing_parts,
+		&"wing_pages": pages, &"row_holds": {}}
 
 
 ## The size a left wing item takes after `steps` (WING_ITEM_STEP: the step
@@ -707,8 +734,9 @@ static func _place_left_wing(wing: Rect2, items: Array, steps: Array[StringName]
 
 ## The right wing's parts: Settings in the top corner with the flag beside
 ## it, Pulse at the wing's bottom across the wing, the button row on top of
-## Pulse.
-static func _place_right_wing(wing: Rect2, parts: Dictionary, steps: Array[StringName], font_scale: float, out: Dictionary) -> void:
+## Pulse. A wing that scrolls (`page` taller than the wing) keeps Pulse at
+## the end of its content, `page` under the wing's top.
+static func _place_right_wing(wing: Rect2, page: float, parts: Dictionary, steps: Array[StringName], font_scale: float, out: Dictionary) -> void:
 	var gap: float = _wing_gap(steps, font_scale)
 	var round_px: float = round_size(font_scale)
 	var tight: float = _px(GAP_TIGHT, font_scale)
@@ -718,7 +746,8 @@ static func _place_right_wing(wing: Rect2, parts: Dictionary, steps: Array[Strin
 		var flag: Vector2 = _size(parts, &"corners")
 		out[&"flag"] = Rect2(settings.position.x - tight - flag.x, settings.position.y + (round_px - minf(flag.y, round_px)) / 2.0, flag.x, minf(flag.y, round_px))
 	var pulse_size: Vector2 = _size(parts, &"wing_pulse")
-	var pulse: Rect2 = Rect2(wing.position.x, wing.end.y - pulse_size.y, wing.size.x, pulse_size.y)
+	var bottom: float = wing.position.y + maxf(wing.size.y, page)
+	var pulse: Rect2 = Rect2(wing.position.x, bottom - pulse_size.y, wing.size.x, pulse_size.y)
 	out[&"pulse"] = pulse
 	if _has(parts, &"wing_row"):
 		var row: Vector2 = _size(parts, &"wing_row")

@@ -37,6 +37,11 @@ extends RefCounted
 ##     name on its card, spec 15.16) and is not counted, except the settings
 ##     help texts (HELP_LABEL_NAMES) above font scale 1.0: spec 5.4 says
 ##     those rows wrap their help text instead of eliding it.
+## `scrolled` lists controls that scroll inside a region their parent draws
+## itself, not a ScrollContainer (the HUD's wing scroll, spec 15.35, which the
+## caller passes only where the layout plan took it): each, with what is
+## under it, counts as inside an allowed scroll, so it is left out of "page"
+## and "squeeze", and its own "parent" check is skipped.
 ## Every row's `detail` names the worst control, plus "(+N more)" when other
 ## controls are short in the same region.
 ## A row: {region: String, short_by: float, detail: String}. A screen that
@@ -63,7 +68,7 @@ const HELP_LABEL_NAMES: PackedStringArray = ["RowHelp", "ControlsHelp"]
 ## Measures `screen` against `view` (global coordinates). `scroll_ok` lists
 ## the ScrollContainer names allowed to scroll vertically; `font_scale` is the
 ## player's font scale (it decides whether help texts may be elided).
-static func measure(screen: Control, view: Rect2, scroll_ok: PackedStringArray, font_scale: float = 1.0) -> Array[Dictionary]:
+static func measure(screen: Control, view: Rect2, scroll_ok: PackedStringArray, font_scale: float = 1.0, scrolled: Array[Control] = []) -> Array[Dictionary]:
 	var rows: Array[Dictionary] = []
 	var found: Dictionary = {
 		"page": _new_row("page"),
@@ -72,7 +77,7 @@ static func measure(screen: Control, view: Rect2, scroll_ok: PackedStringArray, 
 		"text": _new_row("text"),
 	}
 	var scrolls: Array[ScrollContainer] = []
-	_walk(screen, screen, false, view, font_scale, found, scrolls)
+	_walk(screen, screen, false, view, font_scale, found, scrolls, scrolled)
 	rows.append(_finish(found["page"]))
 	rows.append(_finish(found["squeeze"]))
 	rows.append(_finish(found["parent"]))
@@ -257,7 +262,7 @@ static func _finish(row: Dictionary) -> Dictionary:
 	return {"region": row["region"], "short_by": float(row["short_by"]), "detail": detail}
 
 
-static func _walk(node: Node, screen: Control, in_scroll: bool, view: Rect2, font_scale: float, found: Dictionary, scrolls: Array[ScrollContainer]) -> void:
+static func _walk(node: Node, screen: Control, in_scroll: bool, view: Rect2, font_scale: float, found: Dictionary, scrolls: Array[ScrollContainer], scrolled: Array[Control] = []) -> void:
 	if node is Viewport:
 		return
 	var inside: bool = in_scroll
@@ -265,6 +270,10 @@ static func _walk(node: Node, screen: Control, in_scroll: bool, view: Rect2, fon
 		var control: Control = node as Control
 		if not control.visible:
 			return
+		var wing_part: bool = scrolled.has(control)
+		if wing_part:
+			in_scroll = true
+			inside = true
 		var rect: Rect2 = control.get_global_rect()
 		if rect.size.x >= 1.0 and rect.size.y >= 1.0:
 			if not in_scroll:
@@ -272,7 +281,7 @@ static func _walk(node: Node, screen: Control, in_scroll: bool, view: Rect2, fon
 				_note(found["squeeze"], squeeze(control), "%s %s, needs %s" % [
 					_path(control), str(control.size.round()), str(control.get_combined_minimum_size().round())])
 			var parent: Node = control.get_parent()
-			if node != screen and parent != screen and parent is Control and not (parent is ScrollContainer) and not control.top_level:
+			if not wing_part and node != screen and parent != screen and parent is Control and not (parent is ScrollContainer) and not control.top_level:
 				var parent_rect: Rect2 = (parent as Control).get_global_rect()
 				if parent_rect.size.x >= 1.0 and parent_rect.size.y >= 1.0:
 					var out: float = overflow(rect, parent_rect)
@@ -289,7 +298,7 @@ static func _walk(node: Node, screen: Control, in_scroll: bool, view: Rect2, fon
 	elif node is CanvasLayer and not (node as CanvasLayer).visible:
 		return
 	for child: Node in node.get_children():
-		_walk(child, screen, inside, view, font_scale, found, scrolls)
+		_walk(child, screen, inside, view, font_scale, found, scrolls, scrolled)
 
 
 static func _shown_text(control: Control) -> String:
