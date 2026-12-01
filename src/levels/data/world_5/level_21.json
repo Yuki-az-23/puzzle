@@ -5,7 +5,7 @@
   "world": 5,
   "intro": "The Equilibrium zone is narrow here: too much order loses too.",
   "hint": "Equilibrium is narrow: too much order loses too. Refine heavy Amplitude before merging; merge light Frequency first. The bigger last wave has room for one more operator.",
-  "_design": "Teaches the narrow band (20 points, 40-60, start 50). Waves grow (red 2,3,3; blue 4,4,6), so later rounds ask more. Best play: red Subtractor then Adder, blue Divider, Adder, Subtractor (Fragment-Gather-Resolve) on turn 1, then one placement for the last wave: a Multiplier between the blue Adder and Subtractor, because the merged six blues make two density-3 copies that refine (Full Spectrum). It ends at 50, 10 inside both edges. That turn-1 arrangement held all level wins with 2 stars (3950); simpler Perfect Loop or Adder-only chains held all level win with 1 star and end between 44 and 56. Arrangements that heat the gauge every wave (Multiplier on the reds, lone Divider on the blues) drift past 60 and fail. Required totals are half of what arrives. Auto-pulse starts here (spec 15.12): 180 s per wave at the Standard timer, the most generous in World 5, because this is the first timed level and wave 1 asks for five placements. A careful first plan takes about a minute; the countdown is shown and announced, the player may pulse early, and the timer setting doubles, quadruples or turns it off.",
+  "_design": "Teaches the narrow band (20 points, 40-60, start 50). Waves grow (red 2,3,3; blue 4,4,6), so later rounds ask more. Best play: red Subtractor then Adder, blue Divider, Adder, Subtractor (Fragment-Gather-Resolve) on turn 1, then one placement for the last wave: a Multiplier between the blue Adder and Subtractor, because the merged six blues make two density-3 copies that refine (Full Spectrum). It ends at 50, 10 inside both edges. That turn-1 arrangement held all level wins with 2 stars (3950); simpler Perfect Loop or Adder-only chains held all level win with 1 star and end between 44 and 56. Arrangements that heat the gauge every wave (Multiplier on the reds, lone Divider on the blues) drift past 60 and fail. Required totals are half of what arrives. World 5 countdown (spec 15.36): 90 s per wave at the Standard timer, the longest in World 5 and longer than level 20's 45 s, because its levels are the hardest to plan and wave 1 asks for five placements. A careful first plan takes about a minute; the countdown is shown and announced, the player may pulse early, and the timer setting doubles, quadruples or turns it off.",
   "tutorial": [
     {
       "caption": "The [good:Equilibrium zone] | is narrow now",
@@ -62,7 +62,7 @@
   "obstacles": [],
   "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 70, "stagnation_threshold": 30, "start": 50},
   "turns": 3,
-  "auto_pulse": {"plan_seconds": 180},
+  "auto_pulse": {"plan_seconds": 90},
   "stars": {"1_star": 2100, "2_star": 3550, "3_star": 4800},
   "solution": [
     {"turn": 0, "actions": [

@@ -133,7 +133,7 @@ func test_guide() -> void:
 ## its 180, 165, 150, 135, 120 s until Task 30 sets 90, 85, 80, 70, 60.
 func test_shipped_levels_auto_pulse_schedule() -> void:
 	const BY_WORLD: Array[int] = [60, 55, 50, 45]
-	const WORLD_5: Array[int] = [180, 165, 150, 135, 120]
+	const WORLD_5: Array[int] = [90, 85, 80, 70, 60]
 	var previous: int = 0
 	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
 		var path: String = "res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(n), n]
@@ -144,6 +144,11 @@ func test_shipped_levels_auto_pulse_schedule() -> void:
 		var world: int = GameTypes.world_of(n)
 		if world == 5:
 			assert_eq(seconds, WORLD_5[n - 21], "level %d (World 5)" % n)
+			if n == 21:
+				assert_true(seconds > previous, "level 21 (%d s) is longer than level 20 (%d s), the one place the schedule grows" % [seconds, previous])
+			elif n > 21:
+				assert_true(seconds <= previous, "level %d: %d s is not longer than the level before (%d s)" % [n, seconds, previous])
+			previous = seconds
 			continue
 		assert_eq(seconds, BY_WORLD[world - 1], "level %d (World %d)" % [n, world])
 		if previous > 0 and GameTypes.world_of(n - 1) == world:

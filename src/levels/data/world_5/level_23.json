@@ -57,7 +57,7 @@
   "obstacles": [],
   "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 72, "stagnation_threshold": 28, "start": 50},
   "turns": 2,
-  "auto_pulse": {"plan_seconds": 150},
+  "auto_pulse": {"plan_seconds": 80},
   "required_combos": ["perfect_loop", "quantum_collapse", "fragment_gather_resolve"],
   "stars": {"1_star": 1700, "2_star": 2900, "3_star": 3950},
   "solution": [

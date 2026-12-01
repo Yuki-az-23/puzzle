@@ -42,7 +42,7 @@
   "obstacles": [],
   "entropy": {"equilibrium_min": 42, "equilibrium_max": 63, "overload_threshold": 68, "stagnation_threshold": 24, "start": 32},
   "turns": 3,
-  "auto_pulse": {"plan_seconds": 120},
+  "auto_pulse": {"plan_seconds": 60},
   "required_combos": ["full_spectrum"],
   "stars": {"1_star": 4400, "2_star": 7300, "3_star": 9850},
   "solution": [

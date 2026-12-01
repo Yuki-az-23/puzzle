@@ -25,7 +25,7 @@ extends SceneTree
 ## ticks, the pulse at zero exactly once, a pulse at the last moment, an early
 ## pulse, the holds (hint, tutorial, the HUD language popup, debug console
 ## inside Main), every timer setting including Off (no time on Pulse), and
-## reduced motion (the line steps in whole seconds). Then level 21 (180 s)
+## reduced motion (the line steps in whole seconds). Then level 21 (90 s)
 ## at 1280x720 and 960x540, plain, with reduced motion, with high contrast
 ## and with both: the seconds are drawn on Pulse (PulseFace's draw_log test
 ## hook), the line under them inside Pulse, its look from
@@ -864,7 +864,7 @@ func _test_reduced_motion() -> void:
 	_check_no_errors("in the reduced motion tests")
 
 
-## Level 21 (a real timed level, 180 s) on a 1280x720 and a 960x540 frame,
+## Level 21 (a real timed level, 90 s) on a 1280x720 and a 960x540 frame,
 ## plain, with reduced motion, with high contrast, and with both: the
 ## seconds left are drawn on Pulse (PulseFace.draw_log), the line under them
 ## stays inside Pulse, its look comes from LookLevel.pulse_line() (a drain,
