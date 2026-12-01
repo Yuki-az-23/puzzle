@@ -252,6 +252,7 @@ Keys of a control not yet shown still work (part 2). Rewind appears on level 5, 
 - Hint and Restart are shown from L1. This keeps the "Tutorial pill next to Hint" rule (spec 15.30) and gives touch players help and a way out on the first levels. Hiding Hint on L1-2 would change that rule and its test. (our call; OWNER may choose to hide Hint)
 - Score and stars hidden on L1-2, shown from L3. Stars come from score thresholds, so this decides whether the L1 result screen shows stars the player never saw build. Tie it to the World 1 rewrite. (OWNER)
 - The timer shown only on `auto_pulse` levels (L21-25). Planning time is still measured and still reaches the result screen. This needs a spec 15.14 amendment, because spec 15.14 says the HUD shows "Planning 0:12". (OWNER)
+  - *Amendment (2026-12-01): superseded.* Every level now has a countdown (main spec 15.36, first run, clean board design Part D), so the countdown on the Pulse button shows on every level unless the player's timer setting is Off.
 - Pulse capped at one row and in width on phones. This needs a spec 15.25 amendment: the TABLET PANEL rule says a phone is "laid out exactly as before". (OWNER)
 - New controls get no fade-in. The HUD is built with the level's final set before its first frame, and the first minute needs no extra motion. (our call)
 - Under reduced motion, the default state (Drifting) carries no "Dr" tag. A unit test records Drifting as the unmarked default. (our call)
