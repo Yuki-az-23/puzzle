@@ -10,7 +10,7 @@ extends SceneTree
 ## recorded while planning wave 2 the first time, just before its pulse:
 ## score, stars, chaos, stock, operator layout, density delivered per
 ## collector, wave number, combos, the whole attempt record, the wave
-## preview, and the HUD (wave readout, score, combo goals, gauge, wave list,
+## preview, and the HUD (wave readout, score, combo goals, gauge,
 ## collectors), the WavePacer's clock, and what the screen reader and the
 ## eye get from the board itself: the board's accessibility_description, the
 ## name and description of every focusable cell, the path-preview data
@@ -482,7 +482,7 @@ func _state(board: Control) -> Dictionary:
 		"hud wave": indicator.current,
 		"hud wave title": indicator.title_text(),
 		"hud score": (hud.get("score_display") as Node).call("get_score"),
-		"hud wave list": (hud.get("wave_indicator") as Control).accessibility_description,
+		"hud wave description": (hud.get("wave_indicator") as Control).accessibility_description,
 		"hud collectors": (hud.find_child("ObserversReadout", true, false) as Control).accessibility_name,
 		"hud gauge shown": (hud.get("entropy_gauge") as Control).visible,
 		"hud gauge chaos": (hud.get("entropy_gauge") as Node).call("get_chaos") if session.entropy_enabled else 0.0,

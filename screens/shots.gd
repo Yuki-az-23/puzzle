@@ -42,10 +42,9 @@ extends SceneTree
 ## cards' text where card_may_scroll() says so, SCROLL_OK_CARD, spec 15.28
 ## 4.4);
 ## every other region must be short by 0.
-## SIDEWAYS_TUTORIAL_PINS: with --touch, the tutorial of a pinned level at a
-## pinned sideways size may have at most its pinned count of short regions
-## per visit at font scale 2.0 (counted as "pinned", not in the exit code);
-## one more fails the run.
+## SIDEWAYS_TUTORIAL_PINS: with --touch, a named region of a pinned
+## tutorial level at a pinned sideways size may be short by at most its
+## pin at font scale 2.0 (printed as PIN, not in the exit code).
 ##
 ## With a rendering display (not --headless) it also saves one PNG per state
 ## to --out DIR (default user://shots/), named
@@ -162,16 +161,42 @@ const WAITING_LEVEL: int = 19
 const CUE_LEVEL: int = 7
 const PILL_LEVEL: int = 9
 const WAITING_UNFED: Array = [{"op": "remove", "pos": [4, 7]}]
-## Short regions the sideways phone tutorial still has at font scale 2.0
-## (spec 15.35, Task 17 fix round 2: the panel is a few pixels too tall for
-## a 2.0 caption beside the picture). Size -> {tutorial level: count per
-## visit (one contrast mode) at font scale 2.0}, with --touch only. They may only fall: a run over its pin fails, a run under
-## it says the pin can be lowered. Sweep every level with --touch --size
-## 568x270 / 752x290 / 750x340 --tutorial N --only tutorial.
-const SIDEWAYS_TUTORIAL_PINS: Dictionary = {
-	"568x270": {2: 2, 4: 2, 14: 2},
-	"752x290": {7: 4},
-}
+## Short regions the sideways phone tutorial may still have at font scale
+## 2.0 (spec 15.35), by name: size -> {tutorial level: {"<region> <node>":
+## px}}. The region is a measurer row ("page", "parent", "squeeze", "text")
+## and the node the path its detail names ("page Tutorial/Panel" for a row
+## "page short by 4 (Tutorial/Panel at ...)"); a row that names more than
+## one node ("+1 more") is never pinned. With --touch only. They may only
+## fall: a region short by more than its pin, or with no pin, fails;
+## test_hud_layout_smoke's SIDEWAYS TUTORIAL pass opens every step of every
+## level at SIDEWAYS_TUTORIAL_SIZES (font 1.0 and 2.0, en) and also fails a
+## pin that is no longer taken. Empty since the R3 pre-fix: on a sideways
+## phone the caption gives way last (tutorial_player.gd, SIDEWAYS PHONES),
+## so every step fits, the SE 1st gen (568x270) included.
+const SIDEWAYS_TUTORIAL_PINS: Dictionary = {}
+## The sideways phones of that gate: the Galaxy S20 (752x290), the iPhone
+## SE 2nd gen (667x325) and the named exception, the SE 1st gen (568x270).
+const SIDEWAYS_TUTORIAL_SIZES: Array[Vector2] = [Vector2(752.0, 290.0), Vector2(667.0, 325.0), Vector2(568.0, 270.0)]
+
+
+## The name a SIDEWAYS_TUTORIAL_PINS entry gives the measurer row `row`:
+## "<region> <node path>", or "" when the row names more than one node.
+static func pin_name(row: Dictionary) -> String:
+	var detail: String = String(row.get("detail", ""))
+	if detail.is_empty() or detail.contains("(+"):
+		return ""
+	return "%s %s" % [String(row.get("region", "")), detail.get_slice(" at ", 0)]
+
+
+## The px the tutorial of `level` may be short by in row `row` on the
+## sideways phone `size_key` ("752x290") at font scale `scale` (0 when it
+## has no pin; see SIDEWAYS_TUTORIAL_PINS).
+static func tutorial_pin(size_key: String, level: int, scale: float, row: Dictionary) -> float:
+	if scale < 2.0 - 0.01:
+		return 0.0
+	var pins: Dictionary = (SIDEWAYS_TUTORIAL_PINS.get(size_key, {}) as Dictionary).get(level, {}) as Dictionary
+	var name: String = pin_name(row)
+	return 0.0 if name.is_empty() else float(pins.get(name, 0.0))
 
 
 ## True when the play data card of `shot` may scroll its Body in `view` at
@@ -183,6 +208,46 @@ static func card_may_scroll(shot: String, view: Vector2, scale: float, portrait:
 		"title_consent":
 			return portrait or (UiStyle.is_compact(view) and scale > 1.0 + 0.01)
 	return false
+
+
+## The layout measurer's rows for `screen` (of kind `kind`, shot name
+## `shot`) in `view` at font scale `scale`, `portrait` in the upright form:
+## the scroll regions this screen may use (SCROLL_OK and the rules above),
+## and on the board and the tutorial the "rail" row. _shoot() measures with
+## it, and test_hud_layout_smoke's sideways tutorial gate too.
+static func measure_screen(screen: Control, view: Rect2, kind: StringName, shot: String, scale: float, portrait: bool) -> Array[Dictionary]:
+	var allowed: PackedStringArray = PackedStringArray(SCROLL_OK.get(kind, []))
+	if card_may_scroll(shot, view.size, scale, portrait):
+		allowed.append_array(PackedStringArray(SCROLL_OK_CARD))
+	# The board screen scrolls as one page only where its layout plan gave
+	# way that far (BoardLayout's page_scroll, spec 15.34), or above font
+	# scale 1.0 (SCROLL_OK_LARGE).
+	var hud: Node = screen.find_child("HUD", true, false)
+	if (kind == &"game" or kind == &"tutorial") and hud != null and hud.has_method(&"layout_plan") \
+			and (hud.call(&"layout_plan") as Dictionary).get(&"steps", []).has(&"page_scroll"):
+		allowed.append("PageScroll")
+	if scale > 1.0 + 0.01:
+		allowed.append_array(PackedStringArray(SCROLL_OK_LARGE.get(kind, [])))
+		if portrait:
+			allowed.append_array(PackedStringArray(SCROLL_OK_PORTRAIT_LARGE.get(kind, [])))
+	# A wing that scrolls (BoardLayout's wing_scroll, spec 15.35) moves its
+	# parts past the window's edges by design: they count as scrolled.
+	var scrolled: Array[Control] = []
+	if (kind == &"game" or kind == &"tutorial") and hud != null and hud.has_method(&"wing_scrolls"):
+		var wings: Dictionary = hud.call(&"wing_scrolls") as Dictionary
+		for id: Variant in wings:
+			for part: Control in ((wings[id] as Dictionary)["parts"] as Array[Control]):
+				scrolled.append(part)
+	var rows: Array[Dictionary] = LayoutMeasurer.measure(screen, view, allowed, scale, scrolled)
+	if kind == &"game" or kind == &"tutorial":
+		# No side rail any more (spec 15.34): the HUD's parts stand on the
+		# stage in their plan rects.
+		var rail: Control = screen.get_node_or_null("HUD/Panel") as Control
+		if rail == null:
+			rail = screen.find_child("ControlPanel", true, false) as Control
+		rows.append({"region": "rail", "short_by": 1.0 if rail != null else 0.0,
+			"detail": "a side panel %s is on the board" % rail.name if rail != null else "no side rail"})
+	return rows
 
 
 var _events: Node = null
@@ -740,7 +805,6 @@ func _visit_tutorial() -> void:
 		return
 	var tutorial: Node = board.call(&"get_tutorial")
 	var total: int = int(tutorial.call(&"step_count"))
-	var short_before: int = _short
 	for step: int in total:
 		var shot: String = "tutorial_level_%02d_step_%d" % [_tutorial_level, step + 1]
 		if _wanted(shot):
@@ -748,33 +812,8 @@ func _visit_tutorial() -> void:
 			await _shoot(shot, &"tutorial")
 		if step + 1 < total:
 			tutorial.call(&"next")
-	_apply_tutorial_pin(_short - short_before)
-	_short = short_before + maxi(0, _short - short_before - _tutorial_pin())
 	board.call(&"close_dialog")
 	await _frames(2)
-
-
-## The SIDEWAYS_TUTORIAL_PINS count for this run's size and tutorial level
-## and font scale (0 without --touch, below font scale 2.0 or without a pin).
-func _tutorial_pin() -> int:
-	if not _touch or _scale < 2.0 - 0.01:
-		return 0
-	var pins: Dictionary = SIDEWAYS_TUTORIAL_PINS.get("%dx%d" % [_size.x, _size.y], {}) as Dictionary
-	return int(pins.get(_tutorial_level, 0))
-
-
-## Counts and reports the tutorial's `found` short regions against its pin.
-func _apply_tutorial_pin(found: int) -> void:
-	var pin: int = _tutorial_pin()
-	if pin == 0:
-		return
-	_pinned += mini(found, pin)
-	if found > pin:
-		print("FAIL  %s tutorial level %d at %dx%d: %d short region(s), pinned at %d" % [_contrast, _tutorial_level, _size.x, _size.y, found, pin])
-	elif found < pin:
-		print("NOTE  %s tutorial level %d at %dx%d: %d short region(s), pinned at %d; the pin can be lowered" % [_contrast, _tutorial_level, _size.x, _size.y, found, pin])
-	else:
-		print("PIN   %s tutorial level %d at %dx%d: %d short region(s), as pinned" % [_contrast, _tutorial_level, _size.x, _size.y, found])
 
 
 ## Closes the board's intro panel or tutorial and stops its wave clock, so
@@ -800,43 +839,16 @@ func _shoot(shot: String, kind: StringName) -> void:
 		return
 	_note_match(shot)
 	_states += 1
-	var allowed: PackedStringArray = PackedStringArray(SCROLL_OK.get(kind, []))
-	if card_may_scroll(shot, root.get_visible_rect().size, _scale, UiStyle.portrait_form()):
-		allowed.append_array(PackedStringArray(SCROLL_OK_CARD))
-	# The board screen scrolls as one page only where its layout plan gave
-	# way that far (BoardLayout's page_scroll, spec 15.34), or above font
-	# scale 1.0 (SCROLL_OK_LARGE).
-	var hud: Node = screen.find_child("HUD", true, false)
-	if (kind == &"game" or kind == &"tutorial") and hud != null and hud.has_method(&"layout_plan") \
-			and (hud.call(&"layout_plan") as Dictionary).get(&"steps", []).has(&"page_scroll"):
-		allowed.append("PageScroll")
-	if _scale > 1.0 + 0.01:
-		allowed.append_array(PackedStringArray(SCROLL_OK_LARGE.get(kind, [])))
-		if UiStyle.portrait_form():
-			allowed.append_array(PackedStringArray(SCROLL_OK_PORTRAIT_LARGE.get(kind, [])))
-	# A wing that scrolls (BoardLayout's wing_scroll, spec 15.35) moves its
-	# parts past the window's edges by design: they count as scrolled.
-	var scrolled: Array[Control] = []
-	if (kind == &"game" or kind == &"tutorial") and hud != null and hud.has_method(&"wing_scrolls"):
-		var wings: Dictionary = hud.call(&"wing_scrolls") as Dictionary
-		for id: Variant in wings:
-			for part: Control in ((wings[id] as Dictionary)["parts"] as Array[Control]):
-				scrolled.append(part)
-	var view: Rect2 = root.get_visible_rect()
-	var rows: Array[Dictionary] = LayoutMeasurer.measure(screen, view, allowed, _scale, scrolled)
-	if kind == &"game" or kind == &"tutorial":
-		# No side rail any more (spec 15.34): the HUD's parts stand on the
-		# stage in their plan rects.
-		var rail: Control = screen.get_node_or_null("HUD/Panel") as Control
-		if rail == null:
-			rail = screen.find_child("ControlPanel", true, false) as Control
-		rows.append({"region": "rail", "short_by": 1.0 if rail != null else 0.0,
-			"detail": "a side panel %s is on the board" % rail.name if rail != null else "no side rail"})
+	var rows: Array[Dictionary] = measure_screen(screen, root.get_visible_rect(), kind, shot, _scale, UiStyle.portrait_form())
 	var name: String = "%s_%.1f_%s" % [_contrast, _scale, shot]
 	var short_here: int = 0
 	for row: Dictionary in rows:
 		var short_by: float = float(row["short_by"])
-		if short_by > LayoutMeasurer.SLACK:
+		var pin: float = tutorial_pin("%dx%d" % [_size.x, _size.y], _tutorial_level, _scale, row) if _touch and kind == &"tutorial" else 0.0
+		if short_by > LayoutMeasurer.SLACK and short_by <= pin + LayoutMeasurer.SLACK:
+			_pinned += 1
+			print("  PIN   %s: %s short by %.0f (%s), pinned at %.0f" % [name, row["region"], short_by, row["detail"], pin])
+		elif short_by > LayoutMeasurer.SLACK:
 			short_here += 1
 			print("  SHORT %s: %s short by %.0f (%s)" % [name, row["region"], short_by, row["detail"]])
 		elif _verbose:

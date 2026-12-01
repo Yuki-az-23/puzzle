@@ -374,7 +374,8 @@ var _rows: Array[PanelContainer] = []
 ## Portrait: RowBox instance id -> the width at which the row went beside
 ## its text and then had to go under it again (the page's scroll bar came
 ## and narrowed it). _fit_row() keeps such a row under its text at that
-## width; a new screen size forgets them (_on_resized()).
+## width; a new screen size (_on_resized()) and a settings or font change
+## (_on_setting_changed()) forget them.
 var _row_side_failed: Dictionary = {}
 ## Controls that show focus through their row's ring, not their own.
 var _ring_on_row: Array[Control] = []
@@ -1584,7 +1585,7 @@ func _text_min_width() -> float:
 ## shrinks, the scroll bar goes and the row fits beside again (an endless
 ## sort at 412x795, font 0.8, the Reset row). So a row that went beside at a
 ## width and had to go under again stays under at that width
-## (_row_side_failed) until the screen's size changes.
+## (_row_side_failed) until the screen's size or a setting changes.
 func _fit_row(box: BoxContainer) -> void:
 	if box.get_child_count() < 2 or box.size.x < 1.0:
 		return
@@ -2657,6 +2658,9 @@ static func _stars_text(stars: int) -> String:
 # ----------------------------------------------------------------------------
 
 func _on_setting_changed(_key: StringName, _value: Variant) -> void:
+	# The widths the held rows were measured at belong to the old font and
+	# look (_fit_row()).
+	_row_side_failed.clear()
 	_sync()
 	_apply_settings()
 

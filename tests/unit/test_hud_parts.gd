@@ -1,8 +1,7 @@
 extends "res://tests/test_base.gd"
 ## The HUD parts' pure rules: flow_lines() matches HFlowContainer (the
 ## header's count and combo lines are HFlowContainers), portrait_floor() the
-## cell floor an upright board keeps, the wave list's strip size only grows
-## (one line or wrapped) until reset_strip_size(), and the level line's short
+## cell floor an upright board keeps, the wave readout's spoken wave, and the level line's short
 ## form ("Lv 25: ...") only when the full one does not fit. Also the Dark
 ## Stage boxes: UiStyle.calm_box() (never bordered, a soft edge no wider than
 ## its padding, flat in high contrast) and UiStyle.pill_box() (the glass

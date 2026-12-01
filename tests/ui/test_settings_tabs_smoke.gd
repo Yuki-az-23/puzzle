@@ -1057,7 +1057,12 @@ func _check_row_settles() -> void:
 			await _frames(1)
 			seen.append(box.vertical)
 		_check(not seen.has(not seen[0]), "412x795 font 0.8: the Reset row settles, beside or under its text, and stays (%s)" % str(seen))
+	# A settings or font change forgets the rows held under their text
+	# (their widths were measured with the old font): a mark no row can
+	# have (id -1) is gone after the font scale changes.
+	(_screen().get(&"_row_side_failed") as Dictionary)[-1] = 9999.0
 	await _set_scale_and_contrast(1.0, false)
+	_check(not (_screen().get(&"_row_side_failed") as Dictionary).has(-1), "a font scale change forgets the rows held under their text")
 	await _resize(PORTRAIT_FRAMES[0])
 	await _open_settings()
 

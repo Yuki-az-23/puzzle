@@ -1392,7 +1392,7 @@ static func button_font_colors(kind: StringName = &"button") -> Dictionary:
 ## contrast is the same, but a heavier edge and only ROW_BACK_CORNERS cut,
 ## larger: a different shape, not a different colour), &"note" (accent
 ## edge), &"inset" (a dark socket),
-## &"chip" (wave chips, tags), &"keycap", &"tooltip", &"clear".
+## &"chip" (tags), &"keycap", &"tooltip", &"clear".
 static func panel_box(kind: StringName = &"panel") -> ChamferStyleBox:
 	var hc: bool = high_contrast()
 	var subtle_width: int = BORDER_CONTROL if hc else BORDER_SUBTLE

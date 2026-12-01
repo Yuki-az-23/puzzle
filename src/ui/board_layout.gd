@@ -26,11 +26,13 @@ extends RefCounted
 ##   &"row"         landscape: the control row without Pulse (tray,
 ##                  separators, Rewind, To wave 1, Hint, Tutorial, Restart,
 ##                  Notes); Pulse is PULSE_MAX_W x TRAY_TILE at its end;
-##   &"row_alone"   landscape, only when the tray alone is wider than the
-##                  room beside Pulse (font 2.0 on a phone held sideways):
-##                  the same row at the whole inner width; the plan then
-##                  puts the row on its own line and Pulse under it, at the
-##                  row's end (ROW_GAP between them);
+##   &"row_alone"   the sideways form only, when the tray alone is wider
+##                  than the room beside Pulse (font 2.0 on a phone held
+##                  sideways): the same row at the whole inner width; the
+##                  plan then puts the row on its own line and Pulse under
+##                  it, at the row's end (_row_gap() between them). Other
+##                  forms ignore it (_row_alone(); no landscape window was
+##                  measured to need it);
 ##   &"row_upright" upright: the button group (Rewind, To wave 1, Hint,
 ##                  Tutorial, Restart, Notes);
 ##   &"tray"        upright: the tray tiles in one line with their words;
@@ -55,7 +57,9 @@ extends RefCounted
 ## alone and &"wing_parts" is empty. A part absent from `parts` or of zero
 ## size gets no rect and takes no space.
 ##
-## OUTPUT. {&"arrangement": STACKED or WINGS, &"cell", &"floor" (cell_floor()),
+## OUTPUT. {&"arrangement": STACKED or WINGS, &"cell", &"margin" (the
+## board's free margin: margin() unless board_margins was taken),
+## &"floor" (cell_floor()),
 ## &"steps" (the give-way steps taken, in order), &"rects" (id -> Rect2 in
 ## view points), &"row_holds" (row id -> &"tray", &"buttons" or &"all"),
 ## &"stacked_cell", &"wings_cell" (each arrangement's cell; 0 when it was not
@@ -105,9 +109,13 @@ extends RefCounted
 ## board's cell is under its target): key_line (hidden), gaps (GAP and
 ## ROW_GAP become GAP_TIGHT), level_line_in_corners (the level line moves
 ## into the corner row between Levels and the flag, when it fits there),
-## help_one_line (the help sentence keeps one line), cell_to_floor (the
-## cell gives way under its target, down to its least), page_scroll (even
-## the least does not fit: the page scrolls). The target and the least
+## help_one_line (the help sentence keeps one line), board_margins
+## (upright only: the board's free margin above and below, LOST_MARK_REACH
+## cells, gives way only as far as the cell needs to reach its target, down
+## to 0; the plan's &"margin" is what is left), cell_to_floor (the cell
+## gives way under its target, down to its least, with no margin left but
+## the whole-pixel remainder), page_scroll (even the least does not fit
+## with no margin: the page scrolls). The target and the least
 ## differ by form: upright the target is the width-limited cell and the
 ## least the level's floor (the header gives way before the board shrinks);
 ## landscape the target is the floor and the least CELL_MIN (a landscape
@@ -199,7 +207,7 @@ const FLOOR_LAST_EARLY: int = 12
 const SMALL_PHONE_MIN_W: float = 360.0
 const SMALL_PHONE_MIN_H: float = 600.0
 
-const STACKED_STEPS: Array[StringName] = [&"key_line", &"gaps", &"level_line_in_corners", &"help_one_line", &"cell_to_floor", &"page_scroll"]
+const STACKED_STEPS: Array[StringName] = [&"key_line", &"gaps", &"level_line_in_corners", &"help_one_line", &"board_margins", &"cell_to_floor", &"page_scroll"]
 const WINGS_STEPS: Array[StringName] = [&"help_one_line", &"tray_44", &"combo_icons", &"gaps", &"wing_scroll"]
 const UPRIGHT_STEPS: Array[StringName] = [&"tray_words", &"tray_row"]
 
@@ -297,6 +305,13 @@ static func round_size(font_scale: float) -> float:
 	return maxf(UiStyle.SIZE_TARGET, _px(ROUND, font_scale))
 
 
+## The tray tile's height in the wings' tray_44 step: TRAY_TILE_TIGHT scaled
+## by the font scale, never under the 44 px target (UiStyle.SIZE_TARGET),
+## as the tray's compact buttons themselves (OperatorTray).
+static func tray_tile_tight(font_scale: float) -> float:
+	return maxf(UiStyle.SIZE_TARGET, _px(TRAY_TILE_TIGHT, font_scale))
+
+
 static func _px(base: int, font_scale: float) -> float:
 	return float(maxi(8, roundi(float(base) * clampf(font_scale, 0.8, 2.0))))
 
@@ -308,6 +323,18 @@ static func _size(parts: Dictionary, id: StringName) -> Vector2:
 		if v.x > 0.0 and v.y > 0.0:
 			return v
 	return Vector2.ZERO
+
+
+## The gap above the stacked control row (and between a row_alone row and
+## Pulse): GAP_TIGHT once the plan has tightened its gaps, else ROW_GAP.
+static func _row_gap(opts: Dictionary, font_scale: float) -> float:
+	return _px(GAP_TIGHT if opts[&"tight"] else ROW_GAP, font_scale)
+
+
+## True when the stacked plan puts the control row on its own line with
+## Pulse under it: the sideways form only, and only with a row_alone part.
+static func _row_alone(parts: Dictionary, window_form: StringName) -> bool:
+	return window_form == UiStyle.FORM_SIDEWAYS and _has(parts, &"row_alone")
 
 
 static func _has(parts: Dictionary, id: StringName) -> bool:
@@ -360,7 +387,9 @@ static func _stacked(view: Vector2, window_form: StringName, g: Vector2i, level_
 	var floor_px: float = cell_floor(view, window_form, level_number)
 	var target: float = width_cell if upright else minf(floor_px, width_cell)
 	var least: float = minf(floor_px, width_cell) if upright else CELL_MIN
-	var opts: Dictionary = {&"key_line": true, &"tight": false, &"level_in_corners": false, &"help_one": false}
+	# margin: the board's free margin above and below once board_margins
+	# was taken (-1: the form's margin(), on every side).
+	var opts: Dictionary = {&"key_line": true, &"tight": false, &"level_in_corners": false, &"help_one": false, &"margin": -1.0}
 	var cell: float = _stacked_fit(view, window_form, g, font_scale, parts, rows, opts)
 	var give: Array[StringName] = [&"key_line", &"gaps", &"level_line_in_corners", &"help_one_line"]
 	for step: StringName in give:
@@ -378,6 +407,14 @@ static func _stacked(view: Vector2, window_form: StringName, g: Vector2i, level_
 				opts[&"help_one"] = true
 		cell = _stacked_fit(view, window_form, g, font_scale, parts, rows, opts)
 	var scroll: bool = false
+	var free_h: float = -1.0
+	if upright and cell < target:
+		# BOARD MARGINS: the free margin above and below the board gives
+		# way before the cell, only as far as needed, down to 0.
+		steps.append(&"board_margins")
+		var h: Vector2 = _stack_heights(view, window_form, font_scale, parts, rows, opts)
+		free_h = view.y - h.x - h.y
+		cell = maxf(cell, minf(target, floorf(free_h / float(g.y))))
 	if cell < target:
 		steps.append(&"cell_to_floor")
 		if cell < least:
@@ -385,6 +422,10 @@ static func _stacked(view: Vector2, window_form: StringName, g: Vector2i, level_
 			cell = least
 			scroll = true
 	cell = clampf(cell, CELL_MIN, MAX_CELL)
+	if free_h >= 0.0:
+		# What is left round the final cell (the whole-pixel remainder once
+		# the cell gave way; 0 when the page scrolls).
+		opts[&"margin"] = clampf((free_h - float(g.y) * cell) / 2.0, 0.0, LOST_MARK_REACH * cell)
 	var result: Dictionary = _stacked_rects(view, window_form, g, cell, font_scale, parts, rows, opts, edge, scroll)
 	result[&"arrangement"] = STACKED
 	result[&"cell"] = cell
@@ -398,7 +439,7 @@ static func _stack_heights(view: Vector2, window_form: StringName, font_scale: f
 	var upright: bool = window_form == UiStyle.FORM_UPRIGHT
 	var edge: float = _px(EDGE_UPRIGHT if upright else EDGE, font_scale)
 	var gap: float = _px(GAP_TIGHT if opts[&"tight"] else GAP, font_scale)
-	var row_gap: float = _px(GAP_TIGHT if opts[&"tight"] else ROW_GAP, font_scale)
+	var row_gap: float = _row_gap(opts, font_scale)
 	var line_gap: float = _px(LINE_GAP, font_scale)
 	var lines: Array[float] = []
 	for id: StringName in _header_ids(parts, opts):
@@ -414,7 +455,7 @@ static func _stack_heights(view: Vector2, window_form: StringName, font_scale: f
 	var bottom: float = edge + row_gap
 	if upright:
 		bottom += _rows_height(rows, gap)
-	elif _has(parts, &"row_alone"):
+	elif _row_alone(parts, window_form):
 		bottom += _size(parts, &"row_alone").y + row_gap + _px(TRAY_TILE, font_scale)
 	else:
 		bottom += maxf(_size(parts, &"row").y, _px(TRAY_TILE, font_scale))
@@ -499,13 +540,13 @@ static func _stacked_rects(view: Vector2, window_form: StringName, g: Vector2i, 
 	y += gap
 	var heights: Vector2 = _stack_heights(view, window_form, font_scale, parts, rows, opts)
 	# The block: gauge, margin, grid, margin; centred in the spare height.
-	var m: float = margin(view, window_form, cell)
+	var m: float = float(opts[&"margin"]) if float(opts[&"margin"]) >= 0.0 else margin(view, window_form, cell)
 	var gauge_h: float = _px(GAUGE_H, font_scale) if _has(parts, &"gauge") else 0.0
 	var board_size: Vector2 = Vector2(g) * cell
 	var block_h: float = gauge_h + 2.0 * m + board_size.y
 	var free_top: float = y
 	var free_bottom: float = view.y - (heights.y)
-	var row_gap: float = _px(GAP_TIGHT if opts[&"tight"] else ROW_GAP, font_scale)
+	var row_gap: float = _row_gap(opts, font_scale)
 	# Centred between the header's last line and the first row (the gaps
 	# under the header and over the rows differ, so not between free_top and
 	# free_bottom), but never into either gap.
@@ -527,7 +568,7 @@ static func _stacked_rects(view: Vector2, window_form: StringName, g: Vector2i, 
 		key_space = gap + _size(parts, &"key_line").y
 	if upright:
 		at = _place_upright_rows(view, edge, edge + key_space, at, gap, rows, rects, holds)
-	elif _has(parts, &"row_alone"):
+	elif _row_alone(parts, window_form):
 		# The row on its own line, Pulse under it at the row's end.
 		var alone: Vector2 = _size(parts, &"row_alone")
 		var pulse_a: Vector2 = Vector2(_px(PULSE_MAX_W, font_scale), _px(TRAY_TILE, font_scale))
@@ -535,7 +576,7 @@ static func _stacked_rects(view: Vector2, window_form: StringName, g: Vector2i, 
 		var x_a: float = maxf(edge, (view.x - alone_w) / 2.0)
 		rects[&"row"] = Rect2(x_a, at, alone_w, alone.y)
 		holds[&"row"] = &"all"
-		at += alone.y + _px(GAP_TIGHT if opts[&"tight"] else ROW_GAP, font_scale)
+		at += alone.y + row_gap
 		rects[&"pulse"] = Rect2(x_a + alone_w - pulse_a.x, at, pulse_a.x, pulse_a.y)
 		at += pulse_a.y
 	else:
@@ -554,7 +595,7 @@ static func _stacked_rects(view: Vector2, window_form: StringName, g: Vector2i, 
 		var key: Vector2 = _size(parts, &"key_line")
 		var kw: float = minf(key.x, inner)
 		rects[&"key_line"] = Rect2((view.x - kw) / 2.0, at + gap, kw, key.y)
-	return {&"rects": rects, &"row_holds": holds}
+	return {&"rects": rects, &"row_holds": holds, &"margin": m}
 
 
 # --- upright rows ----------------------------------------------------------
@@ -668,7 +709,7 @@ static func _wings(view: Vector2, window_form: StringName, g: Vector2i, font_sca
 	var tray_lines: int = ceili(float(maxi(1, int(parts.get(&"tray_types", 1)))) / 2.0)
 	var savings: Dictionary = {
 		&"help_one_line": Vector2(maxf(0.0, _size(parts, &"help").y - _size(parts, &"help_one").y) if _has(parts, &"help_one") else 0.0, 0.0),
-		&"tray_44": Vector2(float(tray_lines) * (_px(TRAY_TILE, font_scale) - _px(TRAY_TILE_TIGHT, font_scale)), 0.0),
+		&"tray_44": Vector2(float(tray_lines) * maxf(0.0, _px(TRAY_TILE, font_scale) - tray_tile_tight(font_scale)), 0.0),
 		&"combo_icons": Vector2(maxf(0.0, _size(parts, &"combo_line").y - _px(COMBO_ICONS_H, font_scale)) if _has(parts, &"combo_line") else 0.0, 0.0),
 		&"gaps": Vector2(float(left_items - 1) * gap_saving, 3.0 * gap_saving),
 	}
@@ -725,7 +766,7 @@ static func _wings(view: Vector2, window_form: StringName, g: Vector2i, font_sca
 	if measured_right and rects.has(&"wing_right"):
 		_place_right_wing(rects[&"wing_right"], float(pages.get(&"wing_right", 0.0)), parts, steps, font_scale, wing_parts)
 	return {&"arrangement": WINGS, &"cell": cell, &"steps": steps, &"rects": rects, &"wing_parts": wing_parts,
-		&"wing_pages": pages, &"row_holds": {}}
+		&"wing_pages": pages, &"row_holds": {}, &"margin": m}
 
 
 ## The size a left wing item takes after `steps` (WING_ITEM_STEP: the step

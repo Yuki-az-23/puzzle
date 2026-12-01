@@ -288,7 +288,7 @@ extends Control
 ##   per fired wave, the hint state of its planning (hints used, the tier
 ##   reached), which is put back as well. Then every view is refreshed from
 ##   the new session (_refresh_hud(): score, stars, combo goals, gauge,
-##   backdrop, wave list, collectors, tray stock), the WavePacer drops the
+##   backdrop, wave readout, collectors, tray stock), the WavePacer drops the
 ##   times of the undone waves and starts the wave's planning time and
 ##   countdown afresh (WavePacer.rewound()), the path preview, the cell
 ##   descriptions and the mistake markers follow the wave, the result banner
@@ -383,7 +383,7 @@ extends Control
 ##   On a stream that runs straight for two cells or more, with no operator
 ##   in either, the edge between its first and second cell carries a badge with the wave's count ("x3":
 ##   stream_badges(), pure; stream_badges_now() for tests): the number the
-##   HUD's wave list gives, at the place it will happen. Each Emitter shows
+##   HUD's wave readout gives, at the place it will happen. Each Emitter shows
 ##   the same count on a dark plate, and "x0" when it emits nothing this
 ##   wave (GridCell). The badges are drawn with the path lines only (not in
 ##   a replay, at the end, or with the paths switched off); they are
@@ -699,6 +699,9 @@ var _banner_holder: CenterContainer = null
 ## board screen as one (see NODES) and its content.
 var _page_scroll: ScrollContainer = null
 var _page: Control = null
+## True while _update_page() owes a page change it held back for a press
+## (_page_held()); _process() makes it once the press has ended.
+var _page_pending: bool = false
 var _banner: PanelContainer = null
 var _banner_label: Label = null
 var _flash: ColorRect = null
@@ -2702,11 +2705,18 @@ func _feed_stage(force: bool = false) -> void:
 ## Makes the board screen one page that scrolls (see NODES) while the HUD's
 ## plan needs more height than the screen has (Hud.page_min_height(), the
 ## plan's page_scroll step), and undoes it otherwise. The page is as tall as
-## that need.
+## that need. Making or undoing the page moves the grid and the HUD to
+## another parent, which would cancel a press on them (the release would
+## never come), so while a pointer is pressed (_page_held()) the change
+## waits and _process() makes it after the release. A re-fit within one
+## form does this, for example while a flip waits for the press to end.
 func _update_page() -> void:
 	var need: float = _hud.page_min_height()
 	var wanted: bool = need > size.y + 0.5
-	if wanted and _page_scroll == null:
+	_page_pending = wanted != (_page_scroll != null) and _page_held()
+	if _page_pending:
+		pass  # the change waits for the release (see above)
+	elif wanted and _page_scroll == null:
 		_page_scroll = ScrollContainer.new()
 		_page_scroll.name = "PageScroll"
 		_page_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -2736,6 +2746,11 @@ func _update_page() -> void:
 		remove_child(scroll)
 	if _page != null and not is_equal_approx(_page.custom_minimum_size.y, need):
 		_page.custom_minimum_size = Vector2(0.0, need)
+
+
+## True while a pointer press, a drag or a touch on the board is under way.
+func _page_held() -> bool:
+	return _pointer_down or _dragging or _touch_index >= 0
 
 
 ## The nodes the page holds, in their drawing order.
@@ -5721,6 +5736,8 @@ func _show_flash(text: String, color: Color) -> void:
 
 func _process(delta: float) -> void:
 	_log_tick(delta)
+	if _page_pending and not _page_held():
+		_update_page()
 	if _pointer_down and not _dragging and not _long_press_done:
 		_press_time += delta
 		if _press_time >= LONG_PRESS_SECONDS and _pointer_pos.distance_to(_press_pos) <= TAP_SLOP:

@@ -1543,7 +1543,8 @@ func _relayout(notify: bool = true) -> void:
 	var area: Rect2 = Rect2()
 	if rects.has(&"board"):
 		var board: Rect2 = rects[&"board"]
-		area = board.grow(BoardLayout.margin(view, form, float(plan.get(&"cell", 0.0))))
+		# The plan's margin: upright it may have given way (board_margins).
+		area = board.grow(float(plan.get(&"margin", BoardLayout.margin(view, form, float(plan.get(&"cell", 0.0))))))
 	var need: float = 0.0
 	if (plan.get(&"steps", []) as Array).has(&"page_scroll"):
 		for id: Variant in rects:
@@ -1616,9 +1617,10 @@ func _measure_parts(view: Vector2, form: StringName, fs: float) -> Dictionary:
 		var sizes: Dictionary = {operator_tray: operator_tray.grid_size(GameTypes.OP_TYPE_COUNT, false)}
 		var room: float = maxf(1.0, inner - gap - _bpx(BoardLayout.PULSE_MAX_W, fs))
 		parts[&"row"] = _line_size(row, room, float(ROW_GAP), float(SEPARATION), sizes)
-		# The tray alone wider than the room beside Pulse: the row on its
-		# own line (BoardLayout's row_alone).
-		if operator_tray.visible and (sizes[operator_tray] as Vector2).x > room + 0.5:
+		# The tray alone wider than the room beside Pulse on a phone held
+		# sideways: the row on its own line (BoardLayout's row_alone, the
+		# sideways form only).
+		if form == UiStyle.FORM_SIDEWAYS and operator_tray.visible and (sizes[operator_tray] as Vector2).x > room + 0.5:
 			parts[&"row_alone"] = _line_size(row, inner, float(ROW_GAP), float(SEPARATION), sizes)
 		parts[&"count_line"] = _line_size([wave_indicator, score_display, observers_readout] as Array[Control], inner, float(HEADER_GAP))
 		parts[&"combo_line"] = _line_size([combo_goals] as Array[Control], inner, float(HEADER_GAP))

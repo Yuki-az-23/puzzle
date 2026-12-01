@@ -71,7 +71,12 @@ extends Control
 ## (TutorialStage.thin_gauge) and keeps the size its demo needs
 ## (TutorialStage.least_size(run), the step's own run), the density steps
 ## read the panel's real height (_panel_height()), and at density 3 the caption may
-## shrink to TutorialCaption.MIN_SHRINK_DEEP as upright. In right to left
+## shrink to TutorialCaption.MIN_SHRINK_DEEP as upright. Last, when the
+## panel is still over the window and the words column is taller than the
+## picture, the caption gives way by what is over (TutorialCaption.max_height,
+## at most down to the picture's height; never below its font floor), so
+## every step fits at 752x290, 667x325 and 568x270 at font scale 2.0
+## (test_hud_layout_smoke, SIDEWAYS TUTORIAL). In right to left
 ## the sides swap with the language; the picture stays left to right inside.
 ##
 ## Tests drive it with next() / back() / replay() / skip() and read state().
@@ -624,6 +629,7 @@ func _layout_panel() -> void:
 
 ## The steps of _layout_panel() from density 0 up.
 func _layout_panel_steps() -> void:
+	_caption.max_height = 0.0
 	if _density != 0 or _bare_caps != _wide_bare:
 		_apply_density(0)
 	var top: float = minf(top_margin, size.y * 0.5)
@@ -643,6 +649,19 @@ func _layout_panel_steps() -> void:
 		_layout_panel_in(size.x)
 	if _panel_height() > room:
 		_apply_density(3)
+		_layout_panel_in(size.x)
+	# SIDEWAYS PHONES: last, a words column taller than the picture gives
+	# way: the caption shrinks (TutorialCaption.max_height) by what the
+	# panel is over, at most down to the picture's height.
+	for _pass: int in 2:
+		if not _side_by_side or _panel_height() <= room:
+			break
+		var over: float = _panel_height() - room
+		var spare: float = _words.get_combined_minimum_size().y - _picture.get_combined_minimum_size().y
+		if spare <= 0.5:
+			break
+		var caption_h: float = _caption.get_combined_minimum_size().y
+		_caption.max_height = maxf(1.0, caption_h - minf(over, spare))
 		_layout_panel_in(size.x)
 
 

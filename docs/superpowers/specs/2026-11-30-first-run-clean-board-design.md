@@ -403,6 +403,18 @@ the floor → only then the page scrolls (`PageScroll`, today only at font scale
 above 1.0). Each case where a step past "gaps" is used is listed in a test
 table (`LAYOUT_FALLBACKS`, replacing `STRIP_FALLBACKS` and `CUE_CUT`) with its
 reason.
+*Amended 2026-12-01 (R3-pre, item 4):* upright, the board's free margins
+(0.45 cell on every side, B.1 item 6) give way first, down to 0, before the
+cell shrinks (step `board_margins`, `BoardLayout.STACKED_STEPS`); the cell
+then gives way to the floor, and only then the page scrolls. The margin is
+what is left over, `(free height - rows x cell) / 2`, capped at 0.45 cell, so
+a board that fits keeps its whole margin. Landscape and the sideways form
+keep their margins (`test_board_layout::test_upright_board_margins_give_way_before_the_cell`).
+At font 1.0 this takes off the page scroll level 9 at 390x664, 360x664 and
+402x679, level 18 at 390x664 and 402x679, level 23 at 390x664 and level 5 at
+375x635; the cases that still scroll are `LAYOUT_FALLBACKS` lines with the measured
+shortfall. The `row_alone` part (Pulse under the tray's own line) is the
+sideways form's only.
 
 **Upright control rows.** Row 1: tray tiles + Pulse (Pulse at least 96 px
 wide, at most 150 px; at most `Hud.TABLET_PULSE_MAX` 220 on tablets). Row 2:
