@@ -544,7 +544,7 @@ func _compact_chip_problem(board: Control, overlay: Control, frame_size: Vector2
 	if area.has_area() and not area.grow(1.0).encloses(local):
 		return "outside its area (chip %s, area %s)" % [str(local), str(area)]
 	var chip_rect: Rect2 = chip.get_global_rect()
-	# No side panel any more (spec 15.34 draft): the chip and its buttons are
+	# No side panel any more (spec 15.34): the chip and its buttons are
 	# under no part of the HUD's layout plan, and on screen, which under the
 	# plan's page_scroll step is the scrolled page (the HUD's own rect).
 	var hud: Control = board.find_child("HUD", true, false) as Control
@@ -623,7 +623,7 @@ func _test_portrait_chip(levels: Array[LevelData]) -> void:
 func _portrait_chip_problem(board: Control, overlay: Control) -> String:
 	var hud: Control = board.find_child("HUD", true, false) as Control
 	# The chip's area is the band between the header and the control row
-	# (GameBoard.chip_band() of the HUD's layout plan, spec 15.34 draft).
+	# (GameBoard.chip_band() of the HUD's layout plan, spec 15.34).
 	var plan: Dictionary = hud.call("layout_plan")
 	var local_band: Rect2 = board.call(&"chip_band", plan.get(&"rects", {}), board.size.x, float(board.call("board_margin")) * 0.5, hud.call("board_area"))
 	var area: Rect2 = Rect2(hud.get_global_transform() * local_band.position, local_band.size).grow(1.0)

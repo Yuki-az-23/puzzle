@@ -17,7 +17,7 @@ extends RefCounted
 ##            skip (a triangle pointing forward and a bar), play (a
 ##            triangle), levels (a 2 x 2 grid), quit (a door with an arrow),
 ##            notes (a page with a folded corner and three written lines; the
-##            board's Notes toggle, spec 15.34 draft; it means no time, and
+##            board's Notes toggle, spec 15.34; it means no time, and
 ##            like every icon it is never mirrored).
 ## strokes()  the pure picture: polylines inside the largest square centred
 ##            in `rect`, from the rect alone. It ignores layout direction on

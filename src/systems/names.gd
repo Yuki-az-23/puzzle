@@ -91,7 +91,7 @@ static func observer_initial() -> String:
 
 ## The drawn index tag of the Emitter or Observer at 0-based `index`: the
 ## piece's initial and index + 1 ("E1", "O2"). Never translated, like the
-## names (the board cells, the wave preview chips, the HUD delivery rows).
+## names (the board cells, the HUD delivery rows).
 static func emitter_tag(index: int) -> String:
 	return "%s%d" % [emitter_initial(), index + 1]
 

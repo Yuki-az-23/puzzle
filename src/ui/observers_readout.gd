@@ -1,5 +1,5 @@
 extends Control
-## The Observers readout of the HUD's count line (spec 15.34 draft, design
+## The Observers readout of the HUD's count line (spec 15.34, design
 ## docs/superpowers/specs/2026-11-30-first-run-clean-board-design.md B.3).
 ## It replaces the per-Observer rows ("ZoneProgress"): each Observer's own
 ## "d/need" is on its ring on the board, and the count line says only how

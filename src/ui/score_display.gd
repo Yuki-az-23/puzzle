@@ -1,6 +1,6 @@
 extends HFlowContainer
 ## Score, its last gain and star progress, in two blocks side by side (spec
-## 15.34 draft, the count line, design B.3):
+## 15.34, the count line, design B.3):
 ##   ScoreRow      "Score 3,279" and beside it, smaller, the last gain
 ##                 ("+4,175", GainLabel) for GAIN_SECONDS after a change
 ##   Stars         the three stars with their score marks under them

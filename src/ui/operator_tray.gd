@@ -41,7 +41,7 @@ extends GridContainer
 ## the keycap in its corner and the count under it.
 ##
 ## LINES (`columns`, a GridContainer's): GameTypes.OP_TYPE_COUNT (one line)
-## by default; the HUD's wings set 2 (two tiles a line, spec 15.34 draft,
+## by default; the HUD's wings set 2 (two tiles a line, spec 15.34,
 ## design B.2). Hidden tiles take no place. grid_size() gives the size of
 ## the shown tiles in a number of columns, tall or compact, without changing
 ## the tray.

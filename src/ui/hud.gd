@@ -1,6 +1,6 @@
 extends Control
 ## The game screen's HUD (scene: hud.tscn). There is no side panel (spec
-## 15.34 draft, design docs/superpowers/specs/2026-11-30-first-run-clean-board-design.md
+## 15.34, design docs/superpowers/specs/2026-11-30-first-run-clean-board-design.md
 ## Part B): every part is a direct child of the HUD, placed in its rect of
 ## BoardLayout.plan() (LAYOUT below) round the board:
 ##   corners        MenuButton ("Levels", the levels icon; it goes to level
@@ -59,7 +59,7 @@ extends Control
 ## The board's WavePacer drives WaveIndicator and the Pulse face (pulse_face).
 ## There is no separate turn counter: a turn is a wave.
 ##
-## LAYOUT (spec 15.34 draft; src/ui/board_layout.gd, BoardLayout)
+## LAYOUT (spec 15.34; src/ui/board_layout.gd, BoardLayout)
 ##   On every re-fit (a resize, a part that changed its size, a reveal, the
 ##   language, the theme) _relayout() measures the parts (_measure_parts():
 ##   the corners, the level line on one line, the count and combo lines as
@@ -79,7 +79,7 @@ extends Control
 ##   set_grid_size() tells the HUD the grid; board_area_changed tells the
 ##   board to lay out again. arrangement() gives the plan's arrangement
 ##   (BoardLayout.STACKED or WINGS). The sideways phone form
-##   (UiStyle.FORM_SIDEWAYS, spec 15.35 draft) is planned as itself: wings,
+##   (UiStyle.FORM_SIDEWAYS, spec 15.35) is planned as itself: wings,
 ##   EDGE_SIDEWAYS from the sides; stacked only when the wings would leave
 ##   the board under WINGS_MIDDLE_MIN (BoardLayout's wings_refused step).
 ##
@@ -127,7 +127,7 @@ extends Control
 ## first apply_reveal() everything is shown. The keys of a hidden control
 ## still work; the board decides them as before.
 ##
-## TAB ORDER (spec 15.34 draft): Levels -> the count line in its drawn
+## TAB ORDER (spec 15.34): Levels -> the count line in its drawn
 ## order (wave, score, Observers, par where the GIVE-WAY put it) -> combo
 ## goals -> gauge (info_chain()) -> the board's stops (the cursor
 ## cell, Turn and Remove, the hint chip; GameBoard._link_tab_order()) ->
@@ -251,7 +251,7 @@ extends Control
 ## operator. Shortcut: R"); the accessible descriptions say the keys in
 ## plain text ("Shortcut: X, Delete or Backspace."). The icons that mean
 ## time (play, skip, rewind, to wave 1) are never mirrored in Hebrew.
-## KEY LINE (simpler start; spec 15.34 draft): `key_line` ("KeyLine"), the
+## KEY LINE (simpler start; spec 15.34): `key_line` ("KeyLine"), the
 ## last line of the screen, writes the keys of the controls shown now as
 ## "1-4 pick · R turn · X remove · B rewind · H hint · T tutorial · P pulse"
 ## (KEY_LINE_TEMPLATES, one catalog key each, joined through one more;
@@ -276,7 +276,7 @@ extends Control
 ## indicator, combo goals and stars; the Pulse face is centred). The operator tray stays
 ## left to right.
 ##
-## OBSERVERS (spec 15.34 draft, design B.3; spec 15.29): set_zones() hands
+## OBSERVERS (spec 15.34, design B.3; spec 15.29): set_zones() hands
 ## the board's entries (`need` = required + waiting marks, `waiting` the
 ## marks, `waits` a waiting Observer) to the count line's Observers readout
 ## (src/ui/observers_readout.gd, node "ObserversReadout"): "◎ 1/2", each
@@ -288,7 +288,7 @@ extends Control
 ## instead (_relayout()). It is the tutorial's `collectors` target.
 ## zone_waiting_marks(index) gives the marks it holds (for tests).
 ##
-## CONTEXT BUTTONS (spec 15.34 draft, design B.3; src/ui/context_buttons.gd):
+## CONTEXT BUTTONS (spec 15.34, design B.3; src/ui/context_buttons.gd):
 ## `context_buttons` holds `rotate_button` ("RotateButton") and
 ## `remove_button` ("RemoveButton"), two round 44 px icon buttons that stand
 ## beside the operator the board acts on, on every form (touch too). The
@@ -382,8 +382,6 @@ const SEPARATION: int = 6
 ## Below this view width (points) Pulse and Skip show their icon only
 ## (PULSE WORD in the header; PulseFace.drop_word()).
 const PULSE_WORD_MIN_WIDTH: float = PulseFace.WORD_MIN_WIDTH
-## Most segments of a collector's LED meter.
-const METER_MAX_SEGMENTS: int = 16
 ## Gap between the buttons of the button row.
 const ROW_GAP: int = 8
 ## Redraws of the Pulse button's halo per second (it breathes slowly).
@@ -391,7 +389,7 @@ const GLOW_FPS: float = 20.0
 ## Upright tablets (BoardLayout, Pulse's rect): Pulse's widest width in
 ## points (253 px at 1024x1366), so the largest tablet keeps a Pulse of a
 ## comfortable size; a longer label keeps its own width. BoardLayout's
-## number (spec 15.34 draft), aliased here.
+## number (spec 15.34), aliased here.
 const TABLET_PULSE_MAX: float = BoardLayout.TABLET_PULSE_MAX
 ## LAYOUT: the gap between the parts of a header line, and the help
 ## sentence's widest width (before the font scale).
@@ -718,7 +716,7 @@ func _fit_wait_chip() -> void:
 ## "..." after that, whole in its tooltip and accessible name.
 ## `_cue_short`: the cue's shorter form (GameBoard.cue_short_text()); kept in
 ## the signature for its callers, not shown since the help sentence has one
-## rule for every line (spec 15.34 draft, B.1).
+## rule for every line (spec 15.34, B.1).
 func set_status(text: String, is_error: bool = false, spoken: String = "", cue: bool = false, _cue_short: String = "") -> void:
 	_help_loan_left = -1.0
 	_status_cue = cue and not text.is_empty()
@@ -732,7 +730,7 @@ func set_status(text: String, is_error: bool = false, spoken: String = "", cue: 
 
 ## Shows `text` as the help sentence for `seconds`, then puts the previous
 ## sentence back (a later set_status() ends the loan and keeps its own text).
-## The touch readout of the gauge uses it (spec 15.34 draft, B.3). The time
+## The touch readout of the gauge uses it (spec 15.34, B.3). The time
 ## runs on the tree's clock; step() is the same clock for a test.
 func show_help_for(text: String, seconds: float) -> void:
 	if _help_loan_left < 0.0:
@@ -949,11 +947,6 @@ func show_context(op: Rect2, board: Rect2, blocked: Array[Rect2]) -> void:
 func hide_context() -> void:
 	if context_buttons != null:
 		context_buttons.hide_buttons()
-
-
-## CONTEXT BUTTONS: true while the pair is on screen.
-func context_shown() -> bool:
-	return context_buttons != null and context_buttons.is_visible_in_tree()
 
 
 ## Shows the mistakes toggle when `available` (the board marks the mistakes of
@@ -1416,7 +1409,7 @@ static func _collect_focusable(node: Node, into: Array[Control]) -> void:
 ## SMALL_PHONE_MIN_H are small phones: the cell floor there is
 ## UiStyle.PORTRAIT_MIN_CELL (portrait_floor()). 360 wide is the common
 ## Android, and 375x635 an iPhone with Safari's bars; both keep 44 (spec 15.35).
-## The numbers live in BoardLayout (spec 15.34 draft); these are aliases.
+## The numbers live in BoardLayout (spec 15.34); these are aliases.
 const SMALL_PHONE_MIN_W: float = BoardLayout.SMALL_PHONE_MIN_W
 const SMALL_PHONE_MIN_H: float = BoardLayout.SMALL_PHONE_MIN_H
 ## The upright cell floors (spec 15.25 amendment 2026-11-21).
@@ -2426,19 +2419,3 @@ func _emit_pressed(signal_name: StringName) -> void:
 
 func _on_operator_chosen(op_type: int) -> void:
 	operator_chosen.emit(op_type)
-
-
-# ----------------------------------------------------------------------------
-# The LED meter rule (kept for its tests; the Observer rows that drew it gave
-# way to the Observers readout, spec 15.34 draft)
-# ----------------------------------------------------------------------------
-
-## Segments of a collector's LED meter for `required` (one per particle up
-## to METER_MAX_SEGMENTS, at least 1) and how many of them are lit.
-static func meter_segments(delivered: int, required: int) -> Vector2i:
-	var count: int = clampi(required, 1, METER_MAX_SEGMENTS)
-	var fraction: float = clampf(float(delivered) / float(maxi(1, required)), 0.0, 1.0)
-	var lit: int = floori(fraction * float(count) + 0.0001)
-	if delivered > 0 and lit == 0:
-		lit = 1
-	return Vector2i(count, lit)

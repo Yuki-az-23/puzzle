@@ -341,7 +341,7 @@ func _on_continue_input(event: InputEvent) -> void:
 	_continue_button.accept_event()
 
 
-## Where Continue leads (spec 15.37 draft, first run): the board on level 1
+## Where Continue leads (spec 15.37, first run): the board on level 1
 ## when the save has no star and level 1 has a file, else the title.
 static func route_target(total_stars: int, has_level_one: bool) -> StringName:
 	if total_stars == 0 and has_level_one:

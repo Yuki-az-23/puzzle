@@ -36,7 +36,7 @@ extends Control
 ## or tool instantiates and adds to the tree itself is not the current
 ## scene and starts on the title screen, as it always did. Nothing navigates
 ## to the splash afterwards, so it is shown once per launch. Its Continue leads
-## to level 1 on a save with no star (spec 15.37 draft, first run) and to the
+## to level 1 on a save with no star (spec 15.37, first run) and to the
 ## title otherwise; "back" on it is the same as Continue.
 ##
 ## The switch itself is synchronous: when navigate returns, the new screen is
@@ -62,7 +62,7 @@ extends Control
 ## points, so windows between 960x540 and 1280x720 points get the compact
 ## layout at scale 1 (spec 15.16).
 ##
-## Forms (spec 15.25, 15.35 draft C.3): Main also keeps the layout form,
+## Forms (spec 15.25, 15.35 C.3): Main also keeps the layout form,
 ## landscape, upright or the sideways phone form (UiStyle.form_for() of the
 ## window in points, the form it is in now and
 ## KeyHints.shared().is_touch_only(), each with hysteresis; published as
@@ -413,7 +413,7 @@ func _apply_theme() -> void:
 ## (UiStyle.content_base_size() of the pixel size and the screen's scale, so
 ## a Retina or high-DPR window gets the compact layout at the same size in
 ## points as any other); nothing changes when it already matches. It also
-## keeps the layout form (spec 15.25, 15.35 draft, see the header): any
+## keeps the layout form (spec 15.25, 15.35, see the header): any
 ## change of form (upright, sideways, landscape) is a flip, which sets the
 ## form and the base and reopens the screen, unless the screen blocks it;
 ## then the old form's base stays and the flip is pending.

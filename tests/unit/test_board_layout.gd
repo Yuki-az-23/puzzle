@@ -1,5 +1,5 @@
 extends "res://tests/test_base.gd"
-## BoardLayout (spec 15.34 / 15.35 drafts, design 2026-11-30 Part B.2, C.4):
+## BoardLayout (spec 15.34 / 15.35s, design 2026-11-30 Part B.2, C.4):
 ## the one plan for every size. The rule (stacked when its cell keeps the
 ## floor or beats wings, ties stacked), the cell bounds and floors, the
 ## margins, the board centred, both give-way orders and the upright rows,
@@ -244,7 +244,7 @@ func test_scrolling_wing() -> void:
 	assert_true((fits[&"wing_pages"] as Dictionary).is_empty(), "a wing that fits has no page")
 
 
-## The sideways phone form (spec 15.35 draft, ruling F7): always wings; a
+## The sideways phone form (spec 15.35, ruling F7): always wings; a
 ## 12-row board at 752x290 takes the cell that fits (22, under CELL_MIN) and
 ## the step cell_to_fit; a 5x5 board at 750x340 keeps 44 px cells.
 func test_sideways_cells() -> void:

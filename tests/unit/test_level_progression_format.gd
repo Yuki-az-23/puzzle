@@ -3,10 +3,6 @@ extends "res://tests/test_base.gd"
 ## "allow_static" and "auto_pulse": {"plan_seconds": int}, with the exact
 ## message a level designer gets for each mistake.
 
-## The new levels 1-10 (spec 15.38) have landed: WORLD_ONE_LANDED (levels 1-5,
-## Task 22) and NEW_LEVELS_LANDED (levels 1-10, Task 23) are both true.
-const WORLD_ONE_LANDED: bool = true
-const NEW_LEVELS_LANDED: bool = true
 const NEW_LEVELS_LAST: int = 10
 ## Levels with a cue (21 left in Task 28: every level has a countdown now).
 const CUE_LEVELS: Array[int] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 14, 16, 17, 19]
@@ -240,9 +236,6 @@ func test_intro_one_sentence() -> void:
 
 ## Spec 15.38: level 1's Emitters emit in exactly one wave.
 func test_level_one_has_one_wave() -> void:
-	if not WORLD_ONE_LANDED:
-		assert_false(WORLD_ONE_LANDED, "new levels 1-5 not landed yet")
-		return
 	var level: LevelData = LevelData.load_from_file(_level_path(1))
 	assert_true(level.is_valid(), "level 1 loads")
 	assert_true(level.sources.size() >= 1, "level 1 has an Emitter")
@@ -253,9 +246,6 @@ func test_level_one_has_one_wave() -> void:
 ## Each of levels 1-10 says in `_design.shape` what its board is about, and no
 ## two say the same.
 func test_shapes_differ_on_one_to_ten() -> void:
-	if not NEW_LEVELS_LANDED:
-		assert_false(NEW_LEVELS_LANDED, "new levels 1-10 not landed yet")
-		return
 	var seen: Dictionary = {}
 	for n: int in range(1, NEW_LEVELS_LAST + 1):
 		var design: Variant = _raw(n).get("_design")
@@ -273,9 +263,6 @@ func test_shapes_differ_on_one_to_ten() -> void:
 ## Levels 1-10: grids from 3x3 to 6x6 (level 1 3x3, level 10 6x6), no entropy
 ## on 1-6, allow_static on 1-3 only.
 func test_boards_one_to_ten() -> void:
-	if not NEW_LEVELS_LANDED:
-		assert_false(NEW_LEVELS_LANDED, "new levels 1-10 not landed yet")
-		return
 	for n: int in range(1, NEW_LEVELS_LAST + 1):
 		var level: LevelData = LevelData.load_from_file(_level_path(n))
 		assert_true(level.is_valid(), "level %d loads" % n)

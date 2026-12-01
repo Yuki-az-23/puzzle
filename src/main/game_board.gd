@@ -52,7 +52,7 @@ extends Control
 ##   only then (_update_page(), Hud.page_min_height()).
 ##   |- Tutorial        tutorial_player.gd: the animated tutorial (spec 15.10)
 ##
-## GRID SIZE (_layout(), spec 15.34 draft): the HUD lays the board screen
+## GRID SIZE (_layout(), spec 15.34): the HUD lays the board screen
 ##   out with BoardLayout.plan() (Hud.layout_plan()); the cell is the plan's
 ##   (at most MAX_CELL_SIZE, 104 px, never under the level's cell floor
 ##   unless the plan says why) and the grid is centred in the plan's board
@@ -139,7 +139,7 @@ extends Control
 ##   15.25: a layout flip or a language change) opens it again at that step,
 ##   and one taken while the cue showed ("cue") writes the cue again.
 ##
-## UPRIGHT LINE (spec 15.35 draft, C.3)
+## UPRIGHT LINE (spec 15.35, C.3)
 ##   In the sideways phone form only (UiStyle.FORM_SIDEWAYS; a desktop window
 ##   is never in it), when the plan's cell is under its floor, the help
 ##   sentence says UPRIGHT_LINE once per level visit (_maybe_upright_line(),
@@ -369,7 +369,7 @@ extends Control
 ##   board or when another level is loaded. They never show the solution:
 ##   every cell comes from the player's own attempt.
 ##
-## CONTEXT BUTTONS (spec 15.34 draft, design B.3; src/ui/context_buttons.gd)
+## CONTEXT BUTTONS (spec 15.34, design B.3; src/ui/context_buttons.gd)
 ##   Rotate ("Turn") and Remove are two round buttons beside the operator
 ##   they act on (Hud.context_buttons), on every form, touch too. They show
 ##   while planning when an operator is selected, or when the keyboard cursor
@@ -584,10 +584,10 @@ const CURSOR_HALO_ALPHA: float = 0.3
 const GUIDE_HALO_SCALE: float = 1.6
 const GUIDE_HALO_ALPHA: float = 0.45
 const GUIDE_BREATH_FLOOR: float = 0.55
-## The largest cell (BoardLayout's number, spec 15.34 draft, aliased here).
+## The largest cell (BoardLayout's number, spec 15.34, aliased here).
 const MAX_CELL_SIZE: float = BoardLayout.MAX_CELL
 const MIN_CELL_SIZE: float = 12.0
-## UPRIGHT LINE (spec 15.35 draft, C.3): the help sentence once per level
+## UPRIGHT LINE (spec 15.35, C.3): the help sentence once per level
 ## in the sideways phone form when the cell is under its floor. Key-free.
 const UPRIGHT_LINE: String = "Turn your phone upright for a bigger board."
 ## How far, in cells, a lost particle's grey cross reaches past the grid's
@@ -2500,7 +2500,7 @@ func _neighbor_path(cell: GridCell, target: Vector2i) -> NodePath:
 	return cell.get_path_to(other)
 
 
-## TAB ORDER (spec 15.34 draft): Levels -> the count line in its drawn
+## TAB ORDER (spec 15.34): Levels -> the count line in its drawn
 ## order (wave readout, score, Observers readout, par chip) -> combo goals
 ## -> gauge (Hud.info_chain()) -> the board
 ## (the cursor cell) -> Turn -> Remove (while shown) -> the hint chip's
@@ -2577,7 +2577,7 @@ func _layout() -> void:
 	var total: Vector2 = size
 	var portrait: bool = _hud != null and _hud.is_portrait()
 	if _tutorial != null:
-		# No side panel (spec 15.34 draft): the tutorial has the whole width.
+		# No side panel (spec 15.34): the tutorial has the whole width.
 		_tutorial.right_margin = 0.0
 	if _dialog_text != null:
 		var text_width: float = clampf(total.x - 120.0, 200.0, 560.0)
@@ -2592,7 +2592,7 @@ func _layout() -> void:
 		_fit_dialog_height()
 	if _grid_size.x <= 0 or _grid_size.y <= 0 or _hud == null:
 		return
-	# LAYOUT (spec 15.34 draft): the HUD lays its parts out from
+	# LAYOUT (spec 15.34): the HUD lays its parts out from
 	# BoardLayout.plan(); the cell and the grid's place are the plan's
 	# (rects.board is the grid without its margin, in the page's
 	# coordinates when the page scrolls). area is the board with its margin.
@@ -2663,7 +2663,7 @@ static func floor_room(rects: Dictionary, bottom: float, area_end: float) -> flo
 ## part below it (the header and the control row; the window's top or
 ## `fallback`'s bottom when there is none), across `width` less `side` on
 ## each side, so the chip is under no part of the HUD. Parts beside the
-## board (the wings, spec 15.34 draft B.2) narrow it to the room between
+## board (the wings, spec 15.34 B.2) narrow it to the room between
 ## them. `fallback` when the plan has no board.
 static func chip_band(rects: Dictionary, width: float, side: float, fallback: Rect2) -> Rect2:
 	if not rects.has(&"board"):
@@ -2682,7 +2682,7 @@ static func chip_band(rects: Dictionary, width: float, side: float, fallback: Re
 		elif rect.position.y >= board.end.y - 0.5:
 			bottom = minf(bottom, rect.position.y)
 		elif rect.end.x <= board.position.x + 0.5:
-			# Beside the board (the wings, spec 15.34 draft B.2).
+			# Beside the board (the wings, spec 15.34 B.2).
 			left = maxf(left, rect.end.x)
 		elif rect.position.x >= board.end.x - 0.5:
 			right = minf(right, rect.position.x)
@@ -6060,7 +6060,7 @@ func _set_hint_tier(tier: int) -> void:
 ## the board's band between the header and the control row (chip_band() of
 ## the HUD's layout plan), across the width less half the board's margin
 ## on each side, in the overlay's coordinates (spec 15.17: the chip never
-## covers a piece; spec 15.34 draft: nor a part of the HUD).
+## covers a piece; spec 15.34: nor a part of the HUD).
 func _tell_hint_board() -> void:
 	if _hint == null or _overlay == null:
 		return

@@ -736,8 +736,6 @@ func _check_synth_look(board: Control) -> void:
 			backed.append(String(child.name))
 	_check(hud.get_node_or_null("ControlPanel") == null and hud.get_node_or_null("Panel") == null and backed.is_empty(),
 		"the HUD has no rail, panel or calm backing (%s)" % str(backed))
-	var segments: Vector2i = Hud.meter_segments(3, 4)
-	_check(segments == Vector2i(4, 3), "collector meter: 3 of 4 lights 3 of 4 segments (%s)" % str(segments))
 
 
 ## Grid cells that take focus but have an empty accessibility name or
@@ -1299,7 +1297,7 @@ func _test_keyboard_input() -> void:
 		_check(focus == _grid_cell(board, cell), "Shift+Tab returns to the grid cursor")
 		_key(KEY_TAB, true)
 		focus = root.gui_get_focus_owner()
-		# TAB ORDER (spec 15.34 draft): the last stop before the board is
+		# TAB ORDER (spec 15.34): the last stop before the board is
 		# the gauge, else the combo goals, else the Observers readout.
 		var before_board: Control = null
 		for id: String in ["observers_readout", "combo_goals", "entropy_gauge"]:
@@ -2981,7 +2979,7 @@ func _test_show_all_controls() -> void:
 	await _free_framed_board(board)
 
 
-## CONTEXT BUTTONS (spec 15.34 draft, design B.3): Turn and Remove beside
+## CONTEXT BUTTONS (spec 15.34, design B.3): Turn and Remove beside
 ## the operator on level 5. A click selects a placed operator and shows both
 ## beside it (44 px, off every operator); Turn turns it, Remove removes it and
 ## hides them. The keyboard cursor resting on an operator with nothing

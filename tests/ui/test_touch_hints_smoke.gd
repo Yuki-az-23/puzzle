@@ -85,7 +85,7 @@ const ESSENTIAL: Array[String] = [
 ]
 ## ESSENTIAL nodes the level's HudReveal decides (simpler start): the rest
 ## are always shown. RotateButton is not here: it stands beside an operator
-## only while one is selected (CONTEXT BUTTONS, spec 15.34 draft), which
+## only while one is selected (CONTEXT BUTTONS, spec 15.34), which
 ## _test_touch_help() checks on touch.
 const REVEAL_OF: Dictionary = {
 	"ScoreDisplay": &"ScoreDisplay",
@@ -439,7 +439,7 @@ func _test_touch_help(board: Control, hud: Control, where: String) -> void:
 	# Placing selects it (the placement message shows first; the plan
 	# status follows): the touch line, no key; spoken with the keys.
 	_check(board.get("_selected") == cell, "%s: placing selects the operator" % where)
-	# CONTEXT BUTTONS (spec 15.34 draft): on touch too, Turn stands beside the
+	# CONTEXT BUTTONS (spec 15.34): on touch too, Turn stands beside the
 	# selected operator (level 2 reveals Turn, not Remove), 44 px, on screen,
 	# with no keycap and no key in its tooltip.
 	await _frames(2)

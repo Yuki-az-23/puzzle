@@ -702,7 +702,7 @@ func _test_hud_picker() -> void:
 	var view: Vector2 = reloaded.get_viewport_rect().size
 	_check(levels != null and levels.get_global_rect().end.x > view.x - 40.0 and levels.get_global_rect().position.y < 40.0,
 		"Levels is in the top right corner in right to left (%s in %s)" % [levels.get_global_rect() if levels != null else Rect2(), view])
-	# The control row (spec 15.34 draft): mirrored, so Hint (first in the
+	# The control row (spec 15.34): mirrored, so Hint (first in the
 	# row's order) is drawn right of the Tutorial pill, and the arrows move
 	# to the control drawn on their side.
 	var hint: Control = new_hud.get("hint_button") as Control if new_hud != null else null

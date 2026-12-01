@@ -42,7 +42,7 @@ func test_portrait_floor_by_phone_and_level() -> void:
 	assert_eq(UiStyle.PORTRAIT_MIN_CELL, 24.0)
 
 
-# Small-phone rule (spec 15.35 draft): small is under 360 wide or under 600
+# Small-phone rule (spec 15.35): small is under 360 wide or under 600
 # tall. A 360-wide Android, and a 375x635 iPhone with Safari's bars, keep 44.
 func test_small_phone_rule() -> void:
 	assert_eq(Hud.portrait_floor(Vector2(360.0, 664.0), 1), 44.0, "360x664 level 1")

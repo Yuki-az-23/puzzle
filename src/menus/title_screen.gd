@@ -477,8 +477,8 @@ func consent_dialog() -> PlayDataConsent:
 
 
 ## Escape / back: answers an open play data question with the least it
-## offers ("Level counts only", "No" to the age question, "Keep what I share
-## now"; PlayDataConsent.cancel()), or folds an open language bar (focus
+## offers ("Not now" to the choices, "No" to the age question, "Keep what I
+## share now"; PlayDataConsent.cancel()), or folds an open language bar (focus
 ## on its button when the focus was in it). Main calls it before its own
 ## back handling.
 func handle_back() -> bool:

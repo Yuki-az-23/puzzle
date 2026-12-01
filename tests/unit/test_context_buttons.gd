@@ -1,5 +1,5 @@
 extends "res://tests/test_base.gd"
-## ContextButtons' placement rules (spec 15.34 draft, design B.3; ruling F4):
+## ContextButtons' placement rules (spec 15.34, design B.3; ruling F4):
 ## trailing, else leading, else above; right to left swaps the sides; the
 ## rect never covers the operator or another operator, stays inside the
 ## view, and "above" is clamped into the view (below the operator when the

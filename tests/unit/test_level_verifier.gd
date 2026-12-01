@@ -378,3 +378,18 @@ func test_par_three_star_warning() -> void:
 		assert_any_contains(late["warnings"], "3_star 60 is not above the solution's score 110 - 50")
 		for note: String in late["notes"]:
 			assert_false(note.contains("3_star"), "level %d: a warning, not a note: %s" % [number, note])
+
+
+## Spec 15.38 on the shipped levels: a full verify_levels run prints no par
+## warning. Each of the 25 level files plays its stored solution, and its
+## 3_star stays above that score - PAR_STAR_MARGIN wherever par is shown.
+func test_shipped_levels_have_no_par_warning() -> void:
+	for number: int in range(1, 26):
+		var path: String = "res://src/levels/data/world_%d/level_%02d.json" % [(number - 1) / 5 + 1, number]
+		var level: LevelData = LevelData.load_from_file(path)
+		assert_true(level.is_valid(), "level %d loads" % number)
+		if not level.is_valid():
+			continue
+		var run: Dictionary = LevelVerifier.play(level, true)
+		var score: int = run["score"]
+		assert_eq(LevelVerifier.par_star_warning(level, score), "", "level %d (solution %d, 3_star %d)" % [number, score, level.star_3])

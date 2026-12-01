@@ -1,11 +1,12 @@
 extends "res://tests/test_base.gd"
-## entropy_gauge.gd (spec 15.34 draft, B.3): the thin board-wide gauge's pure
+## entropy_gauge.gd (spec 15.34, B.3): the thin board-wide gauge's pure
 ## rules (HEIGHT, when the three words show, the touch readout) and what its
 ## draw puts on screen.
 
 const EntropyGauge := preload("res://src/ui/entropy_gauge.gd")
 const EntropyMood := preload("res://src/systems/entropy_mood.gd")
 const BoardLayout := preload("res://src/ui/board_layout.gd")
+const ThemePalette := preload("res://src/ui/theme_palette.gd")
 
 const DIRECTIONS: Array[int] = [EntropyMood.PUSH_NONE, EntropyMood.PUSH_ORDER, EntropyMood.PUSH_CHAOS]
 
@@ -88,11 +89,14 @@ func test_thin_layout_keeps_the_words_off_the_bar_band_and_diamond() -> void:
 
 ## The slim row (BoardLayout.GAUGE_SLIM_H, the rescue step gauge_thin): every
 ## part it draws lies inside [0, height] at font 1.0 and 2.0, with no words,
-## and the bar is no thinner than the 18 px row's (4 px).
+## the chaos number's baseline and cap top too, and the bar is no thinner
+## than the 18 px row's (4 px). The font size is _draw_thin()'s,
+## ThemePalette.font_size(12) (at font scale 1.0 under the test runner, which
+## has no SettingsManager), times the scale.
 func test_slim_layout_keeps_every_part_inside_the_row() -> void:
 	for scale: float in [1.0, 2.0]:
 		var height: float = BoardLayout._px(BoardLayout.GAUGE_SLIM_H, scale)
-		var font: int = roundi(12.0 * scale)
+		var font: int = roundi(float(ThemePalette.font_size(12)) * scale)
 		for width: float in [200.0, 336.0, 360.0, 720.0, 1000.0]:
 			for hints: bool in [true, false]:
 				for predicted: float in [0.0, 30.0, 50.0, 70.0, 100.0]:
@@ -105,6 +109,10 @@ func test_slim_layout_keeps_every_part_inside_the_row() -> void:
 					assert_true(bar.size.y >= 4.0, tag + ": bar at least 4 px (%s)" % bar)
 					assert_true(band_ink.position.y >= 0.0 and band_ink.end.y <= height, tag + ": band inside (%s)" % band_ink)
 					assert_true(float(plan[&"tick_top"]) >= 0.0 and float(plan[&"tick_bottom"]) <= height, tag + ": ticks inside")
+					var number_base: float = plan[&"number_base"]
+					var number_cap: float = number_base - float(font) * EntropyGauge.CAP_RATIO
+					assert_true(number_base <= height, tag + ": number baseline inside (%.1f)" % number_base)
+					assert_true(number_cap >= 0.0, tag + ": number cap top inside (%.1f)" % number_cap)
 					if plan[&"diamond"]:
 						var diamond: Rect2 = plan[&"diamond_ink"]
 						assert_true(diamond.position.y >= 0.0 and diamond.end.y <= height, tag + ": diamond inside (%s)" % diamond)

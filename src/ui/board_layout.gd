@@ -91,7 +91,7 @@ extends RefCounted
 ## font scale on a small window); it stays stacked. A wing that scrolls
 ## (wing_scroll) is drawn in every form (the HUD's WingScroll). The cell is
 ## clamped to [CELL_MIN, MAX_CELL], with one exception (ruling F7, spec
-## 15.35 draft): in the sideways phone form a board whose rows do not fit at
+## 15.35): in the sideways phone form a board whose rows do not fit at
 ## CELL_MIN takes the cell that fits, at least CELL_MIN_SIDEWAYS (22) while
 ## its rows set it (a board too wide for the column between the wings, 12
 ## columns at 568x270, keeps the width's cell, under 22: it never runs under
@@ -224,7 +224,7 @@ const TABLET_PULSE_MAX: float = 220.0
 ## edge: the board's margin in tall landscape and upright (margin()).
 const LOST_MARK_REACH: float = 0.45
 
-## Cell floors (B.4, spec 15.35 draft): upright 44 on levels 1-12 and 28
+## Cell floors (B.4, spec 15.35): upright 44 on levels 1-12 and 28
 ## after them; 24 (CELL_MIN) on a small phone, a view narrower than
 ## SMALL_PHONE_MIN_W or shorter than SMALL_PHONE_MIN_H; landscape 44.
 const FLOOR: float = 44.0

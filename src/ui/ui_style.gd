@@ -60,7 +60,7 @@ extends RefCounted
 ##                  margin and primary button height (never below SIZE_TARGET).
 ##   Portrait       (spec 15.25) is_portrait(view, was_portrait) is the form
 ##                  with hysteresis (PORTRAIT_ENTER_RATIO); form_for(points,
-##                  was, touch_only) the whole form rule (spec 15.35 draft:
+##                  was, touch_only) the whole form rule (spec 15.35:
 ##                  upright, else the sideways phone form on a touch-only
 ##                  device under SIDEWAYS_ENTER_H, kept under
 ##                  SIDEWAYS_LEAVE_H, else landscape); form() / set_form()
@@ -336,7 +336,7 @@ const CONTRAST_PAIRS: Array = [
 	# The creator splash, straight on the stage: its muted eyebrow line is
 	# text, so it is held to 4.5:1 there (the 3:1 entry above is for marks).
 	[&"stage.muted", &"board.bg", 4.5],
-	# The thin gauge's words over the board (spec 15.34 draft, B.3): BASIS
+	# The thin gauge's words over the board (spec 15.34, B.3): BASIS
 	# and OVERLORD in stage.muted (above), EQUILIBRIUM in status.good.
 	[&"status.good", &"board.bg", 4.5],
 	# The board's glass cells (look port T4 review): the counts, tags and
@@ -459,7 +459,7 @@ const COMPACT_EDGE: float = 4.0
 ## to landscape when its width is at least its height, and in between it
 ## keeps the form it has (is_portrait()). The portrait base is the window's
 ## own size in points while it is 320-600 wide and at least 540 high
-## (PORTRAIT_MIN, spec 15.35 draft; PORTRAIT_MAX_WIDTH); smaller windows are
+## (PORTRAIT_MIN, spec 15.35; PORTRAIT_MAX_WIDTH); smaller windows are
 ## scaled down.
 ## Wider ones (tablets, amendment 2026-11-22, "board first") are laid out
 ## at their own width at a scale of clamp(width / 600, 1, PORTRAIT_TABLET_SCALE)
@@ -610,7 +610,7 @@ const LABEL_VARIATIONS: Dictionary = {
 	&"LabelStep": [&"numeric", &"text.primary"],
 }
 
-## The window forms (spec 15.35 draft, C.3): landscape, upright (spec 15.25)
+## The window forms (spec 15.35, C.3): landscape, upright (spec 15.25)
 ## and the sideways phone (laid out at its own size, with wings).
 const FORM_LANDSCAPE: StringName = &"landscape"
 const FORM_UPRIGHT: StringName = &"upright"
@@ -854,11 +854,11 @@ static func text_px(base: int) -> int:
 ## at scale 1 while it is 960-1280 points wide, 1280 wide above that and 960
 ## wide below it (what the window's "expand" aspect gave before, now stated).
 ## `window_form` is one of the FORM_* names. FORM_UPRIGHT (spec 15.25,
-## 15.35 draft): the window itself at scale 1 while it is 320-600 points wide
+## 15.35): the window itself at scale 1 while it is 320-600 points wide
 ## and at least 540 high; narrower or shorter, scaled down uniformly to at
 ## least 320x540 (PORTRAIT_MIN, the window's aspect kept); wider than 600, at
 ## its own width at the scale portrait_scale() (at most
-## PORTRAIT_TABLET_SCALE). FORM_SIDEWAYS (15.35 draft, C.3): the window
+## PORTRAIT_TABLET_SCALE). FORM_SIDEWAYS (15.35, C.3): the window
 ## itself at scale 1 down to SIDEWAYS_MIN_H points high; lower, scaled down
 ## uniformly to that height (568x270 -> 589x280). Pure.
 static func content_base_size(window_px: Vector2, screen_scale: float = 1.0, window_form: StringName = FORM_LANDSCAPE) -> Vector2i:
@@ -914,7 +914,7 @@ static func is_portrait(view: Vector2, was_portrait: bool) -> bool:
 	return view.y >= view.x * PORTRAIT_ENTER_RATIO
 
 
-## The form for a window of `points` (spec 15.35 draft, C.3), given the
+## The form for a window of `points` (spec 15.35, C.3), given the
 ## form it is in now (`was`) and whether the device is touch only
 ## (KeyHints.is_touch_only()): upright by is_portrait(); else the sideways
 ## phone form on a touch-only device lower than SIDEWAYS_ENTER_H, kept while

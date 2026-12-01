@@ -1,5 +1,5 @@
 extends "res://tests/test_base.gd"
-## ObserversReadout (spec 15.34 draft, design Part B.3): the count line's
+## ObserversReadout (spec 15.34, design Part B.3): the count line's
 ## "◎ 1/2" readout, its spoken text and the wait chip of levels 19-20.
 
 const ObserversReadout := preload("res://src/ui/observers_readout.gd")

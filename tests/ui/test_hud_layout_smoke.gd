@@ -1,5 +1,5 @@
 extends SceneTree
-## HUD layout smoke test (spec 15.34 draft "clean board", 15.14 "HUD fit",
+## HUD layout smoke test (spec 15.34 "clean board", 15.14 "HUD fit",
 ## 15.16, 15.25, 15.29, 15.30). The board screen has no side panel and no
 ## info strip: the HUD places its parts (the corners, the header lines, the
 ## help sentence, the gauge, the control rows, Pulse and the key line) in
@@ -241,12 +241,12 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"568x270 5,9,11,13,18,23,25 help_one_line sideways wings: the help sentence keeps one line",
 	"568x270 5,9,11,13,18,23,25 tray_44 sideways wings: the tray tiles go to 44 px",
 	"568x270 5,9,11,13,18,23,25 combo_icons sideways wings: the combo goals show their icons",
-	"568x270 11,13,18,23,25 cell_to_width sideways: the column between the wings sets the cell under 24 px (F7, width; awaits ratification)",
+	"568x270 11,13,18,23,25 cell_to_width sideways: the column between the wings sets the cell under 24 px (F7, width; ratified 2026-12-01)",
 	"568x270 5,9,11,13,18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
 	"667x325 5,9,11,13,18,23,25 help_one_line sideways wings: the help sentence keeps one line",
 	"667x325 5,9,11,13,18,23,25 tray_44 sideways wings: the tray tiles go to 44 px",
 	"667x325 9,11,13,18,23,25 combo_icons sideways wings: the combo goals show their icons",
-	"667x325 23,25 cell_to_width sideways: the column between the wings sets the cell under 24 px (F7, width; awaits ratification)",
+	"667x325 23,25 cell_to_width sideways: the column between the wings sets the cell under 24 px (F7, width; ratified 2026-12-01)",
 	"667x325 9,11,13,18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
 	"673x841 5,9,11,13,18,23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
 	"673x841 5,9,11,13,18,23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
@@ -486,7 +486,7 @@ const WAITING_UNFED: Dictionary = {
 }
 ## The reveal pass (HudReveal): the levels and frames it measures.
 const REVEAL_LEVELS: Array[int] = [1, 2, 5, 21]
-## CONTEXT BUTTONS (spec 15.34 draft): revealed ids that stand beside a
+## CONTEXT BUTTONS (spec 15.34): revealed ids that stand beside a
 ## selected operator, on screen only while it is selected.
 const CONTEXT_IDS: Array[StringName] = [&"RotateButton", &"RemoveButton"]
 const REVEAL_FRAMES: Array[Vector2] = [
@@ -661,7 +661,7 @@ func _run() -> void:
 	for frame: Vector2 in REVEAL_FRAMES:
 		for n: int in REVEAL_LEVELS:
 			await _test_reveal(n, frame)
-	# TAB ORDER (spec 15.34 draft, Review Focus 2): the exact walk.
+	# TAB ORDER (spec 15.34, Review Focus 2): the exact walk.
 	await _tab_walks()
 	# WINGS (design B.2): big grids on short windows.
 	for code: StringName in [I18n.ENGLISH, &"he"]:
@@ -670,7 +670,7 @@ func _run() -> void:
 			for n: int in [23, 25]:
 				await _test_wings(n, window)
 	_settings.call("set_language", I18n.ENGLISH)
-	# The count line (spec 15.34 draft, design B.3): wave, score, star
+	# The count line (spec 15.34, design B.3): wave, score, star
 	# marks, the Observers readout; the score's gain; the wait chip.
 	for frame: Vector2 in [Vector2(1280.0, 720.0), Vector2(390.0, 664.0)]:
 		await _test_count_line(19, frame)

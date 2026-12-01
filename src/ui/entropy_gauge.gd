@@ -37,7 +37,7 @@ extends Control
 ## Every text is in the active language (I18n, spec 15.22); the names
 ## (Equilibrium, Basis, Overlord) come from Names and stay as they are.
 ##
-## THIN (spec 15.25; the clean board's gauge, spec 15.34 draft): `thin =
+## THIN (spec 15.25; the clean board's gauge, spec 15.34): `thin =
 ## true` draws one row HEIGHT px tall at font scale 1.0 (BoardLayout's
 ## GAUGE_H; it grows with the font scale as the plan's row does): "45%" in
 ## the chaos colour, then a single bar (chaos fill from the left over the
@@ -209,11 +209,6 @@ func set_chaos(value: float, animate: bool = true) -> void:
 ## The chaos value the gauge is heading to.
 func get_chaos() -> float:
 	return _target
-
-
-## The value on screen now (differs from get_chaos() while it glides).
-func get_shown() -> float:
-	return _shown
 
 
 ## Shows where the planned pulse would leave chaos (0-100). NaN clears it.

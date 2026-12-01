@@ -25,7 +25,7 @@ func test_every_id_draws_inside_its_rect() -> void:
 
 func test_ids_are_the_fourteen() -> void:
 	# The thirteen of the simpler start's brief and the board's Notes toggle
-	# (spec 15.34 draft, design B.3).
+	# (spec 15.34, design B.3).
 	assert_eq(HudIcons.IDS.size(), 14)
 	for id: StringName in [&"menu", &"restart", &"settings", &"hint", &"tutorial", &"rewind", &"to_first", &"rotate", &"remove", &"skip", &"play", &"levels", &"quit", &"notes"]:
 		assert_true(HudIcons.IDS.has(id), "%s is an id" % id)

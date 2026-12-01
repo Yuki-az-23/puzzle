@@ -700,7 +700,7 @@ func _fit() -> void:
 	var short: bool = _body_room_left < UiStyle.SIZE_TARGET if UiStyle.portrait_form() else body_scrolls() and compact
 	if short:
 		# A long translation at font scale 2.0: on a 960x540 window the body
-		# is one line short, and upright (360x560) the title and the three
+		# is one line short, and upright (360x560) the title and the four
 		# stacked buttons leave it less than its least height. The gutters
 		# and the panel's edge give way (TIGHT).
 		_fit_with(view, float(TIGHT), TIGHT, UiStyle.portrait_form())

@@ -679,7 +679,7 @@ func test_landscape_base_unchanged() -> void:
 	assert_eq(UiStyle.content_base_size(Vector2(640, 360), 1.0, &"landscape"), Vector2i(960, 540), "a short landscape window (a desktop one) keeps the scaled 16:9 base")
 
 
-## Spec 15.35 draft (design C.3): the sideways phone form. A landscape
+## Spec 15.35 (design C.3): the sideways phone form. A landscape
 ## window on a touch-only device enters it under SIDEWAYS_ENTER_H points
 ## tall and leaves it at SIDEWAYS_LEAVE_H; upright by is_portrait() first.
 func test_form_for() -> void:

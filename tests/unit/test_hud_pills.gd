@@ -187,7 +187,7 @@ func test_theme_makes_the_hud_float_on_the_stage() -> void:
 	assert_eq(theme.get_color(&"font_color", UiStyle.BUTTON_PULSE), UiStyle.color(&"on.stage"), "with on.stage ink")
 	assert_eq(theme.get_color(&"font_color", UiStyle.BUTTON_RAIL), UiStyle.color(&"text.primary"))
 	assert_eq(theme.get_color(&"font_disabled_color", UiStyle.BUTTON_PULSE), UiStyle.color(&"text.disabled"), "a hollow disabled Pulse")
-	# No side panel (spec 15.34 draft): the HUD's parts stand straight on
+	# No side panel (spec 15.34): the HUD's parts stand straight on
 	# the stage, so the theme has no rail panel at all (the board screen's
 	# nodes are checked by test_hud_layout_smoke's _test_clean_board()).
 	for variation: StringName in [&"PanelRail", &"PanelRailCompact"]:

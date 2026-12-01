@@ -1,5 +1,5 @@
 extends "res://tests/test_base.gd"
-## Where the creator splash's Continue leads (spec 15.37 draft, first run):
+## Where the creator splash's Continue leads (spec 15.37, first run):
 ## level 1 on a save with no star and a level 1 file, else the title.
 
 const CreatorSplash := preload("res://src/menus/creator_splash.gd")
