@@ -11,8 +11,8 @@ extends Control
 ##                         breakdown and for the explanation of a failure
 ##   analysis: Dictionary  AttemptAnalysis.analyse_session() of this attempt;
 ##                         optional (spec 15.11). With it, every result short
-##                         of a full score gets a "What went wrong" tab and a
-##                         3-star win the line "No mistakes."
+##                         of a full score gets a "What happened" tab and a
+##                         3-star win the line "Nothing to note."
 ##   timing: Dictionary    WaveClock.summary() of this attempt; optional (spec
 ##                         15.14). With it, the Summary tab has a "Time"
 ##                         section with the planning + replay time of every
@@ -22,7 +22,7 @@ extends Control
 ##                         Above 0 the Breakdown gets the row "Rewinds used"
 ##                         with the number. It never changes score or stars.
 ##   attempt_record: Dictionary   GameSession.get_attempt_record(); optional.
-##                         "Retry and show my mistakes" hands it to the board
+##                         "Retry with notes on the board" hands it to the board
 ##                         with the markers, so a language change there can
 ##                         write the markers' notes again (spec 15.22).
 ##   tab: StringName       the tab to open (TAB_SUMMARY / TAB_MISTAKES);
@@ -56,15 +56,15 @@ extends Control
 ##     hint; on a failure the plain-language lead ("Lead") and "Score".
 ##   - Right, the tabs ("Tabs", buttons with the ButtonTab look) over one
 ##     sunken page ("TabPanel"), each page its own scroll region:
-##       "Summary" (SummaryScroll / SummaryBody): "No mistakes." on a 3-star
+##       "Summary" (SummaryScroll / SummaryBody): "Nothing to note." on a 3-star
 ##         win, the ending text after the last level or the note that the
 ##         next level is locked, "Breakdown" and "Time".
-##       "What went wrong" (Scroll / WhatWentWrong), only when there is
+##       "What happened" (Scroll / WhatWentWrong), only when there is
 ##         something to show: the mistakes of an analysis and the pattern you
 ##         missed, or, on a failure without an analysis, the generic "What
 ##         happened" / "What to try" lists (explain_failure()).
 ##     A 3-star win (or any result without that tab) opens on Summary,
-##     everything else on What went wrong. A tab that would be empty is left
+##     everything else on What happened. A tab that would be empty is left
 ##     out (Summary gets "NoDetails" when it is the only tab); with one tab
 ##     the tab bar is hidden.
 ##   - Bottom, the buttons ("Buttons"), always on screen: the main action is
@@ -79,7 +79,7 @@ extends Control
 ##     record and the language, see attempt_record), so the board marks
 ##     the cells. The arrangement follows window resizes and font scale.
 ##
-## What went wrong (spec 15.11): the mistakes of THIS attempt, most costly
+## What happened (spec 15.11): the mistakes of THIS attempt, most costly
 ## first, each a focusable card ("Mistake1"...) with a pictogram, the turn and
 ## the place in words; the "what happened" sentence shows on the card's
 ## front face while the card has focus or the pointer (visual spec 4.5) and
@@ -215,7 +215,7 @@ extends Control
 ## "Trace") is on top and never scrolls; its stars shrink to the width
 ## (_portrait_star_base()). The notes that sit under the score in landscape
 ## open a page instead, with their names and texts (_move_notes_to_pages()):
-## "Best" and "StarHint" on Summary, a failure's "Lead" on What went wrong.
+## "Best" and "StarHint" on Summary, a failure's "Lead" on What happened.
 ## At font scales above 1.0 the parts that never scroll (the outcome, the
 ## tabs and the footer) give up type, a step a frame, down to their size at
 ## font scale 1.0, until the screen fits the window with the page at least
@@ -255,7 +255,7 @@ extends Control
 ##   Confirm on a focused card turns it over to its advice and back (see
 ##   CARDS). Any key, also one of these, brings back the key hints that the
 ##   pointer dissolved, and does its own job as well (see KEY HINTS).
-## Screen readers: each tab's accessible name is "What went wrong, tab 2 of
+## Screen readers: each tab's accessible name is "What happened, tab 2 of
 ## 2, selected"; switching tabs is announced; the screen announcement on
 ## arrival is the result (heading, level, score or reasons, the titles of
 ## the mistakes most costly first and the pattern's name and points) and
@@ -310,7 +310,7 @@ const AriaSupport := preload("res://src/ui/aria_support.gd")
 ## Tab ids, in tab-bar order, and their titles.
 const TAB_SUMMARY: StringName = &"summary"
 const TAB_MISTAKES: StringName = &"mistakes"
-const TAB_TITLES: Dictionary = {&"summary": "Summary", &"mistakes": "What went wrong"}
+const TAB_TITLES: Dictionary = {&"summary": "Summary", &"mistakes": "What happened"}
 ## The pictogram (MistakePictogram kind) of every missed pattern without
 ## operators ("PatternIcon"); no mistake row uses it, so the block never looks
 ## like a repeat of a row above it.
@@ -444,7 +444,7 @@ var _right_slot: HBoxContainer = null
 var _more_row: HFlowContainer = null
 var _button_layout: StringName = &""
 var _tween: Tween = null
-## The focusable "What went wrong" entries, in ranked order.
+## The focusable "What happened" entries, in ranked order.
 var _mistake_rows: Array[PanelContainer] = []
 var _pictograms: Array[MistakePictogram] = []
 ## The card a pointer press started on, and where (a tap toggles it).
@@ -457,7 +457,7 @@ var _reveal_frames: int = 0
 ## Upright: the card that just got the focus, shown whole on the next frame
 ## (_reveal_focused_card()).
 var _focus_row: PanelContainer = null
-## The operator pictogram strip of "Pattern you missed" (null without one).
+## The operator pictogram strip of "A pattern to try" (null without one).
 var _pattern_strip: Control = null
 var _pattern_line: BoxContainer = null
 ## Seconds since the screen opened (the LED's breathing).
@@ -715,7 +715,7 @@ func _select_tab(index: int, announce: bool) -> void:
 		Shell.announce(I18n.t("%s, tab %d of %d.") % [I18n.t(str(TAB_TITLES[_tab_ids[index]])), index + 1, _tab_ids.size()])
 
 
-## "What went wrong, tab 2 of 2, selected".
+## "What happened, tab 2 of 2, selected".
 func _tab_spoken(index: int) -> String:
 	var title: String = I18n.t(str(TAB_TITLES[_tab_ids[index]]))
 	if index == _current_tab:
@@ -727,7 +727,7 @@ func _open_page() -> ScrollContainer:
 	return _pages[_current_tab] if _current_tab >= 0 and _current_tab < _pages.size() else null
 
 
-## The focusable rows of the open page (only What went wrong has rows).
+## The focusable rows of the open page (only What happened has rows).
 func _open_rows() -> Array[PanelContainer]:
 	if current_tab() == TAB_MISTAKES:
 		return _mistake_rows
@@ -979,7 +979,7 @@ func _build() -> void:
 
 ## Upright: the outcome keeps the heading, the stars and the score (spec
 ## 15.25); the notes under them go to the top of a page. The best score and
-## the next-star hint open Summary; a failure's lead opens What went wrong
+## the next-star hint open Summary; a failure's lead opens What happened
 ## (Summary when there is no such page). Their texts and names stay.
 func _move_notes_to_pages(summary_body: VBoxContainer, mistakes_body: VBoxContainer) -> void:
 	var at: int = 0
@@ -1150,7 +1150,7 @@ func _build_win(summary_body: VBoxContainer, mistakes_body: VBoxContainer) -> vo
 		waiting.name = "NoNextNote"
 		summary_body.add_child(waiting)
 	if stars >= 3 and bool(analysis.get("full_score", false)):
-		var clean: Label = _wrapped(I18n.t("No mistakes."), UiStyle.LABEL_GOOD)
+		var clean: Label = _wrapped(I18n.t("Nothing to note."), UiStyle.LABEL_GOOD)
 		clean.name = "NoMistakes"
 		summary_body.add_child(clean)
 	elif _has_mistakes():
@@ -1196,10 +1196,10 @@ func _build_generic_failure(body: VBoxContainer, failure: Dictionary) -> void:
 			body.add_child(tip)
 
 
-## "What went wrong": the star line, one focusable entry per mistake (most
+## "What happened": the star line, one focusable entry per mistake (most
 ## costly first), "and N more", and the gap to the best known play per turn.
 func _build_mistakes(body: VBoxContainer) -> void:
-	body.add_child(_section_title(I18n.t("What went wrong"), "MistakesTitle"))
+	body.add_child(_section_title(I18n.t("What happened"), "MistakesTitle"))
 	var star_text: String = str(analysis.get("star_line", ""))
 	if not star_text.is_empty():
 		var star_label: Label = _wrapped(star_text, UiStyle.LABEL_MUTED)
@@ -1261,7 +1261,7 @@ func _mistake_row(index: int, total: int, mistake: Dictionary) -> PanelContainer
 		_add_advice(row, texts, tip)
 	for child: Node in texts.get_children():
 		(child as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.accessibility_name = I18n.t("Mistake %d of %d. %s") % [index + 1, total, Names.spoken_text(mistake_title(mistake))]
+	row.accessibility_name = I18n.t("Note %d of %d. %s") % [index + 1, total, Names.spoken_text(mistake_title(mistake))]
 	_wire_row(row)
 	return row
 
@@ -1311,7 +1311,7 @@ func _add_advice(row: PanelContainer, texts: VBoxContainer, advice: Label) -> vo
 	row.set_meta(&"face_open", false)
 
 
-## The focusable cards of "What went wrong", in order (the mistakes, then
+## The focusable cards of "What happened", in order (the mistakes, then
 ## the pattern you missed).
 func card_rows() -> Array[PanelContainer]:
 	return _mistake_rows.duplicate()
@@ -1820,7 +1820,7 @@ func _has_mistakes() -> bool:
 
 
 # ----------------------------------------------------------------------------
-# Pattern you missed (spec 15.17)
+# A pattern to try (spec 15.17)
 # ----------------------------------------------------------------------------
 
 ## True when the result is short of 3 stars and the analysis names a pattern.
@@ -1846,7 +1846,7 @@ func _pattern_sequence() -> Array[int]:
 	return sequence
 
 
-## One focusable card: pictograms | "Pattern you missed" / name / points /
+## One focusable card: pictograms | "A pattern to try" / name / points /
 ## change / cue. The change is its advice: shown only while the card is open
 ## (see CARDS in the header). Joins the mistake cards for Up/Down.
 func _build_pattern(body: VBoxContainer) -> void:
@@ -1887,7 +1887,7 @@ func _build_pattern(body: VBoxContainer) -> void:
 	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	texts.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	line.add_child(texts)
-	var title: Label = _wrapped(I18n.t("Pattern you missed"), UiStyle.LABEL_CAPTION)
+	var title: Label = _wrapped(I18n.t("A pattern to try"), UiStyle.LABEL_CAPTION)
 	title.name = "PatternTitle"
 	title.uppercase = true
 	texts.add_child(title)
@@ -1926,7 +1926,7 @@ func _pattern_spoken() -> String:
 	var pattern: Dictionary = analysis.get("pattern", {})
 	var text: String = str(pattern.get("text", ""))
 	if text.is_empty():
-		text = I18n.t("Pattern you missed: %s.") % str(pattern.get("name", ""))
+		text = I18n.t("A pattern to try: %s.") % str(pattern.get("name", ""))
 	return text
 
 
@@ -2237,8 +2237,8 @@ func _build_buttons(layout: VBoxContainer) -> void:
 
 	var markers: Array = analysis.get("markers", [])
 	if not markers.is_empty() and not bool(analysis.get("full_score", false)):
-		_retry_mistakes_button = _make_button(I18n.t("Retry and show my mistakes"), false,
-				I18n.t("Plays level %d again and marks the cells where this attempt went wrong.") % level_number)
+		_retry_mistakes_button = _make_button(I18n.t("Retry with notes on the board"), false,
+				I18n.t("Plays level %d again and shows the notes from your last try on the cells.") % level_number)
 		_retry_mistakes_button.name = "RetryMistakesButton"
 		_retry_mistakes_button.pressed.connect(_on_retry_with_mistakes)
 
@@ -2943,7 +2943,7 @@ func _announcement() -> String:
 		if _next_button == null and level_number >= GameTypes.LEVEL_COUNT:
 			text += " " + I18n.t("You have completed the final level.")
 		if stars >= 3 and bool(analysis.get("full_score", false)):
-			text += " " + I18n.t("No mistakes.")
+			text += " " + I18n.t("Nothing to note.")
 		elif _has_mistakes():
 			text += " " + _mistakes_announcement()
 		if _has_pattern():
@@ -2985,10 +2985,10 @@ func _has_advice() -> bool:
 	return false
 
 
-## "What went wrong, most costly first. 1: ... 2: ... And 2 more smaller
+## "What happened, most costly first. 1: ... 2: ... And 2 more smaller
 ## mistakes." The titles only: the advice is behind each card.
 func _mistakes_announcement() -> String:
-	var parts: PackedStringArray = PackedStringArray([I18n.t("What went wrong, most costly first.")])
+	var parts: PackedStringArray = PackedStringArray([I18n.t("What happened, most costly first.")])
 	var star_text: String = str(analysis.get("star_line", ""))
 	if not star_text.is_empty():
 		parts.append(star_text)

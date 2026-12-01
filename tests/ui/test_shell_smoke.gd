@@ -1433,22 +1433,22 @@ func _test_what_went_wrong() -> void:
 	_check_screen(&"level_complete", "LevelComplete")
 	_check(_label_text("Heading") == "Level not completed", "the failure heading is kept")
 	_check(_find("Lead") != null, "the lead is kept")
-	_check(_find("MistakesTitle") != null and _label_text("MistakesTitle") == "What went wrong", "a 'What went wrong' section is shown")
+	_check(_find("MistakesTitle") != null and _label_text("MistakesTitle") == "What happened", "a 'What happened' section is shown")
 	_check(_find("Reason1") == null and _find("Tip1") == null, "the specific mistakes replace the generic reasons and tips")
 	var first: Control = _find("Mistake1") as Control
 	_check(first != null and first.focus_mode == Control.FOCUS_ALL, "each mistake is an entry that takes keyboard focus")
 	var head: Label = first.find_child("Head", true, false) as Label if first != null else null
 	_check(head != null and head.text.contains("Cost the win"), "the first mistake cost the win (%s)" % (head.text if head != null else "?"))
 	_check(first != null and first.find_child("Pictogram", true, false) != null, "it has a pictogram")
-	_check(first != null and str(first.accessibility_name).begins_with("Mistake 1 of %d." % mistakes.size()), "its accessible name counts it (%s)" % (first.accessibility_name if first != null else ""))
+	_check(first != null and str(first.accessibility_name).begins_with("Note 1 of %d." % mistakes.size()), "its accessible name counts it (%s)" % (first.accessibility_name if first != null else ""))
 	_check(_find("Mistake%d" % mistakes.size()) != null and _find("Mistake%d" % (mistakes.size() + 1)) == null, "one entry per listed mistake")
 	_check(_find("RetryButton") != null, "plain Retry stays")
 	var markers: Array = analysis["markers"]
-	_check((_find("RetryMistakesButton") != null) == not markers.is_empty(), "'Retry and show my mistakes' is offered when there are cells to mark (%d)" % markers.size())
+	_check((_find("RetryMistakesButton") != null) == not markers.is_empty(), "'Retry with notes on the board' is offered when there are cells to mark (%d)" % markers.size())
 	_check(_focus_name() == "RetryButton", "Retry still has the first focus (got %s)" % _focus_name())
 	var screen: Node = _screen()
 	var spoken: String = str(screen.call(&"_announcement")) if screen != null else ""
-	_check(spoken.contains("What went wrong, most costly first.") and spoken.contains("1: "), "the announcement reads the mistakes most costly first")
+	_check(spoken.contains("What happened, most costly first.") and spoken.contains("1: "), "the announcement reads the mistakes most costly first")
 	var first_what: String = str((mistakes[0] as Dictionary)["what"])
 	_check(spoken.find(first_what) >= 0 and (mistakes.size() < 2 or spoken.find(first_what) < spoken.find(str((mistakes[1] as Dictionary)["what"]))),
 		"the most costly mistake is announced first")
@@ -1458,20 +1458,20 @@ func _test_what_went_wrong() -> void:
 	var pattern: Dictionary = analysis.get("pattern", {})
 	_check(not pattern.is_empty(), "the analysis of a failure has a missed pattern")
 	var pattern_box: Control = _find("MissedPattern") as Control
-	_check(pattern_box != null and pattern_box.focus_mode == Control.FOCUS_ALL, "a 'Pattern you missed' entry is shown and takes focus")
+	_check(pattern_box != null and pattern_box.focus_mode == Control.FOCUS_ALL, "a 'A pattern to try' entry is shown and takes focus")
 	_check(_find("PatternStrip") != null, "it draws the operators in order")
 	_check(_label_text("PatternName") == str(pattern.get("name", "")), "it names the pattern (%s)" % _label_text("PatternName"))
 	_check(not _label_text("PatternChange").is_empty() and not _label_text("PatternChange").to_lower().contains("row "), "it says the kind of change, naming no cell")
-	_check(spoken.contains("Pattern you missed"), "the announcement includes the pattern")
+	_check(spoken.contains("A pattern to try"), "the announcement includes the pattern")
 
 	# Keyboard: Up from the buttons goes to the last entry (the pattern), Up
 	# again climbs to the mistakes, Down from the last entry comes back to Retry.
 	await _tap(&"ui_up")
 	_check(_focus_name() == "MissedPattern", "Up from the buttons focuses the missed pattern (got %s)" % _focus_name())
-	_check(_last_announcement().begins_with("Pattern you missed"), "the focused pattern is announced (%s)" % _last_announcement().left(60))
+	_check(_last_announcement().begins_with("A pattern to try"), "the focused pattern is announced (%s)" % _last_announcement().left(60))
 	await _tap(&"ui_up")
 	_check(_focus_name() == "Mistake%d" % mistakes.size(), "Up again focuses the last mistake (got %s)" % _focus_name())
-	_check(_last_announcement().begins_with("Mistake %d of %d" % [mistakes.size(), mistakes.size()]), "a focused mistake is announced (%s)" % _last_announcement().left(60))
+	_check(_last_announcement().begins_with("Note %d of %d" % [mistakes.size(), mistakes.size()]), "a focused mistake is announced (%s)" % _last_announcement().left(60))
 	if mistakes.size() > 1:
 		await _tap(&"ui_up")
 		_check(_focus_name() == "Mistake%d" % (mistakes.size() - 1), "Up moves to the mistake above (got %s)" % _focus_name())
@@ -1516,19 +1516,19 @@ func _test_what_went_wrong() -> void:
 		await _navigate(&"level_complete", win_params)
 		_check_screen(&"level_complete", "LevelComplete")
 		_check(_label_text("Heading") == "Level complete", "the win heading (level %d, %d stars)" % [partial.level.number, partial.stars])
-		_check(_find("MistakesTitle") != null, "a 'What went wrong' section is shown")
+		_check(_find("MistakesTitle") != null, "a 'What happened' section is shown")
 		_check(_label_text("StarLine").contains("short of %d stars" % (partial.stars + 1)), "it says how far the next star is (%s)" % _label_text("StarLine"))
 		_check(_find("Mistake1") != null, "at least one mistake is listed")
-		_check(_find("NoMistakes") == null, "no 'No mistakes' line")
+		_check(_find("NoMistakes") == null, "no 'Nothing to note' line")
 		var win_spoken: String = str(_screen().call(&"_announcement"))
-		_check(win_spoken.contains("What went wrong"), "the announcement includes the mistakes")
+		_check(win_spoken.contains("What happened"), "the announcement includes the mistakes")
 		var win_analysis: Dictionary = win_params["analysis"]
 		var win_pattern: Dictionary = win_analysis.get("pattern", {})
 		_check(not win_pattern.is_empty(), "a win below 3 stars misses a pattern")
-		_check(_find("MissedPattern") != null and _find("PatternStrip") != null, "the 'Pattern you missed' block is shown on a win below 3 stars")
+		_check(_find("MissedPattern") != null and _find("PatternStrip") != null, "the 'A pattern to try' block is shown on a win below 3 stars")
 		_check(_label_text("PatternName") == str(win_pattern.get("name", "")), "with the pattern's name (%s)" % _label_text("PatternName"))
 		_check(_label_text("PatternPoints").to_lower().contains("points"), "and the points it would add (%s)" % _label_text("PatternPoints"))
-		_check(win_spoken.contains("Pattern you missed"), "the announcement includes the pattern")
+		_check(win_spoken.contains("A pattern to try"), "the announcement includes the pattern")
 		_set_setting(&"font_scale", &"font_scale", 2.0)
 		_set_setting(&"high_contrast_mode", &"high_contrast", true)
 		await _frames(3)
@@ -1544,9 +1544,9 @@ func _test_what_went_wrong() -> void:
 	_check(perfect != null and perfect.outcome == GameTypes.OUTCOME_WIN and perfect.stars == 3, "level 1's solution gets 3 stars")
 	if perfect != null:
 		await _navigate(&"level_complete", _analysed_params(perfect))
-		_check(_label_text("NoMistakes") == "No mistakes.", "a 3-star win says only 'No mistakes.'")
+		_check(_label_text("NoMistakes") == "Nothing to note.", "a 3-star win says only 'Nothing to note.'")
 		_check(_find("MistakesTitle") == null and _find("Mistake1") == null and _find("RetryMistakesButton") == null, "and nothing else")
-		_check(_find("MissedPattern") == null and _find("PatternStrip") == null, "no 'Pattern you missed' block on 3 stars")
+		_check(_find("MissedPattern") == null and _find("PatternStrip") == null, "no 'A pattern to try' block on 3 stars")
 	await _navigate(&"title", {})
 	_check_screen(&"title", "TitleScreen")
 

@@ -1338,7 +1338,7 @@ static func button_font_colors(kind: StringName = &"button") -> Dictionary:
 ## &"rail" (HUD; padding 16), &"rail_compact" (the HUD in the compact
 ## layout: COMPACT_RAIL_PAD / COMPACT_RAIL_PAD_Y, CUT_M), &"row", &"row_active" (a focused/selected row:
 ## focus.ring edge), &"row_back" / &"row_back_active" (the back face of a
-## card that flips, the result screen's "What went wrong" cards: the same
+## card that flips, the result screen's "What happened" cards: the same
 ## fills, padding and edge colours as the row kinds, so nothing moves and the
 ## contrast is the same, but a heavier edge and only ROW_BACK_CORNERS cut,
 ## larger: a different shape, not a different colour), &"note" (accent

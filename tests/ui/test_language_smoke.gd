@@ -43,7 +43,7 @@ extends SceneTree
 ##   - Hebrew, the arrow keys: Right moves to the control drawn on the
 ##     right, Left to the one on the left, on the level select cards, the
 ##     Settings tab bar and the Settings flags (mirrored rows);
-##   - Hebrew, "Retry and show my mistakes": markers whose notes were
+##   - Hebrew, "Retry with notes on the board": markers whose notes were
 ##     written in English are written again in Hebrew when the board opens
 ##     with the attempt record;
 ##   - the Settings screen's Display tab, Language row: Left + Confirm
@@ -775,7 +775,7 @@ func _test_rtl_arrows() -> void:
 
 
 # ----------------------------------------------------------------------------
-# "Retry and show my mistakes" in another language
+# "Retry with notes on the board" in another language
 # ----------------------------------------------------------------------------
 
 ## The first level whose near miss (the solution with the last action of

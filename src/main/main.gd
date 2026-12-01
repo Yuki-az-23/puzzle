@@ -12,11 +12,11 @@ extends Control
 ##   &"level_select"    {level_number: int}  optional: the level to focus
 ##   &"game"            {level_number: int}  optional: resume (the board's
 ##                       get_resume_state(), back from Settings) and mistakes
-##                       (AttemptAnalysis markers, "Retry and show my mistakes");
+##                       (AttemptAnalysis markers, "Retry with notes on the board");
 ##                       resume.timing carries the wave times (WavePacer)
 ##   &"level_complete"  {level_number, outcome: StringName, score, stars,
 ##                       best_score, summary: Dictionary, analysis: Dictionary
-##                       (AttemptAnalysis result, for "What went wrong"),
+##                       (AttemptAnalysis result, for "What happened"),
 ##                       timing: Dictionary (WaveClock.summary(), spec 15.14),
 ##                       rewinds_used: int (spec 15.19)}
 ##   &"settings"        {return_to: StringName, return_params: Dictionary}

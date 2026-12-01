@@ -1,7 +1,7 @@
 extends RefCounted
 ## Finds the PATTERN an attempt missed (spec 15.17): the combo or operator
 ## sequence that the best known play completes and this attempt never did (or
-## did fewer times), for the "Pattern you missed" block of the result screen.
+## did fewer times), for the "A pattern to try" block of the result screen.
 ## Pure and deterministic: no scene tree, no autoloads, no GameEvents.
 ##
 ##     const MissedPattern := preload("res://src/systems/missed_pattern.gd")
@@ -261,7 +261,7 @@ static func refer_to_mistake(pattern: Dictionary, number: int) -> Dictionary:
 	if pattern.is_empty() or number < 1:
 		return pattern
 	pattern["mistake"] = number
-	pattern["change"] = I18n.t("Mistake %d above is this pattern: fix that one first.") % number
+	pattern["change"] = I18n.t("Note %d above is this pattern: try that one first.") % number
 	pattern["text"] = spoken(pattern)
 	return pattern
 
@@ -538,7 +538,7 @@ static func change_text(pattern: Dictionary, attempt_chains: Array) -> String:
 	return I18n.t("Send %s through %s before it is collected.") % [wave, steps]
 
 
-## The block as one sentence: "Pattern you missed: Quantum Collapse,
+## The block as one sentence: "A pattern to try: Quantum Collapse,
 ## Echo then Tide, about 120 more points. <change>"
 static func spoken(pattern: Dictionary) -> String:
 	if pattern.is_empty():
@@ -550,7 +550,7 @@ static func spoken(pattern: Dictionary) -> String:
 		parts.append(sequence_name(pattern.get("sequence", [])))
 	if not String(pattern.get("points_text", "")).is_empty():
 		parts.append(String(pattern["points_text"]))
-	return I18n.t("Pattern you missed: %s. %s") % [", ".join(parts), String(pattern.get("change", ""))]
+	return I18n.t("A pattern to try: %s. %s") % [", ".join(parts), String(pattern.get("change", ""))]
 
 
 ## "turn 3", "turns 2 and 3", "turns 1, 2 and 4" (1-based turn numbers).

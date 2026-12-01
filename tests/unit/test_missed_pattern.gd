@@ -1,5 +1,5 @@
 extends "res://tests/test_base.gd"
-## MissedPattern (spec 15.17): the "Pattern you missed" block of the result
+## MissedPattern (spec 15.17): the "A pattern to try" block of the result
 ## screen. An attempt that does nothing misses a pattern on every level; a
 ## 3-star play misses none; the texts name operators, combos and waves but
 ## never a cell or a direction; AttemptAnalysis carries the result.
@@ -379,7 +379,7 @@ func _assert_pattern(pattern: Dictionary, context: String) -> void:
 	assert_false(str(pattern["change"]).is_empty(), "%s: the kind of change" % context)
 	assert_true(int(pattern["points"]) > 0, "%s: it would have added points (%s)" % [context, kind])
 	assert_true(str(pattern["points_text"]).begins_with("about "), "%s: '%s'" % [context, pattern["points_text"]])
-	assert_true(str(pattern["text"]).begins_with("Pattern you missed: %s" % pattern["name"]), "%s: spoken text '%s'" % [context, pattern["text"]])
+	assert_true(str(pattern["text"]).begins_with("A pattern to try: %s" % pattern["name"]), "%s: spoken text '%s'" % [context, pattern["text"]])
 	var sequence: Array = pattern["sequence"]
 	assert_eq(sequence.is_empty(), MissedPattern.FALLBACK_KINDS.has(kind), "%s: operators only for combos and sequences" % context)
 	_assert_no_spoiler(str(pattern["name"]), context)
@@ -407,7 +407,7 @@ func test_doing_nothing_misses_a_pattern_on_every_level() -> void:
 		assert_true(int(pattern["points"]) > 0, "%s: it would have added points" % context)
 		assert_true(str(pattern["points_text"]).begins_with("about "), "%s: '%s'" % [context, pattern["points_text"]])
 		assert_false(str(pattern["change"]).is_empty(), "%s: the kind of change" % context)
-		assert_true(str(pattern["text"]).begins_with("Pattern you missed: "), "%s: spoken text" % context)
+		assert_true(str(pattern["text"]).begins_with("A pattern to try: "), "%s: spoken text" % context)
 		var turns: Array = pattern["turns"]
 		assert_true(turns.size() > 0 and int(turns[0]) >= 1, "%s: 1-based turns" % context)
 		_assert_no_spoiler(str(pattern["change"]), context)
@@ -557,7 +557,7 @@ func test_every_failure_has_a_pattern() -> void:
 			kinds[pattern["kind"]] = int(kinds.get(pattern["kind"], 0)) + 1
 			assert_false(str(pattern["name"]).is_empty(), "%s: a name" % context)
 			assert_false(str(pattern["change"]).is_empty(), "%s: a change" % context)
-			assert_true(str(pattern["text"]).begins_with("Pattern you missed: %s" % pattern["name"]), "%s: spoken '%s'" % [context, pattern["text"]])
+			assert_true(str(pattern["text"]).begins_with("A pattern to try: %s" % pattern["name"]), "%s: spoken '%s'" % [context, pattern["text"]])
 			_assert_no_spoiler(str(pattern["change"]), context)
 			_assert_no_spoiler(str(pattern["text"]), context)
 			var played: int = (attempt.get("turns", []) as Array).size()
@@ -676,7 +676,7 @@ func test_a_failure_that_outscored_the_best_play_gets_a_pattern_without_points()
 	assert_eq(int(pattern.get("points", -1)), 0, "no points")
 	assert_eq(str(pattern.get("points_text", "?")), "", "no points text")
 	assert_false(str(pattern.get("change", "")).is_empty(), "a change")
-	assert_eq(str(pattern.get("text", "")), "Pattern you missed: %s. %s" % [pattern["name"], pattern["change"]], "spoken without points")
+	assert_eq(str(pattern.get("text", "")), "A pattern to try: %s. %s" % [pattern["name"], pattern["change"]], "spoken without points")
 	# It loses on blue: the shortfall is the blue wave through a Multiplier
 	# (its _design: "Multiplier on blue"), not the red wave's Divider that a
 	# chain-only match once named.
@@ -841,9 +841,9 @@ func test_a_fallback_does_not_repeat_a_mistake_row() -> void:
 		var row: Dictionary = mistakes[number - 1]
 		assert_eq(str(row["kind"]), str(AttemptAnalysis.PATTERN_MISTAKE_KINDS[case[2]]), "%s: the row of the same kind" % context)
 		var change: String = str(pattern["change"])
-		assert_eq(change, "Mistake %d above is this pattern: fix that one first." % number, context)
+		assert_eq(change, "Note %d above is this pattern: try that one first." % number, context)
 		assert_false(change.contains(str(row["try"])) or str(pattern["text"]).contains(str(row["try"])), "%s: the row's advice is not repeated" % context)
-		assert_true(str(pattern["text"]).begins_with("Pattern you missed: %s, about " % pattern["name"]), "%s: name and points stay: %s" % [context, pattern["text"]])
+		assert_true(str(pattern["text"]).begins_with("A pattern to try: %s, about " % pattern["name"]), "%s: name and points stay: %s" % [context, pattern["text"]])
 	# Denser particles has no mistake row of its own: it keeps its change.
 	var value: Dictionary = AttemptAnalysis.analyse_session(_spoilt(_level(9), 2, -1))["pattern"]
 	assert_eq(value.get("kind"), MissedPattern.KIND_VALUE)

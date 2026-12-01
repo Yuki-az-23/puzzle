@@ -103,7 +103,7 @@ func _level_with_solution() -> LevelData:
 func test_three_star_win_has_no_mistakes() -> void:
 	var analysis: Dictionary = AttemptAnalysis.analyse(make_level(), _won([_record(0)], {"stars": 3, "score": 999}))
 	assert_true(analysis["full_score"])
-	assert_eq(analysis["star_line"], "No mistakes.")
+	assert_eq(analysis["star_line"], "Nothing to note.")
 	assert_eq((analysis["mistakes"] as Array).size(), 0)
 	assert_eq((analysis["markers"] as Array).size(), 0)
 
@@ -506,9 +506,39 @@ func test_list_is_capped_with_and_more() -> void:
 	assert_eq(shown.size(), AttemptAnalysis.MAX_SHOWN)
 	assert_eq(int(analysis["more"]), int(analysis["total"]) - AttemptAnalysis.MAX_SHOWN)
 	assert_true(int(analysis["more"]) > 0)
-	assert_eq(analysis["more_text"], "And %d more smaller mistakes." % int(analysis["more"]))
+	assert_eq(analysis["more_text"], "And %d more smaller notes." % int(analysis["more"]))
 	# The board gets a marker for every mistake with a cell, not only the shown ones.
 	assert_true((analysis["markers"] as Array).size() >= losses.size(), "markers cover the hidden mistakes too")
+
+
+func _strings_in(value: Variant, out: PackedStringArray) -> void:
+	if value is String:
+		out.append(value)
+	elif value is Dictionary:
+		for key: Variant in (value as Dictionary).keys():
+			_strings_in((value as Dictionary)[key], out)
+	elif value is Array:
+		for item: Variant in value:
+			_strings_in(item, out)
+
+
+## Spec 15.39 (Part F): the analysis speaks of notes, never of blame.
+func test_no_blame_words() -> void:
+	var losses: Array = []
+	for x: int in 3:
+		losses.append({"reason": "wall", "cell": [x, 1], "at": [x, 1], "type": RED, "count": 1, "density": 1})
+	var record: Dictionary = _record(0, {"lost": losses.size(), "perfect": false, "losses": losses})
+	var analysis: Dictionary = AttemptAnalysis.analyse(make_level(), _attempt([record]))
+	assert_true((analysis["mistakes"] as Array).size() >= 3, "a sample with 3 notes")
+	var texts: PackedStringArray = PackedStringArray()
+	_strings_in(analysis.get("mistakes", []), texts)
+	texts.append(str(analysis.get("star_line", "")))
+	texts.append(str(analysis.get("more_text", "")))
+	texts.append(AttemptAnalysis.star_line(false, 0, 0, 1000, 2000))
+	texts.append(AttemptAnalysis.star_line(true, 3, 3000, 1000, 2850))
+	var joined: String = " ".join(texts).to_lower()
+	for word: String in ["mistake", "wrong", "failed"]:
+		assert_false(joined.contains(word), "no '%s' in the analysis text: %s" % [word, joined.left(300)])
 
 
 func test_analysis_is_deterministic() -> void:
@@ -608,7 +638,7 @@ func test_star_line() -> void:
 	assert_true(AttemptAnalysis.star_line(false, 0, 0, 100, 200).begins_with("No stars this time"))
 	assert_eq(AttemptAnalysis.star_line(true, 1, 70, 100, 200), "30 points short of 2 stars (100 needed).")
 	assert_eq(AttemptAnalysis.star_line(true, 2, 2820, 1000, 2850), "30 points short of 3 stars (2,850 needed).")
-	assert_eq(AttemptAnalysis.star_line(true, 3, 3000, 1000, 2850), "No mistakes.")
+	assert_eq(AttemptAnalysis.star_line(true, 3, 3000, 1000, 2850), "Nothing to note.")
 
 
 func test_turn_gaps_against_the_best_known_play() -> void:

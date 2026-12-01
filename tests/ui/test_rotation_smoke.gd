@@ -30,7 +30,7 @@ extends SceneTree
 ##     is down (the HUD's re-fit does not move the control mid-press); the
 ##     release is a tap (one wave back, as for any player), then the board
 ##     flips;
-##   - the result screen with "What went wrong" open, Settings on its fourth
+##   - the result screen with "What happened" open, Settings on its fourth
 ##     tab (Screen reader), level 5's tutorial at step 3, level 7's cue
 ##     (spec 15.30), the title with the
 ##     play data question open: each comes back with that tab, step or
@@ -74,7 +74,7 @@ const STEP_SEC: float = 0.05
 const STEP_GUARD: int = 2000
 ## The planning time set before a flip.
 const PLAN_SEC: float = 12.5
-## Markers as "Retry and show my mistakes" sends them (plain data).
+## Markers as "Retry with notes on the board" sends them (plain data).
 const MISTAKES: Array[Dictionary] = [
 	{"turn": 1, "cells": [[0, 0], [1, 0]], "kind": "lost", "text": "A test note."},
 ]
@@ -596,7 +596,7 @@ func _test_end_banner() -> void:
 # ----------------------------------------------------------------------------
 
 func _test_result_tab() -> void:
-	_section("the result screen with \"What went wrong\" open")
+	_section("the result screen with \"What happened\" open")
 	# A failure: the level played with nothing placed.
 	var board: Control = await _open_level()
 	if not _check(board != null, "level %d is open" % LEVEL):
@@ -612,13 +612,13 @@ func _test_result_tab() -> void:
 	var screen: Control = _screen()
 	if not _check(_screen_id() == &"level_complete" and screen != null, "the result screen of a failure is open"):
 		return
-	_check(bool(screen.call(&"open_tab", &"mistakes")) and screen.call(&"current_tab") == &"mistakes", "\"What went wrong\" is open")
+	_check(bool(screen.call(&"open_tab", &"mistakes")) and screen.call(&"current_tab") == &"mistakes", "\"What happened\" is open")
 	await _frames(2)
 	for form: String in ["portrait", "landscape"]:
 		var went: String = await _flip()
 		var now: Control = _screen()
 		_check(went == form and _screen_id() == &"level_complete" and now != screen, "-> %s: the result screen was reopened" % form)
-		_check(now.call(&"current_tab") == &"mistakes", "-> %s: \"What went wrong\" is still open (%s)" % [form, now.call(&"current_tab")])
+		_check(now.call(&"current_tab") == &"mistakes", "-> %s: \"What happened\" is still open (%s)" % [form, now.call(&"current_tab")])
 		var want: Control = now.get(&"_primary_button") as Control
 		_check(want != null and _focus() == want, "-> %s: the focus is on the main button (%s)" % [form, _focus()])
 		screen = now

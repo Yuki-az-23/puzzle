@@ -20,7 +20,7 @@ extends RefCounted
 ##   star_line: String       the gap to the next star, one sentence
 ##   mistakes: Array[Dictionary]   the MAX_SHOWN most costly, ranked
 ##   more: int               mistakes left out of `mistakes`
-##   more_text: String       "And 2 more smaller mistakes." ("" when more == 0)
+##   more_text: String       "And 2 more smaller notes." ("" when more == 0)
 ##   total: int              every mistake found (after merging)
 ##   turn_gaps: Array[{turn: int (1-based), score, best, gap}]  turns that
 ##                           scored less than the best known play
@@ -162,7 +162,7 @@ static func analyse(level: LevelData, attempt: Dictionary) -> Dictionary:
 	result["star_line"] = star_line(won, stars, score, level.star_2, level.star_3)
 	if won and stars >= 3:
 		result["full_score"] = true
-		result["star_line"] = I18n.t("No mistakes.")
+		result["star_line"] = I18n.t("Nothing to note.")
 		return result
 
 	var reference: Dictionary = play_reference(level)
@@ -204,7 +204,7 @@ static func analyse(level: LevelData, attempt: Dictionary) -> Dictionary:
 	result["more"] = maxi(0, merged.size() - shown.size())
 	if int(result["more"]) > 0:
 		var more: int = int(result["more"])
-		result["more_text"] = I18n.tn("And %s more smaller mistake.", "And %s more smaller mistakes.", more) % I18n.group_digits(more)
+		result["more_text"] = I18n.tn("And %s more smaller note.", "And %s more smaller notes.", more) % I18n.group_digits(more)
 	result["markers"] = markers
 	var gaps: Array[Dictionary] = _turn_gaps(attempt, reference)
 	result["turn_gaps"] = gaps
@@ -245,9 +245,9 @@ static func empty_result() -> Dictionary:
 ## One sentence about the next star.
 static func star_line(won: bool, stars: int, score: int, star_2: int, star_3: int) -> String:
 	if not won:
-		return I18n.t("No stars this time: the first star comes with the win, so the mistakes that cost the win come first.")
+		return I18n.t("No stars this time: the first star comes with the win, so the notes that cost the win come first.")
 	if stars >= 3:
-		return I18n.t("No mistakes.")
+		return I18n.t("Nothing to note.")
 	var target: int = star_2 if stars < 2 else star_3
 	var next_star: int = 2 if stars < 2 else 3
 	var gap: int = maxi(0, target - score)
