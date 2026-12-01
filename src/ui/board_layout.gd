@@ -306,6 +306,22 @@ static func _proportional(view: Vector2, window_form: StringName) -> bool:
 
 ## The largest whole cell that fits `area` with the form's margin around the
 ## grid, at most MAX_CELL (not yet clamped up to CELL_MIN).
+## Ruling F7: the sideways cell of a board that does not fit at CELL_MIN,
+## from the cell its width alone allows and the cell its rows alone allow:
+## the rows' cell, at least CELL_MIN_SIDEWAYS, but never wider than the
+## column between the wings allows.
+static func sideways_cell(width_cell: float, rows_cell: float) -> float:
+	return minf(maxf(minf(width_cell, rows_cell), CELL_MIN_SIDEWAYS), width_cell)
+
+
+## The step that names what set sideways_cell(): the width
+## (SIDEWAYS_WIDTH_STEP) when it is under what the rows alone would give
+## (never less than CELL_MIN_SIDEWAYS), else the rows (SIDEWAYS_FIT_STEP).
+## Rows 20 and width 21 give a 21 px cell set by the width.
+static func sideways_step(width_cell: float, rows_cell: float) -> StringName:
+	return SIDEWAYS_WIDTH_STEP if width_cell < maxf(rows_cell, CELL_MIN_SIDEWAYS) else SIDEWAYS_FIT_STEP
+
+
 static func _fit(area: Vector2, g: Vector2i, view: Vector2, window_form: StringName) -> float:
 	var fit: float
 	if _proportional(view, window_form):
@@ -660,9 +676,8 @@ static func _wings(view: Vector2, window_form: StringName, g: Vector2i, font_sca
 		# width's cell: it never runs under a wing.
 		var width_cell: float = _fit(Vector2(area.x, INF), g, view, window_form)
 		var rows_cell: float = _fit(Vector2(INF, area.y), g, view, window_form)
-		cell = minf(maxf(fit, CELL_MIN_SIDEWAYS), width_cell)
-		# The step names what set the cell: the width (cell_to_width) or the rows.
-		steps.append(SIDEWAYS_WIDTH_STEP if width_cell < rows_cell else SIDEWAYS_FIT_STEP)
+		cell = sideways_cell(width_cell, rows_cell)
+		steps.append(sideways_step(width_cell, rows_cell))
 	var m: float = margin(view, window_form, cell)
 	var board_size: Vector2 = Vector2(g) * cell
 	var inner_l: float = edge + left.x

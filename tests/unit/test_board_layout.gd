@@ -329,6 +329,18 @@ const SIDEWAYS_WIDTH_FLOORS: Dictionary = {
 }
 
 
+func test_sideways_step_names_what_set_the_cell() -> void:
+	# Review fix round 2, minor 1: rows 20 and width 21 give 21, set by the width.
+	assert_eq(BoardLayout.sideways_cell(21.0, 20.0), 21.0, "rows 20, width 21: a 21 px cell")
+	assert_eq(BoardLayout.sideways_step(21.0, 20.0), BoardLayout.SIDEWAYS_WIDTH_STEP, "rows 20, width 21: the width set it")
+	assert_eq(BoardLayout.sideways_cell(30.0, 20.0), 22.0, "rows 20, width 30: CELL_MIN_SIDEWAYS")
+	assert_eq(BoardLayout.sideways_step(30.0, 20.0), BoardLayout.SIDEWAYS_FIT_STEP, "rows 20, width 30: the rows set it")
+	assert_eq(BoardLayout.sideways_cell(15.0, 23.0), 15.0, "rows 23, width 15: the width's cell")
+	assert_eq(BoardLayout.sideways_step(15.0, 23.0), BoardLayout.SIDEWAYS_WIDTH_STEP, "rows 23, width 15: the width set it")
+	assert_eq(BoardLayout.sideways_cell(40.0, 23.0), 23.0, "rows 23, width 40: the rows' cell")
+	assert_eq(BoardLayout.sideways_step(40.0, 23.0), BoardLayout.SIDEWAYS_FIT_STEP, "rows 23, width 40: the rows set it")
+
+
 func test_cell_bounds() -> void:
 	var seen: Dictionary = {}
 	for case: Array in _cases():

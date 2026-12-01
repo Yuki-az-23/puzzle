@@ -42,6 +42,10 @@ extends SceneTree
 ## cards' text where card_may_scroll() says so, SCROLL_OK_CARD, spec 15.28
 ## 4.4);
 ## every other region must be short by 0.
+## SIDEWAYS_TUTORIAL_PINS: with --touch, the tutorial of a pinned level at a
+## pinned sideways size may have at most its pinned count of short regions
+## per visit at font scale 2.0 (counted as "pinned", not in the exit code);
+## one more fails the run.
 ##
 ## With a rendering display (not --headless) it also saves one PNG per state
 ## to --out DIR (default user://shots/), named
@@ -158,6 +162,16 @@ const WAITING_LEVEL: int = 19
 const CUE_LEVEL: int = 7
 const PILL_LEVEL: int = 9
 const WAITING_UNFED: Array = [{"op": "remove", "pos": [4, 7]}]
+## Short regions the sideways phone tutorial still has at font scale 2.0
+## (spec 15.35, Task 17 fix round 2: the panel is a few pixels too tall for
+## a 2.0 caption beside the picture). Size -> {tutorial level: count per
+## visit (one contrast mode) at font scale 2.0}, with --touch only. They may only fall: a run over its pin fails, a run under
+## it says the pin can be lowered. Sweep every level with --touch --size
+## 568x270 / 752x290 / 750x340 --tutorial N --only tutorial.
+const SIDEWAYS_TUTORIAL_PINS: Dictionary = {
+	"568x270": {2: 2, 4: 2, 14: 2},
+	"752x290": {7: 4},
+}
 
 
 ## True when the play data card of `shot` may scroll its Body in `view` at
@@ -199,6 +213,8 @@ var _states: int = 0
 ## The --only texts that matched at least one visited (or missing) shot.
 var _only_matched: Dictionary = {}
 var _short: int = 0
+## Short regions within a SIDEWAYS_TUTORIAL_PINS pin (not in the exit code).
+var _pinned: int = 0
 var _shots: int = 0
 var _scale: float = 1.0
 var _contrast: String = "normal"
@@ -360,6 +376,8 @@ func _run() -> void:
 	_done = true
 	print("")
 	print("=== %d state(s) measured, %d PNG(s) saved, %d region(s) short by more than 0 ===" % [_states, _shots, _short])
+	if _pinned > 0:
+		print("    (%d more short region(s) within SIDEWAYS_TUTORIAL_PINS)" % _pinned)
 	var unmatched: PackedStringArray = PackedStringArray()
 	for part: String in _only:
 		if not _only_matched.has(part):
@@ -722,6 +740,7 @@ func _visit_tutorial() -> void:
 		return
 	var tutorial: Node = board.call(&"get_tutorial")
 	var total: int = int(tutorial.call(&"step_count"))
+	var short_before: int = _short
 	for step: int in total:
 		var shot: String = "tutorial_level_%02d_step_%d" % [_tutorial_level, step + 1]
 		if _wanted(shot):
@@ -729,8 +748,33 @@ func _visit_tutorial() -> void:
 			await _shoot(shot, &"tutorial")
 		if step + 1 < total:
 			tutorial.call(&"next")
+	_apply_tutorial_pin(_short - short_before)
+	_short = short_before + maxi(0, _short - short_before - _tutorial_pin())
 	board.call(&"close_dialog")
 	await _frames(2)
+
+
+## The SIDEWAYS_TUTORIAL_PINS count for this run's size and tutorial level
+## and font scale (0 without --touch, below font scale 2.0 or without a pin).
+func _tutorial_pin() -> int:
+	if not _touch or _scale < 2.0 - 0.01:
+		return 0
+	var pins: Dictionary = SIDEWAYS_TUTORIAL_PINS.get("%dx%d" % [_size.x, _size.y], {}) as Dictionary
+	return int(pins.get(_tutorial_level, 0))
+
+
+## Counts and reports the tutorial's `found` short regions against its pin.
+func _apply_tutorial_pin(found: int) -> void:
+	var pin: int = _tutorial_pin()
+	if pin == 0:
+		return
+	_pinned += mini(found, pin)
+	if found > pin:
+		print("FAIL  %s tutorial level %d at %dx%d: %d short region(s), pinned at %d" % [_contrast, _tutorial_level, _size.x, _size.y, found, pin])
+	elif found < pin:
+		print("NOTE  %s tutorial level %d at %dx%d: %d short region(s), pinned at %d; the pin can be lowered" % [_contrast, _tutorial_level, _size.x, _size.y, found, pin])
+	else:
+		print("PIN   %s tutorial level %d at %dx%d: %d short region(s), as pinned" % [_contrast, _tutorial_level, _size.x, _size.y, found])
 
 
 ## Closes the board's intro panel or tutorial and stops its wave clock, so

@@ -5,6 +5,7 @@ extends Control
 ## particles and the particle_spawner.gd effects - plus an entropy_gauge.gd
 ## when the demo has entropy, below the grid, or to its right when the stage
 ## is short of height (large text). The gauge is never narrower than its labels.
+## On a sideways phone (thin_gauge) the gauge is its one-row thin form.
 ##
 ##     const TutorialStage := preload("res://src/ui/tutorial_stage.gd")
 ##     stage.show_run(run, true)      # animated
@@ -142,6 +143,17 @@ var tight_chip: bool = false:
 		tight_chip = value
 		queue_redraw()
 
+## SIDEWAYS PHONES (tutorial_player.gd): the gauge in its thin form
+## (entropy_gauge.gd THIN: one row, no labels), so a short stage keeps its
+## grid, the gauge and its note. least_size() then counts them too.
+var thin_gauge: bool = false:
+	set(value):
+		if thin_gauge != value:
+			thin_gauge = value
+			if _gauge != null:
+				_gauge.thin = value
+				_layout()
+
 # The static illustration (null while the animation runs).
 var _frame: TutorialDemo.Frame = null
 var _frame_alpha: float = 1.0
@@ -183,6 +195,7 @@ func _ready() -> void:
 	_gauge.focus_mode = Control.FOCUS_NONE
 	_gauge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_gauge.visible = false
+	_gauge.thin = thin_gauge
 	add_child(_gauge)
 	_note = ThemePalette.make_label("", 15)
 	_note.name = "GaugeNote"
@@ -424,7 +437,7 @@ func _layout() -> void:
 	var gauge_width: float = 0.0
 	if _gauge.visible:
 		gauge_height = _gauge.custom_minimum_size.y
-		note_height = float(ThemePalette.font_size(15)) * 1.5
+		note_height = _note_height()
 		below = gauge_height + note_height + 14.0
 		gauge_width = minf(_gauge_min_width(), size.x)
 	var columns: float = float(_grid_size.x) + 0.9
@@ -432,9 +445,9 @@ func _layout() -> void:
 	# Half a cell of room around the grid for the marks of particles that leave it.
 	var fit: float = floorf(minf(size.x / columns, (size.y - below) / rows))
 	# Short of height (large text), the gauge goes to the right of the grid
-	# when that gives clearly bigger cells.
+	# when that gives clearly bigger cells. The thin row stays below.
 	var beside: bool = false
-	if _gauge.visible:
+	if _gauge.visible and not _gauge.thin:
 		var side_fit: float = floorf(minf((size.x - gauge_width - 16.0) / columns, size.y / rows))
 		beside = side_fit > fit * 1.25
 		if beside:
@@ -479,26 +492,50 @@ func _layout() -> void:
 		_note.autowrap_mode = TextServer.AUTOWRAP_OFF
 		_note.update_minimum_size()
 		_note.position = Vector2(0.0, _gauge.position.y + gauge_height + 2.0)
+		_fit_note()
 		_note.size = Vector2(size.x, note_height)
 	_top.queue_redraw()
 
 
-## The least size that shows the current demo at MIN_CELL with the room
-## _layout() keeps around the grid, and its gauge and note below it at the
-## gauge's least width (Vector2.ZERO with no demo). The sideways tutorial
-## panel keeps its picture at least this size.
-func least_size() -> Vector2:
-	if _grid_size.x <= 0 or _grid_size.y <= 0:
+## The least size that shows `run`'s demo (by default the one on the stage)
+## at MIN_CELL with the room _layout() keeps around the grid, and its gauge
+## and note below it at the gauge's least width (Vector2.ZERO with no
+## demo). The sideways tutorial panel keeps its picture at least this size;
+## it asks with the step's run before show_run(), as it lays out first.
+func least_size(run: TutorialDemo = null) -> Vector2:
+	var grid: Vector2i = _grid_size
+	var gauge: bool = _gauge.visible
+	if run != null:
+		grid = run.level.grid_size if run.level != null else Vector2i.ZERO
+		gauge = run.entropy_enabled and run.entropy != null
+	if grid.x <= 0 or grid.y <= 0:
 		return Vector2.ZERO
-	var least: Vector2 = Vector2((float(_grid_size.x) + 0.9) * MIN_CELL, (float(_grid_size.y) + 0.95) * MIN_CELL + MIN_CELL * 0.5)
-	if _gauge.visible:
+	var least: Vector2 = Vector2((float(grid.x) + 0.9) * MIN_CELL, (float(grid.y) + 0.95) * MIN_CELL + MIN_CELL * 0.5)
+	if gauge:
 		least.x = maxf(least.x, _gauge_min_width())
+		if thin_gauge:
+			# The note fits one line at the text floor (_fit_note()).
+			var note: String = run.gauge_note() if run != null else _note.text
+			if not note.is_empty():
+				least.x = maxf(least.x, _note.get_theme_font(&"font").get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1.0, UiStyle.MIN_TEXT_PX).x + 1.0)
+			# Exactly what _layout() takes at MIN_CELL below: half a cell
+			# above the grid, the grid, 0.3 cell + 8 px, the thin row, 2 px
+			# and the note.
+			least.y = (float(grid.y) + 0.8) * MIN_CELL + 10.0 + _gauge.custom_minimum_size.y + _note_height()
 	return least.ceil()
 
 
+## The height of the gauge's one-line note.
+static func _note_height() -> float:
+	return float(ThemePalette.font_size(15)) * 1.5
+
+
 ## The gauge is never narrower than its two labels side by side, so they
-## cannot overlap at a large font scale.
+## cannot overlap at a large font scale. The thin form draws no labels: its
+## own least width.
 func _gauge_min_width() -> float:
+	if _gauge.thin:
+		return _gauge.custom_minimum_size.x
 	var face: Font = ThemePalette.font()
 	var label_size: int = ThemePalette.font_size(14)
 	var labels: float = 0.0
@@ -628,6 +665,22 @@ func _show_note() -> void:
 	# The words say it (inside / outside / Overlord / Basis); the colour only repeats it.
 	_note.text = _run.gauge_note()
 	ThemePalette.style_label(_note, 15, ThemePalette.good() if _run.in_zone else ThemePalette.danger())
+	_fit_note()
+
+
+## With the thin gauge (a sideways phone) the one-line note shrinks until it
+## fits the stage's width, never under the text floor (UiStyle.MIN_TEXT_PX).
+func _fit_note() -> void:
+	if not _gauge.thin or _note.text.is_empty():
+		return
+	var base: int = ThemePalette.font_size(15)
+	var face: Font = _note.get_theme_font(&"font")
+	var width: float = face.get_string_size(_note.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, base).x
+	var fitted: int = base
+	if width > size.x and width > 0.0:
+		fitted = maxi(UiStyle.MIN_TEXT_PX, floori(float(base) * size.x / width))
+	_note.add_theme_font_size_override(&"font_size", fitted)
+	_note.update_minimum_size()
 
 
 func _draw_top() -> void:
