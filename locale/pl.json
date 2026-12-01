@@ -1001,6 +1001,7 @@
 	"After this pulse: chaos %d percent.": "Po tym impulsie: chaos %d procent.",
 	"%s zone %d to %d. %s": "Strefa %s: od %d do %d. %s",
 	"Chaos %d%%": "Chaos %d%%",
+	"Chaos %d%% · next %d%% · %s": "Chaos %d%% · potem %d%% · %s",
 	"Order %d%%": "Porządek %d%%",
 	"Hint": "Podpowiedź",
 	"Pulse, then ask again": "Impuls, potem pytaj znów",

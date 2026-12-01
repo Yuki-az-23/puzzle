@@ -228,6 +228,8 @@ signal board_area_changed()
 const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const EntropyGauge := preload("res://src/ui/entropy_gauge.gd")
+## Seconds the gauge's touch readout stays in the help sentence.
+const HELP_READOUT_SEC: float = 4.0
 const WavePreview := preload("res://src/ui/wave_preview.gd")
 const OperatorTray := preload("res://src/ui/operator_tray.gd")
 const ScoreDisplay := preload("res://src/ui/score_display.gd")
@@ -377,6 +379,11 @@ var _status_is_error: bool = false
 var _status_cue: bool = false
 ## The status line's text as given to set_status().
 var _status_full: String = ""
+## show_help_for(): seconds left (-1 = no loan), the sentence to put back
+## (text, is_error, spoken, cue) and a counter that retires old timers.
+var _help_loan_left: float = -1.0
+var _help_before: Array = ["", false, "", false]
+var _help_loan_id: int = 0
 ## The level's hint text, read only by the screen reader (set_hint_note()).
 var _hint_note: String = ""
 ## Portrait form (spec 15.25), fixed when the HUD is built: Main reopens the
@@ -577,6 +584,7 @@ func _fit_wait_chip() -> void:
 ## the signature for its callers, not shown since the help sentence has one
 ## rule for every line (spec 15.34 draft, B.1).
 func set_status(text: String, is_error: bool = false, spoken: String = "", cue: bool = false, _cue_short: String = "") -> void:
+	_help_loan_left = -1.0
 	_status_cue = cue and not text.is_empty()
 	_status_full = text
 	_status_is_error = is_error
@@ -584,6 +592,43 @@ func set_status(text: String, is_error: bool = false, spoken: String = "", cue: 
 	_status_label.accessibility_name = text if spoken.is_empty() else spoken
 	_status_label.tooltip_text = text
 	_status_label.theme_type_variation = UiStyle.LABEL_STATUS_ERROR if is_error else UiStyle.LABEL_STATUS
+
+
+## Shows `text` as the help sentence for `seconds`, then puts the previous
+## sentence back (a later set_status() ends the loan and keeps its own text).
+## The touch readout of the gauge uses it (spec 15.34 draft, B.3). The time
+## runs on the tree's clock; step() is the same clock for a test.
+func show_help_for(text: String, seconds: float) -> void:
+	if _help_loan_left < 0.0:
+		_help_before = [_status_full, _status_is_error, _status_label.accessibility_name, _status_cue]
+	set_status(text, false)
+	_help_loan_left = maxf(seconds, 0.0)
+	_help_loan_id += 1
+	if is_inside_tree() and seconds > 0.0:
+		var id: int = _help_loan_id
+		get_tree().create_timer(seconds).timeout.connect(func() -> void:
+			if id == _help_loan_id:
+				step(seconds + 1.0))
+
+
+## Advances the loan of show_help_for() by `delta` seconds.
+func step(delta: float) -> void:
+	if _help_loan_left < 0.0:
+		return
+	_help_loan_left -= delta
+	if _help_loan_left > 0.0:
+		return
+	_help_loan_left = -1.0
+	var before: Array = _help_before
+	set_status(before[0] as String, before[1] as bool, before[2] as String, before[3] as bool)
+
+
+## A tap on the gauge: on a touch phone (no key hints) its numbers and advice
+## go into the help sentence for HELP_READOUT_SEC.
+func _on_gauge_tapped() -> void:
+	if Keycap.hints_shown() or not entropy_gauge.is_visible_in_tree():
+		return
+	show_help_for(entropy_gauge.readout(), HELP_READOUT_SEC)
 
 
 ## True while the status line shows the level's cue (set_status() `cue`).
@@ -1015,6 +1060,7 @@ func _build() -> void:
 	entropy_gauge.name = "EntropyGauge"
 	entropy_gauge.balance_hints = true  # predicted value, advice row, announcements (spec 15.13)
 	entropy_gauge.thin = true
+	entropy_gauge.tapped.connect(_on_gauge_tapped)
 	add_child(entropy_gauge)
 
 	# The tray. No "OPERATORS" title (style spec 4.3 item 5): the tiles

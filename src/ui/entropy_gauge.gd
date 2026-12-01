@@ -38,12 +38,15 @@ extends Control
 ## (Equilibrium, Basis, Overlord) come from Names and stay as they are.
 ##
 ## THIN (spec 15.25; the clean board's gauge, spec 15.34 draft): `thin =
-## true` draws one row THIN_HEIGHT px tall at font scale 1.0, BoardLayout's
+## true` draws one row HEIGHT px tall at font scale 1.0, BoardLayout's
 ## GAUGE_H, growing with the font scale as the plan's row does: "45%" in the chaos colour, then a single bar (chaos fill from
 ## the left over the order track) with the band, the two ticks, the
 ## prediction diamond above it and the current value's arrow head under it,
 ## and at the end the advice pictogram alone (its words are in the
-## description and the tooltip). The accessible texts, the announcements
+## description and the tooltip). On a board WORDS_MIN_WIDTH px wide or more
+## the words BASIS / EQUILIBRIUM / OVERLORD (Names) take the row's top and
+## the bar its bottom (words_shown()). readout_text() is what a tap on touch
+## writes into the help sentence; step() drives the gauge's own clock. The accessible texts, the announcements
 ## and the settling are the same as in the full form. drawn_marks() tells
 ## what the last draw put on screen (both forms), for tests.
 
@@ -68,8 +71,14 @@ const COMPACT_BAR: float = 10.0
 const COMPACT_BAR_GAP: float = 3.0
 ## The thin form's row height at font scale 1.0 (BoardLayout.GAUGE_H) and
 ## its bar's thickness.
-const THIN_HEIGHT: float = 18.0
+const HEIGHT: float = 18.0
 const THIN_BAR: float = 7.0
+## The board width from which the three words (Basis, Equilibrium, Overlord)
+## are drawn in the row (words_shown()).
+const WORDS_MIN_WIDTH: float = 360.0
+## The bar's thickness and the tick overhang while the words are shown (the
+## words take the row's top, the bar the bottom).
+const WORDS_BAR: float = 5.0
 
 var equilibrium_min: float = GameTypes.DEFAULT_EQUILIBRIUM_MIN
 var equilibrium_max: float = GameTypes.DEFAULT_EQUILIBRIUM_MAX
@@ -119,6 +128,16 @@ func _init() -> void:
 	set_process(false)
 
 
+func _gui_input(event: InputEvent) -> void:
+	var button: InputEventMouseButton = event as InputEventMouseButton
+	if button != null and button.pressed and button.button_index == MOUSE_BUTTON_LEFT:
+		tapped.emit()
+		return
+	var touch: InputEventScreenTouch = event as InputEventScreenTouch
+	if touch != null and touch.pressed:
+		tapped.emit()
+
+
 func _ready() -> void:
 	apply_theme()
 	focus_entered.connect(queue_redraw)
@@ -162,6 +181,11 @@ func set_chaos(value: float, animate: bool = true) -> void:
 ## The chaos value the gauge is heading to.
 func get_chaos() -> float:
 	return _target
+
+
+## The value on screen now (differs from get_chaos() while it glides).
+func get_shown() -> float:
+	return _shown
 
 
 ## Shows where the planned pulse would leave chaos (0-100). NaN clears it.
@@ -218,10 +242,33 @@ static func advice_text(direction: int) -> String:
 	return I18n.t("In balance.")
 
 
+## True when a board `width` px wide has room for the three words.
+static func words_shown(width: float) -> bool:
+	return width >= WORDS_MIN_WIDTH
+
+
+## The touch readout the HUD writes into the help sentence: "Chaos 45% ·
+## next 52% · More order needed." `direction` is an EntropyMood.PUSH_* value
+## (advice()); the last part is advice_text(), the one advice vocabulary.
+static func readout_text(chaos: int, next: int, direction: int) -> String:
+	return I18n.t("Chaos %d%% · next %d%% · %s") % [chaos, next, advice_text(direction)]
+
+
+## The readout of the gauge as it stands now (readout_text()); the next value
+## is the prediction, or the current value when there is none.
+func readout() -> String:
+	var next: float = _target if is_nan(_predicted) else _predicted
+	return readout_text(roundi(_target), roundi(next), advice())
+
+
+## A tap or click on the gauge (the HUD writes readout() into the help
+## sentence on touch).
+signal tapped
+
 ## Re-reads font scale and colours.
 func apply_theme() -> void:
 	if thin:
-		custom_minimum_size = Vector2(120.0, maxf(THIN_HEIGHT, float(ThemePalette.font_size(12)) * 1.5))
+		custom_minimum_size = Vector2(120.0, maxf(HEIGHT, float(ThemePalette.font_size(12)) * 1.5))
 		queue_redraw()
 		return
 	var label_size: int = ThemePalette.font_size(14)
@@ -250,7 +297,7 @@ func advice_inline() -> bool:
 	var small: int = ThemePalette.font_size(12)
 	var legend_w: float = face.get_string_size(_legend_text(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, small).x
 	var next_w: float = face.get_string_size(I18n.t("next %d%%") % 100, HORIZONTAL_ALIGNMENT_LEFT, -1.0, small).x
-	var advice_w: float = _advice_width(_advice_words(EntropyMood.PUSH_ORDER), small)
+	var advice_w: float = _advice_width(advice_words(EntropyMood.PUSH_ORDER), small)
 	# The advice is centred: each side needs room for the wider neighbour.
 	return advice_w + 2.0 * (maxf(legend_w, next_w) + 10.0) <= size.x
 
@@ -260,8 +307,8 @@ func _legend_text() -> String:
 	return I18n.t("zone %d-%d") % [roundi(equilibrium_min), roundi(equilibrium_max)]
 
 
-## The words of the advice row: "more order", "more chaos", "in balance".
-static func _advice_words(direction: int) -> String:
+## The words of the advice row (public: tests and the readout read them): "more order", "more chaos", "in balance".
+static func advice_words(direction: int) -> String:
 	if direction == EntropyMood.PUSH_ORDER:
 		return I18n.t("more order")
 	if direction == EntropyMood.PUSH_CHAOS:
@@ -289,6 +336,12 @@ func is_same_value(a: float, b: float) -> bool:
 
 
 func _process(delta: float) -> void:
+	step(delta)
+
+
+## Advances the gauge's own clock by `delta` seconds (the glide and the
+## announcement settling); _process() calls it, a test calls it directly.
+func step(delta: float) -> void:
 	if not is_equal_approx(_shown, _target):
 		_shown = move_toward(_shown, _target, ANIMATION_SPEED * delta * maxf(1.0, absf(_target - _shown) / 10.0))
 		if is_equal_approx(_shown, _target):
@@ -368,7 +421,7 @@ func _update_accessibility() -> void:
 	tooltip_text = I18n.t("%s zone %d to %d. %s") % [Names.EQUILIBRIUM, roundi(equilibrium_min), roundi(equilibrium_max), ends]
 
 
-## What the last draw showed: &"bar", &"marker" and &"diamond" (bools) and
+## What the last draw showed: &"bar", &"marker", &"diamond" and &"words" (bools) and
 ## &"advice" (the EntropyMood.PUSH_* direction of the advice pictogram, or
 ## -99 when none was drawn). Empty before the first draw.
 func drawn_marks() -> Dictionary:
@@ -477,7 +530,7 @@ func _draw() -> void:
 func _draw_advice(row_top: float, font_size: int) -> void:
 	var face: Font = ThemePalette.font()
 	var direction: int = advice()
-	var words: String = _advice_words(direction)
+	var words: String = advice_words(direction)
 	var tint: Color = ThemePalette.good()
 	if direction == EntropyMood.PUSH_ORDER:
 		tint = ThemePalette.order_color().lightened(0.35)
@@ -535,24 +588,38 @@ func _draw_thin() -> void:
 	var bar_w: float = maxf(right - left, 10.0)
 
 	# One bar: order track, chaos fill from the left up to the value.
-	var top: float = mid - THIN_BAR * 0.5 + 1.0
-	var bar: Rect2 = Rect2(left, top, bar_w, THIN_BAR)
+	var words: bool = words_shown(width)
+	var bar_h: float = WORDS_BAR if words else THIN_BAR
+	var top: float = height - bar_h - 4.0 if words else mid - bar_h * 0.5 + 1.0
+	var bar: Rect2 = Rect2(left, top, bar_w, bar_h)
 	var meet: float = left + bar_w * _shown / GameTypes.CHAOS_MAX
 	draw_rect(bar, order_color.darkened(0.25), true)
 	if meet - left > 0.5:
-		draw_rect(Rect2(left, top, meet - left, THIN_BAR), chaos_color, true)
+		draw_rect(Rect2(left, top, meet - left, bar_h), chaos_color, true)
 	if ThemePalette.high_contrast():
 		draw_rect(bar, UiStyle.color(&"text.primary"), false, 2.0)
 	var band_left: float = left + bar_w * equilibrium_min / GameTypes.CHAOS_MAX
 	var band_right: float = left + bar_w * equilibrium_max / GameTypes.CHAOS_MAX
-	var band: Rect2 = Rect2(band_left, top - 2.0, band_right - band_left, THIN_BAR + 4.0)
+	var band: Rect2 = Rect2(band_left, top - 2.0, band_right - band_left, bar_h + 4.0)
 	draw_rect(band, Color(good.r, good.g, good.b, 0.22), true)
 	draw_rect(band, good, false, 2.0)
 	var tick_top: float = top - 3.0
-	var tick_bottom: float = top + THIN_BAR + 3.0
+	var tick_bottom: float = top + bar_h + 3.0
 	for end: Array in [[overload_threshold, ThemePalette.danger()], [stagnation_threshold, ThemePalette.muted().lightened(0.3)]]:
 		var x: float = left + bar_w * float(end[0]) / GameTypes.CHAOS_MAX
 		draw_line(Vector2(x, tick_top), Vector2(x, tick_bottom), end[1] as Color, 2.0)
+
+	# The three words over the bar, from Names, when the board is wide enough.
+	if words:
+		var word_color: Color = ThemePalette.muted().lightened(0.2)
+		var word_base: float = face.get_ascent(small) - 1.0
+		var basis: String = Names.BASIS.to_upper()
+		var overlord: String = Names.OVERLORD.to_upper()
+		var zone: String = Names.EQUILIBRIUM.to_upper()
+		draw_string(face, Vector2(left, word_base), basis, HORIZONTAL_ALIGNMENT_LEFT, -1.0, small, word_color)
+		draw_string(face, Vector2(left, word_base), overlord, HORIZONTAL_ALIGNMENT_RIGHT, bar_w, small, word_color)
+		var zone_w: float = face.get_string_size(zone, HORIZONTAL_ALIGNMENT_LEFT, -1.0, small).x
+		draw_string(face, Vector2((band_left + band_right - zone_w) * 0.5, word_base), zone, HORIZONTAL_ALIGNMENT_LEFT, -1.0, small, good.lightened(0.2))
 
 	# The prediction: a hollow diamond above the bar.
 	var has_prediction: bool = balance_hints and not is_nan(_predicted)
@@ -566,7 +633,7 @@ func _draw_thin() -> void:
 	var marker_color: Color = good if (_shown >= equilibrium_min and _shown <= equilibrium_max) else text_color
 	draw_line(Vector2(meet, tick_top), Vector2(meet, tick_bottom), marker_color, 2.0)
 	ThemePalette.draw_arrow_head(self, Vector2(meet, tick_bottom - 1.0), Vector2.UP, 6.0, minf(8.0, height - tick_bottom + 1.0), marker_color)
-	_marks = {&"bar": true, &"marker": true, &"diamond": has_prediction, &"advice": -99}
+	_marks = {&"bar": true, &"marker": true, &"diamond": has_prediction, &"advice": -99, &"words": words}
 
 	if balance_hints:
 		var direction: int = advice()

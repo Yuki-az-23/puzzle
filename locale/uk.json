@@ -1139,6 +1139,7 @@
 	"After this pulse: chaos %d percent.": "Після цього пуску: хаос %d зі 100.",
 	"%s zone %d to %d. %s": "Зона %s: від %d до %d. %s",
 	"Chaos %d%%": "Хаос %d%%",
+	"Chaos %d%% · next %d%% · %s": "Хаос %d%% · далі %d%% · %s",
 	"Order %d%%": "Порядок %d%%",
 	"Hint": "Підказка",
 	"Pulse, then ask again": "Пуск, потім знову",

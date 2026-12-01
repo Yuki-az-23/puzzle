@@ -979,6 +979,7 @@
 	"After this pulse: chaos %d percent.": "Na deze puls: chaos %d procent.",
 	"%s zone %d to %d. %s": "%s-zone %d tot %d. %s",
 	"Chaos %d%%": "Chaos %d%%",
+	"Chaos %d%% · next %d%% · %s": "Chaos %d%% · volgende %d%% · %s",
 	"Order %d%%": "Orde %d%%",
 	"Hint": "Hint",
 	"Pulse, then ask again": "Puls, vraag dan opnieuw",

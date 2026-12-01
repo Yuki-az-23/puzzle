@@ -160,6 +160,7 @@ func _run() -> void:
 		await _test_real_turn(chaotic)
 		await _test_still_and_muted(chaotic)
 		await _test_thin_gauge(chaotic)
+		await _test_gauge_tap(chaotic)
 	_finish()
 
 
@@ -476,6 +477,33 @@ func _gauge_of_any(board: Control) -> EntropyGauge:
 	return board.find_child("HUD", true, false).get("entropy_gauge") as EntropyGauge
 
 
+## A tap on the gauge on touch writes its readout into the help sentence for
+## 4 s (Hud.show_help_for()); a tap with key hints shown does nothing.
+func _test_gauge_tap(n: int) -> void:
+	print("")
+	print("--- level %d at 390x664: a tap on the gauge on touch ---" % n)
+	var KeyHints: GDScript = load("res://src/ui/key_hints.gd") as GDScript
+	KeyHints.set("touch_override", 1)
+	KeyHints.call("shared").call("reset")
+	var board: Control = await _make_framed_board(n, Vector2(390.0, 664.0), true)
+	var hud: Control = board.find_child("HUD", true, false) as Control
+	var gauge: EntropyGauge = _gauge_of_any(board)
+	var help: Label = hud.call("help_label") as Label
+	var before: String = help.text
+	gauge.set_chaos(45.0, false)
+	gauge.set_predicted(52.0)
+	var expected: String = EntropyGauge.readout_text(45, 52, gauge.advice())
+	gauge.tapped.emit()
+	_check(help.text == expected, "the tap writes the readout into the help sentence (%s)" % help.text)
+	hud.call("step", 3.9)
+	_check(help.text == expected, "it is still there after 3.9 s")
+	hud.call("step", 0.2)
+	_check(help.text == before, "it is back after 4 s (%s)" % help.text)
+	KeyHints.set("touch_override", -1)
+	KeyHints.call("shared").call("reset")
+	await _free_framed_board(board)
+
+
 func _test_thin_gauge(n: int) -> void:
 	print("")
 	print("--- level %d upright: the thin gauge ---" % n)
@@ -508,6 +536,8 @@ func _test_thin_gauge(n: int) -> void:
 	_check(int(marks.get(&"advice", -99)) == gauge.advice() and gauge.advice() != EntropyMood.PUSH_NONE,
 		"it draws the advice arrow (%s, advice %d)" % [str(marks), gauge.advice()])
 	_check(marks.get(&"marker", false) == true, "it draws the current value's marker")
+	_check(marks.get(&"words", false) == EntropyGauge.words_shown(gauge.size.x),
+		"it draws the three words exactly when the board is %d px wide or more (%.0f)" % [int(EntropyGauge.WORDS_MIN_WIDTH), gauge.size.x])
 	_check(not (landscape[0] as PackedStringArray).is_empty() and portrait[0] == landscape[0],
 		"it announces what the landscape gauge announces (%s / %s)" % [str(portrait[0]), str(landscape[0])])
 	_check(portrait[1] == landscape[1] and portrait[2] == landscape[2], "it keeps the accessible name and description")

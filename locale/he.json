@@ -972,6 +972,7 @@
 	"After this pulse: chaos %d percent.": "אחרי הפולס הזה: כאוס %d אחוז.",
 	"%s zone %d to %d. %s": "אזור %s מ־%d עד %d. %s",
 	"Chaos %d%%": "כאוס %d%%",
+	"Chaos %d%% · next %d%% · %s": "כאוס %d%% · הבא %d%% · %s",
 	"Order %d%%": "סדר %d%%",
 	"Hint": "רמז",
 	"Pulse, then ask again": "פולס, ואז לבקש שוב",

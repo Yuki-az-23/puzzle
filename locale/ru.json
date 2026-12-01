@@ -1015,6 +1015,7 @@
 	"After this pulse: chaos %d percent.": "После этого пуска: хаос %d из 100.",
 	"%s zone %d to %d. %s": "Зона %s: от %d до %d. %s",
 	"Chaos %d%%": "Хаос %d%%",
+	"Chaos %d%% · next %d%% · %s": "Хаос %d%% · далее %d%% · %s",
 	"Order %d%%": "Порядок %d%%",
 	"Hint": "Подсказка",
 	"Pulse, then ask again": "Пуск, потом снова",

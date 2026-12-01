@@ -994,6 +994,7 @@
 	"After this pulse: chaos %d percent.": "Suenter quest puls: caos %d pertschient.",
 	"%s zone %d to %d. %s": "Zona %s %d fin %d. %s",
 	"Chaos %d%%": "Caos %d%%",
+	"Chaos %d%% · next %d%% · %s": "Caos %d%% · proxim %d%% · %s",
 	"Order %d%%": "Urden %d%%",
 	"Hint": "Cussegl",
 	"Pulse, then ask again": "Puls, lura dumonda puspè",
