@@ -1130,7 +1130,8 @@ the Basis end and the Equilibrium edge bonus, then a practice level with a
 type that has no Observer. From level 2 the obvious move
 is wrong and the path preview shows why before the pulse; no two stored
 solutions share a shape. Level 1 has one wave. `allow_static` stays on 1-3,
-`"entropy": null` on 1-6. Cue levels are 1-9, 11, 14, 16, 17, 19. From
+`"entropy": null` on 1-6. Cue levels are 1-9, 11, 14, 16, 17, 19 and
+21 (21 leaves the list in release 4, 15.36). From
 level 2 the header shows par (operators used and the
 stored solution's count, each the most operators on the board at once in any
 wave); stars stay score-based, and a level that shows par sets its 3-star
@@ -1163,7 +1164,8 @@ owner's call).
 thresholds' meaning are unchanged. A level that shows par (from level 2)
 should set `3_star` above the stored solution's score less 50, so that three
 stars and matching par come together; `verify_levels.gd` checks it (a warning
-on levels 1-10, a note on 11-25; see 15.38).
+on levels 2-10, the levels that show par and were rebuilt, a note on
+11-25; see 15.38).
 
 ### 15.39 Words of relief
 

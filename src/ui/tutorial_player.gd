@@ -188,7 +188,11 @@ var _density: int = 0
 ## Upright: the buttons' keycaps are off because the panel was wider than
 ## the window with them (_layout_panel()).
 var _wide_bare: bool = false
-## Density 3: the buttons show no keycap (_key_of()).
+## The last step of _layout_panel_steps(): a panel still taller than the
+## window at density 3 shows the gauge in its thin form (one row, the note
+## on one line), as on a sideways phone.
+var _thin_fallback: bool = false
+## Density 3:the buttons show no keycap (_key_of()).
 var _bare_caps: bool = false
 var _header: HBoxContainer = null
 var _margin: MarginContainer = null
@@ -611,7 +615,11 @@ func _apply_density(level: int) -> void:
 ## large font scale) the buttons lose their keycaps and the pips shrink to
 ## the touch target (density 3, BARE CAPS: tooltips and descriptions keep
 ## the keys; upright, the name tag of a step without a demo is shorter too,
-## and the caption may shrink to TutorialCaption.MIN_SHRINK_DEEP).
+## and the caption may shrink to TutorialCaption.MIN_SHRINK_DEEP). A demo's
+## picture is never shorter than its demo needs (TutorialStage.least_size()
+## at the panel's inner width: the grid at MIN_CELL, the gauge and its
+## wrapped note); a gauge step whose panel is still too tall at density 3
+## shows the gauge in its thin one-row form (_thin_fallback).
 ##
 ## Upright (spec 15.25), a panel that is still wider than the window (a
 ## long translated button word with its keycap at a large font scale) drops
@@ -627,9 +635,19 @@ func _layout_panel() -> void:
 		_layout_panel_steps()
 
 
+## Whether the step on screen shows a demo with the chaos gauge.
+func _stage_has_gauge() -> bool:
+	var step: TutorialData.Step = current_step()
+	if step == null or step.kind() != TutorialData.KIND_DEMO:
+		return false
+	var run: TutorialDemo = _run_for(_index)
+	return run != null and run.entropy_enabled and run.entropy != null
+
+
 ## The steps of _layout_panel() from density 0 up.
 func _layout_panel_steps() -> void:
 	_caption.max_height = 0.0
+	_thin_fallback = false
 	if _density != 0 or _bare_caps != _wide_bare:
 		_apply_density(0)
 	var top: float = minf(top_margin, size.y * 0.5)
@@ -649,6 +667,11 @@ func _layout_panel_steps() -> void:
 		_layout_panel_in(size.x)
 	if _panel_height() > room:
 		_apply_density(3)
+		_layout_panel_in(size.x)
+	# Still over (a gauge level at a large font scale on a small window):
+	# the gauge takes its thin one-row form, as on a sideways phone.
+	if not _side_by_side and _panel_height() > room and _stage_has_gauge():
+		_thin_fallback = true
 		_layout_panel_in(size.x)
 	# SIDEWAYS PHONES: last, a words column taller than the picture gives
 	# way: the caption shrinks (TutorialCaption.max_height) by what the
@@ -701,12 +724,19 @@ func _layout_panel_in(width: float, top: float = 0.0, bottom: float = 0.0) -> vo
 	# (TutorialStage.tight_chip, spec 15.25); landscape keeps its size.
 	_stage.tight_chip = _density >= 3 and UiStyle.portrait_form()
 	_stage.custom_minimum_size = Vector2(0.0, float(ThemePalette.font_size(20)) * _stage.chip_lines() + 8.0 if compact else (STAGE_MIN_COMPACT if _density > 0 else 110.0))
-	_stage.thin_gauge = _side_by_side
+	_stage.thin_gauge = _side_by_side or _thin_fallback
 	if _side_by_side and not compact:
 		# SIDEWAYS PHONES: the picture shares its column with the pips; it
 		# keeps the size its demo needs (TutorialStage.least_size()).
 		var least: Vector2 = _stage.least_size(_run_for(_index) if step != null and step.kind() == TutorialData.KIND_DEMO else null)
 		_stage.custom_minimum_size = Vector2(least.x, maxf(_stage.custom_minimum_size.y, least.y))
+	elif not compact:
+		# Upright and sideways the picture is as wide as the panel; it keeps
+		# the height its demo needs (the grid at MIN_CELL, the gauge and its
+		# note wrapped at that width, or beside the grid when that is
+		# shorter), above STAGE_MIN_COMPACT's 72 px.
+		var least_wide: Vector2 = _stage.least_size(_run_for(_index) if step != null and step.kind() == TutorialData.KIND_DEMO else null, _inner_width(wanted.x))
+		_stage.custom_minimum_size.y = maxf(_stage.custom_minimum_size.y, least_wide.y)
 	_panel.custom_minimum_size = Vector2.ZERO
 	if _side_by_side:
 		# SIDEWAYS PHONES: the pips keep one line: beside the buttons when

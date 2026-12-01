@@ -5,7 +5,13 @@ extends Control
 ## particles and the particle_spawner.gd effects - plus an entropy_gauge.gd
 ## when the demo has entropy, below the grid, or to its right when the stage
 ## is short of height (large text). The gauge is never narrower than its labels.
-## On a sideways phone (thin_gauge) the gauge is its one-row thin form.
+## Its note (the run's gauge_note(), "Chaos 50 to 59: inside the zone") is
+## reserved when the run is laid out and wraps where it is long: at the
+## stage's width below the grid, or from the gauge's left edge to the stage's
+## right edge beside it; the gauge and note never run past the stage
+## (least_size() counts them). On a sideways phone, and as the tutorial
+## panel's last step on a short window (thin_gauge), the gauge is its one-row
+## thin form.
 ##
 ##     const TutorialStage := preload("res://src/ui/tutorial_stage.gd")
 ##     stage.show_run(run, true)      # animated
@@ -143,9 +149,10 @@ var tight_chip: bool = false:
 		tight_chip = value
 		queue_redraw()
 
-## SIDEWAYS PHONES (tutorial_player.gd): the gauge in its thin form
-## (entropy_gauge.gd THIN: one row, no labels), so a short stage keeps its
-## grid, the gauge and its note. least_size() then counts them too.
+## SIDEWAYS PHONES, and a panel still too tall at density 3
+## (tutorial_player.gd): the gauge in its thin form (entropy_gauge.gd THIN:
+## one row, no labels), so a short stage keeps its grid, the gauge and its
+## note. least_size() then counts them too.
 var thin_gauge: bool = false:
 	set(value):
 		if thin_gauge != value:
@@ -435,9 +442,14 @@ func _layout() -> void:
 	var gauge_height: float = 0.0
 	var note_height: float = 0.0
 	var gauge_width: float = 0.0
+	# The note the run will show (it is written at the end of the demo, after
+	# this layout), so its lines are reserved now.
+	var note_text: String = _run.gauge_note() if _run != null else _note.text
 	if _gauge.visible:
 		gauge_height = _gauge.custom_minimum_size.y
-		note_height = _note_height()
+		# Below the grid the note wraps at the stage's width (large text);
+		# the thin row's note keeps one line (_fit_note()).
+		note_height = _note_height() * float(1 if _gauge.thin else _note_lines(note_text, size.x))
 		below = gauge_height + note_height + 14.0
 		gauge_width = minf(_gauge_min_width(), size.x)
 	var columns: float = float(_grid_size.x) + 0.9
@@ -445,19 +457,32 @@ func _layout() -> void:
 	# Half a cell of room around the grid for the marks of particles that leave it.
 	var fit: float = floorf(minf(size.x / columns, (size.y - below) / rows))
 	# Short of height (large text), the gauge goes to the right of the grid
-	# when that gives clearly bigger cells. The thin row stays below.
+	# when that gives clearly bigger cells, or when the grid does not fit
+	# above it at all, and the gauge with its note (wrapped in the room from
+	# the gauge's left edge to the stage's right edge, _side_room()) fits the
+	# stage's height. The thin row stays below.
 	var beside: bool = false
+	var side_room: float = 0.0
 	if _gauge.visible and not _gauge.thin:
 		var side_fit: float = floorf(minf((size.x - gauge_width - 16.0) / columns, size.y / rows))
-		beside = side_fit > fit * 1.25
-		if beside:
-			fit = side_fit
-			note_height *= 2.0
+		# Bigger cells leave the note less room; at MIN_CELL it has the most.
+		for cell_try: float in [clampf(side_fit, MIN_CELL, MAX_CELL), MIN_CELL]:
+			side_room = _side_room(cell_try, gauge_width, _grid_size.x, size.x)
+			var side_note: float = _note_height() * float(_note_lines(note_text, side_room))
+			if gauge_height + 2.0 + side_note <= size.y:
+				side_fit = minf(side_fit, cell_try) if cell_try == MIN_CELL else side_fit
+				beside = side_fit > fit * 1.25 or (fit < MIN_CELL and side_fit > fit)
+				if beside:
+					fit = side_fit
+					note_height = side_note
+				break
 	_cell = clampf(fit, MIN_CELL, MAX_CELL)
 	var pixels: Vector2 = Vector2(_grid_size) * _cell
 	# The words above the top row ("merge") need a line of room.
 	if beside:
-		var total: float = pixels.x + _cell * 0.45 + 16.0 + gauge_width
+		# Centred as a group: the lost marks' room on both sides of the grid,
+		# the gap and the gauge.
+		var total: float = pixels.x + _cell * 0.9 + 16.0 + gauge_width
 		_origin = Vector2((size.x - total) * 0.5 + _cell * 0.45, maxf(_cell * 0.5, (size.y - pixels.y) * 0.5)).floor()
 	else:
 		_origin = Vector2((size.x - pixels.x) * 0.5, maxf(_cell * 0.5, (size.y - below - pixels.y) * 0.5)).floor()
@@ -476,33 +501,51 @@ func _layout() -> void:
 	_particles.set_cell_size(_cell)
 	if _gauge.visible and beside:
 		var left: float = _origin.x + pixels.x + _cell * 0.45 + 16.0
-		var top: float = maxf(0.0, _origin.y + (pixels.y - gauge_height - note_height) * 0.5)
+		# Centred on the grid, but never past the stage's bottom edge.
+		var top: float = maxf(0.0, minf(_origin.y + (pixels.y - gauge_height - note_height) * 0.5, size.y - gauge_height - 2.0 - note_height))
 		_gauge.position = Vector2(left, top).floor()
 		_gauge.size = Vector2(gauge_width, gauge_height)
 		_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		# The note starts at the gauge's left edge and may run on to the
+		# stage's right edge (a long note at a large font scale).
+		_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		# Label does not invalidate its minimum size for this; the size below
 		# would be clamped to the old one-line width.
 		_note.update_minimum_size()
 		_note.position = Vector2(_gauge.position.x, _gauge.position.y + gauge_height + 2.0)
-		_note.size = Vector2(gauge_width, note_height)
+		_set_note_size(Vector2(maxf(gauge_width, floorf(size.x - _gauge.position.x)), note_height))
 	elif _gauge.visible:
+		_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		var width: float = clampf(maxf(pixels.x, gauge_width), 120.0, size.x)
 		_gauge.position = Vector2((size.x - width) * 0.5, _origin.y + pixels.y + _cell * 0.3 + 8.0).floor()
 		_gauge.size = Vector2(width, gauge_height)
-		_note.autowrap_mode = TextServer.AUTOWRAP_OFF
+		# One line, or (large text) wrapped at the stage's width; the thin
+		# row's note shrinks to one line instead (_fit_note()).
+		_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if note_height > _note_height() else TextServer.AUTOWRAP_OFF
 		_note.update_minimum_size()
 		_note.position = Vector2(0.0, _gauge.position.y + gauge_height + 2.0)
 		_fit_note()
-		_note.size = Vector2(size.x, note_height)
+		_set_note_size(Vector2(size.x, note_height))
 	_top.queue_redraw()
+
+
+## Gives the note its box. A wrapping Label measures its least height at
+## the width it had, so the width is set first and the height after it
+## (else a note that wrapped in a narrower box keeps that box's height).
+func _set_note_size(box: Vector2) -> void:
+	_note.size = Vector2(box.x, 0.0)
+	_note.update_minimum_size()
+	_note.size = box
 
 
 ## The least size that shows `run`'s demo (by default the one on the stage)
 ## at MIN_CELL with the room _layout() keeps around the grid, and its gauge
 ## and note below it at the gauge's least width (Vector2.ZERO with no
-## demo). The sideways tutorial panel keeps its picture at least this size;
-## it asks with the step's run before show_run(), as it lays out first.
-func least_size(run: TutorialDemo = null) -> Vector2:
+## demo). The full gauge's note is counted wrapped at `width` (at least the
+## least width), as _layout() wraps it. The sideways and the upright
+## tutorial panels keep their picture at least this tall; they ask with the
+## step's run before show_run(), as they lay out first.
+func least_size(run: TutorialDemo = null, width: float = 0.0) -> Vector2:
 	var grid: Vector2i = _grid_size
 	var gauge: bool = _gauge.visible
 	if run != null:
@@ -522,12 +565,49 @@ func least_size(run: TutorialDemo = null) -> Vector2:
 			# above the grid, the grid, 0.3 cell + 8 px, the thin row, 2 px
 			# and the note.
 			least.y = (float(grid.y) + 0.8) * MIN_CELL + 10.0 + _gauge.custom_minimum_size.y + _note_height()
+		else:
+			# The same below the grid with the full gauge, its note wrapped.
+			var text: String = run.gauge_note() if run != null else _note.text
+			var lines: int = _note_lines(text, maxf(least.x, width))
+			var gauge_h: float = _gauge.custom_minimum_size.y
+			least.y = (float(grid.y) + 0.8) * MIN_CELL + 10.0 + gauge_h + _note_height() * float(lines)
+			# Or beside the grid, when `width` has room for it (_layout()
+			# takes that form when the grid does not fit above the gauge).
+			var gauge_w: float = _gauge_min_width()
+			if width > 0.0 and width >= (float(grid.x) + 0.9) * MIN_CELL + 16.0 + gauge_w:
+				var side_lines: int = _note_lines(text, _side_room(MIN_CELL, gauge_w, grid.x, width))
+				var side_y: float = maxf((float(grid.y) + 0.95) * MIN_CELL, gauge_h + 2.0 + _note_height() * float(side_lines))
+				least.y = minf(least.y, side_y)
 	return least.ceil()
 
 
-## The height of the gauge's one-line note.
+## The height of one line of the gauge's note.
 static func _note_height() -> float:
 	return float(ThemePalette.font_size(15)) * 1.5
+
+
+## With the gauge beside the grid (cells `cell` px, `columns` grid columns,
+## a stage `width` px wide), the room from the gauge's left edge to the
+## stage's right edge: the gauge's width and half of what the centred group
+## leaves free. The note wraps in it.
+static func _side_room(cell: float, gauge_width: float, columns: int, width: float) -> float:
+	var total: float = (float(columns) + 0.9) * cell + 16.0 + gauge_width
+	return gauge_width + maxf(0.0, floorf((width - total) * 0.5))
+
+
+## How many lines the gauge note `text` takes wrapped at `width` (as the
+## Label wraps it, AUTOWRAP_WORD_SMART at its font size); 1 with no text,
+## no width, or when it fits one line.
+func _note_lines(text: String, width: float) -> int:
+	if text.is_empty() or width <= 0.0:
+		return 1
+	var face: Font = _note.get_theme_font(&"font")
+	var font_size: int = ThemePalette.font_size(15)
+	if face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x <= width:
+		return 1
+	var wrapped: Vector2 = face.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, width, font_size, -1,
+		TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE)
+	return maxi(1, roundi(wrapped.y / face.get_height(font_size)))
 
 
 ## The gauge is never narrower than its two labels side by side, so they

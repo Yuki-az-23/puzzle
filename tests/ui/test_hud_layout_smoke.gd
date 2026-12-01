@@ -9,6 +9,7 @@ extends SceneTree
 ##   $GODOT --headless --path . --script res://tests/ui/test_hud_layout_smoke.gd
 ##   ... -- --tab     the Tab walk alone
 ##   ... -- --sideways-tutorial   SIDEWAYS TUTORIAL alone
+##   ... -- --tutorial-fit        the tutorial fit passes alone
 ##
 ## Passes:
 ##  - CLEAN BOARD and THE MATRIX (_test_clean_board(), spec 15.34 / 15.35,
@@ -35,7 +36,8 @@ extends SceneTree
 ##    all controls", the mistakes toggle, the replay in every language: the
 ##    same _check_clean() rules.
 ##  - Every tutorial step fits 960x540 and both phones at font scale 1.0 and
-##    2.0; the dialog and the HUD language popup upright.
+##    2.0, its grid, gauge and gauge note inside the picture (`-- --tutorial-fit`
+##    runs these alone); the dialog and the HUD language popup upright.
 ##  - SIDEWAYS TUTORIAL (_test_sideways_tutorial(), spec 15.35): every step
 ##    of every level's tutorial on a touch phone held sideways, at each of
 ##    Shots.SIDEWAYS_TUTORIAL_SIZES, font scale 1.0 and 2.0, in English:
@@ -554,6 +556,12 @@ func _run() -> void:
 		await _sideways_tutorials(count)
 		_finish()
 		return
+	# `-- --tutorial-fit` runs the tutorial fit passes alone (no dialog
+	# or popup).
+	if OS.get_cmdline_user_args().has("--tutorial-fit"):
+		await _tutorial_fits(count, false)
+		_finish()
+		return
 	# CLEAN BOARD and THE MATRIX: the levels at every size, every level at
 	# two sizes.
 	_recording = true
@@ -621,16 +629,7 @@ func _run() -> void:
 		await _test_replay_fit(23, code)
 	_settings.call("set_font_scale", 1.0)
 	# Every tutorial step fits.
-	for scale: float in [1.0, 2.0]:
-		_settings.call("set_font_scale", scale)
-		for n: int in range(1, count + 1):
-			await _test_tutorial_fit(n, Vector2(960.0, 540.0), scale)
-		for frame: Vector2 in PORTRAIT_FRAMES:
-			for n: int in range(1, count + 1):
-				await _test_portrait_tutorial(n, frame, scale)
-			await _test_portrait_dialog(frame, scale)
-			await _test_portrait_popup(frame, scale)
-	_settings.call("set_font_scale", 1.0)
+	await _tutorial_fits(count, true)
 	# SIDEWAYS TUTORIAL (spec 15.35): every step on the sideways phones.
 	await _sideways_tutorials(count)
 	# REVEAL (simpler start): what each level shows, and Tab never lands on
@@ -1431,8 +1430,26 @@ func _check_combos(board: Control, label: String, level: LevelData, expect_done:
 		"%s: required combos %s shown as %s ('%s')" % [label, str(level.required_combos), "done" if expect_done else "not done", goals.accessibility_name])
 
 
+## Every tutorial step fits: every level at 960x540 and upright on
+## PORTRAIT_FRAMES, at font scale 1.0 and 2.0; with `dialogs` also the
+## intro dialog and the language popup upright.
+func _tutorial_fits(count: int, dialogs: bool) -> void:
+	for scale: float in [1.0, 2.0]:
+		_settings.call("set_font_scale", scale)
+		for n: int in range(1, count + 1):
+			await _test_tutorial_fit(n, Vector2(960.0, 540.0), scale)
+		for frame: Vector2 in PORTRAIT_FRAMES:
+			for n: int in range(1, count + 1):
+				await _test_portrait_tutorial(n, frame, scale)
+			if dialogs:
+				await _test_portrait_dialog(frame, scale)
+				await _test_portrait_popup(frame, scale)
+	_settings.call("set_font_scale", 1.0)
+
+
 ## Every step of level `n`'s tutorial on `frame` at font scale `scale`: the
-## panel and its buttons lie inside the frame (spec 15.16).
+## panel and its buttons lie inside the frame (spec 15.16), and the
+## picture's grid, gauge and gauge note inside the picture.
 func _test_tutorial_fit(n: int, frame: Vector2, scale: float) -> void:
 	var holder: Control = Control.new()
 	holder.name = "Frame"
@@ -1456,8 +1473,20 @@ func _test_tutorial_fit(n: int, frame: Vector2, scale: float) -> void:
 	var total: int = (board.get("level") as LevelData).tutorial.steps.size()
 	var outside: PackedStringArray = PackedStringArray()
 	var short: PackedStringArray = PackedStringArray()
+	var overrun: PackedStringArray = PackedStringArray()
 	for step: int in total:
 		await _frames(3)
+		# The picture's grid, gauge and gauge note lie inside the picture
+		# (the settled picture: the note is written at the demo's end).
+		tutorial.call("finish_animation")
+		await _frames(1)
+		var stage: Control = tutorial.find_child("Stage", true, false) as Control
+		if stage != null and stage.is_visible_in_tree():
+			var box: Rect2 = stage.get_global_rect().grow(0.5)
+			for piece_name: String in ["Board", "Gauge", "GaugeNote"]:
+				var piece: Control = stage.get_node_or_null(piece_name) as Control
+				if piece != null and piece.is_visible_in_tree() and not box.encloses(piece.get_global_rect()):
+					overrun.append("step %d %s %s in %s" % [step + 1, piece_name, str(piece.get_global_rect()), str(stage.get_global_rect())])
 		var parts: Array[Control] = [tutorial.find_child("Panel", true, false) as Control]
 		for button_name: String in ["SkipButton", "BackButton", "ReplayButton", "NextButton"]:
 			parts.append(tutorial.find_child(button_name, true, false) as Control)
@@ -1473,6 +1502,7 @@ func _test_tutorial_fit(n: int, frame: Vector2, scale: float) -> void:
 		tutorial.call("next")
 	_check(outside.is_empty(), "%s: every step's panel and buttons fit %s" % [where, str(outside)])
 	_check(short.is_empty(), "%s: Next is at least 44 px tall %s" % [where, str(short)])
+	_check(overrun.is_empty(), "%s: every step's grid, gauge and gauge note lie inside the picture %s" % [where, str(overrun)])
 	_check_no_errors(where)
 	await _free_board(board)
 

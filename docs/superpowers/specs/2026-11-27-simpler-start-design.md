@@ -76,7 +76,7 @@ Each new rule arrives as **one new limit** on a small board, in one sentence. Th
 | 4 Its Own Type | "Each Observer takes its own type." | a new Emitter wakes in wave 2: drag the Kin to it | wave preview |
 | 5 Barrier | "Barriers stop everything." | a Kin that helped in wave 1 now feeds a Barrier: remove it | Remove, Rewind |
 
-- The density cap of 9 leaves World 1. It is taught where heavy particles first matter, on level 8 ("5 or more" already lives there), as one more line of that level's tutorial. The builder checks with `level_slack.gd` that no stored solution in levels 6-10 depends on a player knowing the cap earlier; if one does, the cap becomes a cue line on that level instead. (our call)
+- ~~The density cap of 9 leaves World 1. It is taught where heavy particles first matter, on level 8 ("5 or more" already lives there), as one more line of that level's tutorial. The builder checks with `level_slack.gd` that no stored solution in levels 6-10 depends on a player knowing the cap earlier; if one does, the cap becomes a cue line on that level instead. (our call)~~ (Superseded 2026-11-30 by spec 15.38: the cap of 9 comes back into World 1 on level 5, see the Pacing amendment.)
 - Level 5 stays the World 1 exam: it uses every limit from 1-4 and needs a re-plan, so Rewind appears there.
 - The table in "How the three parts fit together" follows this one.
 
@@ -144,7 +144,7 @@ The parts below were drafted separately and then checked against the code. Where
 
 Keys of a control not yet shown still work (part 2). Rewind appears on level 5, where it first earns its place (our call). On levels 1-4 a touch player undoes with Restart or by dragging a Kin. This replaces part 2's "rewind from L1" risk note.
 
-**One line of news per level, from the level file only.** Levels 1-5 each get a hand-written cue of at most 40 characters that names the new limit, for example "New: Barriers. Hold a Kin to remove it.". `HudReveal` makes no player text: part 2's generated "New: %s." line and its `I18n.join_list()` are dropped. Level 8 gets no new line and stays off `CUE_LEVELS`. (our call)
+**One line of news per level, from the level file only.** Levels 1-5 each get a hand-written cue of at most 40 characters that names the new limit, for example "New: Barriers. Hold a Kin to remove it.". `HudReveal` makes no player text: part 2's generated "New: %s." line and its `I18n.join_list()` are dropped. ~~Level 8 gets no new line and stays off `CUE_LEVELS`.~~ (our call; superseded 2026-11-30, spec 15.38: level 8 has a cue and is in `CUE_LEVELS`.)
 
 **No tutorial suffix on levels 1-5.** Today `GameBoard.cue_text()` and `cue_short_text()` always add "Press T for the tutorial." / "Tap Tutorial.". On levels 1-5 the cue is shown alone: the Tutorial pill is on screen anyway, and the suffix would put the tutorial back on level 1 through another door. Levels 6+ keep the suffix. This replaces part 1's "while the Tutorial pill is hidden" rule. (our call)
 

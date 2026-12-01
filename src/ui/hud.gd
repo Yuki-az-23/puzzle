@@ -1769,7 +1769,13 @@ func _key_line_size(inner: float) -> Vector2:
 	var height: float = ceilf(float(key_line.get_content_height()))
 	if width <= 2.0 or height <= 0.0:
 		return Vector2.ZERO
-	return Vector2(minf(width, inner), height)
+	width = minf(width, inner)
+	# A line that wraps can wrap otherwise at its own narrower width (a
+	# keycap moving to the other line changes its height): measured again.
+	if width < inner:
+		key_line.size = Vector2(width, key_line.size.y)
+		height = maxf(height, ceilf(float(key_line.get_content_height())))
+	return Vector2(width, height)
 
 
 ## A wrapping line of `controls` (the shown ones) at most `max_w` wide,
