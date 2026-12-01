@@ -40,6 +40,10 @@ extends HBoxContainer
 ## SIZE_TARGET (44 px) tall at font scale 1.0, instead of a tall tile with
 ## the keycap in its corner and the count under it.
 ##
+## WIDTH LIMIT (`width_limit`, set by the HUD upright; 0 = none): the tall
+## tiles get narrower so four of them and their gaps fit that many px, never
+## under MIN_TOUCH_TARGET + 12 (the 44 px target and the corner keycap).
+##
 ## Each button's accessibility_name is "Kin, plus, operator, 2 remaining. Press to
 ## select." (spec 14.2) and is updated by set_stock(). When the tray has an
 ## accessibility_name (the HUD names it "Operators"), the first shown
@@ -96,6 +100,13 @@ var compact: bool = false:
 	set(value):
 		if compact != value:
 			compact = value
+			if is_inside_tree():
+				apply_theme()
+## The width four tall tiles must fit (see WIDTH LIMIT; 0 = none).
+var width_limit: float = 0.0:
+	set(value):
+		if not is_equal_approx(width_limit, value):
+			width_limit = value
 			if is_inside_tree():
 				apply_theme()
 
@@ -245,6 +256,9 @@ func apply_theme() -> void:
 	# Grows with the font scale, but four buttons must still fit the HUD
 	# panel (also where fewer are shown: a level's tiles keep one size).
 	var side: float = clampf(44.0 * ThemePalette.font_scale() + 12.0, ThemePalette.MIN_TOUCH_TARGET + 12.0, 78.0)
+	if width_limit > 0.0:
+		var fit: float = floorf((width_limit - 3.0 * float(get_theme_constant(&"separation"))) / 4.0)
+		side = maxf(ThemePalette.MIN_TOUCH_TARGET + 12.0, minf(side, fit))
 	var button_size: Vector2 = compact_button_size() if compact else Vector2(side, side + 10.0)
 	for op_type: int in _buttons.size():
 		var button: Button = _buttons[op_type]

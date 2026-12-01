@@ -482,7 +482,7 @@ func _free_cells(session: GameSession, count: int) -> Array[Vector2i]:
 
 func _grid_cell(board: Control, pos: Vector2i) -> Control:
 	var session: GameSession = _session_of(board)
-	return board.get_node("GridContainer").get_child(pos.y * session.grid.size.x + pos.x) as Control
+	return _layer(board, "GridContainer").get_child(pos.y * session.grid.size.x + pos.x) as Control
 
 
 func _layout_of(session: GameSession) -> Array:
@@ -709,8 +709,8 @@ func _test_visual_hints(count: int) -> void:
 ## is the one filled pill (stage.fill), which it stays after a settings
 ## change restyles the HUD; the rail is the calm backing, never a box.
 func _check_synth_look(board: Control) -> void:
-	var frame: Node = board.get_node_or_null("BoardFrame")
-	var grid: Node = board.get_node_or_null("GridContainer")
+	var frame: Node = _layer(board, "BoardFrame")
+	var grid: Node = _layer(board, "GridContainer")
 	_check(frame != null and grid != null and frame.get_index() < grid.get_index() and frame.get_index() == 1,
 		"BoardFrame is the board's second child, under the grid")
 	var hud: Node = board.get_node("HUD")
@@ -721,11 +721,14 @@ func _check_synth_look(board: Control) -> void:
 	var box: StyleBox = pulse.get_theme_stylebox(&"normal") if pulse != null else null
 	_check(box is GlassPillBox and (box as GlassPillBox).fill.is_equal_approx(UiStyle.color(&"stage.fill")),
 		"the Pulse button stays the filled pill after a restyle")
-	var panel: Control = hud.get_node_or_null("ControlPanel") as Control
-	if panel == null:
-		panel = hud.get("_panel") as Control
-	if panel != null and panel is PanelContainer:
-		_check(panel.get_theme_stylebox(&"panel") is CalmShadeBox, "the HUD rail is the calm backing")
+	# No side rail and no calm backing (spec 15.34): the HUD's parts stand
+	# straight on the stage.
+	var backed: Array[String] = []
+	for child: Node in hud.get_children():
+		if child is PanelContainer and (child as Control).get_theme_stylebox(&"panel") is CalmShadeBox:
+			backed.append(String(child.name))
+	_check(hud.get_node_or_null("ControlPanel") == null and hud.get_node_or_null("Panel") == null and backed.is_empty(),
+		"the HUD has no rail, panel or calm backing (%s)" % str(backed))
 	var segments: Vector2i = Hud.meter_segments(3, 4)
 	_check(segments == Vector2i(4, 3), "collector meter: 3 of 4 lights 3 of 4 segments (%s)" % str(segments))
 
@@ -734,7 +737,7 @@ func _check_synth_look(board: Control) -> void:
 ## description (spec 14.1).
 func _cells_without_description(board: Control) -> Array[Vector2i]:
 	var missing: Array[Vector2i] = []
-	var grid: Node = board.get_node_or_null("GridContainer")
+	var grid: Node = _layer(board, "GridContainer")
 	if grid == null:
 		return missing
 	for child: Node in grid.get_children():
@@ -763,9 +766,9 @@ func _play_level(n: int) -> void:
 		return
 	_check(_events.get("current_session") == session, "level %d: GameEvents.current_session is the board's session" % n)
 	_check(_events.get("current_board") == board, "level %d: GameEvents.current_board is the board" % n)
-	var grid: Node = board.get_node_or_null("GridContainer")
+	var grid: Node = _layer(board, "GridContainer")
 	_check(grid != null and grid.get_child_count() == session.grid.size.x * session.grid.size.y, "level %d: one GridCell per cell (%d x %d)" % [n, session.grid.size.x, session.grid.size.y])
-	_check(board.get_node_or_null("HUD") != null and board.get_node_or_null("ParticleLayer") != null and board.get_node_or_null("OperatorLayer") != null, "level %d: HUD, ParticleLayer and OperatorLayer exist" % n)
+	_check(board.get_node_or_null("HUD") != null and _layer(board, "ParticleLayer") != null and _layer(board, "OperatorLayer") != null, "level %d: HUD, ParticleLayer and OperatorLayer exist" % n)
 	if n == 1:
 		_check_synth_look(board)
 	# Spec 15.30: the per-level loop runs on fresh tutorial facts (no fails,
@@ -893,12 +896,12 @@ func _test_animated_replay() -> void:
 	if not free.is_empty():
 		_check(not session.place_operator(GameTypes.OpType.ADDER, free[0], GameTypes.DIR_RIGHT), "operators are locked during the replay")
 		_check(not board.call("place_operator_at", free[0], GameTypes.OpType.ADDER), "the board refuses edits during the replay")
-	var particle_layer: Node = board.get_node("ParticleLayer")
+	var particle_layer: Node = _layer(board, "ParticleLayer")
 	if session.last_result.emitted_count > 0:
 		_check(particle_layer.call("count") > 0, "particles are on screen during the replay")
 	# Dark Stage: an operator that acts lights up (it used to flash).
 	var brightest: Array[float] = [0.0]
-	var operator_layer: Node = board.get_node("OperatorLayer")
+	var operator_layer: Node = _layer(board, "OperatorLayer")
 	var probe: Callable = func() -> void:
 		for view: Node in operator_layer.get_children():
 			if view.has_method("light_level"):
@@ -981,7 +984,7 @@ func _test_operator_pills() -> void:
 	var type: int = _stocked_type(session)
 	if not free.is_empty() and type >= 0:
 		_check(board.call("place_operator_at", free[0], type), "placed an operator")
-		var view: Control = board.get_node_or_null("OperatorLayer/Operator_%d_%d" % [free[0].x, free[0].y]) as Control
+		var view: Control = _layer(board, "OperatorLayer/Operator_%d_%d" % [free[0].x, free[0].y]) as Control
 		_check(view != null and view.modulate.a < 0.5, "a placed operator starts faded out (appear)")
 		await _frames(2)
 		_check(view != null and view.scale == Vector2.ONE, "and does not grow in")
@@ -1005,8 +1008,16 @@ func _test_reduced_motion() -> void:
 	_set_setting("font_scale", &"font_scale", 2.0)
 	_set_setting("color_blind_mode", &"color_blind_mode", &"deuteranopia")
 	await _frames(2)
-	var hud_panel: Control = board.get_node("HUD/Panel") as Control
-	_check(hud_panel.get_global_rect().end.x <= board.get_global_rect().end.x + 0.5, "the HUD panel still fits the screen at font scale 2.0")
+	# No side panel any more (spec 15.34): every part of the HUD's plan
+	# still fits the screen's width at font scale 2.0.
+	var hud_scaled: Control = board.find_child("HUD", true, false) as Control
+	var wide: Array[String] = []
+	var plan_rects: Dictionary = (hud_scaled.call("layout_plan") as Dictionary).get(&"rects", {}) if hud_scaled != null else {}
+	for id: Variant in plan_rects:
+		var rect: Rect2 = plan_rects[id]
+		if rect.position.x < -0.5 or hud_scaled.global_position.x + rect.end.x > board.get_global_rect().end.x + 0.5:
+			wide.append(String(id))
+	_check(hud_scaled != null and not plan_rects.is_empty() and wide.is_empty(), "the HUD's parts still fit the screen's width at font scale 2.0 %s" % str(wide))
 	board.call("play_solution_step")
 	var started: int = Time.get_ticks_msec()
 	_check(board.call("start_pulse"), "start_pulse() with reduced motion")
@@ -1056,7 +1067,7 @@ func _test_pointer_input() -> void:
 	var op: OperatorBase = session.get_operator(target)
 	_check(op != null and op.type == op_type and op.dir == GameTypes.DIR_RIGHT and _placed == placed_before + 1, "clicking an empty cell places the armed operator (operator_placed)")
 	_check(board.call("get_selected_cell") == target, "the new operator is selected")
-	_check(board.get_node_or_null("OperatorLayer/Operator_%d_%d" % [target.x, target.y]) != null, "an OperatorView exists for it")
+	_check(_layer(board, "OperatorLayer/Operator_%d_%d" % [target.x, target.y]) != null, "an OperatorView exists for it")
 
 	# Tap the selected operator again: rotate clockwise.
 	var rotated_before: int = _rotated
@@ -1178,7 +1189,7 @@ func _test_keyboard_input() -> void:
 	var board: Control = _make_board({"level_number": _detail})
 	await _frames(3)
 	var session: GameSession = _session_of(board)
-	var grid: Node = board.get_node("GridContainer")
+	var grid: Node = _layer(board, "GridContainer")
 	if board.call("is_dialog_open"):
 		_key(KEY_ESCAPE)
 		_check(not board.call("is_dialog_open"), "Escape closes the intro panel")
@@ -1316,7 +1327,7 @@ func _test_rebound_keys() -> void:
 	var board: Control = _make_board({"level_number": n})
 	await _frames(3)
 	var session: GameSession = _session_of(board)
-	var grid: Node = board.get_node("GridContainer")
+	var grid: Node = _layer(board, "GridContainer")
 	board.call("close_dialog")
 	await _frames(1)
 	var hud: Node = board.get_node("HUD")
@@ -1455,7 +1466,7 @@ func _test_debug_api() -> void:
 			beyond = ahead + turn_dir
 		_check(session.place_operator(op_type, ahead, turn_dir), "an operator placed straight on the session")
 		await _frames(1)
-		_check(board.get_node_or_null("OperatorLayer/Operator_%d_%d" % [ahead.x, ahead.y]) != null, "the board shows it (operators_changed)")
+		_check(_layer(board, "OperatorLayer/Operator_%d_%d" % [ahead.x, ahead.y]) != null, "the board shows it (operators_changed)")
 		var op_cell: Dictionary = board.call("get_cell_info", ahead)
 		var op_info: Dictionary = op_cell.get("operator", {})
 		_check(op_info.get("name") == GameTypes.op_name(op_type) and op_info.get("dir") == turn_dir, "get_cell_info() reports the operator")
@@ -1752,18 +1763,28 @@ func _test_floor_reflection() -> void:
 			ordered = ordered and node != null and node.get_index() > last_index
 			last_index = node.get_index() if node != null else last_index
 		_check(ordered, "%s: the layers in order %s" % [label, ", ".join(order)])
-		var film: FilmLayer = board.get_node_or_null("FilmLayer") as FilmLayer
-		_check(film != null and board.get_node("Overlay").get_index() == film.get_index() + 1, "%s: FilmLayer lies right under the Overlay" % label)
+		var film: FilmLayer = _layer(board, "FilmLayer") as FilmLayer
+		_check(film != null and _layer(board, "Overlay").get_index() == film.get_index() + 1, "%s: FilmLayer lies right under the Overlay" % label)
 		var backdrop: EntropyBackdrop = board.get_node_or_null("EntropyBackdrop") as EntropyBackdrop
 		if backdrop == null or film == null:
 			await _free_framed_board(board)
 			return
-		var grid: Control = board.get_node("GridContainer") as Control
+		var grid: Control = _layer(board, "GridContainer") as Control
 		var hud: Hud = board.get_node("HUD") as Hud
 		var area: Rect2 = hud.board_area()
 		var cell_size: float = float(board.get("_cell_size"))
 		var grid_rect: Rect2 = Rect2(grid.position, grid.size)
-		var room: float = area.end.y - grid_rect.end.y
+		# The room under the grid: down to the nearest part of the layout
+		# plan below it (the control row; spec 15.34), else the board area.
+		var below: float = area.end.y
+		var rects: Dictionary = (hud.layout_plan() as Dictionary).get(&"rects", {})
+		var found: bool = false
+		for id: Variant in rects:
+			var rect: Rect2 = rects[id]
+			if id != &"board" and rect.position.y >= grid_rect.end.y - 0.5:
+				below = rect.position.y if not found else minf(below, rect.position.y)
+				found = true
+		var room: float = below - grid_rect.end.y
 		var expected: bool = StageLight.reflection_shown(false, false, false, room, cell_size)
 		_check(backdrop.graphics_level() == LookLevel.FULL, "%s: the board draws at Full by default" % label)
 		_check(backdrop.reflection_wanted() == expected,
@@ -1803,7 +1824,7 @@ func _test_floor_reflection() -> void:
 ## no frame changing either by more than LIGHT_DT / LIGHT_EASE_MIN.
 func _test_contrast_eases(board: Control, label: String) -> void:
 	var backdrop: EntropyBackdrop = board.get_node("EntropyBackdrop") as EntropyBackdrop
-	var film: FilmLayer = board.get_node("FilmLayer") as FilmLayer
+	var film: FilmLayer = _layer(board, "FilmLayer") as FilmLayer
 	_check(film.visible and is_equal_approx(film.level(), 1.0) and is_zero_approx(backdrop.flat_level()),
 		"%s: the film shows and the stage is not flat" % label)
 	var most: float = LIGHT_DT / UiStyle.LIGHT_EASE_MIN + 0.000001
@@ -2121,7 +2142,7 @@ func _test_crystal_accessibility() -> void:
 		state = board.call("get_crystal_state")
 		_check(state.get("mode") == &"perfect" and float(state.get("flood_alpha", 0.0)) > 0.0, "the grid floods with light (%s)" % str(state))
 		_check(not bool(state.get("reduced", true)) and not bool(state.get("high_contrast", true)), "the flood was started with normal settings")
-		var particles: Node = board.get_node("ParticleLayer")
+		var particles: Node = _layer(board, "ParticleLayer")
 		_check(int(particles.call("effect_count")) > 0, "particles crystallize where they were collected")
 		# Settings changed while the flood shows restyle it at once.
 		_set_setting("reduced_motion", &"reduced_motion", true)
@@ -2240,7 +2261,7 @@ func _test_skip_lets_lights_fall(n: int) -> void:
 	var board: Control = await _make_framed_board(n, Vector2(1280.0, 1280.0), false)
 	board.set_process(false)
 	board.call("set_cascade_speed", 1.0)
-	var layer: ParticleSpawner = board.get_node("ParticleLayer") as ParticleSpawner
+	var layer: ParticleSpawner = _layer(board, "ParticleLayer") as ParticleSpawner
 	var lit: float = 0.0
 	var frames: int = 0
 	if board.call("play_solution_step") and board.call("start_pulse"):
@@ -2303,7 +2324,7 @@ func _test_operator_lights_on(n: int, mode: StringName, totals: Dictionary) -> v
 	board.set_process(false)
 	board.call("set_cascade_speed", 1.0)
 	var session: GameSession = _session_of(board)
-	var layer: ParticleSpawner = board.get_node("ParticleLayer") as ParticleSpawner
+	var layer: ParticleSpawner = _layer(board, "ParticleLayer") as ParticleSpawner
 	var lights_node: Node = layer.get_node_or_null("Lights")
 	var remains_node: Node = layer.get_node_or_null("Remains")
 	var cell_px: float = layer.cell_size
@@ -2507,7 +2528,7 @@ func _test_wave_in_sync() -> void:
 		board.call("skip_replay")
 		await _free_framed_board(board)
 		return
-	_check(waves.get_index() > board.get_node("PathLayer").get_index() and waves.get_index() < board.get_node("OperatorLayer").get_index(),
+	_check(waves.get_index() > _layer(board, "PathLayer").get_index() and waves.get_index() < _layer(board, "OperatorLayer").get_index(),
 		"level 10: the WaveLayer is between PathLayer and OperatorLayer")
 	var pulse_at: float = board.call("look_clock")
 	var hits: Array = plan.get("hits")
@@ -2719,7 +2740,7 @@ func _driven_board(n: int, turn: int, frame: Vector2, portrait: bool) -> Control
 ## The board's operator views (not those on their way out).
 func _views_of(board: Control) -> Array[OperatorView]:
 	var views: Array[OperatorView] = []
-	for child: Node in board.get_node("OperatorLayer").get_children():
+	for child: Node in _layer(board, "OperatorLayer").get_children():
 		var view: OperatorView = child as OperatorView
 		if view != null and not view.is_queued_for_deletion():
 			views.append(view)
@@ -2737,7 +2758,7 @@ func _step_lights(board: Control, delta: float = LIGHT_DT) -> void:
 	for view: OperatorView in _views_of(board):
 		view.call("_process", delta)
 		view.set_process(false)
-	var layer: ParticleSpawner = board.get_node("ParticleLayer") as ParticleSpawner
+	var layer: ParticleSpawner = _layer(board, "ParticleLayer") as ParticleSpawner
 	layer.call("_process", delta)
 	layer.set_process(false)
 	for particle: Particle in layer.all_particles():
@@ -2771,7 +2792,7 @@ func _light_quad_parts(board: Control) -> Dictionary:
 	var ringed: int = 0
 	var droplets: int = 0
 	var bead: bool = LookLevel.bead_shown(LookLevel.of_settings(ThemePalette.settings()))
-	var layer: ParticleSpawner = board.get_node("ParticleLayer") as ParticleSpawner
+	var layer: ParticleSpawner = _layer(board, "ParticleLayer") as ParticleSpawner
 	for particle: Particle in layer.all_particles():
 		if not particle.is_visible_in_tree() or particle.wireframe:
 			continue
@@ -2813,7 +2834,7 @@ func _test_lit_on_act_and_modes(echo: Dictionary, frame: Vector2, portrait: bool
 	var turn: int = echo["turn"]
 	var pos: Vector2i = echo["pos"]
 	var board: Control = await _driven_board(n, turn, frame, portrait)
-	var view: OperatorView = board.get_node_or_null("OperatorLayer/Operator_%d_%d" % [pos.x, pos.y]) as OperatorView
+	var view: OperatorView = _layer(board, "OperatorLayer/Operator_%d_%d" % [pos.x, pos.y]) as OperatorView
 	var backdrop: EntropyBackdrop = board.get_node_or_null("EntropyBackdrop") as EntropyBackdrop
 	_check(view != null and backdrop != null, "%s: level %d wave %d has the Echo view at %s and the backdrop" % [label, n, turn + 1, pos])
 	if view == null or backdrop == null:
@@ -2924,7 +2945,7 @@ func _test_pass_stays_dark(passing: Dictionary, frame: Vector2, portrait: bool, 
 	var turn: int = passing["turn"]
 	var pos: Vector2i = passing["pos"]
 	var board: Control = await _driven_board(n, turn, frame, portrait)
-	var view: OperatorView = board.get_node_or_null("OperatorLayer/Operator_%d_%d" % [pos.x, pos.y]) as OperatorView
+	var view: OperatorView = _layer(board, "OperatorLayer/Operator_%d_%d" % [pos.x, pos.y]) as OperatorView
 	_check(view != null, "%s: level %d wave %d has the passing operator at %s" % [label, n, turn + 1, pos])
 	if view != null:
 		_check(board.call("start_pulse"), "%s: start_pulse()" % label)
@@ -2952,7 +2973,7 @@ func _test_rewind_dims_lights(echo: Dictionary, frame: Vector2, portrait: bool, 
 	var pos: Vector2i = echo["pos"]
 	_levels.set("rewind_stamina", RewindStamina.new())  # full stamina for this check
 	var board: Control = await _driven_board(n, turn, frame, portrait)
-	var view: OperatorView = board.get_node_or_null("OperatorLayer/Operator_%d_%d" % [pos.x, pos.y]) as OperatorView
+	var view: OperatorView = _layer(board, "OperatorLayer/Operator_%d_%d" % [pos.x, pos.y]) as OperatorView
 	_check(view != null and board.call("start_pulse"), "%s: pulsed level %d wave %d" % [label, n, turn + 1])
 	if view == null:
 		await _free_framed_board(board)
@@ -3009,7 +3030,7 @@ func _test_removed_light_fades(echo: Dictionary, frame: Vector2, portrait: bool,
 	var turn: int = echo["turn"]
 	var pos: Vector2i = echo["pos"]
 	var board: Control = await _driven_board(n, turn, frame, portrait)
-	var view: OperatorView = board.get_node_or_null("OperatorLayer/Operator_%d_%d" % [pos.x, pos.y]) as OperatorView
+	var view: OperatorView = _layer(board, "OperatorLayer/Operator_%d_%d" % [pos.x, pos.y]) as OperatorView
 	var backdrop: EntropyBackdrop = board.get_node_or_null("EntropyBackdrop") as EntropyBackdrop
 	_check(view != null and backdrop != null and board.call("start_pulse"), "%s: pulsed level %d wave %d" % [label, n, turn + 1])
 	if view == null or backdrop == null:
@@ -3102,7 +3123,7 @@ func _test_meetings_on(n: int, mode: StringName) -> Dictionary:
 	board.set_process(false)
 	board.call("set_cascade_speed", 1.0)
 	var session: GameSession = _session_of(board)
-	var layer: ParticleSpawner = board.get_node("ParticleLayer") as ParticleSpawner
+	var layer: ParticleSpawner = _layer(board, "ParticleLayer") as ParticleSpawner
 	var cap: int = ParticleMeetings.cap_for(LookLevel.of_settings(ThemePalette.settings()))
 	var waves: int = 0
 	var frames: int = 0
@@ -3205,7 +3226,7 @@ func _test_light_budget(frame: Vector2, portrait: bool, label: String) -> void:
 	board.call("set_cascade_speed", fastest + 1000.0)
 	_check(is_equal_approx(float(board.call("get_cascade_speed")), fastest), "%s: level %d at the fastest cascade speed (%.0fx)" % [label, n, fastest])
 	var session: GameSession = _session_of(board)
-	var layer: ParticleSpawner = board.get_node("ParticleLayer") as ParticleSpawner
+	var layer: ParticleSpawner = _layer(board, "ParticleLayer") as ParticleSpawner
 	var frames: int = 0
 	var waves: int = 0
 	var peak: int = 0
@@ -3277,7 +3298,7 @@ func _test_no_effect_dropped(n: int, reduced: bool, label: String) -> void:
 	board.set_process(false)
 	board.call("set_cascade_speed", 1.0)
 	var session: GameSession = _session_of(board)
-	var layer: ParticleSpawner = board.get_node("ParticleLayer") as ParticleSpawner
+	var layer: ParticleSpawner = _layer(board, "ParticleLayer") as ParticleSpawner
 	var waves: int = 0
 	var frames: int = 0
 	var most: int = 0
@@ -3342,7 +3363,7 @@ func _test_stack_lines_on(n: int, want_long: bool, want_cross: bool) -> void:
 	board.set_process(false)
 	board.call("set_cascade_speed", 2.0)
 	var session: GameSession = _session_of(board)
-	var layer: ParticleSpawner = board.get_node("ParticleLayer") as ParticleSpawner
+	var layer: ParticleSpawner = _layer(board, "ParticleLayer") as ParticleSpawner
 	var effects_node: Node = layer.get_node_or_null("Effects")
 	var waves: int = 0
 	var frames: int = 0
@@ -3501,7 +3522,7 @@ func _test_bead_changes_on(n: int, mode: StringName, totals: Dictionary) -> void
 	board.set_process(false)
 	board.call("set_cascade_speed", 1.0)
 	var session: GameSession = _session_of(board)
-	var layer: ParticleSpawner = board.get_node("ParticleLayer") as ParticleSpawner
+	var layer: ParticleSpawner = _layer(board, "ParticleLayer") as ParticleSpawner
 	var signs_node: Node = layer.get_node_or_null("Signs")
 	var effects_node: Node = layer.get_node_or_null("Effects")
 	var frame_counts: Array = []
@@ -3624,7 +3645,7 @@ func _test_bead_skip(n: int) -> void:
 	var board: Control = await _make_framed_board(n, Vector2(1280.0, 1280.0), false)
 	board.set_process(false)
 	board.call("set_cascade_speed", 1.0)
-	var layer: ParticleSpawner = board.get_node("ParticleLayer") as ParticleSpawner
+	var layer: ParticleSpawner = _layer(board, "ParticleLayer") as ParticleSpawner
 	board.call("play_solution_step")
 	board.call("start_pulse")
 	var frames: int = 0
@@ -3662,7 +3683,7 @@ func _test_particle_cell_descriptions() -> void:
 	board.call("set_cascade_speed", 1.0)
 	board.call("play_solution_step")
 	board.call("start_pulse")
-	var layer: Node = board.get_node("ParticleLayer")
+	var layer: Node = _layer(board, "ParticleLayer")
 	var seen: bool = false
 	var good: bool = true
 	var example: String = ""
@@ -3766,7 +3787,7 @@ func _test_overlord_ending_is_not_red(board: Control, n: int) -> void:
 	var from_red: float = minf(hue, 360.0 - hue)
 	_check(from_red >= 20.0, "level %d: the Overlord tint is not red (hue %.0f)" % [n, hue])
 	_check(tint.a < 0.05, "level %d: the Overlord tint starts dark (%.3f)" % [n, tint.a])
-	var grid: Control = board.get_node("GridContainer") as Control
+	var grid: Control = _layer(board, "GridContainer") as Control
 	var at: Vector2 = grid.position
 	var moved: bool = false
 	var worst: float = 0.0
@@ -3810,7 +3831,7 @@ func _test_lost_particle_is_not_red() -> void:
 	board.call("close_dialog")
 	board.call("set_cascade_speed", 1.0)
 	board.call("start_pulse")
-	var layer: Node = board.get_node("ParticleLayer")
+	var layer: Node = _layer(board, "ParticleLayer")
 	var seen: Array[Dictionary] = []
 	var deadline: int = Time.get_ticks_msec() + 20000
 	while board.call("is_replaying") and seen.is_empty() and Time.get_ticks_msec() < deadline:
@@ -3860,7 +3881,7 @@ func _test_cap_loss_is_shown() -> void:
 		_check(described.contains("This pulse would destroy 5 density here: a particle holds at most 9."), "%s: the Kin's description says so (%s)" % [mode, described])
 		_announced.clear()
 		board.call("start_pulse")
-		var layer: Node = board.get_node("ParticleLayer")
+		var layer: Node = _layer(board, "ParticleLayer")
 		var word: Dictionary = {}
 		var deadline: int = Time.get_ticks_msec() + 20000
 		while board.call("is_replaying") and word.is_empty() and Time.get_ticks_msec() < deadline:
@@ -4180,7 +4201,7 @@ func _test_guided_start() -> void:
 	board.call("_process", 0.3)
 	_check(half_way > 0.0 and half_way < 1.0 and is_equal_approx(float(board.call("guide_glow_level")), 1.0),
 		"level 1: the glow rises over StageLight.RISE_SECONDS (%.2f after 0.25 s)" % half_way)
-	_check(board.get_node("Overlay/GuideGlow").visible, "level 1: the GuideGlow halo shows at Full")
+	_check(_layer(board, "Overlay/GuideGlow").visible, "level 1: the GuideGlow halo shows at Full")
 	board.set_process(true)
 	# A rotate with the Kin armed turns the placement; a restart faces right again.
 	board.call("_rotate_target")
@@ -4313,8 +4334,8 @@ func _test_tutorial_pill() -> void:
 	if pill == null:
 		await _free_board(board)
 		return
-	_check((pill.get_parent() == hint.get_parent() and pill.get_index() == hint.get_index() + 1) or pill.get_parent().name == "EditRow",
-		"level 9: the pill sits right after Hint, or in the edit row (%s)" % pill.get_parent().name)
+	_check(pill.get_parent() == hint.get_parent() and pill.get_index() == hint.get_index() + 1,
+		"level 9: the pill sits right after Hint in the control row (%s)" % pill.get_parent().name)
 	_check(not pill.disabled and pill.accessibility_description.contains("Shortcut: T."),
 		"level 9: the pill is enabled while planning and names its key ('%s')" % pill.accessibility_description)
 	_check(not board.call("is_dialog_open"), "level 9: no tutorial before the press")
@@ -4516,7 +4537,7 @@ func _tutorial_button(player: Control, node_name: String) -> Button:
 
 func _grid_has_focus(board: Control) -> bool:
 	var focus: Control = root.gui_get_focus_owner()
-	return focus != null and focus.get_parent() == board.get_node("GridContainer")
+	return focus != null and focus.get_parent() == _layer(board, "GridContainer")
 
 
 ## Opens level `n`, walks its tutorial from the first step to the last with
@@ -4830,7 +4851,10 @@ func _test_tutorial_large_text(n: int) -> void:
 	var player: Control = _tutorial_of(board)
 	var steps: int = player.call("step_count")
 	var screen: Rect2 = board.get_global_rect()
-	var hud_panel: Control = board.get_node("HUD/Panel") as Control
+	# No side panel any more (spec 15.34): the tutorial stays clear of the
+	# corners, Levels and Settings.
+	var hud_corners: Control = board.find_child("HUD", true, false) as Control
+	var corner_buttons: Array[Control] = [hud_corners.get("menu_button") as Control, hud_corners.get("settings_button") as Control]
 	var panel: Control = player.get_node("Panel") as Control
 	var problems: PackedStringArray = PackedStringArray()
 	for i: int in steps:
@@ -4839,8 +4863,9 @@ func _test_tutorial_large_text(n: int) -> void:
 		var box: Rect2 = panel.get_global_rect()
 		if not _inside(box, screen):
 			problems.append("step %d: the panel %s leaves the screen %s" % [i + 1, box, screen])
-		if box.end.x > hud_panel.get_global_rect().position.x + 0.5:
-			problems.append("step %d: the panel covers the HUD" % (i + 1))
+		for corner: Control in corner_buttons:
+			if corner != null and box.grow(-0.5).intersects(corner.get_global_rect()):
+				problems.append("step %d: the panel covers %s" % [i + 1, corner.name])
 		for node_name: String in ["SkipButton", "BackButton", "ReplayButton", "NextButton", "Caption", "Stage", "StepProgress", "StepLabel", "Pip1"]:
 			var part: Control = player.find_child(node_name, true, false) as Control
 			if part == null or not _inside(part.get_global_rect(), box):
@@ -5105,7 +5130,7 @@ func _test_action_log() -> void:
 	_mouse(MOUSE_BUTTON_LEFT, false, c1_px)
 	_check_added(board, at, [["move", {"op": op_key, "from": ActionLog.cell(c0), "cell": ActionLog.cell(c1), "via": "mouse"}]], "a drag to a free cell: move {op, from, cell}")
 	at = _log_size(board)
-	var grid_rect: Rect2 = (board.get_node("GridContainer") as Control).get_global_rect()
+	var grid_rect: Rect2 = (_layer(board, "GridContainer") as Control).get_global_rect()
 	var off_px: Vector2 = grid_rect.position - Vector2(6.0, 6.0)
 	_mouse(MOUSE_BUTTON_LEFT, true, c1_px)
 	_mouse_move(c1_px.lerp(off_px, 0.5), true)
@@ -5429,3 +5454,12 @@ func _test_action_log_leaving() -> void:
 		await _free_board(board)
 		_check(_levels_left == left_before, "the new level, with nothing done, is not left as an attempt")
 	_check_no_errors("when the level ends or is left")
+
+
+## The board's node at `path`, also while the board scrolls as one page
+## (GameBoard's PageScroll/Page holds the grid, the layers and the HUD then).
+func _layer(board: Node, path: String) -> Node:
+	var node: Node = board.get_node_or_null(path)
+	if node == null:
+		node = board.get_node_or_null("PageScroll/Page/" + path)
+	return node

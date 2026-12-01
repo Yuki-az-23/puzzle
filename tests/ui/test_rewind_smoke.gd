@@ -395,7 +395,7 @@ func _pacer_of(board: Control) -> WavePacer:
 
 
 func _hud_of(board: Control) -> Control:
-	return board.get_node_or_null("HUD") as Control
+	return board.find_child("HUD", true, false) as Control
 
 
 func _control_of(board: Control) -> RewindControl:
@@ -1297,9 +1297,16 @@ func _test_sizes(frame_size: Vector2) -> void:
 			var board: Control = await _make_board(n, frame_size)
 			var control: RewindControl = _control_of(board)
 			var small: PackedStringArray = PackedStringArray()
+			# Under BoardLayout's page_scroll step (spec 15.34) the page is
+			# taller than the window and scrolls: "on screen" is then inside
+			# the scrolled page, the HUD's own rect.
+			var hud_now: Control = _hud_of(board)
+			var bound: Vector2 = frame_size
+			if ((hud_now.call(&"layout_plan") as Dictionary).get(&"steps", []) as Array).has(&"page_scroll"):
+				bound = hud_now.get_global_rect().end
 			for button: Button in [control.rewind_button, control.first_button]:
 				var rect: Rect2 = button.get_global_rect()
-				if not button.is_visible_in_tree() or rect.size.x < 43.5 or rect.size.y < 43.5 or rect.end.x > frame_size.x + 0.5 or rect.end.y > frame_size.y + 0.5:
+				if not button.is_visible_in_tree() or rect.size.x < 43.5 or rect.size.y < 43.5 or rect.end.x > bound.x + 0.5 or rect.end.y > bound.y + 0.5:
 					small.append("%s %s" % [button.name, str(rect)])
 			_check(small.is_empty(), "level %d %s font %.1f: both buttons are on screen and at least 44 x 44 %s" % [n, at, scale, str(small)])
 			var need: Vector2 = control.wide_size() if control.wide else control.narrow_size()

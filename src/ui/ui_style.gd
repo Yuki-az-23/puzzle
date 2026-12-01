@@ -43,7 +43,7 @@ extends RefCounted
 ##                  buttons, option buttons, popups, line edits, progress bars,
 ##                  rich text and tooltips are styled as base types. The HUD
 ##                  and board use variations too (BUTTON_RAIL, BUTTON_PULSE /
-##                  BUTTON_PULSE_COMPACT, PANEL_RAIL / PANEL_RAIL_COMPACT,
+##                  BUTTON_PULSE_COMPACT,
 ##                  LABEL_STATUS(_ERROR), LABEL_READOUT_*, LABEL_STEP)
 ##                  instead of per-control overrides; the title's menu
 ##                  buttons are BUTTON_GLASS (glass pills, label step). The rail has no
@@ -541,9 +541,6 @@ const BUTTON_GLASS: StringName = &"ButtonGlass"
 ## with the font scale), no content margins; the icon is drawn on it.
 const BUTTON_ICON: StringName = &"ButtonIcon"
 const PANEL_CHAMFER: StringName = &"PanelChamfer"
-const PANEL_RAIL: StringName = &"PanelRail"
-## The rail with COMPACT_RAIL_PAD / COMPACT_RAIL_PAD_Y padding (compact layout).
-const PANEL_RAIL_COMPACT: StringName = &"PanelRailCompact"
 const PANEL_ROW: StringName = &"PanelRow"
 const PANEL_ROW_ACTIVE: StringName = &"PanelRowActive"
 const PANEL_NOTE: StringName = &"PanelNote"
@@ -580,9 +577,9 @@ const BUTTON_VARIATIONS: Dictionary = {
 }
 ## variation -> panel kind of panel_box().
 const PANEL_VARIATIONS: Dictionary = {
-	&"PanelChamfer": &"panel", &"PanelRail": &"rail", &"PanelRow": &"row",
+	&"PanelChamfer": &"panel", &"PanelRow": &"row",
 	&"PanelRowActive": &"row_active", &"PanelNote": &"note", &"PanelInset": &"inset",
-	&"Chip": &"chip", &"PanelRailCompact": &"rail_compact",
+	&"Chip": &"chip",
 }
 ## variation -> [type step, colour token].
 const LABEL_VARIATIONS: Dictionary = {
@@ -1548,10 +1545,6 @@ static func _build_panels(t: Theme) -> void:
 	for variation: StringName in PANEL_VARIATIONS.keys():
 		t.set_type_variation(variation, &"PanelContainer")
 		t.set_stylebox(&"panel", variation, panel_box(PANEL_VARIATIONS[variation]))
-	# The HUD floats on the stage (Dark Stage Phase 2): its rail is the calm
-	# backing, with the rail's padding, never a bordered box.
-	t.set_stylebox(&"panel", PANEL_RAIL, calm_box(float(SPACE_4), float(SPACE_4)))
-	t.set_stylebox(&"panel", PANEL_RAIL_COMPACT, calm_box(COMPACT_RAIL_PAD, COMPACT_RAIL_PAD_Y))
 	var line: StyleBoxLine = StyleBoxLine.new()
 	line.color = color(&"line.control") if high_contrast() else color(&"line.subtle")
 	line.thickness = BORDER_CONTROL if high_contrast() else BORDER_SUBTLE

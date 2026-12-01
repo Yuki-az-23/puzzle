@@ -262,12 +262,12 @@ func _pacer_of(board: Control) -> WavePacer:
 
 
 func _indicator_of(board: Control) -> WaveIndicator:
-	var hud: Node = board.get_node_or_null("HUD")
+	var hud: Node = board.find_child("HUD", true, false)
 	return hud.get("wave_indicator") as WaveIndicator if hud != null else null
 
 
 func _timer_of(board: Control) -> PulseTimer:
-	var hud: Node = board.get_node_or_null("HUD")
+	var hud: Node = board.find_child("HUD", true, false)
 	return hud.get("pulse_timer") as PulseTimer if hud != null else null
 
 
@@ -328,7 +328,7 @@ func _test_every_level() -> void:
 		_check(ok_start, "%s: '%s', current pip first (%d waves)" % [label, indicator.title_text(), total])
 		# The particles of the wave are listed once, per source, by the HUD's
 		# WavePreview under the indicator's "NEXT WAVE" heading.
-		var preview: Node = board.get_node_or_null("HUD").get("wave_preview") if board.get_node_or_null("HUD") != null else null
+		var preview: Node = board.find_child("HUD", true, false).get("wave_preview") if board.find_child("HUD", true, false) != null else null
 		var expected_speech: String = "Next wave: %s" % ("nothing enters the grid." if session.get_wave_preview().is_empty() else "")
 		_check(preview != null and String(preview.get("accessibility_name")).begins_with(expected_speech)
 			and indicator.caption_text() == "Next wave" and indicator.accessibility_name.contains("Wave 1 of %d" % total),
@@ -573,7 +573,7 @@ func _test_holds() -> void:
 	paused = false
 	# The HUD's language popup (spec 15.22): choosing a language must not
 	# cost the player wave time.
-	var hud: Node = board.get_node_or_null("HUD")
+	var hud: Node = board.find_child("HUD", true, false)
 	var picker: Node = hud.get(&"language_picker") if hud != null else null
 	_check(picker != null, "the HUD has its language picker")
 	if picker != null:

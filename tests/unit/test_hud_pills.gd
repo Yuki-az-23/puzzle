@@ -187,14 +187,12 @@ func test_theme_makes_the_hud_float_on_the_stage() -> void:
 	assert_eq(theme.get_color(&"font_color", UiStyle.BUTTON_PULSE), UiStyle.color(&"on.stage"), "with on.stage ink")
 	assert_eq(theme.get_color(&"font_color", UiStyle.BUTTON_RAIL), UiStyle.color(&"text.primary"))
 	assert_eq(theme.get_color(&"font_disabled_color", UiStyle.BUTTON_PULSE), UiStyle.color(&"text.disabled"), "a hollow disabled Pulse")
-	for pair: Array in [[UiStyle.PANEL_RAIL, float(UiStyle.SPACE_4), float(UiStyle.SPACE_4)],
-			[UiStyle.PANEL_RAIL_COMPACT, UiStyle.COMPACT_RAIL_PAD, UiStyle.COMPACT_RAIL_PAD_Y]]:
-		var panel: StyleBox = theme.get_stylebox(&"panel", pair[0])
-		assert_true(panel is CalmShadeBox, "%s: the calm backing, no bordered box" % pair[0])
-		assert_near(panel.get_margin(SIDE_LEFT), pair[1], "%s keeps its padding" % pair[0])
-		assert_near(panel.get_margin(SIDE_TOP), pair[2])
-		var old: ChamferStyleBox = UiStyle.panel_box(&"rail" if pair[0] == UiStyle.PANEL_RAIL else &"rail_compact")
-		assert_eq(panel.get_minimum_size(), old.get_minimum_size(), "%s keeps its size" % pair[0])
+	# No side panel (spec 15.34 draft): the HUD's parts stand straight on
+	# the stage, so the theme has no rail panel at all (the board screen's
+	# nodes are checked by test_hud_layout_smoke's _test_clean_board()).
+	for variation: StringName in [&"PanelRail", &"PanelRailCompact"]:
+		assert_false(theme.has_stylebox(&"panel", variation), "no %s panel" % variation)
+		assert_false(UiStyle.PANEL_VARIATIONS.has(variation), "no %s variation" % variation)
 	assert_eq(theme.get_color(&"font_color", UiStyle.LABEL_STATUS), UiStyle.color(&"stage.ink"), "the status line in the stage's ink")
 
 

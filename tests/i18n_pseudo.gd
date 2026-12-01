@@ -557,7 +557,7 @@ func _visit_boards() -> void:
 		if _wanted(prefix + "_tutorial_pill"):
 			# The HUD's Tutorial pill with the focus (spec 15.30).
 			_begin(prefix + "_tutorial_pill")
-			var pill_hud: Node = board.get_node_or_null("HUD")
+			var pill_hud: Node = board.find_child("HUD", true, false)
 			var pill: Control = pill_hud.get(&"tutorial_button") as Control if pill_hud != null else null
 			if pill != null and pill.is_visible_in_tree():
 				pill.grab_focus()
@@ -569,7 +569,7 @@ func _visit_boards() -> void:
 				_lines.append(no_pill)
 		if n == 1 and _wanted("hud_language_popup"):
 			_begin("hud_language_popup")
-			var hud: Node = board.get_node_or_null("HUD")
+			var hud: Node = board.find_child("HUD", true, false)
 			var picker: Object = hud.get(&"language_picker") if hud != null else null
 			if picker != null and picker.has_method(&"open_popup"):
 				picker.call(&"open_popup")

@@ -490,14 +490,17 @@ func _test_thin_gauge(n: int) -> void:
 		await _free_framed_board(board)
 		return
 	_check(gauge.is_visible_in_tree() and gauge.size.y <= 24.0 + 0.01, "it is at most 24 px tall (%.1f)" % gauge.size.y)
-	# The strip lays its parts out in a flow under the title row (spec 15.25,
-	# amendment 2026-11-21); the gauge follows the score in it.
-	var strip: Control = board.find_child("InfoStrip", true, false) as Control
-	var flow: Control = board.find_child("StripFlow", true, false) as Control
-	var score: Control = board.find_child("ScoreDisplay", true, false) as Control
-	_check(strip != null and flow != null and score != null and strip.is_ancestor_of(gauge)
-		and gauge.get_parent() == flow and gauge.get_index() == score.get_index() + 1,
-		"it is in the info strip's flow, right after the score")
+	# No info strip any more (spec 15.34): the gauge stands in its plan
+	# rect, between the help sentence and the board.
+	var hud_up: Control = board.find_child("HUD", true, false) as Control
+	var rects: Dictionary = (hud_up.call("layout_plan") as Dictionary).get(&"rects", {}) if hud_up != null else {}
+	var gauge_rect: Variant = rects.get(&"gauge")
+	var board_rect: Variant = rects.get(&"board")
+	var got: Rect2 = Rect2(gauge.global_position - hud_up.global_position, gauge.size) if hud_up != null else Rect2()
+	_check(gauge_rect is Rect2 and board_rect is Rect2
+		and (got.position - (gauge_rect as Rect2).position).abs().x <= 1.0 and (got.position - (gauge_rect as Rect2).position).abs().y <= 1.0
+		and (gauge_rect as Rect2).end.y <= (board_rect as Rect2).position.y + 0.5,
+		"it is in its plan rect, above the board (%s, plan %s)" % [str(got), str(gauge_rect)])
 	var portrait: Array = await _gauge_story(board)
 	await _frames(2)
 	var marks: Dictionary = gauge.call("drawn_marks")

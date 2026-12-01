@@ -1046,7 +1046,7 @@ func _test_key_hints() -> void:
 		# KEY LINE (hud.gd): only the shown controls, with the bound keys.
 		var hud_one: Control = _find("HUD") as Control
 		var line_one: String = Keycap.plain_text(str(hud_one.call(&"key_line_text"))) if hud_one != null else ""
-		_check(line_one.contains("F5 restart") and not line_one.contains("rewind") and not line_one.contains("Q turn") and not line_one.contains("remove"),
+		_check(line_one.contains("U-4 pick") and line_one.contains("T tutorial") and line_one.contains("P pulse") and not line_one.contains("rewind") and not line_one.contains("Q turn") and not line_one.contains("remove"),
 			"level 1's key line names only the shown controls (%s)" % line_one)
 		_check(restart != null and restart.accessibility_description.ends_with("Shortcut: F5."), "Restart names F5")
 		_check(menu != null and menu.accessibility_description.ends_with("Shortcut: Escape."), "Menu names Escape")
@@ -1079,28 +1079,21 @@ func _test_key_hints() -> void:
 			await _frames(4)
 			var kl: Control = hud_five.get("key_line") as Control if hud_five != null else null
 			_check(kl != null and kl.is_visible_in_tree(), "the key line is visible on a landscape keyboard board")
-			# The compact layout (960x540) keeps it under the rail's last row.
-			root.size = Vector2i(960, 540)
-			await _frames(8)
-			_check(kl != null and kl.is_visible_in_tree(), "the key line is visible in the compact layout (960x540)")
-			# Upright: the panel's last row, under Pulse's row (KEY LINE in
-			# hud.gd), only where the board keeps its cell: level 5 at 390x664
-			# has no room for it, a taller phone (390x844) has.
-			root.size = Vector2i(390, 664)
-			await _frames(8)
-			var hud_phone: Control = _find("HUD") as Control
-			var kl_phone: Control = hud_phone.get("key_line") as Control if hud_phone != null else null
-			_check(kl_phone != null and not kl_phone.is_visible_in_tree(), "level 5 at 390x664: the board keeps its cell, no key line")
-			root.size = Vector2i(390, 844)
-			await _frames(8)
-			var hud_up: Control = _find("HUD") as Control
-			var kl_up: Control = hud_up.get("key_line") as Control if hud_up != null else null
-			var pulse_up: Control = hud_up.get("pulse_button") as Control if hud_up != null else null
-			var panel_up: Control = hud_up.find_child("ControlPanel", true, false) as Control if hud_up != null else null
-			_check(kl_up != null and kl_up.is_visible_in_tree() and pulse_up != null and panel_up != null
-				and kl_up.get_global_rect().position.y >= pulse_up.get_global_rect().end.y - 0.5
-				and kl_up.get_global_rect().end.y <= panel_up.get_global_rect().end.y + 0.5,
-				"upright the key line is the panel's last row, under Pulse (390x844)")
+			# The key line is the first part to give way (BoardLayout's
+			# key_line step, spec 15.34): at 960x540, 390x664 and 390x844 it
+			# shows exactly when the plan keeps it, as the last row under the
+			# control row and Pulse.
+			for small: Vector2i in [Vector2i(960, 540), Vector2i(390, 664), Vector2i(390, 844)]:
+				root.size = small
+				await _frames(8)
+				var hud_small: Control = _find("HUD") as Control
+				var kl_small: Control = hud_small.get("key_line") as Control if hud_small != null else null
+				var pulse_small: Control = hud_small.get("pulse_button") as Control if hud_small != null else null
+				var kept: bool = hud_small != null and not ((hud_small.call(&"layout_plan") as Dictionary).get(&"steps", []) as Array).has(&"key_line")
+				_check(kl_small != null and kl_small.is_visible_in_tree() == kept
+					and (not kept or (pulse_small != null and kl_small.get_global_rect().position.y >= pulse_small.get_global_rect().end.y - 0.5
+						and kl_small.get_global_rect().end.y <= hud_small.get_global_rect().end.y + 0.5)),
+					"level 5 at %dx%d: the key line shows as the last row exactly when the plan keeps it (kept: %s)" % [small.x, small.y, str(kept)])
 			root.size = old_size
 			await _frames(2)
 	else:

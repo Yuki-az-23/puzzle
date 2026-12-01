@@ -37,9 +37,9 @@ extends Control
 ## Every text is in the active language (I18n, spec 15.22); the names
 ## (Equilibrium, Basis, Overlord) come from Names and stay as they are.
 ##
-## THIN (spec 15.25, the HUD's portrait form): `thin = true` draws one row
-## THIN_HEIGHT px tall at font scale 1.0 (taller only when the chaos number
-## needs it): "45%" in the chaos colour, then a single bar (chaos fill from
+## THIN (spec 15.25; the clean board's gauge, spec 15.34 draft): `thin =
+## true` draws one row THIN_HEIGHT px tall at font scale 1.0, BoardLayout's
+## GAUGE_H, growing with the font scale as the plan's row does: "45%" in the chaos colour, then a single bar (chaos fill from
 ## the left over the order track) with the band, the two ticks, the
 ## prediction diamond above it and the current value's arrow head under it,
 ## and at the end the advice pictogram alone (its words are in the
@@ -66,8 +66,9 @@ const BAR: float = 13.0
 const BAR_GAP: float = 4.0
 const COMPACT_BAR: float = 10.0
 const COMPACT_BAR_GAP: float = 3.0
-## The thin form's row height at font scale 1.0 and its bar's thickness.
-const THIN_HEIGHT: float = 24.0
+## The thin form's row height at font scale 1.0 (BoardLayout.GAUGE_H) and
+## its bar's thickness.
+const THIN_HEIGHT: float = 18.0
 const THIN_BAR: float = 7.0
 
 var equilibrium_min: float = GameTypes.DEFAULT_EQUILIBRIUM_MIN
@@ -220,7 +221,7 @@ static func advice_text(direction: int) -> String:
 ## Re-reads font scale and colours.
 func apply_theme() -> void:
 	if thin:
-		custom_minimum_size = Vector2(120.0, maxf(THIN_HEIGHT, float(ThemePalette.font_size(12)) * 1.4 + 4.0))
+		custom_minimum_size = Vector2(120.0, maxf(THIN_HEIGHT, float(ThemePalette.font_size(12)) * 1.5))
 		queue_redraw()
 		return
 	var label_size: int = ThemePalette.font_size(14)

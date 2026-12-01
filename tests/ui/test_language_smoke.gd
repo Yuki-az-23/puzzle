@@ -554,7 +554,7 @@ func _test_hud_portrait() -> void:
 	await _frames(2)
 	var before: Dictionary = board.call(&"get_resume_state")
 	var turn_before: int = (board.get(&"session") as RefCounted).get(&"turn_index")
-	var hud: Node = board.get_node_or_null("HUD")
+	var hud: Node = board.find_child("HUD", true, false)
 	var picker: Node = hud.get(&"language_picker") if hud != null else null
 	var opener: Button = picker.call(&"opener") if picker != null else null
 	if not _check(opener != null and opener.is_visible_in_tree(), "upright, the HUD has its language button"):
@@ -597,7 +597,7 @@ func _test_hud_portrait() -> void:
 		var turn_after: int = (reloaded.get(&"session") as RefCounted).get(&"turn_index")
 		_check(turn_after == turn_before, "upright, the same wave is being planned (%d, was %d)" % [turn_after + 1, turn_before + 1])
 		_check(after.get("current", []) == before.get("current", []), "upright, the placed operators are kept")
-		var new_hud: Node = reloaded.get_node_or_null("HUD")
+		var new_hud: Node = reloaded.find_child("HUD", true, false)
 		var new_picker: Node = new_hud.get(&"language_picker") if new_hud != null else null
 		var new_opener: Button = new_picker.call(&"opener") if new_picker != null else null
 		_check(new_opener != null and _focus() == new_opener, "upright, the focus is back on the language button (%s)" % _focus())
@@ -636,7 +636,7 @@ func _test_hud_picker() -> void:
 	var placed: Array = before.get("current", [])
 	_check(turn_before >= 1 and not placed.is_empty(), "wave %d is being planned with %d operator(s) placed" % [turn_before + 1, placed.size()])
 
-	var hud: Node = board.get_node_or_null("HUD")
+	var hud: Node = board.find_child("HUD", true, false)
 	var picker: Node = hud.get(&"language_picker") if hud != null else null
 	var opener: Button = picker.call(&"opener") if picker != null else null
 	if not _check(opener != null and opener.is_visible_in_tree(), "the HUD has its language button"):
@@ -675,7 +675,7 @@ func _test_hud_picker() -> void:
 		"the action log survives the language change (%d events) and gains one (%s)" % [log_before.size(), _log_kinds(log_after.slice(log_before.size()))])
 	_check(not log_after.is_empty() and (log_after[-1] as Dictionary).get("k") == "lang" and (log_after[-1] as Dictionary).get("code") == "he",
 		"the new event is lang {code: he} (%s)" % [log_after[-1] if not log_after.is_empty() else {}])
-	var new_hud: Node = reloaded.get_node_or_null("HUD")
+	var new_hud: Node = reloaded.find_child("HUD", true, false)
 	var new_picker: Node = new_hud.get(&"language_picker") if new_hud != null else null
 	var new_opener: Button = new_picker.call(&"opener") if new_picker != null else null
 	_check(new_opener != null and _focus() == new_opener, "the focus is back on the language button (%s)" % _focus())
@@ -685,17 +685,20 @@ func _test_hud_picker() -> void:
 	_check(root.is_layout_rtl(), "the root is right to left")
 	_check((_main as Control).is_layout_rtl(), "Main is right to left")
 	_check(not reloaded.is_layout_rtl(), "the board stays left to right")
-	var column: Control = new_hud.find_child("Column", true, false) as Control if new_hud != null else null
-	_check(column != null and column.is_layout_rtl(), "the HUD rail column follows the language (right to left)")
+	var count_line: Control = new_hud.find_child("CountLine", true, false) as Control if new_hud != null else null
+	_check(count_line != null and count_line.is_layout_rtl(), "the HUD header follows the language (right to left)")
 	var tray: Control = new_hud.find_child("OperatorTray", true, false) as Control if new_hud != null else null
 	_check(tray != null and not tray.is_layout_rtl(), "the operator tray stays left to right")
-	var rail: Control = new_hud.find_child("Panel", false, false) as Control if new_hud != null else null
-	var grid_x: float = INF
+	# No side rail any more (spec 15.34): the corners mirror around the
+	# board, Levels top right and Settings top left.
+	var levels: Control = new_hud.get("menu_button") as Control if new_hud != null else null
+	var settings_button: Control = new_hud.get("settings_button") as Control if new_hud != null else null
 	var grid: Control = reloaded.find_child("GridContainer", true, false) as Control
-	if grid != null:
-		grid_x = grid.get_global_rect().position.x
-	_check(rail != null and grid != null and grid_x < rail.get_global_rect().position.x,
-		"the grid is left of the HUD rail (%.0f < %.0f)" % [grid_x, rail.get_global_rect().position.x if rail != null else -1.0])
+	var grid_rect: Rect2 = grid.get_global_rect() if grid != null else Rect2()
+	_check(levels != null and grid != null and levels.get_global_rect().position.x > grid_rect.end.x,
+		"Levels is right of the grid in right to left")
+	_check(settings_button != null and grid != null and settings_button.get_global_rect().end.x < grid_rect.position.x,
+		"Settings is left of the grid in right to left")
 
 
 # ----------------------------------------------------------------------------
@@ -1001,9 +1004,9 @@ func _test_back_to_english() -> void:
 	if board != null:
 		board.call(&"close_dialog")
 		await _frames(2)
-		var hud: Node = board.get_node_or_null("HUD")
-		var column: Control = hud.find_child("Column", true, false) as Control if hud != null else null
-		_check(column != null and not column.is_layout_rtl(), "the HUD rail column is left to right again")
+		var hud: Node = board.find_child("HUD", true, false)
+		var count_line: Control = hud.find_child("CountLine", true, false) as Control if hud != null else null
+		_check(count_line != null and not count_line.is_layout_rtl(), "the HUD header is left to right again")
 		var opener: Button = hud.get(&"language_picker").call(&"opener") if hud != null else null
 		_check(opener != null and _code_of(opener) == I18n.ENGLISH, "the HUD language button shows the English flag")
 

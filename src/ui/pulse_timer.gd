@@ -33,6 +33,10 @@ extends Control
 ##   track meets 3:1 in every mode), stepping in whole seconds only. The bar
 ##   sits in the 6 px under the text, so the line keeps its height.
 ##
+## STRIP: in the full form the HUD's header count line gives it the width of
+## strip_size() (the widest line it can show, the same all level long), and
+## _update_min_size() keeps that width.
+##
 ## COMPACT FORM (`compact`, set by the HUD in its compact layout, where the
 ## timer sits left of the Pulse button in one 44 px row): one line at
 ## COMPACT_FONT, with a small ring (or the stopwatch / pictogram) before it and
@@ -313,7 +317,31 @@ func _update_min_size() -> void:
 	# One line in every state: the countdown costs the HUD no more height
 	# than the quiet stopwatch line (the HUD fits every level at 1280x720
 	# and 960x540 with either).
-	custom_minimum_size = Vector2(0.0, ceilf(_line_height()))
+	# The HUD's count line sets the width (strip_size()); keep it.
+	custom_minimum_size = Vector2(custom_minimum_size.x, ceilf(_line_height()))
+
+
+## STRIP: the size of the full form on one line of the header's count line
+## (Hud's layout): the lead, then the widest line it can show this level
+## (compact_samples() / cue_samples() and the line shown now), on an
+## auto-pulse level in the full form also the timer setting beside it, at
+## most `max_width` (the setting gives way first). The width stays the same all level long, so the line never
+## rewraps when the countdown starts.
+func strip_size(max_width: float) -> Vector2:
+	var px: int = _small_px()
+	var face: Font = ThemePalette.font()
+	var samples: Array[String] = compact_samples() + cue_samples(true) + cue_samples(false)
+	samples.append(main_text())
+	var widest: float = 0.0
+	for sample: String in samples:
+		widest = maxf(widest, face.get_string_size(sample, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x)
+	var width: float = _lead_at(px) + 8.0 + widest + 2.0
+	if not compact and clock != null and is_auto():
+		# The timer setting ("Standard timer") beside the text, as
+		# _line_layout() places it; cut by `max_width`, it gives way.
+		var small: int = maxi(UiStyle.MIN_TEXT_PX, px - 1)
+		width += 12.0 + face.get_string_size(_setting_label(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, small).x
+	return Vector2(minf(ceilf(width), max_width), ceilf(_line_height()))
 
 
 ## Height of the full (non-compact) form, the same with and without auto-pulse:

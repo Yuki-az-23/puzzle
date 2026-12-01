@@ -106,3 +106,24 @@ func test_a_piece_still_weighs_more_than_a_path_cell() -> void:
 	var rect: Rect2 = HintOverlay.choose_chip_rect(Vector2(60.0, 60.0), area, area, Rect2(),
 		[piece] as Array[Rect2], [] as Array[Rect2], 0.0, [clue] as Array[Rect2])
 	assert_false(_covers_any(rect, [piece] as Array[Rect2]), "it covers the path cell, not the piece (%s)" % str(rect))
+
+
+# The chip's area on the board screen (GameBoard.chip_band(), spec 15.34
+# draft): the band between the header parts above the board and the control
+# parts below it, across the whole width inside `side`, never under a part.
+func test_chip_band_is_between_the_parts_above_and_below_the_board() -> void:
+	var GameBoard: GDScript = load("res://src/main/game_board.gd") as GDScript
+	var rects: Dictionary = {
+		&"levels": Rect2(16.0, 16.0, 44.0, 44.0),
+		&"gauge": Rect2(100.0, 120.0, 160.0, 20.0),
+		&"board": Rect2(100.0, 150.0, 160.0, 160.0),
+		&"row_1": Rect2(16.0, 360.0, 300.0, 44.0),
+		&"pulse": Rect2(250.0, 420.0, 94.0, 60.0),
+	}
+	var band: Rect2 = GameBoard.call(&"chip_band", rects, 360.0, 8.0, Rect2(90.0, 140.0, 180.0, 180.0))
+	assert_eq(band, Rect2(8.0, 140.0, 344.0, 220.0), "from the gauge's bottom to the row's top, the width less the sides")
+	for id: Variant in rects:
+		if id != &"board":
+			assert_false(band.intersects(rects[id] as Rect2), "the band is under no %s" % String(id))
+	assert_eq(GameBoard.call(&"chip_band", {}, 360.0, 8.0, Rect2(1.0, 2.0, 3.0, 4.0)), Rect2(1.0, 2.0, 3.0, 4.0),
+		"no plan: the fallback area")

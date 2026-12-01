@@ -8,14 +8,14 @@ extends "res://tests/test_base.gd"
 ## game_board.gd alias. Views come from UiStyle.content_base_size(size, 1.0,
 ## form) (ruling F6); the sideways phone sizes join in Task 17.
 ##
-## The PARTS_* fixtures are natural sizes measured on today's HUD (a scratch
-## script, not committed, on level 9 and 25 at 1280x720, 960x540, 390x664,
-## 360x664 and 320x540: the flag pill 61x44, the round buttons 44, Rewind
-## 93 / 53 wide, the status line 19-20 px a line) and, for parts that do not
-## exist yet or change their look, the mock's values
-## (.superpowers/mocks/2026-11-30/board-clean.html: the 12 px level and count
-## lines, 56 px tray tiles about 76 wide, the one-line key line, the wings).
-## Task 9 measures the real parts and updates them.
+## The PARTS_* fixtures are natural sizes measured on the HUD of Task 9 (a
+## scratch script, not committed, calling Hud._measure_parts() on level 9 at
+## 1280x720, 960x540 and 390x664; level 25 and 360x664 / 320x540 were
+## measured too): the flag pill 61x44, the level and count lines, the help
+## sentence, the control row, the upright row and tray, the key line. Still
+## the mock's values (.superpowers/mocks/2026-11-30/board-clean.html): the
+## gauge's width (the plan gives it the board's), the wings (Task 14) and
+## the bare tray of a touch phone.
 
 const BoardLayout := preload("res://src/ui/board_layout.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
@@ -23,21 +23,21 @@ const GameBoard := preload("res://src/main/game_board.gd")
 const Hud := preload("res://src/ui/hud.gd")
 
 const PARTS_LANDSCAPE: Dictionary = {
-	&"corners": Vector2(61, 44), &"level_line": Vector2(150, 16), &"count_line": Vector2(520, 28),
-	&"help": Vector2(480, 40), &"help_one": Vector2(480, 20), &"gauge": Vector2(200, 18),
-	&"row": Vector2(514, 56), &"key_line": Vector2(620, 16),
+	&"corners": Vector2(61, 44), &"level_line": Vector2(190, 29), &"count_line": Vector2(549, 48),
+	&"help": Vector2(640, 38), &"help_one": Vector2(640, 19), &"gauge": Vector2(200, 18),
+	&"row": Vector2(489, 66), &"key_line": Vector2(475, 21),
 	&"wing_left": Vector2(180, 315), &"wing_right": Vector2(150, 224), &"tray_types": 2,
 }
 const PARTS_COMPACT: Dictionary = {
-	&"corners": Vector2(61, 44), &"level_line": Vector2(150, 16), &"count_line": Vector2(480, 28),
-	&"help": Vector2(440, 38), &"help_one": Vector2(440, 19), &"gauge": Vector2(200, 18),
-	&"row": Vector2(514, 56), &"key_line": Vector2(620, 16),
+	&"corners": Vector2(61, 44), &"level_line": Vector2(156, 24), &"count_line": Vector2(530, 40),
+	&"help": Vector2(640, 38), &"help_one": Vector2(640, 19), &"gauge": Vector2(200, 18),
+	&"row": Vector2(489, 66), &"key_line": Vector2(475, 21),
 	&"wing_left": Vector2(180, 315), &"wing_right": Vector2(150, 224), &"tray_types": 2,
 }
 const PARTS_UPRIGHT: Dictionary = {
-	&"corners": Vector2(61, 44), &"level_line": Vector2(150, 16), &"count_line": Vector2(330, 28),
-	&"help": Vector2(360, 38), &"help_one": Vector2(360, 19), &"gauge": Vector2(200, 18),
-	&"tray": Vector2(164, 56), &"tray_bare": Vector2(124, 56), &"row_upright": Vector2(277, 44), &"tray_types": 2,
+	&"corners": Vector2(61, 44), &"level_line": Vector2(156, 24), &"count_line": Vector2(262, 67),
+	&"help": Vector2(370, 38), &"help_one": Vector2(370, 19), &"gauge": Vector2(200, 18),
+	&"tray": Vector2(120, 66), &"tray_bare": Vector2(124, 56), &"row_upright": Vector2(361, 44), &"tray_types": 2,
 }
 
 ## C.4 sizes by form (sideways in Task 17). 1000x1100 is the hysteresis edge
@@ -248,7 +248,15 @@ func test_upright_rows() -> void:
 		var pulse: Rect2 = rects[&"pulse"]
 		var where: String = "320x540, %d tray types" % types
 		assert_true(pulse.size.x >= 96.0 and pulse.size.x <= 150.0, "%s: Pulse %.0f wide" % [where, pulse.size.x])
-		assert_near(pulse.end.y, view.y - edge, "%s: Pulse touches the bottom edge" % where, 0.5)
+		# With the measured header (Task 9) four and five tiles at 320x540
+		# leave the board under its floor and the page scrolls (until the
+		# header shrinks, Tasks 10 and 16): Pulse is then the page's last
+		# part, EDGE_UPRIGHT above its end, still the bottom trailing corner.
+		var page_end: float = view.y
+		if (result[&"steps"] as Array).has(&"page_scroll"):
+			for rect: Variant in rects.values():
+				page_end = maxf(page_end, (rect as Rect2).end.y + edge)
+		assert_near(pulse.end.y, page_end - edge, "%s: Pulse touches the bottom edge (of the page when it scrolls)" % where, 0.5)
 		assert_near(pulse.end.x, view.x - edge, "%s: Pulse touches the trailing edge" % where, 0.5)
 		var rows: int = 0
 		for id: StringName in [&"row", &"row_2", &"row_3"]:
@@ -270,8 +278,11 @@ func test_upright_rows() -> void:
 
 
 func test_spare_height() -> void:
-	var view: Vector2 = _view(Vector2(360, 712), UiStyle.FORM_UPRIGHT)
-	assert_eq(view, Vector2(360, 712))
+	# 360x712 had room to spare with the mock's parts; with the measured
+	# header (Task 9) it gives way, so the case is a taller phone of the
+	# same width.
+	var view: Vector2 = _view(Vector2(360, 800), UiStyle.FORM_UPRIGHT)
+	assert_eq(view, Vector2(360, 800))
 	var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_UPRIGHT, Vector2i(5, 5), 5, 1.0, PARTS_UPRIGHT)
 	var rects: Dictionary = result[&"rects"]
 	assert_eq((rects[&"levels"] as Rect2).position.y, 10.0, "the header starts 10 from the top")
@@ -281,7 +292,7 @@ func test_spare_height() -> void:
 		if rects.has(id):
 			last = maxf(last, (rects[id] as Rect2).end.y)
 			first_row = minf(first_row, (rects[id] as Rect2).position.y)
-	assert_eq(last, 702.0, "the last row ends 10 from the bottom")
+	assert_eq(last, view.y - 10.0, "the last row ends 10 from the bottom")
 	var header_bottom: float = 0.0
 	for id: StringName in [&"levels", &"flag", &"settings", &"level_line", &"count_line", &"combo_line", &"help"]:
 		if rects.has(id):

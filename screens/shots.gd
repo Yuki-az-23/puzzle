@@ -28,15 +28,12 @@ extends SceneTree
 ##   default level 5: three steps, one with key and touch captions).
 ## On each it runs the layout measurer (screens/layout_measurer.gd): one row
 ## per fixed region ("page", "squeeze", "parent", every scroll, "text"), each
-## "short by N" px. On the board and the tutorial it also checks the HUD rail
-## width, row "rail" (style spec 4.3 / 5.4, LayoutMeasurer.rail_row(): 392 at
-## font scale 1.0 and below, at most 480; an upright --size such as 390x664
-## uses the portrait layout, which has no rail: the row is short by 0,
-## "portrait: no rail"). The layout form follows --size
-## (UiStyle.set_form).
+## "short by N" px. On the board and the tutorial it also checks that the HUD
+## has no side rail (spec 15.34: row "rail", short by 1 while a HUD/Panel is
+## there). The layout form follows --size (UiStyle.set_form).
 ## Vertical scrolling is allowed only in the regions spec section 4 / 5.4
-## names (SCROLL_OK; the portrait info strip only where the HUD's
-## strip_scrolls() says it is cut, or above font scale 1.0; the result's
+## names (SCROLL_OK; the board screen's PageScroll only where the HUD's
+## layout_plan() took page_scroll, or above font scale 1.0; the result's
 ## outcome column only above font scale 1.0;
 ## upright, above font scale 1.0, also the splash and title pages and the
 ## play data question's text, SCROLL_OK_PORTRAIT_LARGE; the play data
@@ -115,8 +112,8 @@ const SCROLL_OK: Dictionary = {
 	&"title": [],
 	&"level_select": ["Scroll"],
 	&"settings": ["Scroll"],
-	&"game": ["InfoScroll"],
-	&"tutorial": ["InfoScroll"],
+	&"game": [],
+	&"tutorial": [],
 	&"level_complete": ["SummaryScroll", "Scroll"],
 }
 ## Extra scroll regions allowed above font scale 1.0 (spec 4.4: the outcome
@@ -759,27 +756,27 @@ func _shoot(shot: String, kind: StringName) -> void:
 	var allowed: PackedStringArray = PackedStringArray(SCROLL_OK.get(kind, []))
 	if card_may_scroll(shot, root.get_visible_rect().size, _scale, UiStyle.portrait_form()):
 		allowed.append_array(PackedStringArray(SCROLL_OK_CARD))
-	# The portrait info strip scrolls only where the HUD says it is cut (spec
-	# 15.25, amendment 2026-11-21: the board gives way down to its floor
-	# first), or above font scale 1.0.
+	# The board screen scrolls as one page only where its layout plan gave
+	# way that far (BoardLayout's page_scroll, spec 15.34), or above font
+	# scale 1.0 (SCROLL_OK_LARGE).
 	var hud: Node = screen.find_child("HUD", true, false)
-	if (kind == &"game" or kind == &"tutorial") and UiStyle.portrait_form() \
-			and (_scale > 1.0 + 0.01 or (hud != null and hud.has_method(&"strip_scrolls") and bool(hud.call(&"strip_scrolls")))):
-		allowed.append("InfoStrip")
+	if (kind == &"game" or kind == &"tutorial") and hud != null and hud.has_method(&"layout_plan") \
+			and (hud.call(&"layout_plan") as Dictionary).get(&"steps", []).has(&"page_scroll"):
+		allowed.append("PageScroll")
 	if _scale > 1.0 + 0.01:
 		allowed.append_array(PackedStringArray(SCROLL_OK_LARGE.get(kind, [])))
 		if UiStyle.portrait_form():
 			allowed.append_array(PackedStringArray(SCROLL_OK_PORTRAIT_LARGE.get(kind, [])))
 	var view: Rect2 = root.get_visible_rect()
 	var rows: Array[Dictionary] = LayoutMeasurer.measure(screen, view, allowed, _scale)
-	if (kind == &"game" or kind == &"tutorial") and UiStyle.portrait_form():
-		rows.append(LayoutMeasurer.rail_row(0.0, _scale, view.size))
-	elif kind == &"game" or kind == &"tutorial":
+	if kind == &"game" or kind == &"tutorial":
+		# No side rail any more (spec 15.34): the HUD's parts stand on the
+		# stage in their plan rects.
 		var rail: Control = screen.get_node_or_null("HUD/Panel") as Control
 		if rail == null:
-			rows.append({"region": "rail", "short_by": 1.0, "detail": "no HUD/Panel on the board"})
-		else:
-			rows.append(LayoutMeasurer.rail_row(rail.size.x, _scale, view.size))
+			rail = screen.find_child("ControlPanel", true, false) as Control
+		rows.append({"region": "rail", "short_by": 1.0 if rail != null else 0.0,
+			"detail": "a side panel %s is on the board" % rail.name if rail != null else "no side rail"})
 	var name: String = "%s_%.1f_%s" % [_contrast, _scale, shot]
 	var short_here: int = 0
 	for row: Dictionary in rows:

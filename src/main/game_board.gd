@@ -44,23 +44,21 @@ extends Control
 ##   |                  (see GUIDE; _step_guide_glow())
 ##   |- HUD             hud.tscn
 ##   |- Banner / Flash / Dialog
-##   In the portrait form at a font scale above 1.0, when the grid at 24 px
-##   cells, the HUD's two-line strip and its control panel do not fit the
-##   height (Hud.portrait_min_height()), a PageScroll (ScrollContainer, its
-##   child Control "Page") holds BoardFrame, GridContainer, the layers up to
-##   Overlay, the HUD and Banner, and the board screen scrolls as one page
-##   (spec 15.25). It exists only then (_update_page()).
+##   When the HUD's layout plan gives way down to its last step
+##   (BoardLayout's page_scroll: the parts and the grid at its cell floor do
+##   not fit the height), a PageScroll (ScrollContainer, its child Control
+##   "Page") holds BoardFrame, GridContainer, the layers up to Overlay, the
+##   HUD and Banner, and the board screen scrolls as one page. It exists
+##   only then (_update_page(), Hud.page_min_height()).
 ##   |- Tutorial        tutorial_player.gd: the animated tutorial (spec 15.10)
 ##
-## GRID SIZE (_layout()): the largest whole cell that fits the grid area,
-##   at most MAX_CELL_SIZE (104 px) on phones and 16:9 screens. Tablets
-##   (spec 15.16 / 15.25 amendments 2026-11-22; board_cell_for(),
-##   max_cell_for()): on an upright window wider than 600 points and on a
-##   sideways one taller than 16:9 the cell may grow with the width (upright)
-##   or the height past 720 (sideways), and the grid keeps LOST_MARK_REACH
-##   cells free on every side, so the Emitter tags and the lost crosses at
-##   its edge stay in the window and clear of the rail. Sideways and tall,
-##   the grid is centred between the window's left edge and the rail.
+## GRID SIZE (_layout(), spec 15.34 draft): the HUD lays the board screen
+##   out with BoardLayout.plan() (Hud.layout_plan()); the cell is the plan's
+##   (at most MAX_CELL_SIZE, 104 px, never under the level's cell floor
+##   unless the plan says why) and the grid is centred in the plan's board
+##   rect, which keeps LOST_MARK_REACH cells free beside it, so the Emitter
+##   tags and the lost crosses at its edge stay in the window and clear of
+##   the header and the control row. There is no side panel.
 ##
 ## LOOK (visual style spec, direction C; spec 15.15, design call 5)
 ##   The board stays the hero: cells, operators and particles keep their own
@@ -550,15 +548,13 @@ const CURSOR_HALO_ALPHA: float = 0.3
 const GUIDE_HALO_SCALE: float = 1.6
 const GUIDE_HALO_ALPHA: float = 0.45
 const GUIDE_BREATH_FLOOR: float = 0.55
-## The largest cell on a phone or a 16:9 screen; tablets scale it up
-## (max_cell_for(), spec 15.25 / 15.16 amendments 2026-11-22). BoardLayout's
-## number (spec 15.34 draft), aliased here.
+## The largest cell (BoardLayout's number, spec 15.34 draft, aliased here).
 const MAX_CELL_SIZE: float = BoardLayout.MAX_CELL
 const MIN_CELL_SIZE: float = 12.0
 ## How far, in cells, a lost particle's grey cross reaches past the grid's
 ## edge (_clamp_to_board() lets it sit 0.25 cell out, its arms 0.175 more,
-## and the line's width). A tall sideways screen keeps this much room
-## beside the grid on every side (board_cell_for()). BoardLayout's number.
+## and the line's width). The layout plan keeps this much room beside the
+## grid on every side. BoardLayout's number.
 const LOST_MARK_REACH: float = BoardLayout.LOST_MARK_REACH
 ## How long the result banner stays before the level-complete screen opens.
 const END_SECONDS: float = 1.7
@@ -648,7 +644,7 @@ var _stage_weights: PackedFloat32Array = PackedFloat32Array()
 var _stage_keys: PackedInt32Array = PackedInt32Array()
 ## The page's scroll offset when the pills were last sent (-1: no page).
 var _stage_scroll: int = -1
-## The room under the grid's bottom edge inside the board area (_layout()).
+## The room under the grid's bottom edge (_layout(), floor_room()).
 var _floor_room: float = 0.0
 ## Under the grid (drawn by _draw_frame()): nothing in the normal look, the
 ## board's edge in high contrast.
@@ -2432,7 +2428,8 @@ func _layout() -> void:
 	var total: Vector2 = size
 	var portrait: bool = _hud != null and _hud.is_portrait()
 	if _tutorial != null:
-		_tutorial.right_margin = Hud.reserved_width_for(total)
+		# No side panel (spec 15.34 draft): the tutorial has the whole width.
+		_tutorial.right_margin = 0.0
 	if _dialog_text != null:
 		var text_width: float = clampf(total.x - 120.0, 200.0, 560.0)
 		if portrait:
@@ -2444,40 +2441,28 @@ func _layout() -> void:
 		_dialog_title.custom_minimum_size = _dialog_text.custom_minimum_size
 		_dialog_caps.custom_minimum_size = _dialog_text.custom_minimum_size
 		_fit_dialog_height()
-	if _grid_size.x <= 0 or _grid_size.y <= 0:
+	if _grid_size.x <= 0 or _grid_size.y <= 0 or _hud == null:
 		return
-	var area: Rect2
-	var least: float = MIN_CELL_SIZE
-	if _hud != null and _hud.is_portrait():
-		# Portrait (spec 15.25): the grid between the HUD's info strip and
-		# its control panel (in the page's coordinates when it scrolls).
-		_hud.set_grid_size(_grid_size)
-		_update_page()
-		area = _hud.board_area()
-		least = UiStyle.PORTRAIT_MIN_CELL
-		if _tutorial != null:
-			# The tutorial keeps the strip and the control panel clear when
-			# it fits between them (it may cover them otherwise); not on a
-			# page that scrolls, where they move.
-			var paged: bool = _page_scroll != null
-			_tutorial.top_margin = 0.0 if paged else area.position.y
-			_tutorial.bottom_margin = 0.0 if paged else maxf(0.0, total.y - area.end.y)
-	else:
-		var panel: float = Hud.reserved_width_for(total)
-		if UiStyle.is_tall_landscape(total):
-			# A tall sideways screen (spec 15.16 amendment 2026-11-22): the
-			# grid centred between the window's left edge and the rail.
-			panel -= Hud.edge_for(total)
-		var margin: float = board_margin()
-		area = Rect2(
-			margin, margin,
-			maxf(40.0, total.x - panel - margin * 2.0), maxf(40.0, total.y - margin * 2.0))
-	# Room for the edge marks on tablets (board_cell_for()); phones and
-	# 16:9 screens fit the grid as before.
-	var clear: bool = UiStyle.is_tall_landscape(total) if not portrait else total.x > UiStyle.PORTRAIT_MAX_WIDTH + 0.5
-	_cell_size = board_cell_for(area.size, _grid_size, clear, least, max_cell_for(total, portrait))
+	# LAYOUT (spec 15.34 draft): the HUD lays its parts out from
+	# BoardLayout.plan(); the cell and the grid's place are the plan's
+	# (rects.board is the grid without its margin, in the page's
+	# coordinates when the page scrolls). area is the board with its margin.
+	_hud.set_grid_size(_grid_size)
+	_update_page()
+	var plan: Dictionary = _hud.layout_plan()
+	var area: Rect2 = _hud.board_area()
+	var rects: Dictionary = plan.get("rects", {})
+	_cell_size = maxf(1.0, float(plan.get("cell", MIN_CELL_SIZE)))
+	var board_rect: Rect2 = rects.get(&"board", area) as Rect2
+	if _tutorial != null:
+		# Upright the tutorial keeps the header and the control rows clear
+		# when it fits between them (it may cover them otherwise); not on a
+		# page that scrolls, where they move.
+		var paged: bool = _page_scroll != null
+		_tutorial.top_margin = 0.0 if paged or not portrait else area.position.y
+		_tutorial.bottom_margin = 0.0 if paged or not portrait else maxf(0.0, total.y - area.end.y)
 	var pixels: Vector2 = Vector2(_grid_size) * _cell_size
-	_origin = (area.position + (area.size - pixels) * 0.5).floor()
+	_origin = (board_rect.position + (board_rect.size - pixels) * 0.5).floor()
 	for pos: Vector2i in _cells:
 		var cell: GridCell = _cells[pos]
 		cell.custom_minimum_size = Vector2(_cell_size, _cell_size)
@@ -2494,7 +2479,7 @@ func _layout() -> void:
 		_place_flash_label()
 	_frame.queue_redraw()
 	var bottom: float = _origin.y + pixels.y
-	_floor_room = maxf(0.0, area.end.y - bottom)
+	_floor_room = floor_room(rects, bottom, area.end.y)
 	# The floor and its reflection belong to the landscape stage.
 	if portrait:
 		_backdrop.set_floor(EntropyBackdrop.NO_FLOOR, _cell_size, 0.0)
@@ -2502,6 +2487,48 @@ func _layout() -> void:
 		_backdrop.set_floor(bottom, _cell_size, _floor_room)
 	_stage_dirty = true
 	queue_redraw()
+
+
+## The room under the grid's `bottom` edge, where the stage's floor and its
+## reflection lie (StageLight.reflection_shown()): down to the top of the
+## nearest part of the layout plan's `rects` below the grid (the control row,
+## Pulse, the key line), or to `area_end` (the board area's bottom) when no
+## part is below it. The stacked layout centres the board in the height it
+## has, so a tall window has room there (spec 15.34).
+static func floor_room(rects: Dictionary, bottom: float, area_end: float) -> float:
+	var below: float = INF
+	for id: Variant in rects:
+		if id == &"board":
+			continue
+		var rect: Rect2 = rects[id]
+		if rect.position.y >= bottom - 0.5:
+			below = minf(below, rect.position.y)
+	return maxf(0.0, (below if below < INF else area_end) - bottom)
+
+
+## Where the hint chip may go on the board screen: the band between the
+## lowest part of the layout plan's `rects` above the board and the highest
+## part below it (the header and the control row; the window's top or
+## `fallback`'s bottom when there is none), across `width` less `side` on
+## each side, so the chip is under no part of the HUD. `fallback` when the
+## plan has no board.
+static func chip_band(rects: Dictionary, width: float, side: float, fallback: Rect2) -> Rect2:
+	if not rects.has(&"board"):
+		return fallback
+	var board: Rect2 = rects[&"board"]
+	var top: float = 0.0
+	var bottom: float = INF
+	for id: Variant in rects:
+		if id == &"board":
+			continue
+		var rect: Rect2 = rects[id]
+		if rect.end.y <= board.position.y + 0.5:
+			top = maxf(top, rect.end.y)
+		elif rect.position.y >= board.end.y - 0.5:
+			bottom = minf(bottom, rect.position.y)
+	if bottom == INF:
+		bottom = maxf(fallback.end.y, board.end.y)
+	return Rect2(side, top, maxf(40.0, width - 2.0 * side), maxf(0.0, bottom - top))
 
 
 ## Gives the stage (EntropyBackdrop.set_pills()) each operator's pill box
@@ -2553,13 +2580,13 @@ func _feed_stage(force: bool = false) -> void:
 		_backdrop.set_pill_levels(_stage_levels, _stage_weights)
 
 
-## Portrait form: makes the board screen one page that scrolls (see NODES)
-## while the font scale is above 1.0 and the screen is shorter than the HUD
-## needs for 24 px cells, and undoes it otherwise. The page is as tall as
+## Makes the board screen one page that scrolls (see NODES) while the HUD's
+## plan needs more height than the screen has (Hud.page_min_height(), the
+## plan's page_scroll step), and undoes it otherwise. The page is as tall as
 ## that need.
 func _update_page() -> void:
-	var need: float = _hud.portrait_min_height()
-	var wanted: bool = ThemePalette.font_scale() > 1.0 + 0.001 and need > size.y + 0.5
+	var need: float = _hud.page_min_height()
+	var wanted: bool = need > size.y + 0.5
 	if wanted and _page_scroll == null:
 		_page_scroll = ScrollContainer.new()
 		_page_scroll.name = "PageScroll"
@@ -2607,33 +2634,6 @@ func _move_page_nodes(home: Control) -> void:
 	_hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if focused != null and is_instance_valid(focused) and focused.is_inside_tree() and focused.is_visible_in_tree():
 		focused.grab_focus.call_deferred()
-
-
-## The board's cell for a grid of `grid` cells in an area of `area` px
-## (pure): the largest whole cell that fits, between `least` and `most`.
-## `tall` (a tablet: a tall sideways screen, UiStyle.is_tall_landscape(),
-## or an upright one wider than UiStyle.PORTRAIT_MAX_WIDTH; spec 15.16 and
-## 15.25 amendments 2026-11-22): the grid also keeps LOST_MARK_REACH cells
-## free on every side, so the Emitter tags and the lost-particle crosses at
-## its edge stay inside the window and clear of the rail; the grid is
-## centred in the area, so that room is on both sides.
-static func board_cell_for(area: Vector2, grid: Vector2i, tall: bool, least: float, most: float) -> float:
-	var extra: float = LOST_MARK_REACH * 2.0 if tall else 0.0
-	var fit: float = floorf(minf(area.x / (float(maxi(1, grid.x)) + extra), area.y / (float(maxi(1, grid.y)) + extra)))
-	return clampf(fit, least, maxf(least, most))
-
-
-## The largest cell on a `view` sized board screen (pure): MAX_CELL_SIZE on a
-## phone and on 16:9 screens; on an upright tablet (wider than
-## UiStyle.PORTRAIT_MAX_WIDTH) it grows with the width, and on a tall
-## sideways screen with the height past 720, so a small grid fills a tablet
-## as it filled the old scaled-up base (amendments 2026-11-22).
-static func max_cell_for(view: Vector2, portrait: bool) -> float:
-	if portrait:
-		return floorf(MAX_CELL_SIZE * maxf(1.0, view.x / UiStyle.PORTRAIT_MAX_WIDTH))
-	if UiStyle.is_tall_landscape(view):
-		return floorf(MAX_CELL_SIZE * maxf(1.0, view.y / UiStyle.BASE_HEIGHT))
-	return MAX_CELL_SIZE
 
 
 ## The room around the grid area: BOARD_MARGIN, or
@@ -5570,7 +5570,7 @@ func _on_setting_changed(key: StringName, _value: Variant) -> void:
 		return
 	theme = UiStyle.theme()
 	_hud.apply_theme()
-	# The HUD panel's width follows the font scale (Hud.panel_width_for()).
+	# The HUD's parts follow the font scale (Hud.layout_plan()).
 	_layout()
 	ThemePalette.restyle_tree(_dialog)
 	_fill_dialog_caps()
@@ -5741,21 +5741,17 @@ func _set_hint_tier(tier: int) -> void:
 
 
 ## Tells the hint overlay where the pieces are and where its chip may go:
-## the board's part of the screen left of the HUD panel, inside the margin,
-## in the overlay's coordinates (spec 15.17: the chip never covers a piece).
+## the board's band between the header and the control row (chip_band() of
+## the HUD's layout plan), across the width less half the board's margin
+## on each side, in the overlay's coordinates (spec 15.17: the chip never
+## covers a piece; spec 15.34 draft: nor a part of the HUD).
 func _tell_hint_board() -> void:
 	if _hint == null or _overlay == null:
 		return
-	var visible_area: Rect2
-	if _hud != null and _hud.is_portrait():
-		# Portrait (spec 15.25): between the info strip and the control
-		# panel, in the same coordinates as _origin.
-		visible_area = _hud.board_area()
-	else:
-		var panel: float = Hud.reserved_width_for(size)
-		var margin: float = board_margin()
-		visible_area = Rect2(Vector2(margin, margin) * 0.5,
-			Vector2(maxf(40.0, size.x - panel - margin), maxf(40.0, size.y - margin)))
+	var visible_area: Rect2 = _hud.board_area() if _hud != null else Rect2(Vector2.ZERO, size)
+	if _hud != null:
+		var rects: Dictionary = _hud.layout_plan().get(&"rects", {}) as Dictionary
+		visible_area = chip_band(rects, size.x, board_margin() * 0.5, visible_area)
 	visible_area.position -= _origin
 	var pieces: Array[Vector2i] = _piece_cells()
 	if session != null:

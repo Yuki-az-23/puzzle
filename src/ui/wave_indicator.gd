@@ -37,11 +37,17 @@ extends Control
 ## text.secondary; the rail has no section titles since style spec 4.3 item
 ## 5), the readout ("4 of 5") JetBrains Mono; call apply_theme() after a
 ## change. The
-## height follows the width it is given (the pips wrap).
+## height follows the width it is given (the pips wrap). STRIP: the HUD's
+## count line gives it the width of strip_size() (the same all level long;
+## total_changed tells the HUD when it changes).
 ## Every text (heading, readout, speech) is in the active language (I18n,
 ## spec 15.22); `extra_speech` is read as given, so pass it translated.
 ## Right to left (is_layout_rtl(), Hebrew) the line is mirrored: heading at
 ## the right edge, the readout left of it, the pips running leftwards.
+
+## The number of waves changed: strip_size() changed (the HUD lays its
+## count line out again).
+signal total_changed
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
@@ -103,11 +109,14 @@ func _notification(what: int) -> void:
 ## Which wave is shown and how: `index` 0-based, `p_replaying` while its pulse
 ## replays, `p_finished` once the level is over.
 func set_waves(index: int, p_total: int, p_replaying: bool = false, p_finished: bool = false) -> void:
+	var was: int = total
 	total = maxi(0, p_total)
 	finished = p_finished
 	current = total if finished else clampi(index, 0, maxi(0, total - 1))
 	replaying = p_replaying and not finished
 	_refresh()
+	if total != was:
+		total_changed.emit()
 
 
 ## Re-reads font scale and colours.
@@ -289,7 +298,32 @@ func _update_min_size() -> void:
 	_layout_width = size.x
 	var height: float = float(_layout(width)["height"])
 	if not is_equal_approx(custom_minimum_size.y, height):
-		custom_minimum_size = Vector2(0.0, height)
+		# The width is the HUD's (STRIP): only the height follows the layout.
+		custom_minimum_size = Vector2(custom_minimum_size.x, height)
+
+
+## STRIP: the size the HUD's count line gives it (Hud._line_size()): the
+## heading, the readout and every pip on one line, at most `max_width`
+## wide (the pips wrap inside that width). The same for every state of the
+## level (the widest heading and readout of planning, replay and level
+## over), so the count line does not move between waves.
+func strip_size(max_width: float) -> Vector2:
+	if total <= 0:
+		return Vector2.ZERO
+	var heading: float = 0.0
+	for caption: String in [I18n.t("Next wave"), I18n.t("This wave"), I18n.t("Waves")]:
+		heading = maxf(heading, _heading_face().get_string_size(caption.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _heading_px()).x)
+	var readouts: Array[String] = [I18n.t("%d of %d") % [total, total],
+		I18n.t("done") if total == 1 else I18n.tn("all %d done", "all %d done", total) % total]
+	var text_w: float = 0.0
+	for readout: String in readouts:
+		text_w = maxf(text_w, _number_face().get_string_size(readout, HORIZONTAL_ALIGNMENT_LEFT, -1.0, _font_px()).x)
+	var side: float = _pip_side()
+	# One current pip (2.2 sides wide), the rest one side, GAP apart, and the
+	# 2 px _layout() keeps at the end.
+	var width: float = ceilf(heading + 8.0 + text_w + 12.0 + side * (2.2 + float(total - 1)) + GAP * float(total - 1) + 2.0)
+	var fit: float = minf(width, maxf(1.0, max_width))
+	return Vector2(fit, float(_layout(fit)["height"]))
 
 
 ## The face of the heading: JetBrains Mono Bold (the "section" step's face).
