@@ -1,0 +1,99 @@
+{
+  "_status": "draft 2026-12-01 (Task 20): the texts of the draft levels 1, 2, 4, 5 and 6 that no catalog has yet, in all six languages. Not merged into locale/*.json now: i18n_catalog.gd reads only res://src/levels/data, so a key no shipped level uses is stale and fails test_i18n. Task 22 merges these with the levels (English text -> {code: translation}); ru / uk follow test_ru_glossary; names stay English. Every other text of these drafts is already in the catalogs.",
+  "Put a Kin before the corner and turn it down, then a second Kin facing the Observer.": {
+    "nl": "Zet een Kin vóór de hoek en draai hem naar beneden, dan een tweede Kin die naar de Observer kijkt.",
+    "he": "שימו Kin לפני הפינה וסובבו אותו כלפי מטה, ואז Kin שני הפונה אל ה-Observer.",
+    "ru": "Поставьте Kin перед углом и поверните его вниз, затем второй Kin лицом к Observer.",
+    "pl": "Postaw Kin przed rogiem i obróć go w dół, potem drugi Kin zwrócony do Observer.",
+    "uk": "Поставте Kin перед рогом і поверніть його вниз, потім другий Kin обличчям до Observer.",
+    "rm": "Metta in Kin avant il chantun e volva el engiu, lura in segund Kin vers l'Observer."
+  },
+  "New: a Kin can face any way.": {
+    "nl": "Nieuw: een Kin kan elke kant op kijken.",
+    "he": "חדש: Kin יכול לפנות לכל כיוון.",
+    "ru": "Новое: Kin смотрит в любую сторону.",
+    "pl": "Nowość: Kin może patrzeć w każdą stronę.",
+    "uk": "Нове: Kin дивиться в будь-який бік.",
+    "rm": "Nov: in Kin po guardar mintga vart."
+  },
+  "When Frequency wakes, turn the Kin to face Frequency's Observer.": {
+    "nl": "Als Frequency ontwaakt, draai de Kin naar de Observer van Frequency.",
+    "he": "כש-Frequency מתעורר, סובבו את ה-Kin אל ה-Observer של Frequency.",
+    "ru": "Когда Frequency просыпается, поверните Kin к Observer для Frequency.",
+    "pl": "Gdy Frequency się budzi, obróć Kin w stronę Observer dla Frequency.",
+    "uk": "Коли Frequency прокидається, поверніть Kin до Observer для Frequency.",
+    "rm": "Cura che Frequency sa dasda, volva il Kin vers l'Observer da Frequency."
+  },
+  "New: an Observer takes one type.": {
+    "nl": "Nieuw: een Observer neemt één type.",
+    "he": "חדש: Observer מקבל סוג אחד.",
+    "ru": "Новое: Observer берёт один тип.",
+    "pl": "Nowość: Observer przyjmuje jeden typ.",
+    "uk": "Нове: Observer бере один тип.",
+    "rm": "Nov: in Observer prenda in tip."
+  },
+  "At Most Nine": {
+    "nl": "Hoogstens negen",
+    "he": "לכל היותר תשע",
+    "ru": "Не больше девяти",
+    "pl": "Najwyżej dziewięć",
+    "uk": "Не більше дев'яти",
+    "rm": "Maximalmain nov"
+  },
+  "A particle holds at most 9.": {
+    "nl": "Een deeltje houdt hoogstens 9.",
+    "he": "חלקיק מחזיק לכל היותר 9.",
+    "ru": "Частица вмещает не больше 9.",
+    "pl": "Cząstka mieści najwyżej 9.",
+    "uk": "Частинка вміщує не більше 9.",
+    "rm": "Ina particla tegna maximalmain 9."
+  },
+  "Over 9, the rest is lost: give one stream its own road. Rewind takes back a wave.": {
+    "nl": "Boven 9 gaat de rest verloren: geef één stroom een eigen weg. Terugspoelen neemt een golf terug.",
+    "he": "מעל 9, השאר הולך לאיבוד: תנו לזרם אחד דרך משלו. אחורה מחזיר גל אחד.",
+    "ru": "Сверх 9 остальное теряется: дайте одному потоку свою дорогу. Перемотка возвращает волну назад.",
+    "pl": "Powyżej 9 reszta przepada: daj jednemu strumieniowi własną drogę. Cofnij odwraca jedną falę.",
+    "uk": "Понад 9 решта губиться: дайте одному потоку свою дорогу. Перемотка повертає хвилю назад.",
+    "rm": "Sur 9 va il rest a perder: dà ad in flux ses agen via. Turnar enavos prenda enavos ina unda."
+  },
+  "New: at most 9; the rest is lost.": {
+    "nl": "Nieuw: hoogstens 9; de rest gaat verloren.",
+    "he": "חדש: לכל היותר 9; השאר הולך לאיבוד.",
+    "ru": "Новое: не больше 9; остальное теряется.",
+    "pl": "Nowość: najwyżej 9; reszta przepada.",
+    "uk": "Нове: не більше 9; решта губиться.",
+    "rm": "Nov: maximalmain 9; il rest va a perder."
+  },
+  "Give each stream | its own [adder:Kin]": {
+    "nl": "Geef elke stroom | een eigen [adder:Kin]",
+    "he": "תנו לכל זרם | [adder:Kin] משלו",
+    "ru": "Дайте каждому потоку | свой [adder:Kin]",
+    "pl": "Daj każdemu strumieniowi | własny [adder:Kin]",
+    "uk": "Дайте кожному потоку | свій [adder:Kin]",
+    "rm": "Dà a mintga flux | ses agen [adder:Kin]"
+  },
+  "Rewind takes back | a wave": {
+    "nl": "Terugspoelen neemt | een golf terug",
+    "he": "אחורה מחזיר | גל אחד",
+    "ru": "Перемотка возвращает | волну назад",
+    "pl": "Cofnij odwraca | jedną falę",
+    "uk": "Перемотка повертає | хвилю назад",
+    "rm": "Turnar enavos prenda | ina unda enavos"
+  },
+  "Wave 1 needs only the Kin. In wave 2, add the Tide where the dense particle must turn toward the Kin.": {
+    "nl": "Golf 1 heeft alleen de Kin nodig. Zet in golf 2 de Tide waar het dichte deeltje naar de Kin moet draaien.",
+    "he": "גל 1 צריך רק את ה-Kin. בגל 2, הוסיפו את ה-Tide היכן שהחלקיק הדחוס צריך לפנות אל ה-Kin.",
+    "ru": "Волне 1 нужен только Kin. В волне 2 добавьте Tide там, где плотная частица должна повернуть к Kin.",
+    "pl": "Fala 1 potrzebuje tylko Kin. W fali 2 dodaj Tide tam, gdzie gęsta cząstka musi skręcić do Kin.",
+    "uk": "Хвилі 1 потрібен лише Kin. У хвилі 2 додайте Tide там, де щільна частинка має повернути до Kin.",
+    "rm": "L'unda 1 basegna mo il Kin. En l'unda 2, agiunta in Tide là nua che la particla densa sto sa volver vers il Kin."
+  },
+  "New: a Tide shatters small particles.": {
+    "nl": "Nieuw: een Tide verbrijzelt kleine deeltjes.",
+    "he": "חדש: Tide מנפץ חלקיקים קטנים.",
+    "ru": "Новое: Tide раскалывает мелкие частицы.",
+    "pl": "Nowość: Tide rozbija małe cząstki.",
+    "uk": "Нове: Tide розколює дрібні частинки.",
+    "rm": "Nov: in Tide sfratga particlas pitschnas."
+  }
+}

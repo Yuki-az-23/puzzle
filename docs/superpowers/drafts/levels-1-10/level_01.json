@@ -1,0 +1,64 @@
+{
+  "id": "level_01",
+  "number": 1,
+  "name": "First Pulse",
+  "world": 1,
+  "intro": "Particles fly straight.",
+  "hint": "Put the Kin in the Emitter's column, level with the Observer, facing it.",
+  "cue": "New: a Kin turns a stream.",
+  "tutorial": [
+    {
+      "caption": "[red:Particles] fly straight | and [bad:miss]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],
+        "collection_zones": [{"position": [3, 2], "accepts": ["red"]}]
+      }
+    },
+    {
+      "caption": "A [adder:Kin] | turns them its way",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],
+        "collection_zones": [{"position": [3, 2], "accepts": ["red"]}],
+        "turns": [{"actions": [{"op": "place", "type": "adder", "pos": [3, 0], "dir": "down"}]}]
+      }
+    }
+  ],
+  "grid_size": [3, 3],
+  "operators_available": {
+    "adder": 1,
+    "subtractor": 0,
+    "multiplier": 0,
+    "divider": 0
+  },
+  "sources": [
+    {"position": [0, 0], "type": "red", "direction": "down", "density": 1, "wave": [2]}
+  ],
+  "collection_zones": [
+    {"position": [2, 2], "accepts": ["red"], "required": 2}
+  ],
+  "obstacles": [],
+  "entropy": null,
+  "turns": 1,
+  "stars": {
+    "1_star": 50,
+    "2_star": 85,
+    "3_star": 110
+  },
+  "guide": true,
+  "allow_static": true,
+  "_design": {
+    "shape": "L, 1 Kin",
+    "idea": "Place a Kin: particles fly straight, a Kin turns them (spec 15.38, Part E row 1). One wave, so the first win is one pulse.",
+    "board": "3x3. The Emitter in the top left corner drops 2 Amplitude down column 0; the Observer sits in the bottom right corner. The one Kin belongs at [0,2], facing right, which is the facing a new Kin already has (level 1 starts facing right, and Rotate is revealed only on level 2). The guide glow lights [0,2] (the solution's first cell); the tray arms the Kin by itself.",
+    "trap": "None by design (the guided level). Doing nothing loses both particles off the bottom edge; a Kin at [0,1] facing right sends them off the right edge.",
+    "trace": "Solution: step 1 [0,1], step 2 the Kin at [0,2] merges the stack of 2 into one particle of density 2 and turns it right, step 4 collected at [2,2]. 20 + 100 (perfect) = 120.",
+    "trap_trace": "verify_levels --trace-file, Kin at [0,1] facing right: 'lost #3 @[3,1] (exit)', outcome incomplete, 0 points (2026-12-01).",
+    "score": "The only win is the solution: 120, always 3 stars. Stars 50 / 85 / 110 = 42 / 71 / 92% of 120 (allow_static: the one arrangement is the whole level).",
+    "slack": "level_slack --file (2026-12-01): all 28 layouts played, 1 win (the stored one, 120, 3 stars); stars 42% / 71% / 92% of best 120."
+  },
+  "solution": [
+    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [0, 2], "dir": "right"}]}
+  ]
+}
