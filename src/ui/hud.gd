@@ -1320,8 +1320,9 @@ const PORTRAIT_FLOOR_LAST_EARLY: int = BoardLayout.FLOOR_LAST_EARLY
 
 
 ## The upright cell floor (pure): the plan keeps the board's cell at least
-## this before the page scrolls. UiStyle.PORTRAIT_MIN_CELL (24) on a small phone
-## (`view` under SMALL_PHONE_MIN_W x SMALL_PHONE_MIN_H), else 44 on levels 1-12 and 28 after them.
+## this before the page scrolls. BoardLayout.CELL_MIN (24, the same value as
+## UiStyle.PORTRAIT_MIN_CELL) on a small phone (`view` under
+## SMALL_PHONE_MIN_W x SMALL_PHONE_MIN_H), else 44 on levels 1-12 and 28 after them.
 ## BoardLayout.cell_floor() for the upright form holds the rule.
 static func portrait_floor(view: Vector2, level: int) -> float:
 	return BoardLayout.cell_floor(view, UiStyle.FORM_UPRIGHT, level)
@@ -1686,7 +1687,7 @@ func _apply_plan(plan: Dictionary, fs: float) -> void:
 ## wing's button row (Hint, Tutorial, Restart, Notes, then the rewind
 ## control) and Pulse.
 func _measure_wings(parts: Dictionary, fs: float) -> void:
-	var round_px: float = _bpx(BoardLayout.ROUND, fs)
+	var round_px: float = BoardLayout.round_size(fs)
 	var tray_shown: bool = operator_tray.visible
 	var tray: Vector2 = operator_tray.grid_size(2, false) if tray_shown else Vector2.ZERO
 	var tray_44: Vector2 = operator_tray.grid_size(2, true) if tray_shown else Vector2.ZERO

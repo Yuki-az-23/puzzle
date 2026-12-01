@@ -258,6 +258,13 @@ static func plan(view: Vector2, window_form: StringName, grid: Vector2i, level_n
 
 # --- helpers ---------------------------------------------------------------
 
+## The round corner buttons' size (Levels, Settings): ROUND scaled by the
+## font scale, never under the 44 px target (UiStyle.SIZE_TARGET), which the
+## buttons themselves keep at every font scale (spec 15.16).
+static func round_size(font_scale: float) -> float:
+	return maxf(UiStyle.SIZE_TARGET, _px(ROUND, font_scale))
+
+
 static func _px(base: int, font_scale: float) -> float:
 	return float(maxi(8, roundi(float(base) * clampf(font_scale, 0.8, 2.0))))
 
@@ -348,7 +355,7 @@ static func _stack_heights(view: Vector2, window_form: StringName, font_scale: f
 	var lines: Array[float] = []
 	for id: StringName in _header_ids(parts, opts):
 		lines.append(_header_size(parts, id, opts).y)
-	var top: float = edge + _px(ROUND, font_scale)
+	var top: float = edge + round_size(font_scale)
 	if not lines.is_empty():
 		top += gap
 		for i: int in lines.size():
@@ -390,7 +397,7 @@ static func _header_size(parts: Dictionary, id: StringName, opts: Dictionary) ->
 
 ## The corner row's free span between Levels and the flag (or Settings).
 static func _corner_span(view: Vector2, edge: float, font_scale: float, parts: Dictionary) -> Vector2:
-	var round_px: float = _px(ROUND, font_scale)
+	var round_px: float = round_size(font_scale)
 	var tight: float = _px(GAP_TIGHT, font_scale)
 	var left: float = edge + round_px + tight
 	var right: float = view.x - edge - round_px - tight
@@ -404,13 +411,13 @@ static func _level_fits_corners(view: Vector2, edge: float, font_scale: float, p
 		return false
 	var span: Vector2 = _corner_span(view, edge, font_scale, parts)
 	var size: Vector2 = _size(parts, &"level_line")
-	return size.x <= span.y - span.x and size.y <= _px(ROUND, font_scale)
+	return size.x <= span.y - span.x and size.y <= round_size(font_scale)
 
 
 static func _stacked_rects(view: Vector2, window_form: StringName, g: Vector2i, cell: float, font_scale: float, parts: Dictionary, rows: Dictionary, opts: Dictionary, edge: float, scroll: bool) -> Dictionary:
 	var upright: bool = window_form == UiStyle.FORM_UPRIGHT
 	var rects: Dictionary = {}
-	var round_px: float = _px(ROUND, font_scale)
+	var round_px: float = round_size(font_scale)
 	var tight: float = _px(GAP_TIGHT, font_scale)
 	var gap: float = _px(GAP_TIGHT if opts[&"tight"] else GAP, font_scale)
 	var line_gap: float = _px(LINE_GAP, font_scale)
@@ -679,7 +686,7 @@ static func _left_height(items: Array, steps: Array[StringName], font_scale: flo
 ## button row and Pulse, a wing gap apart.
 static func _right_height(parts: Dictionary, steps: Array[StringName], font_scale: float) -> float:
 	var gap: float = _wing_gap(steps, font_scale)
-	var total: float = _px(ROUND, font_scale) + gap + _size(parts, &"wing_pulse").y
+	var total: float = round_size(font_scale) + gap + _size(parts, &"wing_pulse").y
 	if _has(parts, &"wing_row"):
 		total += gap + _size(parts, &"wing_row").y
 	return total
@@ -703,7 +710,7 @@ static func _place_left_wing(wing: Rect2, items: Array, steps: Array[StringName]
 ## Pulse.
 static func _place_right_wing(wing: Rect2, parts: Dictionary, steps: Array[StringName], font_scale: float, out: Dictionary) -> void:
 	var gap: float = _wing_gap(steps, font_scale)
-	var round_px: float = _px(ROUND, font_scale)
+	var round_px: float = round_size(font_scale)
 	var tight: float = _px(GAP_TIGHT, font_scale)
 	var settings: Rect2 = Rect2(wing.end.x - round_px, wing.position.y, round_px, round_px)
 	out[&"settings"] = settings

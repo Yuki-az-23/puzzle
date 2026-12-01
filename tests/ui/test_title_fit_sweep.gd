@@ -107,7 +107,8 @@ const EXPECTED: Dictionary = {
 ## The states whose language, key hints or save give another tier, by
 ## "WxH font S" plus, in this order, "he", "touch" (key hints hidden) and
 ## "fresh" (no star yet), e.g. "... he touch fresh"; every other state
-## measures what EXPECTED says.
+## measures what EXPECTED says. The 960x540 font 2.0 tiers depend on how
+## many lines the title pitch takes (a longer pitch gives another tier).
 const VARIANTS: Dictionary = {
 	"1280x720 font 2.0 fresh": ["side", 2],
 	"1024x600 font 2.0 fresh": ["quiet", 3],

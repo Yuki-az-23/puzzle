@@ -497,8 +497,16 @@ static func _covered(rect: Rect2, rects: Array[Rect2]) -> float:
 	return total
 
 
+## The chip area snapped inward to whole pixels: _place_chip() floors the
+## chip's position, so an area whose top edge is fractional (a HUD part such
+## as the gauge ending at y 250.4) would let the chip start a part of a
+## pixel over that part.
 func _chip_area() -> Rect2:
-	return chip_area if chip_area.has_area() else Rect2(Vector2.ZERO, size)
+	if not chip_area.has_area():
+		return Rect2(Vector2.ZERO, size)
+	var start: Vector2 = chip_area.position.ceil()
+	var end: Vector2 = chip_area.end.floor()
+	return Rect2(start, (end - start).max(Vector2.ZERO))
 
 
 func _cell_px() -> float:

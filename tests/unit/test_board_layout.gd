@@ -300,6 +300,21 @@ func test_cell_floor() -> void:
 			assert_eq(Hud.portrait_floor(view, level), BoardLayout.cell_floor(view, up, level), "%s level %d" % [str(view), level])
 
 
+## The round corner buttons keep their 44 px target at every font scale,
+## and the plan puts Settings inside the view with that size (at font 0.8
+## the plan once gave 35 px, and the real 44 px button ran past the edge).
+func test_round_corners_keep_the_target() -> void:
+	for fs: float in [0.8, 1.0, 1.5, 2.0]:
+		assert_true(BoardLayout.round_size(fs) >= UiStyle.SIZE_TARGET, "round size at font %.1f is at least 44 (%.0f)" % [fs, BoardLayout.round_size(fs)])
+	for case: Array in _cases():
+		var view: Vector2 = case[1]
+		var result: Dictionary = BoardLayout.plan(view, case[2], Vector2i(5, 5), 9, 0.8, _parts_for(view, case[2]))
+		var rects: Dictionary = result[&"rects"]
+		var settings: Rect2 = rects[&"settings"]
+		assert_true(settings.size.x >= UiStyle.SIZE_TARGET and settings.size.y >= UiStyle.SIZE_TARGET, "%s font 0.8: Settings is 44 px (%s)" % [case[0], str(settings)])
+		assert_true(settings.end.x <= view.x + 0.5, "%s font 0.8: Settings inside the view (%s)" % [case[0], str(settings)])
+
+
 func test_margin() -> void:
 	var land: Vector2 = _view(Vector2(1280, 720), UiStyle.FORM_LANDSCAPE)
 	assert_eq(BoardLayout.margin(land, UiStyle.FORM_LANDSCAPE, 60.0), 16.0, "1280x720")
