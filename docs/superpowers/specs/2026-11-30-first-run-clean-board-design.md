@@ -1138,12 +1138,11 @@ data field reads it. The chip ("Kin 2 · best 1"; the level's one operator
 type by its display name, "Operators" on a level that offers two or more)
 sits in the count line where the other parts leave room (at the end, or
 after an earlier part): where there is too little it drops the name ("2 ·
-best 1"), then the words ("2/1"); only where the other parts fill one whole
-line does "2/1" take a line of its own (upright tablets and font 2.0; never
-a phone at font 1.0). (This exception widens the Task 24 ruling "the chip
-never adds a header line" and waits for the controller's or owner's
-ratification; until then it is a recorded deviation, pinned in
-`test_hud_layout_smoke` `PAR_CHIP_LINES`.) Its accessible name and tooltip are always the whole sentence
+best 1"), then the words ("2/1"). It never adds a header line (Task 24
+ruling): where the other parts fill one whole line, the chip is put away
+at that size, hidden and no Tab stop, and the result screen's Summary still
+gives the count (upright tablets and font 2.0; never a phone at font 1.0;
+each case pinned in `test_hud_layout_smoke` `PAR_CHIP_AWAY`). Its accessible name and tooltip are always the whole sentence
 ("2 operators used; the best solution uses 1."), and it is a Tab stop in the
 count line's drawn order, before the combo goals. "Used" is the peak so far: the finished waves' peaks and the
 most on the board in the wave being planned; a move or a turn costs nothing,

@@ -138,13 +138,14 @@ const GONE: Array[String] = ["Panel", "ControlPanel", "InfoStrip", "StripFlow", 
 ## no 256 px column for the board.
 ## PAR CHIP (spec 15.38, ruling Task 24): the chip gives way inside the
 ## count line (full, "2 · best 1", "2/1", at the end or after an earlier
-## part) and takes a count line of its own only where the other parts fill
-## one whole line: "size levels reason", recorded like LAYOUT_FALLBACKS
-## and checked both ways (_check_par_lines()). None on a phone at font 1.0.
-const PAR_CHIP_LINES: PackedStringArray = [
-	"673x841 5,11 upright tablet: wave readout, score and Observers fill the one count line within 30 px; no give-way step follows",
-	"768x1024 13,25 upright tablet: wave readout, score and Observers fill the one count line within 10 px; no give-way step follows",
-	"1366x1024@2.0 13,25 font 2.0 stacked: the count line is one full line at font 2.0 (13 then takes help_one_line, LAYOUT_FALLBACKS)",
+## part) and never adds a line: where the other parts fill one whole line
+## it is put away at that size (Hud.par_chip_put_away()). "size levels
+## reason", recorded like LAYOUT_FALLBACKS and checked both ways
+## (_check_par_lines()). None on a phone at font 1.0.
+const PAR_CHIP_AWAY: PackedStringArray = [
+	"673x841 5,11 upright tablet: wave readout, score and Observers fill the one count line within 30 px",
+	"768x1024 13,25 upright tablet: wave readout, score and Observers fill the one count line within 10 px",
+	"1366x1024@2.0 13,25 font 2.0 stacked: the count line is one full line at font 2.0",
 ]
 const LAYOUT_FALLBACKS: PackedStringArray = [
 	"320x460 1,5,9,11,13,18,23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
@@ -432,7 +433,7 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"1280x720@2.0 13,18,23,25 combo_icons font 2.0 wings: the left wing is still too tall; the combo goals show their icons",
 	"1280x720@2.0 13,18,23,25 wing_scroll font 2.0 wings: a wing is taller than the view even when tight; it scrolls",
 	"1366x1024@2.0 11,13,23,25 level_line_in_corners font 2.0 stacked: the level line joins the corner row before the board shrinks",
-	"1366x1024@2.0 13,23,25 help_one_line font 2.0 stacked: the help sentence keeps one line before the board shrinks (13: the count line is full at font 2.0, so the par chip's \"2/1\" takes a second count line)",
+	"1366x1024@2.0 23,25 help_one_line font 2.0 stacked: the help sentence keeps one line before the board shrinks",
 	"1366x1024@2.0 23,25 cell_to_floor font 2.0 stacked under 44: the wings are refused (WINGS_MIDDLE_MIN) or give no larger cell",
 	"320x460@2.0/he 11,13,18,23,25 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
 	"320x460@2.0/he 11,13,18,23,25 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
@@ -510,8 +511,8 @@ var _real_settings_path: String = ""
 var _taken: Dictionary = {}
 ## Whether _record_steps() records now (font 1.0, English, key hints).
 var _recording: bool = false
-## PAR CHIP: "size level" for every measured plan where the par chip took
-## a count line of its own (Hud.par_chip_adds_line()).
+## PAR CHIP: "size level" for every measured plan where the par chip was
+## put away for lack of room (Hud.par_chip_put_away()).
 var _par_lines: Dictionary = {}
 
 
@@ -900,8 +901,13 @@ func _check_clean(board: Control, label: String, n: int, window: Vector2) -> voi
 	var fs: float = ThemePalette.font_scale()
 	var paged: bool = steps.has(&"page_scroll")
 	_record_steps(window, n, steps, StringName(plan.get(&"arrangement", &"")))
-	if _recording and bool(hud.call("par_chip_adds_line")):
+	if _recording and bool(hud.call("par_chip_put_away")):
 		_par_lines["%s %d" % [_fallback_size(window), n]] = true
+	# PAR CHIP: shown exactly where the reveal shows it and the count line
+	# has room; put away, it is hidden (it never adds a line).
+	var chip: Control = hud.get("par_chip") as Control
+	var chip_wanted: bool = bool(hud.call("revealed", &"ParChip")) and not bool(hud.call("par_chip_put_away"))
+	_check(chip.visible == chip_wanted, "%s: the par chip is %s" % [label, "shown" if chip_wanted else "hidden"])
 	# No side panel and no strip.
 	var gone: PackedStringArray = PackedStringArray()
 	for node_name: String in GONE:
@@ -1166,13 +1172,13 @@ func _check_fallbacks() -> void:
 		"the give-way steps taken equal LAYOUT_FALLBACKS (taken, not listed: %s; listed, not taken: %s)" % [str(extra), str(unused)])
 
 
-## PAR CHIP: the plans where the chip took a count line of its own equal
-## PAR_CHIP_LINES exactly.
+## PAR CHIP: the plans where the chip was put away equal PAR_CHIP_AWAY
+## exactly.
 func _check_par_lines() -> void:
 	var listed: Dictionary = {}
-	for line: String in PAR_CHIP_LINES:
+	for line: String in PAR_CHIP_AWAY:
 		var words: PackedStringArray = line.split(" ", false)
-		_check(words.size() >= 3, "PAR_CHIP_LINES '%s' has a size, a level and a reason" % line)
+		_check(words.size() >= 3, "PAR_CHIP_AWAY '%s' has a size, a level and a reason" % line)
 		if words.size() >= 2:
 			for level: String in words[1].split(",", false):
 				listed["%s %s" % [words[0], level]] = true
@@ -1187,7 +1193,7 @@ func _check_par_lines() -> void:
 	extra.sort()
 	unused.sort()
 	_check(extra.is_empty() and unused.is_empty(),
-		"the par chip's own count lines equal PAR_CHIP_LINES (taken, not listed: %s; listed, not taken: %s)" % [str(extra), str(unused)])
+		"the plans that put the par chip away equal PAR_CHIP_AWAY (taken, not listed: %s; listed, not taken: %s)" % [str(extra), str(unused)])
 
 
 ## Touch phones (spec 15.23): level `n` with key hints hidden has no key
@@ -1295,8 +1301,12 @@ func _check_hidden(board: Control, label: String, level: LevelData) -> void:
 			wrong.append("%s missing" % id)
 		elif (node.visible if CONTEXT_IDS.has(id) else node.is_visible_in_tree()) != shown.has(id):
 			# The Tutorial pill is also hidden on a level with no tutorial,
-			# and ComboGoals while it has no goals: shown ids may be hidden.
-			if not shown.has(id) or not (id == &"TutorialButton" or id == &"ComboGoals"):
+			# ComboGoals while it has no goals, and the par chip where the
+			# count line has no room (Hud.par_chip_put_away(), PAR_CHIP_AWAY):
+			# shown ids may be hidden.
+			var excused: bool = id == &"TutorialButton" or id == &"ComboGoals" \
+				or (id == &"ParChip" and bool(hud.call("par_chip_put_away")))
+			if not shown.has(id) or not excused:
 				wrong.append("%s %s" % [id, "hidden" if shown.has(id) else "shown"])
 	_check(wrong.is_empty(), "%s: the HUD shows exactly what HudReveal says %s" % [label, str(wrong)])
 

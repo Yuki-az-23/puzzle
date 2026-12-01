@@ -19,11 +19,11 @@ extends Control
 ## moves the count line. reset_reserve() (the HUD calls it for a new level)
 ## starts again.
 ##
-## GIVE-WAY (controller ruling, Task 24). The chip adds no header line
-## where it can help it: it takes room the count line's other parts leave,
-## in three forms, the longest that fits (the HUD picks it,
-## Hud._fit_par_chip()); where the other parts fill one whole line, the
-## shortest on a line of its own (Hud.par_chip_adds_line()):
+## GIVE-WAY (controller ruling, Task 24). The chip never adds a header
+## line: it takes room the count line's other parts leave, in three forms,
+## the longest that fits (the HUD picks it, Hud._fit_par_chip()); where the
+## other parts fill one whole line, the HUD puts it away at that size
+## (hidden; Hud.par_chip_put_away()):
 ##
 ##     FORM_FULL     "Kin 2 · best 1"
 ##     FORM_COUNTS   "2 · best 1"

@@ -21,11 +21,12 @@ extends Control
 ##                  the par chip ("Kin 2 · best 1", ParChip,
 ##                  src/ui/par_chip.gd, spec 15.38; display only, the board
 ##                  sets its counts with par_chip.set_par()). The chip
-##                  adds no line where the other parts leave room: at the
-##                  end or after an earlier part, full, then "2 · best 1",
-##                  then "2/1"; only where they fill one whole line does
-##                  "2/1" take a line of its own (_fit_par_chip(),
-##                  par_chip_adds_line(), ParChip GIVE-WAY)
+##                  never adds a line: it takes room the other parts leave,
+##                  at the end or after an earlier part, full, then
+##                  "2 · best 1", then "2/1"; where they fill one whole line
+##                  it is put away at that size (hidden, no Tab stop; the
+##                  result screen still gives the count) (_fit_par_chip(),
+##                  par_chip_put_away(), ParChip GIVE-WAY)
 ##   ComboLine      (an HFlowContainer) the combo row: the required combos
 ##                  (ComboGoals, "Needs: Full Spectrum ○"). The wave per
 ##                  source is not drawn: the Emitters' plates show the
@@ -414,8 +415,8 @@ var combo_goals: ComboGoals = null
 var observers_readout: ObserversReadout = null
 ## The par chip on the count line (spec 15.38; HudReveal from level 2).
 var par_chip: ParChip = null
-## GIVE-WAY: the last _fit_par_chip() gave the chip a line of its own.
-var _par_chip_adds_line: bool = false
+## GIVE-WAY: the last _fit_par_chip() found no room and put the chip away.
+var _par_chip_away: bool = false
 ## Planning time / auto-pulse countdown above the Pulse button (spec 15.14).
 ## The wave countdown drawn on Pulse (PULSE FACE); WavePacer drives it.
 var pulse_face: PulseFace = null
@@ -1621,9 +1622,10 @@ func _count_parts() -> Array[Control]:
 ## line: the longest form first (full, then "2 · best 1", then "2/1"), at
 ## the end of the line first, then after an earlier part (never before the
 ## wave readout); the child order of CountLine follows. When no place
-## keeps the line count (the other parts fill one whole line), "2/1" at the
-## end, on a line of its own (par_chip_adds_line()). Appends the chip's
-## size where it goes.
+## keeps the line count (the other parts fill one whole line), the chip is
+## put away: hidden at this size, so it adds no line (par_chip_put_away();
+## the next fit with room shows it again). Appends the chip's size where it
+## goes.
 func _fit_par_chip(others: Array[Control], widths: Array[float], heights: Array[float], max_w: float, gap: float) -> void:
 	var alone: int = _line_count(widths, max_w, gap)
 	var chosen_form: int = ParChip.FORM_SHORT
@@ -1643,7 +1645,10 @@ func _fit_par_chip(others: Array[Control], widths: Array[float], heights: Array[
 			at -= 1
 		if found:
 			break
-	_par_chip_adds_line = not found and par_chip.width_for(ParChip.FORM_SHORT) > 0.0
+	_par_chip_away = not found and par_chip.width_for(ParChip.FORM_SHORT) > 0.0
+	par_chip.visible = not _par_chip_away
+	if _par_chip_away:
+		return
 	par_chip.set_form(chosen_form)
 	var want: Vector2 = par_chip.strip_size(max_w)
 	if want.x <= 0.0 or want.y <= 0.0:
@@ -1664,10 +1669,10 @@ func _fit_par_chip(others: Array[Control], widths: Array[float], heights: Array[
 
 
 ## GIVE-WAY: true when the last fit of the count line found no place for
-## the chip in the other parts' lines, so "2/1" took a line of its own
-## (tests: test_hud_layout_smoke PAR_CHIP_LINES).
-func par_chip_adds_line() -> bool:
-	return _par_chip_adds_line and par_chip.visible
+## the chip in the other parts' lines, so the chip is put away at this size
+## (tests: test_hud_layout_smoke PAR_CHIP_AWAY).
+func par_chip_put_away() -> bool:
+	return _par_chip_away and revealed(&"ParChip")
 
 
 ## The number of lines flow_lines() makes of `widths`.
@@ -1778,11 +1783,13 @@ func _line_size(controls: Array[Control], max_w: float, gap: float, v_gap: float
 	var chip: bool = false
 	var measured: Array[Control] = []
 	for part: Control in controls:
-		if part == null or not part.visible:
+		if part != null and part == par_chip:
+			# Placed last, in the room the others leave (_fit_par_chip(),
+			# which shows or puts it away; so the reveal decides here, not
+			# its visibility).
+			chip = revealed(&"ParChip")
 			continue
-		if part == par_chip:
-			# Placed last, in the room the others leave (_fit_par_chip()).
-			chip = true
+		if part == null or not part.visible:
 			continue
 		if sizes.has(part):
 			# A size given for the arrangement measured (the tray's lines).
