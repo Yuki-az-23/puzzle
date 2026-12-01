@@ -134,7 +134,8 @@ extends RefCounted
 ## the plan scrolls as before, with none of them, so no size that fits
 ## without them changes. tray_beside_pulse (the tray, its tiles down to
 ## TRAY_TILE_BESIDE wide, the HUD's &"tray_beside" part, goes back beside
-## Pulse TRAY_PULSE_GAP from it; the rows are planned again), gain_under (the
+## Pulse TRAY_PULSE_GAP from it; the rows are planned again and the row step
+## tray_row leaves the plan's steps, tray_words stays), gain_under (the
 ## count line as the HUD measured it with the score's gain under the score,
 ## &"count_line_gain_under"), tight_lines (the header's line gaps and the
 ## vertical gaps, GAP_TIGHT and between the rows, become RESCUE_LINE_GAP, 6
@@ -142,7 +143,8 @@ extends RefCounted
 ## goals move into the corner row's free span when they fit there on one
 ## line and the level line did not take it), gauge_thin (the gauge is
 ## GAUGE_SLIM_H tall and the edges above the corners and under the rows
-## RESCUE_EDGE), cell_to_least (levels 13 and later, floor FLOOR_LATE: the
+## RESCUE_EDGE; the edges are part of the step, so it is also taken on a
+## level with no gauge when the edges alone save height), cell_to_least (levels 13 and later, floor FLOOR_LATE: the
 ## least becomes CELL_MIN). The plan's steps tell the HUD which forms to use.
 ##
 ## UPRIGHT ROWS (UPRIGHT_STEPS, taken first, by width alone): row 1 (the
@@ -461,6 +463,10 @@ static func _stacked(view: Vector2, window_form: StringName, g: Vector2i, level_
 		if upright and rescue and cell < least:
 			var saved: Dictionary = _rescue(view, g, font_scale, parts, rows, opts, target, least, floor_px, width_cell)
 			if not saved.is_empty():
+				if (saved[&"steps"] as Array[StringName]).has(&"tray_beside_pulse"):
+					# The tray is back beside Pulse: its own row is undone
+					# (tray_words stays true, the tiles are bare).
+					steps.erase(&"tray_row")
 				steps.append_array(saved[&"steps"] as Array[StringName])
 				rows = saved[&"rows"]
 				opts = saved[&"opts"]

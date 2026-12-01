@@ -420,13 +420,16 @@ when the cell would still be under its least after `cell_to_floor`, six
 **rescue steps** come before `page_scroll`, in this order
 (`BoardLayout.RESCUE_STEPS`): `tray_beside_pulse` (the bare tiles go back
 beside Pulse with their own 8 px gap, tiles down to 53 px wide and still 66 px
-tall, Pulse at least 96 px), `gain_under` (the "+gain" goes under the score;
+tall, Pulse at least 96 px; the plan's `tray_row` step is undone),
+`gain_under` (the "+gain" goes under the score;
 the par chip takes the form that fits, pinned in `PAR_CHIP_GAIN_UNDER`),
 `tight_lines` (the header's line gaps and the rows' gap go to 6 px),
 `combo_in_corners` (the combo goals join the corner row beside Levels when
 the level line is not there and they fit), `gauge_thin` (the gauge line goes
-from 18 to 10 px, its words are left out below 18 px, and the top and bottom
-edges go from 10 to 8 px; the sides keep 10), and last `cell_to_least` (on
+from 18 to 10 px with no words and no top strip: the bar takes half the
+row, 5 px, the diamond sits on the bar's line and nothing is drawn outside
+the row; the top and bottom edges go from 10 to 8 px, the sides keep 10, and
+the step is taken for the edges too on a level with no gauge), and last `cell_to_least` (on
 levels 13-25 only, the cell goes under the 28 px floor down to 24 px). A step
 is taken only when it lowers the used height, and the steps are kept only
 when together they end the scroll; otherwise the plan is exactly the one

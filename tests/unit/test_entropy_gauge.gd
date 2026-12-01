@@ -5,6 +5,7 @@ extends "res://tests/test_base.gd"
 
 const EntropyGauge := preload("res://src/ui/entropy_gauge.gd")
 const EntropyMood := preload("res://src/systems/entropy_mood.gd")
+const BoardLayout := preload("res://src/ui/board_layout.gd")
 
 const DIRECTIONS: Array[int] = [EntropyMood.PUSH_NONE, EntropyMood.PUSH_ORDER, EntropyMood.PUSH_CHAOS]
 
@@ -83,6 +84,33 @@ func test_thin_layout_keeps_the_words_off_the_bar_band_and_diamond() -> void:
 					assert_false(word.grow(2.0).intersects(rects[j] as Rect2), tag + ": words %d and %d apart" % [i, j])
 			if not plan[&"words"]:
 				assert_true(diamond.end.y <= zone_top + 0.5, tag + ": without words the diamond is above the bar")
+
+
+## The slim row (BoardLayout.GAUGE_SLIM_H, the rescue step gauge_thin): every
+## part it draws lies inside [0, height] at font 1.0 and 2.0, with no words,
+## and the bar is no thinner than the 18 px row's (4 px).
+func test_slim_layout_keeps_every_part_inside_the_row() -> void:
+	for scale: float in [1.0, 2.0]:
+		var height: float = BoardLayout._px(BoardLayout.GAUGE_SLIM_H, scale)
+		var font: int = roundi(12.0 * scale)
+		for width: float in [200.0, 336.0, 360.0, 720.0, 1000.0]:
+			for hints: bool in [true, false]:
+				for predicted: float in [0.0, 30.0, 50.0, 70.0, 100.0]:
+					var plan: Dictionary = EntropyGauge.thin_layout(width, height, font, hints, 30.0, 70.0, predicted, true)
+					var tag: String = "slim %dx%d font %d hints %s prediction %d" % [width, height, font, hints, predicted]
+					assert_false(plan[&"words"], tag + ": no words")
+					var bar: Rect2 = plan[&"bar"]
+					var band_ink: Rect2 = plan[&"band_ink"]
+					assert_true(bar.position.y >= 0.0 and bar.end.y <= height, tag + ": bar inside (%s)" % bar)
+					assert_true(bar.size.y >= 4.0, tag + ": bar at least 4 px (%s)" % bar)
+					assert_true(band_ink.position.y >= 0.0 and band_ink.end.y <= height, tag + ": band inside (%s)" % band_ink)
+					assert_true(float(plan[&"tick_top"]) >= 0.0 and float(plan[&"tick_bottom"]) <= height, tag + ": ticks inside")
+					if plan[&"diamond"]:
+						var diamond: Rect2 = plan[&"diamond_ink"]
+						assert_true(diamond.position.y >= 0.0 and diamond.end.y <= height, tag + ": diamond inside (%s)" % diamond)
+					if hints:
+						var icon: float = plan[&"icon"]
+						assert_true(height * 0.5 - icon * 0.5 >= 0.0 and height * 0.5 + icon * 0.5 <= height, tag + ": pictogram inside (%d px)" % icon)
 
 
 func test_thin_layout_shows_words_at_360_font_1_and_720_font_2() -> void:

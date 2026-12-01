@@ -55,9 +55,12 @@ extends Control
 ## - Else the top strip holds the diamond, above the bar.
 ## Nothing in the top strip reaches the bar zone.
 ## SLIM (`slim_height` > 0, the HUD's upright rescue step gauge_thin,
-## BoardLayout.GAUGE_SLIM_H): the row is that many px tall. A row under
-## HEIGHT has no room for the words, so the top strip holds the diamond
-## (the words are in the description and the tooltip as always).
+## BoardLayout.GAUGE_SLIM_H): the row is that many px tall and has no top
+## strip: no words (they are in the description and the tooltip as always),
+## the whole row is the bar zone (the bar half its height, 5 px at font 1.0,
+## the band and ticks 1 px in from its edges), the diamond sits on the bar's
+## line as with the words, and the pictogram is at most the row's height.
+## Every part stays inside the row (thin_layout(..., slim = true)).
 ## readout_text() is what a tap on touch writes into the help sentence; step() drives the gauge's own
 ## clock. The accessible texts, the announcements and the settling are the
 ## same as in the full form. drawn_marks() tells what the last draw put on
@@ -604,11 +607,14 @@ func _draw_advice_icon(left: float, mid_y: float, icon: float, direction: int, t
 ## outline), &"icon" / &"icon_x" (the advice pictogram), &"words" (bool),
 ## &"word_texts" (Array of String), &"word_pos" (Array of Vector2, their
 ## baselines' left ends) and &"word_rects" (Array of Rect2, their capitals).
-static func thin_layout(width: float, height: float, font_size: int, balance_hints: bool, band_min: float, band_max: float, predicted: float) -> Dictionary:
+## `slim` (SLIM in the header): no words and no top strip; the whole row is
+## the bar zone, the diamond sits on the bar's line and the pictogram is at
+## most `height` px, so every part stays inside [0, height].
+static func thin_layout(width: float, height: float, font_size: int, balance_hints: bool, band_min: float, band_max: float, predicted: float, slim: bool = false) -> Dictionary:
 	var face: Font = ThemePalette.font()
 	var scale: float = float(font_size) / 12.0
 	var number_w: float = face.get_string_size(I18n.t_noted("%d%% (a percentage)") % 100, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
-	var icon: float = float(font_size)
+	var icon: float = minf(float(font_size), height) if slim else float(font_size)
 	var icon_w: float = icon * 1.6 if balance_hints else 0.0
 	var left: float = number_w + 8.0
 	var right: float = width - (icon_w + 8.0 if balance_hints else 4.0)
@@ -627,7 +633,7 @@ static func thin_layout(width: float, height: float, font_size: int, balance_hin
 	var cap: float = float(font_size) * CAP_RATIO
 	var word_top: float = 0.5
 	var word_base: float = ceilf(word_top + cap)
-	var words: bool = words_shown(width, scale) and height >= HEIGHT
+	var words: bool = words_shown(width, scale) and not slim
 	if words:
 		var gap: float = WORDS_GAP * scale
 		var texts: Array = [Names.BASIS.to_upper(), Names.EQUILIBRIUM.to_upper(), Names.OVERLORD.to_upper()]
@@ -650,9 +656,10 @@ static func thin_layout(width: float, height: float, font_size: int, balance_hin
 	# The top strip (the words, or the diamond) and the bar zone under it.
 	var radius: float = clampf(height * 0.17, 2.5, 4.5)
 	var ink: float = radius + DIAMOND_OUTLINE * 0.5
-	var zone_top: float = word_base + 1.0 if words else ceilf(ink * 2.0)
-	var zone_h: float = maxf(height - zone_top, 4.0)
-	if words:
+	var on_line: bool = words or slim
+	var zone_top: float = word_base + 1.0 if words else (0.0 if slim else ceilf(ink * 2.0))
+	var zone_h: float = height - zone_top if slim else maxf(height - zone_top, 4.0)
+	if on_line:
 		radius = clampf(zone_h * 0.5 - DIAMOND_OUTLINE * 0.5, 2.0, 4.5)
 		ink = radius + DIAMOND_OUTLINE * 0.5
 	var bar_h: float = maxf(2.0, roundf(zone_h * 0.5))
@@ -668,7 +675,7 @@ static func thin_layout(width: float, height: float, font_size: int, balance_hin
 	var has_prediction: bool = balance_hints and not is_nan(predicted)
 	out[&"diamond"] = has_prediction
 	if has_prediction:
-		var center: Vector2 = Vector2(left + bar_w * predicted / GameTypes.CHAOS_MAX, zone_top + zone_h * 0.5 if words else zone_top * 0.5)
+		var center: Vector2 = Vector2(left + bar_w * predicted / GameTypes.CHAOS_MAX, zone_top + zone_h * 0.5 if on_line else zone_top * 0.5)
 		out[&"diamond_center"] = center
 		out[&"diamond_radius"] = radius
 		out[&"diamond_ink"] = Rect2(center - Vector2(ink, ink), Vector2(ink, ink) * 2.0)
@@ -685,7 +692,7 @@ func _draw_thin() -> void:
 	var order_color: Color = ThemePalette.order_color()
 	var text_color: Color = ThemePalette.text()
 	var good: Color = ThemePalette.good()
-	var plan: Dictionary = thin_layout(width, height, small, balance_hints, equilibrium_min, equilibrium_max, _predicted)
+	var plan: Dictionary = thin_layout(width, height, small, balance_hints, equilibrium_min, equilibrium_max, _predicted, slim_height > 0.0)
 	var left: float = plan[&"left"]
 	var bar_w: float = plan[&"bar_w"]
 
