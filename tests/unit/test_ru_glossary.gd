@@ -160,7 +160,7 @@ func test_the_replay_is_a_flight() -> void:
 		var found: PackedStringArray = _offenders(code, _pattern_hit.bind(pattern), REPLAY_NOUN_ALLOWED)
 		assert_true(found.is_empty(), "«показ» for the replay:\n" + "\n".join(found))
 		# "Replay %s" (the old timer's replay line) went with PulseTimer (spec
-		# 15.34 / 15.36 draft, Part D); the replay's own spoken line carries the
+		# 15.34 / 15.36, Part D); the replay's own spoken line carries the
 		# flight now.
 		var entries: Dictionary = I18n.catalog(code)
 		var flight: RegEx = RegEx.create_from_string("пол[её]т|політ")

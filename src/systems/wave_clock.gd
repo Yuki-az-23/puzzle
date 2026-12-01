@@ -23,7 +23,7 @@ extends RefCounted
 ##   break   auto-pulse levels only, from wave 2 on: the short visible pause
 ##           (BREAK_SECONDS) before the countdown of a wave starts. Planning
 ##           time already counts; the countdown does not. Wave 1 (index 0)
-##           has no break (spec 15.36 draft): begin_wave(0), rewind_to(0) and
+##           has no break (spec 15.36): begin_wave(0), rewind_to(0) and
 ##           restore(..., 0) go straight to plan.
 ##   plan    the player plans the wave. plan_elapsed grows; on an auto-pulse
 ##           level countdown_elapsed grows too, and at `limit` advance()

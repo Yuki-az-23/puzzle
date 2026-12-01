@@ -18,7 +18,7 @@ extends SceneTree
 ## 15.36, Task 28).
 ## Part 3, auto-pulse, injected into level 1's loaded LevelData with a short
 ## time (AUTO_SECONDS) so every mark is reached quickly: the Pulse face
-## (spec 15.34 / 15.36 draft, Part D) keeps Pulse's width and accessible
+## (spec 15.34 / 15.36, Part D) keeps Pulse's width and accessible
 ## name, shows the full time in the break, the time, "0:10!" and its
 ## warning shape in the last 10 s, "‖" while the hint holds the clock and
 ## "Skip" with no time in the replay; the 10 / 5 second announcements, the
@@ -312,7 +312,7 @@ func _ready_to_plan(board: Control) -> WavePacer:
 ## Injects an auto-pulse of `seconds` into the board's loaded level and
 ## restarts the pacer on it, as if the file had said so. level_loaded() turns
 ## the pacer's frame loop on again, so it is turned off once more: wave 1 has
-## no break (spec 15.36 draft), and a real frame would start its countdown.
+## no break (spec 15.36), and a real frame would start its countdown.
 func _inject_auto(board: Control, seconds: int) -> WavePacer:
 	var level: LevelData = _level_of(board)
 	level.auto_pulse_seconds = seconds
@@ -496,7 +496,7 @@ func _test_auto_pulse_fires() -> void:
 	await _frames(1)
 	_check(pulse_width > 0.0 and is_equal_approx(pulse.size.x, pulse_width) and pulse.size.x + 0.5 >= PulseFace.time_size().x,
 		"Pulse keeps its width with the countdown on it (%.0f / %.0f px)" % [pulse.size.x, pulse_width])
-	# Wave 1 has no break (spec 15.36 draft): it starts in plan.
+	# Wave 1 has no break (spec 15.36): it starts in plan.
 	_check(face.revealed and pacer.clock.is_auto() and is_equal_approx(pacer.clock.limit, float(AUTO_SECONDS)) and pacer.clock.phase == WaveClock.PHASE_PLAN,
 		"the injected level counts down %d s with no break before wave 1" % AUTO_SECONDS)
 	face.refresh()

@@ -47,7 +47,7 @@ extends RefCounted
 ##   guide_glow          breath    breath    steady    edge (focus.ring on the
 ##                                                          cell's glass)
 ##
-## The countdown line on the Pulse button (spec 15.34 / 15.36 draft, Part D;
+## The countdown line on the Pulse button (spec 15.34 / 15.36, Part D;
 ## src/ui/pulse_face.gd):
 ##                       FULL      LIGHT     REDUCED   CONTRAST
 ##   pulse_line          drain     drain     step      outlined (the empty

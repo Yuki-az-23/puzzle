@@ -203,7 +203,7 @@ extends Control
 ##   than PulseFace.WORD_MIN_WIDTH drops the word too (PulseFace.drop_word():
 ##   the time is the information).
 ##
-## PULSE FACE (spec 15.34 / 15.36 draft, Part D; src/ui/pulse_face.gd): the
+## PULSE FACE (spec 15.34 / 15.36, Part D; src/ui/pulse_face.gd): the
 ##   wave countdown is drawn on Pulse itself: the time left ("0:42", "‖ 0:42"
 ##   while the clock is held, a warning triangle and "0:08!" in the last 10
 ##   s) on a small line under the icon and the word, and a thin line along

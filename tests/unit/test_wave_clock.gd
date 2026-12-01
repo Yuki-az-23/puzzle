@@ -3,7 +3,7 @@ extends "res://tests/test_base.gd"
 ## replay time, the auto-pulse countdown and its events, the timer setting
 ## (WCAG 2.2.1), holding, the Settings round trip and the texts. Time is
 ## driven with advance(delta); nothing here waits for real seconds. Wave 1
-## (index 0) has no break (spec 15.36 draft): its countdown runs from the
+## (index 0) has no break (spec 15.36): its countdown runs from the
 ## first advance(), which also returns its one EVENT_START. Every later wave
 ## keeps the break, so the break asserts use begin_wave(1) (_at_wave_two()).
 

@@ -1,5 +1,5 @@
 extends "res://tests/test_base.gd"
-## The Pulse face (src/ui/pulse_face.gd, spec 15.34 / 15.36 draft, Part D):
+## The Pulse face (src/ui/pulse_face.gd, spec 15.34 / 15.36, Part D):
 ## the countdown's pure rules (state(), drop_word(), the time line's text) and
 ## that the time and its mark fit the bare Pulse face (no word) at its
 ## narrowest, 96 px, in every language. The last test took over the rule of

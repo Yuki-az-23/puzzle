@@ -142,8 +142,8 @@ func test_only_level_one_is_guided() -> void:
 ## Spec 15.36 (Part D of the first-run design, owner's table): every level
 ## has a wave countdown. 60 s per wave on levels 1-5, 55 on 6-10, 50 on
 ## 11-15, 45 on 16-20 at the Standard setting; level 1 is 60; within
-## Worlds 1-4 a level is never longer than the level before it. World 5 keeps
-## its 180, 165, 150, 135, 120 s until Task 30 sets 90, 85, 80, 70, 60.
+## Worlds 1-4 a level is never longer than the level before it. World 5 is
+## 90, 85, 80, 70, 60 s: it grows once, at level 21, then tightens.
 func test_shipped_levels_auto_pulse_schedule() -> void:
 	const BY_WORLD: Array[int] = [60, 55, 50, 45]
 	const WORLD_5: Array[int] = [90, 85, 80, 70, 60]
