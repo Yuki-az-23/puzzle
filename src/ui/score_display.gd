@@ -76,6 +76,11 @@ var _gain_left: float = 0.0
 var _score_label: Label = null
 var _gain_label: Label = null
 var _stars: Control = null
+## GAIN UNDER (the HUD's upright rescue step gain_under): the gain is
+## always under the score, so the display is only as wide as the wider of
+## the two beside the stars (strip_size()). The HUD sets it before it
+## measures and lays out the count line.
+var gain_under: bool = false
 ## The compact form (see the header).
 var compact: bool = false:
 	set(value):
@@ -274,16 +279,21 @@ func _gain_width() -> float:
 
 ## Size the display needs in a row at most `max_width` wide (STRIP in the
 ## header): the score column beside the stars, or the stars under it; on a
-## line narrower than stable_width() the gain under the score too.
+## line narrower than stable_width() the gain under the score too. With
+## `gain_under` the gain is under the score at every width, and the score
+## column is as wide as the wider of the two.
 func strip_size(max_width: float) -> Vector2:
 	if _stars == null:
 		return Vector2.ZERO
 	var column_h: float = maxf(_score_label.get_combined_minimum_size().y, _gain_label.get_combined_minimum_size().y)
-	if stable_width() > max_width + 0.5:
+	var column_w: float = stable_width()
+	if gain_under:
+		column_w = ceilf(maxf(_score_width(), _gain_width()))
+	if gain_under or stable_width() > max_width + 0.5:
 		column_h = _score_label.get_combined_minimum_size().y + _gain_label.get_combined_minimum_size().y
 	var stars: Vector2 = _stars_size()
 	var gap: float = float(get_theme_constant(&"h_separation"))
-	var one_line: float = stable_width() + gap + stars.x
+	var one_line: float = column_w + gap + stars.x
 	if one_line <= max_width + 0.5:
 		return Vector2(one_line, maxf(column_h, stars.y))
 	return Vector2(max_width, column_h + float(get_theme_constant(&"v_separation")) + stars.y)

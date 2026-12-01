@@ -37,6 +37,11 @@ extends RefCounted
 ##                  Tutorial, Restart, Notes);
 ##   &"tray"        upright: the tray tiles in one line with their words;
 ##   &"tray_bare"   upright: the same without the words (icon + count);
+##   &"tray_beside" upright: the tray in the room beside Pulse (inner width
+##                  less TRAY_PULSE_GAP and Pulse's least width), its tiles
+##                  down to TRAY_TILE_BESIDE (RESCUE tray_beside_pulse);
+##   &"count_line_gain_under" upright: the count line with the score's
+##                  gain under the score (RESCUE gain_under);
 ##   &"key_line"    the key line (absent or zero on touch);
 ##   &"pulse_least" upright: Pulse's least size (its face, PulseFace, keeps
 ##                  12 px text at every font scale); Pulse is never
@@ -114,12 +119,31 @@ extends RefCounted
 ## cells, gives way only as far as the cell needs to reach its target, down
 ## to 0; the plan's &"margin" is what is left), cell_to_floor (the cell
 ## gives way under its target, down to its least, with no margin left but
-## the whole-pixel remainder), page_scroll (even the least does not fit
+## the whole-pixel remainder), then the RESCUE steps below (upright only),
+## page_scroll (even the least does not fit
 ## with no margin: the page scrolls). The target and the least
 ## differ by form: upright the target is the width-limited cell and the
 ## least the level's floor (the header gives way before the board shrinks);
 ## landscape the target is the floor and the least CELL_MIN (a landscape
 ## board under its floor is stacked only when wings would be no larger).
+##
+## RESCUE (RESCUE_STEPS, upright only, amendment 2026-12-01; _rescue()): a
+## plan that would page-scroll at its least cell takes these, in order, each
+## only while the cell is still under the least and only when it saves
+## height. They are kept only when together they end the scroll; otherwise
+## the plan scrolls as before, with none of them, so no size that fits
+## without them changes. tray_beside_pulse (the tray, its tiles down to
+## TRAY_TILE_BESIDE wide, the HUD's &"tray_beside" part, goes back beside
+## Pulse TRAY_PULSE_GAP from it; the rows are planned again), gain_under (the
+## count line as the HUD measured it with the score's gain under the score,
+## &"count_line_gain_under"), tight_lines (the header's line gaps and the
+## vertical gaps, GAP_TIGHT and between the rows, become RESCUE_LINE_GAP, 6
+## at scale 1; the horizontal gaps keep theirs), combo_in_corners (the combo
+## goals move into the corner row's free span when they fit there on one
+## line and the level line did not take it), gauge_thin (the gauge is
+## GAUGE_SLIM_H tall and the edges above the corners and under the rows
+## RESCUE_EDGE), cell_to_least (levels 13 and later, floor FLOOR_LATE: the
+## least becomes CELL_MIN). The plan's steps tell the HUD which forms to use.
 ##
 ## UPRIGHT ROWS (UPRIGHT_STEPS, taken first, by width alone): row 1 (the
 ## bottom) holds the tray and Pulse (Pulse PULSE_MIN_W-PULSE_MAX_W wide,
@@ -207,7 +231,19 @@ const FLOOR_LAST_EARLY: int = 12
 const SMALL_PHONE_MIN_W: float = 360.0
 const SMALL_PHONE_MIN_H: float = 600.0
 
-const STACKED_STEPS: Array[StringName] = [&"key_line", &"gaps", &"level_line_in_corners", &"help_one_line", &"board_margins", &"cell_to_floor", &"page_scroll"]
+## RESCUE (upright only, see the header): the line gaps, vertical gaps and
+## top / bottom edges the tight_lines and gauge_thin steps use (scaled with
+## the font, floor 6, not _px()'s 8), the slim gauge's height, the tray
+## tile's least width beside Pulse (the 44 px target and a 9 px corner for
+## the keycap) and the gap between the tray and Pulse there.
+const RESCUE_LINE_GAP: int = 6
+const RESCUE_EDGE: int = 8
+const GAUGE_SLIM_H: int = 10
+const TRAY_TILE_BESIDE: int = 53
+const TRAY_PULSE_GAP: int = GAP_TIGHT
+const STACKED_STEPS: Array[StringName] = [&"key_line", &"gaps", &"level_line_in_corners", &"help_one_line", &"board_margins", &"cell_to_floor", &"tray_beside_pulse", &"gain_under", &"tight_lines", &"combo_in_corners", &"gauge_thin", &"cell_to_least", &"page_scroll"]
+## The steps between cell_to_floor and page_scroll (RESCUE in the header).
+const RESCUE_STEPS: Array[StringName] = [&"tray_beside_pulse", &"gain_under", &"tight_lines", &"combo_in_corners", &"gauge_thin", &"cell_to_least"]
 const WINGS_STEPS: Array[StringName] = [&"help_one_line", &"tray_44", &"combo_icons", &"gaps", &"wing_scroll"]
 const UPRIGHT_STEPS: Array[StringName] = [&"tray_words", &"tray_row"]
 
@@ -328,6 +364,8 @@ static func _size(parts: Dictionary, id: StringName) -> Vector2:
 ## The gap above the stacked control row (and between a row_alone row and
 ## Pulse): GAP_TIGHT once the plan has tightened its gaps, else ROW_GAP.
 static func _row_gap(opts: Dictionary, font_scale: float) -> float:
+	if opts.get(&"lines_tight", false):
+		return _px_fine(RESCUE_LINE_GAP, font_scale)
 	return _px(GAP_TIGHT if opts[&"tight"] else ROW_GAP, font_scale)
 
 
@@ -377,7 +415,8 @@ static func _fit(area: Vector2, g: Vector2i, view: Vector2, window_form: StringN
 
 # --- stacked ---------------------------------------------------------------
 
-static func _stacked(view: Vector2, window_form: StringName, g: Vector2i, level_number: int, font_scale: float, parts: Dictionary) -> Dictionary:
+## `rescue` false leaves the RESCUE steps out (tests compare the two plans).
+static func _stacked(view: Vector2, window_form: StringName, g: Vector2i, level_number: int, font_scale: float, parts: Dictionary, rescue: bool = true) -> Dictionary:
 	var upright: bool = window_form == UiStyle.FORM_UPRIGHT
 	var edge: float = _px(EDGE_UPRIGHT if upright else EDGE, font_scale)
 	var steps: Array[StringName] = []
@@ -388,8 +427,10 @@ static func _stacked(view: Vector2, window_form: StringName, g: Vector2i, level_
 	var target: float = width_cell if upright else minf(floor_px, width_cell)
 	var least: float = minf(floor_px, width_cell) if upright else CELL_MIN
 	# margin: the board's free margin above and below once board_margins
-	# was taken (-1: the form's margin(), on every side).
-	var opts: Dictionary = {&"key_line": true, &"tight": false, &"level_in_corners": false, &"help_one": false, &"margin": -1.0}
+	# was taken (-1: the form's margin(), on every side). The RESCUE options
+	# (tray_beside .. gauge_slim) are false until a rescue keeps them.
+	var opts: Dictionary = {&"key_line": true, &"tight": false, &"level_in_corners": false, &"help_one": false, &"margin": -1.0,
+		&"tray_beside": false, &"gain_under": false, &"lines_tight": false, &"combo_in_corners": false, &"gauge_slim": false}
 	var cell: float = _stacked_fit(view, window_form, g, font_scale, parts, rows, opts)
 	var give: Array[StringName] = [&"key_line", &"gaps", &"level_line_in_corners", &"help_one_line"]
 	for step: StringName in give:
@@ -417,6 +458,15 @@ static func _stacked(view: Vector2, window_form: StringName, g: Vector2i, level_
 		cell = maxf(cell, minf(target, floorf(free_h / float(g.y))))
 	if cell < target:
 		steps.append(&"cell_to_floor")
+		if upright and rescue and cell < least:
+			var saved: Dictionary = _rescue(view, g, font_scale, parts, rows, opts, target, least, floor_px, width_cell)
+			if not saved.is_empty():
+				steps.append_array(saved[&"steps"] as Array[StringName])
+				rows = saved[&"rows"]
+				opts = saved[&"opts"]
+				cell = float(saved[&"cell"])
+				free_h = float(saved[&"free_h"])
+				least = float(saved[&"least"])
 		if cell < least:
 			steps.append(&"page_scroll")
 			cell = least
@@ -433,14 +483,111 @@ static func _stacked(view: Vector2, window_form: StringName, g: Vector2i, level_
 	return result
 
 
+## RESCUE (see the header): the upright plan that would page-scroll at its
+## least cell takes RESCUE_STEPS in order, each only while the board is
+## still under its least and only when it saves height (or, cell_to_least,
+## lowers the least). Returns {steps, rows, opts, cell, free_h, least} when
+## the steps end the scroll, else {} (the plan scrolls as it did before,
+## with none of them).
+static func _rescue(view: Vector2, g: Vector2i, font_scale: float, parts: Dictionary, rows: Dictionary, opts: Dictionary, target: float, least: float, floor_px: float, width_cell: float) -> Dictionary:
+	var form: StringName = UiStyle.FORM_UPRIGHT
+	var edge: float = _px(EDGE_UPRIGHT, font_scale)
+	var o: Dictionary = opts.duplicate()
+	var r: Dictionary = rows
+	var taken: Array[StringName] = []
+	var least_now: float = least
+	var used: Callable = func(trial_rows: Dictionary, trial: Dictionary) -> float:
+		var h: Vector2 = _stack_heights(view, form, font_scale, parts, trial_rows, trial)
+		return h.x + h.y
+	var cell_for: Callable = func(trial_rows: Dictionary, trial: Dictionary) -> float:
+		return minf(target, floorf((view.y - float(used.call(trial_rows, trial))) / float(g.y)))
+	for step: StringName in RESCUE_STEPS:
+		if float(cell_for.call(r, o)) >= least_now:
+			break
+		if step == &"cell_to_least":
+			# Levels 13 and later only (their floor is FLOOR_LATE): the cell
+			# may give way to CELL_MIN, never an early level's 44 px target.
+			if floor_px == FLOOR_LATE and least_now > CELL_MIN:
+				least_now = minf(CELL_MIN, width_cell)
+				taken.append(step)
+			continue
+		var trial: Dictionary = o.duplicate()
+		var trial_rows: Dictionary = r
+		match step:
+			&"tray_beside_pulse":
+				trial[&"tray_beside"] = true
+				trial_rows = _upright_rows(view, edge, font_scale, parts, [] as Array[StringName], true)
+			&"gain_under":
+				trial[&"gain_under"] = _has(parts, &"count_line_gain_under")
+			&"tight_lines":
+				trial[&"lines_tight"] = true
+			&"combo_in_corners":
+				trial[&"combo_in_corners"] = not o[&"level_in_corners"] and _combo_fits_corners(view, edge, font_scale, parts)
+			&"gauge_thin":
+				trial[&"gauge_slim"] = true
+		if float(used.call(trial_rows, trial)) < float(used.call(r, o)) - 0.001:
+			o = trial
+			r = trial_rows
+			taken.append(step)
+	var h: Vector2 = _stack_heights(view, form, font_scale, parts, r, o)
+	var free_h: float = view.y - h.x - h.y
+	var cell: float = minf(target, floorf(free_h / float(g.y)))
+	if taken.is_empty() or cell < least_now:
+		return {}
+	return {&"steps": taken, &"rows": r, &"opts": o, &"cell": cell, &"free_h": free_h, &"least": least_now}
+
+
+## A rescue's px (RESCUE_LINE_GAP, RESCUE_EDGE): scaled like _px() but with
+## a floor of 6, so 6 stays 6 at font scale 1.0.
+static func _px_fine(base: int, font_scale: float) -> float:
+	return float(maxi(6, roundi(float(base) * clampf(font_scale, 0.8, 2.0))))
+
+
+## The vertical gap between the header's parts, the gauge, the board and
+## the rows (GAP, GAP_TIGHT after gaps, RESCUE_LINE_GAP after tight_lines).
+static func _gap_v(opts: Dictionary, font_scale: float) -> float:
+	if opts.get(&"lines_tight", false):
+		return _px_fine(RESCUE_LINE_GAP, font_scale)
+	return _px(GAP_TIGHT if opts[&"tight"] else GAP, font_scale)
+
+
+## The gap between the header's text lines (LINE_GAP, RESCUE_LINE_GAP after
+## tight_lines).
+static func _line_gap(opts: Dictionary, font_scale: float) -> float:
+	return _px_fine(RESCUE_LINE_GAP, font_scale) if opts.get(&"lines_tight", false) else _px(LINE_GAP, font_scale)
+
+
+## The edge above the corners and under the rows (RESCUE_EDGE after
+## gauge_thin; the sides keep `edge`).
+static func _edge_v(opts: Dictionary, edge: float, font_scale: float) -> float:
+	return minf(edge, _px_fine(RESCUE_EDGE, font_scale)) if opts.get(&"gauge_slim", false) else edge
+
+
+## The gauge's height in the plan (GAUGE_H, GAUGE_SLIM_H after gauge_thin;
+## 0 without a gauge).
+static func gauge_height(opts: Dictionary, font_scale: float, parts: Dictionary) -> float:
+	if not _has(parts, &"gauge"):
+		return 0.0
+	return _px(GAUGE_SLIM_H, font_scale) if opts.get(&"gauge_slim", false) else _px(GAUGE_H, font_scale)
+
+
+## True when the combo goals fit the corner row on one line (combo_in_corners).
+static func _combo_fits_corners(view: Vector2, edge: float, font_scale: float, parts: Dictionary) -> bool:
+	if not _has(parts, &"combo_line"):
+		return false
+	var span: Vector2 = _corner_span(view, edge, font_scale, parts)
+	var size: Vector2 = _size(parts, &"combo_line")
+	return size.x <= span.y - span.x and size.y <= round_size(font_scale)
+
+
 ## The heights of the header (top edge to the gauge's top) and of the
 ## bottom (the rows' top to the bottom edge, ROW_GAP included).
 static func _stack_heights(view: Vector2, window_form: StringName, font_scale: float, parts: Dictionary, rows: Dictionary, opts: Dictionary) -> Vector2:
 	var upright: bool = window_form == UiStyle.FORM_UPRIGHT
-	var edge: float = _px(EDGE_UPRIGHT if upright else EDGE, font_scale)
-	var gap: float = _px(GAP_TIGHT if opts[&"tight"] else GAP, font_scale)
+	var edge: float = _edge_v(opts, _px(EDGE_UPRIGHT if upright else EDGE, font_scale), font_scale)
+	var gap: float = _gap_v(opts, font_scale)
 	var row_gap: float = _row_gap(opts, font_scale)
-	var line_gap: float = _px(LINE_GAP, font_scale)
+	var line_gap: float = _line_gap(opts, font_scale)
 	var lines: Array[float] = []
 	for id: StringName in _header_ids(parts, opts):
 		lines.append(_header_size(parts, id, opts).y)
@@ -450,8 +597,7 @@ static func _stack_heights(view: Vector2, window_form: StringName, font_scale: f
 		for i: int in lines.size():
 			top += lines[i] + (line_gap if i > 0 else 0.0)
 	top += gap
-	if _has(parts, &"gauge"):
-		top += _px(GAUGE_H, font_scale)
+	top += gauge_height(opts, font_scale, parts)
 	var bottom: float = edge + row_gap
 	if upright:
 		bottom += _rows_height(rows, gap)
@@ -475,6 +621,8 @@ static func _header_ids(parts: Dictionary, opts: Dictionary) -> Array[StringName
 	if not opts[&"level_in_corners"] and _has(parts, &"level_line"):
 		ids.append(&"level_line")
 	for id: StringName in [&"count_line", &"combo_line", &"help"]:
+		if id == &"combo_line" and opts.get(&"combo_in_corners", false):
+			continue
 		if _has(parts, id):
 			ids.append(id)
 	return ids
@@ -483,6 +631,8 @@ static func _header_ids(parts: Dictionary, opts: Dictionary) -> Array[StringName
 static func _header_size(parts: Dictionary, id: StringName, opts: Dictionary) -> Vector2:
 	if id == &"help" and opts[&"help_one"] and _has(parts, &"help_one"):
 		return _size(parts, &"help_one")
+	if id == &"count_line" and opts.get(&"gain_under", false) and _has(parts, &"count_line_gain_under"):
+		return _size(parts, &"count_line_gain_under")
 	return _size(parts, id)
 
 
@@ -510,23 +660,27 @@ static func _stacked_rects(view: Vector2, window_form: StringName, g: Vector2i, 
 	var rects: Dictionary = {}
 	var round_px: float = round_size(font_scale)
 	var tight: float = _px(GAP_TIGHT, font_scale)
-	var gap: float = _px(GAP_TIGHT if opts[&"tight"] else GAP, font_scale)
-	var line_gap: float = _px(LINE_GAP, font_scale)
+	var gap: float = _gap_v(opts, font_scale)
+	var line_gap: float = _line_gap(opts, font_scale)
 	var inner: float = view.x - 2.0 * edge
+	# The edge above the corners and under the rows (the sides keep edge).
+	var edge_v: float = _edge_v(opts, edge, font_scale)
 	# Corners.
-	rects[&"levels"] = Rect2(edge, edge, round_px, round_px)
-	var settings: Rect2 = Rect2(view.x - edge - round_px, edge, round_px, round_px)
+	rects[&"levels"] = Rect2(edge, edge_v, round_px, round_px)
+	var settings: Rect2 = Rect2(view.x - edge - round_px, edge_v, round_px, round_px)
 	rects[&"settings"] = settings
 	if _has(parts, &"corners"):
 		var flag: Vector2 = _size(parts, &"corners")
-		rects[&"flag"] = Rect2(settings.position.x - tight - flag.x, edge + (round_px - minf(flag.y, round_px)) / 2.0, flag.x, minf(flag.y, round_px))
-	if opts[&"level_in_corners"]:
+		rects[&"flag"] = Rect2(settings.position.x - tight - flag.x, edge_v + (round_px - minf(flag.y, round_px)) / 2.0, flag.x, minf(flag.y, round_px))
+	for corner: Array in [[&"level_line", &"level_in_corners"], [&"combo_line", &"combo_in_corners"]]:
+		if not opts.get(corner[1], false):
+			continue
 		var span: Vector2 = _corner_span(view, edge, font_scale, parts)
-		var size: Vector2 = _size(parts, &"level_line")
+		var size: Vector2 = _size(parts, corner[0])
 		var x: float = clampf((view.x - size.x) / 2.0, span.x, span.y - size.x)
-		rects[&"level_line"] = Rect2(x, edge + (round_px - size.y) / 2.0, size.x, size.y)
+		rects[corner[0]] = Rect2(x, edge_v + (round_px - size.y) / 2.0, size.x, size.y)
 	# Header lines.
-	var y: float = edge + round_px
+	var y: float = edge_v + round_px
 	var ids: Array[StringName] = _header_ids(parts, opts)
 	if not ids.is_empty():
 		y += gap
@@ -541,7 +695,7 @@ static func _stacked_rects(view: Vector2, window_form: StringName, g: Vector2i, 
 	var heights: Vector2 = _stack_heights(view, window_form, font_scale, parts, rows, opts)
 	# The block: gauge, margin, grid, margin; centred in the spare height.
 	var m: float = float(opts[&"margin"]) if float(opts[&"margin"]) >= 0.0 else margin(view, window_form, cell)
-	var gauge_h: float = _px(GAUGE_H, font_scale) if _has(parts, &"gauge") else 0.0
+	var gauge_h: float = gauge_height(opts, font_scale, parts)
 	var board_size: Vector2 = Vector2(g) * cell
 	var block_h: float = gauge_h + 2.0 * m + board_size.y
 	var free_top: float = y
@@ -567,7 +721,7 @@ static func _stacked_rects(view: Vector2, window_form: StringName, g: Vector2i, 
 	if opts[&"key_line"] and _has(parts, &"key_line"):
 		key_space = gap + _size(parts, &"key_line").y
 	if upright:
-		at = _place_upright_rows(view, edge, edge + key_space, at, gap, rows, rects, holds)
+		at = _place_upright_rows(view, edge, edge_v + key_space, at, gap, rows, rects, holds)
 	elif _row_alone(parts, window_form):
 		# The row on its own line, Pulse under it at the row's end.
 		var alone: Vector2 = _size(parts, &"row_alone")
@@ -603,13 +757,22 @@ static func _stacked_rects(view: Vector2, window_form: StringName, g: Vector2i, 
 ## The upright control lines, bottom first: each an Array of
 ## [kind, width, height] items (kind &"tray", &"buttons" or &"pulse").
 ## Appends the row steps it takes to `steps`.
-static func _upright_rows(view: Vector2, edge: float, font_scale: float, parts: Dictionary, steps: Array[StringName]) -> Dictionary:
+## `beside` (the RESCUE step tray_beside_pulse): the tray is the narrow
+## &"tray_beside" part and stands TRAY_PULSE_GAP from Pulse (in the fit and
+## in Pulse's width alike), so it goes back beside Pulse where it fits.
+static func _upright_rows(view: Vector2, edge: float, font_scale: float, parts: Dictionary, steps: Array[StringName], beside: bool = false) -> Dictionary:
 	var avail: float = view.x - 2.0 * edge
-	var gap: float = _px(GAP, font_scale)
+	var gap: float = _px(TRAY_PULSE_GAP if beside else GAP, font_scale)
 	var pulse_min: float = maxf(_px(PULSE_MIN_W, font_scale), _size(parts, &"pulse_least").x)
 	var pulse_cap: float = TABLET_PULSE_MAX if view.x > UiStyle.PORTRAIT_MAX_WIDTH else _px(PULSE_MAX_W, font_scale)
 	var pulse_h: float = _px(TRAY_TILE, font_scale)
 	var tray: Vector2 = _size(parts, &"tray")
+	if beside:
+		if not _has(parts, &"tray_beside"):
+			return _upright_rows(view, edge, font_scale, parts, steps)
+		tray = _size(parts, &"tray_beside")
+		if tray.x + gap + pulse_min > avail + 0.001:
+			return _upright_rows(view, edge, font_scale, parts, steps)
 	var buttons: Vector2 = _size(parts, &"row_upright")
 	var lines: Array = []
 	var fits_beside: Callable = func(w: float) -> bool: return w <= 0.0 or w + gap + pulse_min <= avail + 0.001

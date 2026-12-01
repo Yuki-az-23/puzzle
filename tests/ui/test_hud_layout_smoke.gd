@@ -149,6 +149,18 @@ const PAR_CHIP_AWAY: PackedStringArray = [
 	"768x1024 13,25 upright tablet: wave readout, score and Observers fill the one count line within 10 px",
 	"1366x1024@2.0 13,25 font 2.0 stacked: the count line is one full line at font 2.0",
 ]
+## PAR CHIP under gain_under (the upright rescue, BoardLayout RESCUE): the
+## gain goes under the score and the chip stays on the count line in the
+## form named here ("full", "counts" or "short"; owner 2026-12-01: the short
+## form "2/1" is accepted there). "size levels form reason", checked both
+## ways (_check_par_lines()); the chip is never put away there.
+const PAR_CHIP_GAIN_UNDER: PackedStringArray = [
+	"360x560 13 short upright rescue: the gain under the score leaves the chip room for \"2/1\" only",
+	"360x664 18,23,25 counts upright rescue: the gain under the score leaves the chip \"2 · best 1\"",
+	"360x712 25 counts upright rescue: the gain under the score leaves the chip \"2 · best 1\"",
+	"375x635 25 counts upright rescue: the gain under the score leaves the chip \"2 · best 1\"",
+]
+const PAR_FORM_NAMES: Array[String] = ["full", "counts", "short"]
 const LAYOUT_FALLBACKS: PackedStringArray = [
 	"320x460 1,5,9,11,13,18,23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
 	"320x460 1,5,9,11,13,18,23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
@@ -166,45 +178,54 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"360x560 1,5,9,11,13,18,23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
 	"360x560 1,5,9,11,13,18,23,25 board_margins upright: the board's margins give way before the cell shrinks",
 	"360x560 5,9,11,13,18,23,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"360x560 13,18,23,25 page_scroll upright: the floor does not fit under the header and rows; the page scrolls",
+	"360x560 13 gain_under upright rescue: the gain goes under the score, so the count line keeps its height with the par chip's short form; 24 px cell, 10 px left at the edge",
+	"360x560 13 tight_lines upright rescue: the header's line gaps and the rows' gap go to 6 px",
+	"360x560 18,23,25 page_scroll upright: the floor does not fit under the header and rows, also after the rescue steps; the page scrolls",
 	"360x664 23,25 tray_words upright: four tiles and Pulse need more than the width; the tiles drop their words",
 	"360x664 23,25 tray_row upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
 	"360x664 1,5,9,11,13,18,23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
 	"360x664 5,9,11,13,18,23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
 	"360x664 5,9,11,13,18,23,25 board_margins upright: the board's margins give way before the cell shrinks",
 	"360x664 13,18,23,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"360x664 18 page_scroll upright: 10 rows at the 28 px floor need 280 px; the header (260) and rows (136) leave 268; 12 px short with no margins",
-	"360x664 23 page_scroll upright: 10 rows at the 27 px width cell need 270 px; the header (278) and rows with the tray's own row (200) leave 186; 84 px short with no margins",
-	"360x664 25 page_scroll upright: 12 rows at the 27 px width cell need 324 px; the header (260) and rows with the tray's own row (200) leave 204; 120 px short with no margins",
+	"360x664 23,25 tray_beside_pulse upright rescue: the tray's own row would make the page scroll; the bare tiles (53 px floor) go beside Pulse with an 8 px gap",
+	"360x664 18,23,25 gain_under upright rescue: the gain goes under the score, so the count line keeps its height with the par chip's short form; L18 28 px, L23 and L25 27 px cells, 10 px left at the edge",
+	"360x664 25 tight_lines upright rescue: the header's line gaps and the rows' gap go to 6 px",
+	"360x664 25 combo_in_corners upright rescue: the combo goals join the corner row beside Levels (Tab: right after Levels)",
 	"360x712 23,25 tray_words upright: four tiles and Pulse need more than the width; the tiles drop their words",
 	"360x712 23,25 tray_row upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
 	"360x712 9,11,13,18,23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
 	"360x712 9,13,18,23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
 	"360x712 13,18,23,25 board_margins upright: the board's margins give way before the cell shrinks",
 	"360x712 18,23,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"360x712 23,25 page_scroll upright: the floor does not fit under the header and rows; the page scrolls",
+	"360x712 23,25 tray_beside_pulse upright rescue: the tray's own row would make the page scroll; the bare tiles (53 px floor) go beside Pulse with an 8 px gap; 27 px cell, 10 px left at the edge",
+	"360x712 25 gain_under upright rescue: the gain goes under the score, so the count line keeps its height with the par chip's short form",
 	"375x553 23,25 tray_words upright: four tiles and Pulse need more than the width; the tiles drop their words",
 	"375x553 23,25 tray_row upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
 	"375x553 1,5,9,11,13,18,23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
 	"375x553 1,5,9,11,13,18,23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
 	"375x553 1,5,9,11,13,18,23,25 board_margins upright: the board's margins give way before the cell shrinks",
 	"375x553 5,9,11,13,18,23,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"375x553 13,18,23,25 page_scroll upright: the floor does not fit under the header and rows; the page scrolls",
+	"375x553 13 tight_lines upright rescue: the header's line gaps and the rows' gap go to 6 px; 24 px cell, 10 px left at the edge",
+	"375x553 18,23,25 page_scroll upright: the floor does not fit under the header and rows, also after the rescue steps; the page scrolls",
 	"375x635 23,25 tray_words upright: four tiles and Pulse need more than the width; the tiles drop their words",
 	"375x635 23,25 tray_row upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
 	"375x635 1,5,9,11,13,18,23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
 	"375x635 1,5,9,11,13,18,23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
 	"375x635 5,9,11,13,18,23,25 board_margins upright: the board's margins give way before the cell shrinks",
 	"375x635 11,13,18,23,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"375x635 11 page_scroll upright: 8 rows at the 42 px width cell (under the 44 px floor) need 336 px; the header (181) and rows (136) leave 318; 18 px short with no margins",
-	"375x635 18 page_scroll upright: 10 rows at the 28 px floor need 280 px; the header (239) and rows (136) leave 260; 20 px short with no margins",
-	"375x635 23 page_scroll upright: 10 rows at the 28 px floor need 280 px; the header (257) and rows with the tray's own row (200) leave 178; 102 px short with no margins",
-	"375x635 25 page_scroll upright: 12 rows at the 28 px floor need 336 px; the header (260) and rows with the tray's own row (200) leave 175; 161 px short with no margins",
+	"375x635 23,25 tray_beside_pulse upright rescue: the tray's own row would make the page scroll; the bare tiles (53 px floor) go beside Pulse with an 8 px gap",
+	"375x635 25 gain_under upright rescue: the gain goes under the score, so the count line keeps its height with the par chip's short form",
+	"375x635 11,18,23,25 tight_lines upright rescue: the header's line gaps and the rows' gap go to 6 px",
+	"375x635 25 combo_in_corners upright rescue: the combo goals join the corner row beside Levels (Tab: right after Levels)",
+	"375x635 11,18,23,25 gauge_thin upright rescue: the gauge goes to 10 px and the top and bottom edges to 8 px (the sides keep 10); L11 keeps its 42 px width cell, L18 28 px, 8 px left at the edge",
+	"375x635 23,25 cell_to_least upright rescue, late level: the cell goes under the 28 px floor, to 24-25 px: L23 26 px, L25 25 px, 8 px left at the edge",
 	"390x664 1,5,9,11,13,18,23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
 	"390x664 1,5,9,11,13,18,23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
 	"390x664 5,9,11,13,18,23,25 board_margins upright: the board's margins give way before the cell shrinks",
 	"390x664 13,18,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"390x664 25 page_scroll upright: 12 rows at the 28 px floor need 336 px; the header (239) and rows (136) leave 289; 47 px short with no margins",
+	"390x664 25 tight_lines upright rescue: the header's line gaps and the rows' gap go to 6 px",
+	"390x664 25 combo_in_corners upright rescue: the combo goals join the corner row beside Levels (Tab: right after Levels)",
+	"390x664 25 gauge_thin upright rescue: the gauge goes to 10 px and the top and bottom edges to 8 px (the sides keep 10); 28 px cell, 8 px left at the edge",
 	"390x750 9,11,13,18,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
 	"390x750 13,18,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
 	"390x750 18,25 board_margins upright: the board's margins give way before the cell shrinks",
@@ -212,7 +233,8 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"402x679 5,9,11,13,18,23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
 	"402x679 5,9,11,13,18,23,25 board_margins upright: the board's margins give way before the cell shrinks",
 	"402x679 13,18,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"402x679 25 page_scroll upright: 12 rows at the 28 px floor need 336 px; the header (239) and rows (136) leave 304; 32 px short with no margins",
+	"402x679 25 tight_lines upright rescue: the header's line gaps and the rows' gap go to 6 px",
+	"402x679 25 combo_in_corners upright rescue: the combo goals join the corner row beside Levels (Tab: right after Levels); 28 px cell, 10 px left at the edge",
 	"412x795 18 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
 	"412x795 18 help_one_line upright: the help sentence keeps one line before the board shrinks",
 	"430x740 5,9,11,13,18,23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
@@ -398,7 +420,9 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"768x1024@2.0 1,5,9,11,13,18,23,25 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
 	"768x1024@2.0 1,5,9,11,13,18,23,25 board_margins font 2.0 upright: the board's margins give way before the cell shrinks",
 	"768x1024@2.0 5,9,11,13,18,23,25 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"768x1024@2.0 11,13,18,23,25 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
+	"768x1024@2.0 13 tight_lines font 2.0 upright rescue: the header's line gaps and the rows' gap go to 6 px",
+	"768x1024@2.0 13 gauge_thin font 2.0 upright rescue: the gauge goes to 10 px and the top and bottom edges to 8 px (the sides keep 10); 30 px cell, 16 px left",
+	"768x1024@2.0 11,18,23,25 page_scroll font 2.0 upright: the floor does not fit under the header and rows, also after the rescue steps; the page scrolls",
 	"800x360@2.0 1,5,9,11,13,18,23,25 wings_refused font 2.0 sideways: two wings leave the board under WINGS_MIDDLE_MIN; stacked instead (spec B.2 amendment)",
 	"800x360@2.0 1,5,9,11,13,18,23,25 level_line_in_corners font 2.0 sideways, wings refused: the level line joins the corner row",
 	"800x360@2.0 1,5,9,11,13,18,23,25 help_one_line font 2.0 sideways, wings refused: the help sentence keeps one line",
@@ -516,6 +540,9 @@ var _recording: bool = false
 ## PAR CHIP: "size level" for every measured plan where the par chip was
 ## put away for lack of room (Hud.par_chip_put_away()).
 var _par_lines: Dictionary = {}
+## PAR CHIP under gain_under: "size level" -> the chip's form name, for
+## every measured plan with the gain_under step and the chip shown.
+var _par_gain_under: Dictionary = {}
 
 
 func _initialize() -> void:
@@ -902,6 +929,9 @@ func _check_clean(board: Control, label: String, n: int, window: Vector2) -> voi
 	_record_steps(window, n, steps, StringName(plan.get(&"arrangement", &"")))
 	if _recording and bool(hud.call("par_chip_put_away")):
 		_par_lines["%s %d" % [_fallback_size(window), n]] = true
+	if _recording and steps.has(&"gain_under") and bool(hud.call("revealed", &"ParChip")):
+		var chip_form: int = int((hud.get("par_chip") as Control).call("form"))
+		_par_gain_under["%s %d" % [_fallback_size(window), n]] = "away" if bool(hud.call("par_chip_put_away")) else PAR_FORM_NAMES[chip_form]
 	# PAR CHIP: shown exactly where the reveal shows it and the count line
 	# has room; put away, it is hidden (it never adds a line).
 	var chip: Control = hud.get("par_chip") as Control
@@ -1193,6 +1223,23 @@ func _check_par_lines() -> void:
 	unused.sort()
 	_check(extra.is_empty() and unused.is_empty(),
 		"the plans that put the par chip away equal PAR_CHIP_AWAY (taken, not listed: %s; listed, not taken: %s)" % [str(extra), str(unused)])
+	var pinned: Dictionary = {}
+	for line: String in PAR_CHIP_GAIN_UNDER:
+		var words: PackedStringArray = line.split(" ", false)
+		_check(words.size() >= 4 and PAR_FORM_NAMES.has(words[min(2, words.size() - 1)]),
+			"PAR_CHIP_GAIN_UNDER '%s' has a size, a level, a form and a reason" % line)
+		if words.size() >= 3:
+			for level: String in words[1].split(",", false):
+				pinned["%s %s" % [words[0], level]] = words[2]
+	var seen: PackedStringArray = PackedStringArray()
+	for key: String in _par_gain_under:
+		seen.append("%s %s" % [key, _par_gain_under[key]])
+	var want: PackedStringArray = PackedStringArray()
+	for key: String in pinned:
+		want.append("%s %s" % [key, pinned[key]])
+	seen.sort()
+	want.sort()
+	_check(seen == want, "the par chip's form under gain_under equals PAR_CHIP_GAIN_UNDER (measured %s; listed %s)" % [str(seen), str(want)])
 
 
 ## Touch phones (spec 15.23): level `n` with key hints hidden has no key

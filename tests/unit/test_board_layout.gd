@@ -92,6 +92,10 @@ func _is_prefix(steps: Array, order: Array) -> bool:
 	return true
 
 
+func _without_rescue(steps: Array) -> Array:
+	return steps.filter(func(s: StringName) -> bool: return not BoardLayout.RESCUE_STEPS.has(s))
+
+
 func test_stacked_when_it_meets_the_floor() -> void:
 	var view: Vector2 = _view(Vector2(1280, 720), UiStyle.FORM_LANDSCAPE)
 	var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(5, 5), 5, 1.0, PARTS_LANDSCAPE)
@@ -450,7 +454,10 @@ func test_give_way_order_stacked() -> void:
 			for grid: Vector2i in [Vector2i(5, 5), Vector2i(8, 8), Vector2i(12, 12)]:
 				var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_UPRIGHT, grid, 13, 1.0, parts)
 				var steps: Array = (result[&"steps"] as Array).filter(func(s: StringName) -> bool: return not BoardLayout.UPRIGHT_STEPS.has(s))
-				assert_true(_is_prefix(steps, BoardLayout.STACKED_STEPS), "help %d row %d %s: %s" % [help_h, row_h, str(grid), str(steps)])
+				# The RESCUE steps are taken only where they apply (in their
+				# order, test_rescue_only_where_the_page_would_scroll); the
+				# others are a prefix of the order.
+				assert_true(_is_prefix(_without_rescue(steps), _without_rescue(BoardLayout.STACKED_STEPS)) and _in_order(steps, BoardLayout.STACKED_STEPS), "help %d row %d %s: %s" % [help_h, row_h, str(grid), str(steps)])
 				for s: StringName in steps:
 					seen[s] = true
 	assert_true(seen.has(&"page_scroll") and seen.has(&"cell_to_floor") and seen.has(&"board_margins"), "the sweep reaches the last steps (%s)" % str(seen.keys()))
@@ -463,7 +470,7 @@ func test_give_way_order_stacked() -> void:
 		parts.erase(&"wing_right")
 		var result: Dictionary = BoardLayout.plan(land, UiStyle.FORM_LANDSCAPE, Vector2i(8, 8), 9, 1.0, parts)
 		if result[&"arrangement"] == BoardLayout.STACKED:
-			assert_true(_is_prefix(result[&"steps"], BoardLayout.STACKED_STEPS), "1280x720 help %d: %s" % [help_h, str(result[&"steps"])])
+			assert_true(_is_prefix(result[&"steps"], _without_rescue(BoardLayout.STACKED_STEPS)), "1280x720 help %d: %s" % [help_h, str(result[&"steps"])])
 	# The key line is the first to go.
 	var parts_k: Dictionary = PARTS_COMPACT.duplicate()
 	var near: Dictionary = BoardLayout.plan(_view(Vector2(960, 540), UiStyle.FORM_LANDSCAPE), UiStyle.FORM_LANDSCAPE, Vector2i(5, 6), 6, 1.0, parts_k)
@@ -662,7 +669,7 @@ func test_aliases() -> void:
 	assert_eq(Hud.TABLET_PULSE_MAX, BoardLayout.TABLET_PULSE_MAX)
 	assert_eq(BoardLayout.MAX_CELL, 104.0)
 	assert_eq(BoardLayout.CELL_MIN, 24.0)
-	assert_eq(BoardLayout.STACKED_STEPS, [&"key_line", &"gaps", &"level_line_in_corners", &"help_one_line", &"board_margins", &"cell_to_floor", &"page_scroll"] as Array[StringName])
+	assert_eq(BoardLayout.STACKED_STEPS, [&"key_line", &"gaps", &"level_line_in_corners", &"help_one_line", &"board_margins", &"cell_to_floor", &"tray_beside_pulse", &"gain_under", &"tight_lines", &"combo_in_corners", &"gauge_thin", &"cell_to_least", &"page_scroll"] as Array[StringName])
 	assert_eq(BoardLayout.WINGS_STEPS, [&"help_one_line", &"tray_44", &"combo_icons", &"gaps", &"wing_scroll"] as Array[StringName])
 	assert_eq(BoardLayout.UPRIGHT_STEPS, [&"tray_words", &"tray_row"] as Array[StringName])
 	# Aliases, not copies of the numbers.
@@ -804,3 +811,133 @@ func test_upright_board_margins_give_way_before_the_cell() -> void:
 			var r: Dictionary = BoardLayout.plan(v, form, Vector2i(8, 8), 9, 1.0, parts_l)
 			assert_false((r[&"steps"] as Array).has(&"board_margins"), "%s help %d: no board_margins" % [form, help_h])
 			assert_near(float(r[&"margin"]), BoardLayout.margin(v, form, float(r[&"cell"])), "%s help %d: the form's margin" % [form, help_h], 0.01)
+
+
+# --- RESCUE (amendment 2026-12-01) ------------------------------------------
+
+## 360x664 level 25 and 375x635 level 23 as the HUD measured them before the
+## rescue (page-scroll/measure.md), with the two rescue parts: the tray
+## beside Pulse (4 x 53 + 3 x 8) and the count line with the gain under the
+## score (two lines instead of three).
+const PARTS_360_L25: Dictionary = {
+	&"corners": Vector2(61, 44), &"level_line": Vector2(223, 24), &"count_line": Vector2(311, 87),
+	&"count_line_gain_under": Vector2(300, 66), &"combo_line": Vector2(141, 18),
+	&"help": Vector2(340, 38), &"help_one": Vector2(340, 19), &"gauge": Vector2(1, 18),
+	&"row_upright": Vector2(257, 44), &"pulse_least": Vector2(90, 44),
+	&"tray": Vector2(248, 66), &"tray_beside": Vector2(236, 63), &"key_line": Vector2(336, 42),
+}
+const PARTS_375_L23: Dictionary = {
+	&"corners": Vector2(61, 44), &"level_line": Vector2(193, 24), &"count_line": Vector2(345, 66),
+	&"count_line_gain_under": Vector2(300, 66), &"combo_line": Vector2(355, 36),
+	&"help": Vector2(355, 38), &"help_one": Vector2(355, 19), &"gauge": Vector2(1, 18),
+	&"row_upright": Vector2(257, 44), &"pulse_least": Vector2(90, 44),
+	&"tray": Vector2(248, 66), &"tray_beside": Vector2(248, 66), &"key_line": Vector2(342, 42),
+}
+
+
+## True when `steps` keeps STACKED_STEPS' order (each once, none out of order).
+func _in_order(steps: Array, order: Array) -> bool:
+	var at: int = -1
+	for s: Variant in steps:
+		var i: int = order.find(s)
+		if i <= at:
+			return false
+		at = i
+	return true
+
+
+func test_rescue_steps_sit_between_cell_to_floor_and_page_scroll() -> void:
+	assert_eq(BoardLayout.RESCUE_STEPS, [&"tray_beside_pulse", &"gain_under", &"tight_lines", &"combo_in_corners", &"gauge_thin", &"cell_to_least"] as Array[StringName])
+	var at: int = BoardLayout.STACKED_STEPS.find(&"cell_to_floor")
+	for i: int in BoardLayout.RESCUE_STEPS.size():
+		assert_eq(BoardLayout.STACKED_STEPS[at + 1 + i], BoardLayout.RESCUE_STEPS[i], "rescue step %d" % i)
+	assert_eq(BoardLayout.STACKED_STEPS[BoardLayout.STACKED_STEPS.size() - 1], &"page_scroll", "page_scroll stays last")
+
+
+## 360x664 level 25: today a page scroll at 27 px; the rescue ends it with
+## the tray beside Pulse, the gain under the score, the tight lines and the
+## combo goals in the corner row, the cell still at its width limit.
+func test_rescue_ends_the_scroll_at_360x664_level_25() -> void:
+	var view: Vector2 = _view(Vector2(360, 664), UiStyle.FORM_UPRIGHT)
+	var before: Dictionary = BoardLayout._stacked(view, UiStyle.FORM_UPRIGHT, Vector2i(12, 12), 25, 1.0, PARTS_360_L25, false)
+	assert_true((before[&"steps"] as Array).has(&"page_scroll"), "without the rescue the page scrolls (%s)" % str(before[&"steps"]))
+	var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_UPRIGHT, Vector2i(12, 12), 25, 1.0, PARTS_360_L25)
+	var steps: Array = result[&"steps"] as Array
+	assert_false(steps.has(&"page_scroll"), "no page scroll (%s)" % str(steps))
+	for s: StringName in [&"tray_beside_pulse", &"gain_under", &"tight_lines", &"combo_in_corners"]:
+		assert_true(steps.has(s), "%s taken (%s)" % [s, str(steps)])
+	assert_false(steps.has(&"cell_to_least"), "the cell keeps its least (%s)" % str(steps))
+	assert_true(float(result[&"cell"]) >= 27.0, "cell %.0f" % float(result[&"cell"]))
+	var rects: Dictionary = result[&"rects"]
+	for id: Variant in rects:
+		var r: Rect2 = rects[id]
+		assert_true(r.position.y >= 0.0 and r.end.y <= view.y + 0.01 and r.position.x >= 0.0 and r.end.x <= view.x + 0.01, "%s inside the view (%s)" % [id, str(r)])
+	# The tray beside Pulse on the bottom line, the buttons above: 2 lines.
+	assert_false(rects.has(&"row_3"), "two control lines")
+	var pulse: Rect2 = rects[&"pulse"]
+	var tray: Rect2 = rects[&"row"]
+	assert_eq(StringName(result[&"row_holds"][&"row"]), &"tray", "the bottom line holds the tray")
+	assert_true(pulse.size.x >= 96.0, "Pulse keeps 96 px (%s)" % str(pulse))
+	assert_near(pulse.position.x - tray.end.x, 8.0, "8 px between the tray and Pulse", 0.01)
+	# The combo goals in the corner row, between Levels and the flag.
+	var combo: Rect2 = rects[&"combo_line"]
+	assert_true(combo.position.x >= (rects[&"levels"] as Rect2).end.x and combo.end.x <= (rects[&"flag"] as Rect2).position.x, "the combo goals between Levels and the flag (%s)" % str(combo))
+	assert_true(combo.position.y >= (rects[&"levels"] as Rect2).position.y and combo.end.y <= (rects[&"levels"] as Rect2).end.y, "in the corner row")
+	# The tight line gap: 6 px between the count line and the help sentence.
+	assert_near((rects[&"help"] as Rect2).position.y - (rects[&"count_line"] as Rect2).end.y, 6.0, "line gap 6", 0.01)
+	assert_near((rects[&"count_line"] as Rect2).size.y, 66.0, "the count line with the gain under the score", 0.01)
+
+
+## 375x635 level 23: the cell gives way under the 28 px floor (cell_to_least)
+## once the other steps are not enough; the gauge is slim and the top and
+## bottom edges 8.
+func test_rescue_gives_the_cell_to_24_on_late_levels_only() -> void:
+	var view: Vector2 = _view(Vector2(375, 635), UiStyle.FORM_UPRIGHT)
+	var parts: Dictionary = PARTS_375_L23.duplicate()
+	parts[&"tray_beside"] = Vector2(248, 66)
+	var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_UPRIGHT, Vector2i(12, 10), 23, 1.0, parts)
+	var steps: Array = result[&"steps"] as Array
+	assert_false(steps.has(&"page_scroll"), "no page scroll (%s)" % str(steps))
+	assert_true(steps.has(&"cell_to_least") and steps.has(&"gauge_thin"), "%s" % str(steps))
+	var cell: float = float(result[&"cell"])
+	assert_true(cell >= BoardLayout.CELL_MIN and cell < 28.0, "a cell under the 28 floor, never under 24 (%.0f)" % cell)
+	var rects: Dictionary = result[&"rects"]
+	assert_near((rects[&"levels"] as Rect2).position.y, 8.0, "the top edge 8", 0.01)
+	assert_near((rects[&"gauge"] as Rect2).size.y, 10.0, "the slim gauge", 0.01)
+	assert_near((rects[&"levels"] as Rect2).position.x, 10.0, "the sides keep 10", 0.01)
+	# An early level never takes cell_to_least: the same parts at level 12.
+	var early: Dictionary = BoardLayout.plan(view, UiStyle.FORM_UPRIGHT, Vector2i(12, 10), 12, 1.0, parts)
+	assert_false((early[&"steps"] as Array).has(&"cell_to_least"), "level 12: %s" % str(early[&"steps"]))
+	assert_true((early[&"steps"] as Array).has(&"page_scroll"), "level 12 still scrolls, with no rescue step (%s)" % str(early[&"steps"]))
+	for s: StringName in BoardLayout.RESCUE_STEPS:
+		assert_false((early[&"steps"] as Array).has(s), "level 12: no %s once the page scrolls" % s)
+
+
+## No size that fits without the rescue changes, a plan with rescue steps
+## would scroll without them, and a plan that still scrolls is the plan of
+## before (the steps are kept only when they end the scroll). The steps keep
+## STACKED_STEPS' order.
+func test_rescue_only_where_the_page_would_scroll() -> void:
+	var rescued: int = 0
+	var fixtures: Array[Dictionary] = [PARTS_UPRIGHT, PARTS_360_L25, PARTS_375_L23]
+	for size: Vector2 in UPRIGHT_SIZES:
+		var view: Vector2 = _view(size, UiStyle.FORM_UPRIGHT)
+		for parts: Dictionary in fixtures:
+			for grid: Vector2i in GRIDS:
+				for level: int in [5, 13, 25]:
+					for scale: float in [1.0, 2.0]:
+						var where: String = "%s %s L%d @%.1f" % [str(size), str(grid), level, scale]
+						var base: Dictionary = BoardLayout._stacked(view, UiStyle.FORM_UPRIGHT, grid, level, scale, parts, false)
+						var full: Dictionary = BoardLayout.plan(view, UiStyle.FORM_UPRIGHT, grid, level, scale, parts)
+						var steps: Array = full[&"steps"] as Array
+						assert_true(_in_order(steps.filter(func(s: StringName) -> bool: return not BoardLayout.UPRIGHT_STEPS.has(s)), BoardLayout.STACKED_STEPS), "%s: order %s" % [where, str(steps)])
+						var rescue: bool = steps.any(func(s: StringName) -> bool: return BoardLayout.RESCUE_STEPS.has(s))
+						if not (base[&"steps"] as Array).has(&"page_scroll") or steps.has(&"page_scroll"):
+							assert_false(rescue, "%s: no rescue step (%s)" % [where, str(steps)])
+							assert_eq(steps, base[&"steps"], "%s: the same steps" % where)
+							assert_eq(full[&"rects"], base[&"rects"], "%s: the same rects" % where)
+							assert_eq(float(full[&"cell"]), float(base[&"cell"]), "%s: the same cell" % where)
+						else:
+							rescued += 1
+							assert_true(rescue and steps.has(&"cell_to_floor"), "%s: rescued after cell_to_floor (%s)" % [where, str(steps)])
+	assert_true(rescued > 0, "the sweep has rescued plans (%d)" % rescued)

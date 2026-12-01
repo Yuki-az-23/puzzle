@@ -48,7 +48,11 @@ extends GridContainer
 ##
 ## WIDTH LIMIT (`width_limit`, set by the HUD upright; 0 = none): the tall
 ## tiles get narrower so four of them and their gaps fit that many px, never
-## under MIN_TOUCH_TARGET + 12 (the 44 px target and the corner keycap).
+## under MIN_TOUCH_TARGET + 12 (the 44 px target and the corner keycap);
+## `tile_floor` (> 0, the HUD's upright rescue step tray_beside_pulse) is a
+## lower floor for that one form (BoardLayout.TRAY_TILE_BESIDE, a 9 px
+## corner for the keycap), and the tiles then keep the height of the
+## MIN_TOUCH_TARGET + 12 tile.
 ##
 ## Each button's accessibility_name is "Kin, plus, operator, 2 remaining. Press to
 ## select." (spec 14.2) and is updated by set_stock(). When the tray has an
@@ -115,6 +119,16 @@ var width_limit: float = 0.0:
 	set(value):
 		if not is_equal_approx(width_limit, value):
 			width_limit = value
+			if is_inside_tree():
+				apply_theme()
+
+
+## The tall tile's least width under a width limit (see WIDTH LIMIT; 0 =
+## MIN_TOUCH_TARGET + 12).
+var tile_floor: float = 0.0:
+	set(value):
+		if not is_equal_approx(tile_floor, value):
+			tile_floor = value
 			if is_inside_tree():
 				apply_theme()
 
@@ -280,10 +294,15 @@ func tile_size(compact_form: bool) -> Vector2:
 	# Grows with the font scale, but four buttons must still fit the HUD
 	# panel (also where fewer are shown: a level's tiles keep one size).
 	var side: float = clampf(44.0 * ThemePalette.font_scale() + 12.0, ThemePalette.MIN_TOUCH_TARGET + 12.0, 78.0)
+	var tall: float = side + 10.0
 	if width_limit > 0.0:
 		var fit: float = floorf((width_limit - 3.0 * float(SEPARATION)) / 4.0)
-		side = maxf(ThemePalette.MIN_TOUCH_TARGET + 12.0, minf(side, fit))
-	return Vector2(side, side + 10.0)
+		var least: float = ThemePalette.MIN_TOUCH_TARGET + 12.0
+		if tile_floor > 0.0:
+			least = maxf(ThemePalette.MIN_TOUCH_TARGET, minf(least, tile_floor))
+		side = maxf(least, minf(side, fit))
+		tall = maxf(side, ThemePalette.MIN_TOUCH_TARGET + 12.0) + 10.0 if tile_floor > 0.0 else side + 10.0
+	return Vector2(side, tall)
 
 
 ## Re-reads font scale and colours.

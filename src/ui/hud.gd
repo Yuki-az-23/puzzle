@@ -1089,12 +1089,19 @@ static func _focus_stops(controls: Array[Control]) -> Array[Control]:
 ## TAB ORDER: the stops before the board, top of the screen first: Levels,
 ## the count line's parts in their drawn order (the wave readout, the
 ## score, the Observers readout and the par chip wherever its GIVE-WAY put
-## it: CountLine's child order), the combo goals, the gauge. Only the shown
-## ones.
+## it: CountLine's child order), the combo goals (right after Levels when
+## the plan put them in the corner row, combo_in_corners), the gauge. Only
+## the shown ones.
 func info_chain() -> Array[Control]:
 	var list: Array[Control] = [menu_button]
+	# RESCUE combo_in_corners: the combo goals are in the corner row, drawn
+	# before the count line, so they come right after Levels.
+	var combo_first: bool = (_plan.get(&"steps", []) as Array).has(&"combo_in_corners")
+	if combo_first:
+		list.append(combo_goals)
 	list.append_array(_count_line_order())
-	list.append(combo_goals)
+	if not combo_first:
+		list.append(combo_goals)
 	list.append(entropy_gauge)
 	return _focus_stops(list)
 
@@ -1699,6 +1706,15 @@ func _measure_parts(view: Vector2, form: StringName, fs: float) -> Dictionary:
 	if language_picker.visible:
 		parts[&"corners"] = language_picker.get_combined_minimum_size()
 	parts[&"level_line"] = _level_line_size()
+	score_display.gain_under = false
+	entropy_gauge.slim_height = 0.0
+	if upright and score_display.visible:
+		# RESCUE gain_under: the count line with the gain under the score,
+		# measured first, so the plain count line (its par chip form and its
+		# parts' strip widths) is what the last measure leaves.
+		score_display.gain_under = true
+		parts[&"count_line_gain_under"] = _line_size(_count_parts(), inner, float(HEADER_GAP))
+		score_display.gain_under = false
 	parts[&"count_line"] = _line_size(_count_parts(), inner, float(HEADER_GAP))
 	parts[&"combo_line"] = _line_size([combo_goals] as Array[Control], inner, float(HEADER_GAP))
 	var line: float = _status_line_height()
@@ -1716,9 +1732,16 @@ func _measure_parts(view: Vector2, form: StringName, fs: float) -> Dictionary:
 		# The Pulse face's time keeps 12 px at every font scale (PulseFace).
 		parts[&"pulse_least"] = pulse_button.get_combined_minimum_size()
 		if operator_tray.visible:
+			# RESCUE tray_beside_pulse: the tray in the room beside Pulse,
+			# its tiles down to TRAY_TILE_BESIDE; then the plain tray.
+			operator_tray.width_limit = _tray_beside_limit(inner, fs)
+			operator_tray.tile_floor = _bpx(BoardLayout.TRAY_TILE_BESIDE, fs)
+			parts[&"tray_beside"] = operator_tray.get_combined_minimum_size()
+			operator_tray.tile_floor = 0.0
 			operator_tray.width_limit = inner
 			parts[&"tray"] = operator_tray.get_combined_minimum_size()
 	else:
+		operator_tray.tile_floor = 0.0
 		operator_tray.width_limit = 0.0
 		_measure_wings(parts, fs)
 		# Stacked last, so the parts keep their stacked strip widths until
@@ -1742,6 +1765,14 @@ func _measure_parts(view: Vector2, form: StringName, fs: float) -> Dictionary:
 	if _key_line_wanted:
 		parts[&"key_line"] = _key_line_size(inner)
 	return parts
+
+
+## RESCUE tray_beside_pulse: the width four tall tiles may take beside
+## Pulse, the inner width less BoardLayout.TRAY_PULSE_GAP and Pulse's least
+## width (PULSE_MIN_W, or its face's least).
+func _tray_beside_limit(inner: float, fs: float) -> float:
+	var pulse_min: float = maxf(_bpx(BoardLayout.PULSE_MIN_W, fs), pulse_button.get_combined_minimum_size().x)
+	return maxf(1.0, inner - _bpx(BoardLayout.TRAY_PULSE_GAP, fs) - pulse_min)
 
 
 ## The level line's natural size: its whole text on one line.
@@ -1861,6 +1892,7 @@ func _apply_plan(plan: Dictionary, fs: float) -> void:
 		return
 	combo_goals.icons_only = false
 	_setup_wing_scroll({})
+	_apply_rescue(steps, fs)
 	_put(menu_button, rects.get(&"levels"))
 	_put(settings_button, rects.get(&"settings"))
 	if rects.has(&"flag"):
@@ -1888,6 +1920,25 @@ func _apply_plan(plan: Dictionary, fs: float) -> void:
 	key_line.visible = _key_line_wanted and rects.has(&"key_line")
 	if key_line.visible:
 		_put(key_line, rects[&"key_line"])
+
+
+## RESCUE (BoardLayout's header): the forms the upright rescue steps of
+## the plan ask for. gain_under measures the count line again with the gain
+## under the score (its parts' strip widths and the par chip's form and
+## place follow, as the wings measure theirs again); tray_beside_pulse
+## gives the tray the room beside Pulse and its lower tile floor;
+## gauge_thin makes the gauge slim. Without the steps every part is in its
+## plain form (_measure_parts() left them so).
+func _apply_rescue(steps: Array, fs: float) -> void:
+	var view: Vector2 = _view_size()
+	var inner: float = maxf(1.0, view.x - 2.0 * _bpx(BoardLayout.EDGE_UPRIGHT, fs))
+	if steps.has(&"gain_under"):
+		score_display.gain_under = true
+		_line_size(_count_parts(), inner, float(HEADER_GAP))
+	if steps.has(&"tray_beside_pulse"):
+		operator_tray.width_limit = _tray_beside_limit(inner, fs)
+		operator_tray.tile_floor = _bpx(BoardLayout.TRAY_TILE_BESIDE, fs)
+	entropy_gauge.slim_height = _bpx(BoardLayout.GAUGE_SLIM_H, fs) if steps.has(&"gauge_thin") else 0.0
 
 
 ## WINGS: the parts' natural sizes in the wings, into `parts` (see

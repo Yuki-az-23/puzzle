@@ -53,8 +53,12 @@ extends Control
 ##   other two) and the diamond sits on the bar's line. Words that would
 ##   touch each other are left out (thin_layout() measures them).
 ## - Else the top strip holds the diamond, above the bar.
-## Nothing in the top strip reaches the bar zone. readout_text() is what a
-## tap on touch writes into the help sentence; step() drives the gauge's own
+## Nothing in the top strip reaches the bar zone.
+## SLIM (`slim_height` > 0, the HUD's upright rescue step gauge_thin,
+## BoardLayout.GAUGE_SLIM_H): the row is that many px tall. A row under
+## HEIGHT has no room for the words, so the top strip holds the diamond
+## (the words are in the description and the tooltip as always).
+## readout_text() is what a tap on touch writes into the help sentence; step() drives the gauge's own
 ## clock. The accessible texts, the announcements and the settling are the
 ## same as in the full form. drawn_marks() tells what the last draw put on
 ## screen (both forms), for tests.
@@ -123,6 +127,13 @@ var thin: bool = false:
 	set(value):
 		if thin != value:
 			thin = value
+			apply_theme()
+
+## The slim row's height (SLIM in the header; 0 = HEIGHT, the thin row).
+var slim_height: float = 0.0:
+	set(value):
+		if not is_equal_approx(slim_height, value):
+			slim_height = value
 			apply_theme()
 
 ## The compact form (set by the HUD's compact layout): thinner bars
@@ -283,7 +294,8 @@ signal tapped
 ## Re-reads font scale and colours.
 func apply_theme() -> void:
 	if thin:
-		custom_minimum_size = Vector2(120.0, maxf(HEIGHT, float(ThemePalette.font_size(12)) * 1.5))
+		var tall: float = maxf(HEIGHT, float(ThemePalette.font_size(12)) * 1.5)
+		custom_minimum_size = Vector2(120.0, slim_height if slim_height > 0.0 else tall)
 		queue_redraw()
 		return
 	var label_size: int = ThemePalette.font_size(14)
@@ -615,7 +627,7 @@ static func thin_layout(width: float, height: float, font_size: int, balance_hin
 	var cap: float = float(font_size) * CAP_RATIO
 	var word_top: float = 0.5
 	var word_base: float = ceilf(word_top + cap)
-	var words: bool = words_shown(width, scale)
+	var words: bool = words_shown(width, scale) and height >= HEIGHT
 	if words:
 		var gap: float = WORDS_GAP * scale
 		var texts: Array = [Names.BASIS.to_upper(), Names.EQUILIBRIUM.to_upper(), Names.OVERLORD.to_upper()]

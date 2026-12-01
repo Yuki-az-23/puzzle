@@ -415,6 +415,27 @@ At font 1.0 this takes off the page scroll level 9 at 390x664, 360x664 and
 375x635; the cases that still scroll are `LAYOUT_FALLBACKS` lines with the measured
 shortfall. The `row_alone` part (Pulse under the tray's own line) is the
 sideways form's only.
+*Amended 2026-12-01 (R4-scroll, owner: "Allow 24-25 px cells"):* upright,
+when the cell would still be under its least after `cell_to_floor`, six
+**rescue steps** come before `page_scroll`, in this order
+(`BoardLayout.RESCUE_STEPS`): `tray_beside_pulse` (the bare tiles go back
+beside Pulse with their own 8 px gap, tiles down to 53 px wide and still 66 px
+tall, Pulse at least 96 px), `gain_under` (the "+gain" goes under the score;
+the par chip takes the form that fits, pinned in `PAR_CHIP_GAIN_UNDER`),
+`tight_lines` (the header's line gaps and the rows' gap go to 6 px),
+`combo_in_corners` (the combo goals join the corner row beside Levels when
+the level line is not there and they fit), `gauge_thin` (the gauge line goes
+from 18 to 10 px, its words are left out below 18 px, and the top and bottom
+edges go from 10 to 8 px; the sides keep 10), and last `cell_to_least` (on
+levels 13-25 only, the cell goes under the 28 px floor down to 24 px). A step
+is taken only when it lowers the used height, and the steps are kept only
+when together they end the scroll; otherwise the plan is exactly the one
+before this amendment. At font 1.0 this takes off the page scroll level 25 at
+390x664 and 402x679 (28 px), levels 18, 23 and 25 at 360x664 (28, 27, 27 px),
+levels 11, 18, 23 and 25 at 375x635 (42, 28, 26, 25 px), and also level 13 at
+360x560 and 375x553 (24 px) and levels 23 and 25 at 360x712 (27 px); at font
+2.0 level 13 at 768x1024. No level 1-12 cell changes. Every case is a
+`LAYOUT_FALLBACKS` line.
 
 **Upright control rows.** Row 1: tray tiles + Pulse (Pulse at least 96 px
 wide, at most 150 px; at most `Hud.TABLET_PULSE_MAX` 220 on tablets). Row 2:
@@ -447,6 +468,10 @@ give-way puts it) → combo goals → gauge → board
 (cursor) → context buttons → tray → Rewind → To wave 1 → Hint → Tutorial →
 Restart → Notes → Pulse → flag → Settings → back to Levels. Rows that wrap
 link with `Main.link_lines()`; mirrored rows with `Main.link_row()`.
+*Amended 2026-12-01 (R4-scroll):* where the rescue step `combo_in_corners`
+puts the combo goals in the corner row (B.2), they come right after Levels,
+before the count line, as they are drawn; in Hebrew the corner row mirrors
+with the rest of the corners.
 
 **Right to left.** Corners and wings mirror (Levels top right in Hebrew); the
 header and help follow the locale; the board, the tray's inside and the
@@ -479,6 +504,10 @@ must not be re-done twice: coordinate with that work.
 - Landscape: 44 px (15.16), level 25 (12 rows) at 960x540 included (B.2).
 - Upright: 44 px on levels 1-12, 28 px after (`PORTRAIT_FLOOR_EARLY` /
   `_LATE`, `hud.gd:1877-1878`), never below 24 (`PORTRAIT_MIN_CELL`).
+  *Amended 2026-12-01 (R4-scroll, owner: "Allow 24-25 px cells"):* on levels
+  13-25 the last upright rescue step, `cell_to_least` (B.2), may take the cell
+  under 28 px, down to 24, before the page scrolls (375x635: level 23 at
+  26 px, level 25 at 25 px). Levels 1-12 never go under their floor this way.
 - The small-phone rule changes (Part C): 360-wide Androids are not small.
 - Sideways phone (Part C, amended 2026-12-01, F7): the cell that fits, never
   below 22 px (`CELL_MIN_SIDEWAYS`) while the rows set it; where the width
