@@ -93,11 +93,12 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	var row: HBoxContainer = HBoxContainer.new()
+	var row: HFlowContainer = HFlowContainer.new()
 	row.name = "ScoreRow"
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_theme_constant_override(&"separation", GAIN_GAP)
+	row.add_theme_constant_override(&"h_separation", GAIN_GAP)
+	row.add_theme_constant_override(&"v_separation", 0)
 	add_child(row)
 	_score_label = Label.new()
 	_score_label.text = I18n.t("Score %s") % "0"
@@ -235,6 +236,7 @@ func apply_theme() -> void:
 		return
 	_stars.custom_minimum_size = _stars_size()
 	_gain_label.custom_minimum_size = Vector2(_gain_width(), 0.0)
+	_score_label.custom_minimum_size = Vector2(_score_width(), 0.0)
 	_stars.queue_redraw()
 
 
@@ -249,10 +251,16 @@ func _widest_score() -> int:
 func stable_width() -> float:
 	if _score_label == null:
 		return 0.0
+	return ceilf(_score_width() + float(GAIN_GAP) + _gain_width())
+
+
+## The score's reserved slot: its widest text this level ("Score 19,998").
+func _score_width() -> float:
+	if _score_label == null:
+		return 0.0
 	var face: Font = _score_label.get_theme_font(&"font")
 	var px: int = _score_label.get_theme_font_size(&"font_size")
-	var score_w: float = face.get_string_size(I18n.t("Score %s") % I18n.group_digits(_widest_score()), HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
-	return ceilf(score_w + float(GAIN_GAP) + _gain_width())
+	return ceilf(face.get_string_size(I18n.t("Score %s") % I18n.group_digits(_widest_score()), HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x)
 
 
 ## The gain's reserved slot: its widest text this level ("+19,998").
@@ -265,12 +273,14 @@ func _gain_width() -> float:
 
 
 ## Size the display needs in a row at most `max_width` wide (STRIP in the
-## header): the score column beside the stars, or the stars under it.
+## header): the score column beside the stars, or the stars under it; on a
+## line narrower than stable_width() the gain under the score too.
 func strip_size(max_width: float) -> Vector2:
 	if _stars == null:
 		return Vector2.ZERO
-	var column: Control = _score_label.get_parent() as Control
-	var column_h: float = maxf(column.get_combined_minimum_size().y, _score_label.get_combined_minimum_size().y)
+	var column_h: float = maxf(_score_label.get_combined_minimum_size().y, _gain_label.get_combined_minimum_size().y)
+	if stable_width() > max_width + 0.5:
+		column_h = _score_label.get_combined_minimum_size().y + _gain_label.get_combined_minimum_size().y
 	var stars: Vector2 = _stars_size()
 	var gap: float = float(get_theme_constant(&"h_separation"))
 	var one_line: float = stable_width() + gap + stars.x
@@ -316,6 +326,9 @@ func _refresh() -> void:
 	var gain_w: float = _gain_width()
 	if not is_equal_approx(_gain_label.custom_minimum_size.x, gain_w):
 		_gain_label.custom_minimum_size = Vector2(gain_w, 0.0)
+	var score_w: float = _score_width()
+	if not is_equal_approx(_score_label.custom_minimum_size.x, score_w):
+		_score_label.custom_minimum_size = Vector2(score_w, 0.0)
 	_stars.queue_redraw()
 	var text: String = I18n.t("Score %d.") % _score
 	if _multiplier > 1:

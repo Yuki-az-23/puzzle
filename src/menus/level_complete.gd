@@ -51,7 +51,8 @@ extends Control
 ##   One chamfered panel ("Panel") with three parts:
 ##   - Left, "Outcome" (in "OutcomeScroll", which scrolls only at large font
 ##     scales): an LED and the level ("LevelLine"), the outcome ("Heading"),
-##     then on a win the stars ("Stars", animated in unless reduced motion),
+##     then on a win the stars ("Stars", animated in unless reduced motion;
+##     never wider than the column, _fit_landscape_stars()),
 ##     the score ("Score", mono), the best score ("Best") and the next-star
 ##     hint; on a failure the plain-language lead ("Lead") and "Score".
 ##   - Right, the tabs ("Tabs", buttons with the ButtonTab look) over one
@@ -322,6 +323,9 @@ const PAGE_MARGIN_V: float = 32.0
 const PANEL_PADDING: float = 24.0
 ## The panel's padding upright (spec 15.25), on every side.
 const PORTRAIT_PANEL_PADDING: float = float(UiStyle.SPACE_3)
+## The stars' size in landscape at font scale 1.0, px; less only when three
+## stars would be wider than the outcome column (_fit_landscape_stars()).
+const STAR_BASE: float = 56.0
 ## The largest star upright at font scale 1.0, px (_portrait_star_base()).
 const PORTRAIT_STAR_MAX: float = 40.0
 ## Upright: how much of their type the parts that never scroll give up per
@@ -1112,7 +1116,7 @@ func _build_win(summary_body: VBoxContainer, mistakes_body: VBoxContainer) -> vo
 	_star_row.name = "Stars"
 	_star_row.total = 3
 	_star_row.earned = stars
-	_star_row.base_size = 56.0
+	_star_row.base_size = STAR_BASE
 	_star_row.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_outcome_box.add_child(_star_row)
 
@@ -2541,6 +2545,25 @@ static func _portrait_star_base(scale: float, inner: float) -> float:
 	return maxf(8.0, minf(PORTRAIT_STAR_MAX, fit))
 
 
+## Landscape: the stars keep STAR_BASE unless three of them at the font
+## scale are wider than the outcome text width (_outcome_box's least width,
+## the column less the scroll bar's room); then they shrink to it, as they do
+## upright (_portrait_star_base()'s rule). Without it the stars at font scale
+## 2.0 (385 px) pushed the column past its width by the scroll bar's 8 px
+## (screens/shots.gd -- --size 1024x768, result_win3).
+func _fit_landscape_stars() -> void:
+	if _star_row == null or _portrait:
+		return
+	var scale: float = Shell.font_scale()
+	var width: float = _outcome_box.custom_minimum_size.x
+	var base: float = STAR_BASE
+	if width > 0.0:
+		base = maxf(8.0, minf(STAR_BASE, floorf(width / (3.0 + 2.0 * 0.22) / maxf(scale, 0.1))))
+	if not is_equal_approx(_star_row.base_size, base):
+		_star_row.base_size = base
+		_star_row.refresh(scale, UiStyle.high_contrast())
+
+
 ## Upright: the type of the parts that never scroll (the outcome, the tabs
 ## and the footer) at _squeeze of its size: the stars, the level line, the
 ## score, the buttons, the tabs and the heading.
@@ -2788,6 +2811,7 @@ func _fit_outcome_column(column: float, inner: float, compact: bool) -> void:
 				spare += hint_width
 				lacking = spare + 0.5 < column
 			clip = lacking
+	_fit_landscape_stars()
 	for tab: Button in _tabs:
 		if tab.clip_text != clip:
 			tab.clip_text = clip

@@ -26,6 +26,11 @@ extends RefCounted
 ##   &"row"         landscape: the control row without Pulse (tray,
 ##                  separators, Rewind, To wave 1, Hint, Tutorial, Restart,
 ##                  Notes); Pulse is PULSE_MAX_W x TRAY_TILE at its end;
+##   &"row_alone"   landscape, only when the tray alone is wider than the
+##                  room beside Pulse (font 2.0 on a phone held sideways):
+##                  the same row at the whole inner width; the plan then
+##                  puts the row on its own line and Pulse under it, at the
+##                  row's end (ROW_GAP between them);
 ##   &"row_upright" upright: the button group (Rewind, To wave 1, Hint,
 ##                  Tutorial, Restart, Notes);
 ##   &"tray"        upright: the tray tiles in one line with their words;
@@ -176,6 +181,9 @@ const SIDEWAYS_FIT_STEP: StringName = &"cell_to_fit"
 ## The step a sideways plan takes when the column between the wings sets a
 ## cell under CELL_MIN (it may be under CELL_MIN_SIDEWAYS: ruling F7, width).
 const SIDEWAYS_WIDTH_STEP: StringName = &"cell_to_width"
+## The first step of a sideways plan whose wings were refused (their middle
+## under WINGS_MIDDLE_MIN): it is stacked instead.
+const WINGS_REFUSED_STEP: StringName = &"wings_refused"
 const MAX_CELL: float = 104.0
 const TABLET_PULSE_MAX: float = 220.0
 ## How far, in cells, a lost particle's grey cross reaches past the grid's
@@ -258,10 +266,17 @@ static func plan(view: Vector2, window_form: StringName, grid: Vector2i, level_n
 		stacked = _stacked(view, window_form, g, level_number, font_scale, parts)
 	if window_form != UiStyle.FORM_UPRIGHT:
 		wings = _wings(view, window_form, g, font_scale, parts)
-		# Landscape takes no wings that leave the board's column narrower
-		# than WINGS_MIDDLE_MIN (a large font scale on a small window).
-		if window_form == UiStyle.FORM_LANDSCAPE and _wings_middle(wings) < _px(WINGS_MIDDLE_MIN, font_scale):
+		# No form takes wings that leave the board's column narrower than
+		# WINGS_MIDDLE_MIN (a large font scale on a small window): landscape
+		# stays stacked; the sideways form falls back to stacked and says so
+		# with the step WINGS_REFUSED_STEP.
+		if _wings_middle(wings) < _px(WINGS_MIDDLE_MIN, font_scale):
 			wings = {}
+			if window_form == UiStyle.FORM_SIDEWAYS:
+				stacked = _stacked(view, window_form, g, level_number, font_scale, parts)
+				var taken: Array[StringName] = [WINGS_REFUSED_STEP]
+				taken.append_array(stacked[&"steps"] as Array[StringName])
+				stacked[&"steps"] = taken
 	var chosen: Dictionary = wings
 	if not stacked.is_empty():
 		var s_cell: float = float(stacked[&"cell"])
@@ -399,6 +414,8 @@ static func _stack_heights(view: Vector2, window_form: StringName, font_scale: f
 	var bottom: float = edge + row_gap
 	if upright:
 		bottom += _rows_height(rows, gap)
+	elif _has(parts, &"row_alone"):
+		bottom += _size(parts, &"row_alone").y + row_gap + _px(TRAY_TILE, font_scale)
 	else:
 		bottom += maxf(_size(parts, &"row").y, _px(TRAY_TILE, font_scale))
 	if opts[&"key_line"] and _has(parts, &"key_line"):
@@ -510,6 +527,17 @@ static func _stacked_rects(view: Vector2, window_form: StringName, g: Vector2i, 
 		key_space = gap + _size(parts, &"key_line").y
 	if upright:
 		at = _place_upright_rows(view, edge, edge + key_space, at, gap, rows, rects, holds)
+	elif _has(parts, &"row_alone"):
+		# The row on its own line, Pulse under it at the row's end.
+		var alone: Vector2 = _size(parts, &"row_alone")
+		var pulse_a: Vector2 = Vector2(_px(PULSE_MAX_W, font_scale), _px(TRAY_TILE, font_scale))
+		var alone_w: float = minf(maxf(alone.x, pulse_a.x), inner)
+		var x_a: float = maxf(edge, (view.x - alone_w) / 2.0)
+		rects[&"row"] = Rect2(x_a, at, alone_w, alone.y)
+		holds[&"row"] = &"all"
+		at += alone.y + _px(GAP_TIGHT if opts[&"tight"] else ROW_GAP, font_scale)
+		rects[&"pulse"] = Rect2(x_a + alone_w - pulse_a.x, at, pulse_a.x, pulse_a.y)
+		at += pulse_a.y
 	else:
 		var row: Vector2 = _size(parts, &"row")
 		var pulse: Vector2 = Vector2(_px(PULSE_MAX_W, font_scale), _px(TRAY_TILE, font_scale))

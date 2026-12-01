@@ -10,23 +10,26 @@ extends SceneTree
 ##   ... -- --tab     the Tab walk alone
 ##
 ## Passes:
-##  - CLEAN BOARD (_test_clean_board()): levels CLEAN_LEVELS at CLEAN_SIZES
-##    (window sizes; the board gets UiStyle.content_base_size() of each, in
-##    the form Main would pick), CLEAN_LEVELS at SIDEWAYS_CLEAN_SIZES on a
-##    touch phone (the sideways form, spec 15.35; recorded for
-##    LAYOUT_FALLBACKS though key hints are hidden), and every level at 1280x720 and 960x540,
+##  - CLEAN BOARD and THE MATRIX (_test_clean_board(), spec 15.34 / 15.35,
+##    design C.4): CLEAN_LEVELS (one level of each grid size) at every
+##    MATRIX_SIZES size (upright, landscape and the form edges; the board
+##    gets UiStyle.content_base_size() of each, in the form Main would pick)
+##    and at SIDEWAYS_CLEAN_SIZES on a touch phone (the sideways form), at
+##    font scale 1.0 and 2.0 (1.5 on MATRIX_MID_FONT_SIZES), and at font 2.0
+##    in Hebrew at MATRIX_HEBREW_SIZES; every level at 1280x720 and 960x540;
 ##    through every wave (planning, replay, after the replay). _check_clean():
 ##    no node named Panel, ControlPanel, InfoStrip, StripFlow or TrayLine in
 ##    the HUD; every visible button at least 44 x 44; every visible text at
-##    least 12 px; the Levels button in the top leading corner and Settings in
-##    the top trailing corner within 16 px (10 upright; times the font scale
-##    above 1.0); the grid centred in the width when stacked; Pulse in the
-##    bottom trailing corner upright; each part exactly in its plan rect
-##    (1 px for the floor / ceil of _put()); every part inside the view
-##    unless the plan took page_scroll; the Tutorial pill right after Hint.
-##    The give-way steps the plan took past key_line and gaps, at font scale
-##    1.0 in English with key hints, must equal LAYOUT_FALLBACKS exactly
-##    (both ways, _check_fallbacks()).
+##    least 12 px (568x270 excepted in CSS px, see SIDEWAYS_CLEAN_SIZES); the
+##    Levels button in the top leading corner and Settings in the top
+##    trailing corner within 16 px (10 upright; times the font scale above
+##    1.0); the grid centred in the width when stacked; Pulse in the bottom
+##    trailing corner upright; each part exactly in its plan rect (1 px for
+##    the floor / ceil of _put()); no part overlaps another (the plan's
+##    rects and the wings' parts); every part inside the view unless the plan
+##    took page_scroll; the Tutorial pill right after Hint. Every give-way
+##    step past key_line and gaps must be a LAYOUT_FALLBACKS line, and every
+##    line must be taken (both ways, _check_fallbacks()).
 ##  - Font scale 2.0, Hebrew (mirrored corners), touch (no key line), "Show
 ##    all controls", the mistakes toggle, the replay in every language: the
 ##    same _check_clean() rules.
@@ -78,185 +81,319 @@ const SIDEWAYS_TAB_FRAME: Vector2 = Vector2(752.0, 290.0)
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_hud_layout_save.cfg"
 const SCRATCH_SETTINGS: String = "user://test_hud_layout_settings.cfg"
-## CLEAN BOARD: the levels and the window sizes measured through every wave.
+## CLEAN BOARD: the levels (one of each grid size) measured through every
+## wave at every MATRIX size.
 const CLEAN_LEVELS: Array[int] = [1, 5, 9, 13, 18, 23, 25]
-const CLEAN_SIZES: Array[Vector2] = [
-	Vector2(1280.0, 720.0), Vector2(1024.0, 600.0), Vector2(960.0, 540.0),
-	Vector2(1366.0, 1024.0), Vector2(390.0, 664.0), Vector2(360.0, 560.0),
+## THE MATRIX (spec 15.35, design C.4): the tested window sizes, each with
+## CLEAN_LEVELS at font scale 1.0 and 2.0. Upright phones (Main lays them
+## out upright), then landscape windows and the form edges (673x841 the
+## Fold's inner screen, upright tablet; 1000x1100 inside the hysteresis,
+## landscape).
+const MATRIX_SIZES: Array[Vector2] = [
+	Vector2(320.0, 460.0), Vector2(360.0, 560.0), Vector2(360.0, 664.0), Vector2(360.0, 712.0),
+	Vector2(375.0, 553.0), Vector2(375.0, 635.0), Vector2(390.0, 664.0), Vector2(390.0, 750.0),
+	Vector2(390.0, 797.0), Vector2(402.0, 679.0), Vector2(412.0, 795.0), Vector2(430.0, 740.0),
+	Vector2(344.0, 780.0), Vector2(768.0, 1024.0),
+	Vector2(960.0, 540.0), Vector2(1024.0, 600.0), Vector2(1280.0, 720.0), Vector2(1024.0, 768.0),
+	Vector2(1366.0, 1024.0), Vector2(673.0, 841.0), Vector2(1000.0, 1100.0),
 ]
 ## Sideways phones (spec 15.35, touch only): CLEAN_LEVELS at these sizes too,
-## in the sideways form; their give-way steps join LAYOUT_FALLBACKS (key
-## hints are always hidden there, so they are recorded without them).
-const SIDEWAYS_CLEAN_SIZES: Array[Vector2] = [Vector2(752.0, 290.0), Vector2(750.0, 340.0), Vector2(667.0, 325.0), Vector2(568.0, 270.0)]
+## in the sideways form, at font scale 1.0 and 2.0; their give-way steps join
+## LAYOUT_FALLBACKS (key hints are always hidden there, so they are recorded
+## without them). 568x270 is the one named exception to the 44 px / 12 px
+## rule in CSS px (drawn at ~0.96); in the view's own points it keeps both.
+const SIDEWAYS_CLEAN_SIZES: Array[Vector2] = [
+	Vector2(568.0, 270.0), Vector2(667.0, 325.0), Vector2(750.0, 340.0), Vector2(752.0, 290.0),
+	Vector2(800.0, 360.0), Vector2(844.0, 390.0), Vector2(870.0, 350.0),
+]
+## THE MATRIX at font scale 1.5 too: the landscape sizes where the
+## WINGS_MIDDLE_MIN refusal (spec B.2 amendment) can fire.
+const MATRIX_MID_FONT_SIZES: Array[Vector2] = [Vector2(960.0, 540.0), Vector2(1024.0, 600.0), Vector2(1280.0, 720.0)]
+## THE MATRIX in Hebrew at font scale 2.0 (Review Focus 3): the smallest
+## upright and sideways sizes (the sideways one on a touch phone).
+const MATRIX_HEBREW_SIZES: Array[Vector2] = [Vector2(320.0, 460.0), Vector2(752.0, 290.0)]
 ## Every level is also measured at these two sizes.
 const SWEEP_SIZES: Array[Vector2] = [Vector2(1280.0, 720.0), Vector2(960.0, 540.0)]
 ## The nodes of the side panel and the info strip, which are gone.
 const GONE: Array[String] = ["Panel", "ControlPanel", "InfoStrip", "StripFlow", "TrayLine"]
-## Where the plan gives way past key_line and gaps at font scale 1.0 in
-## English with key hints: "size level step reason", the size the window's.
-## The pass fails when the steps the plans took differ from this list.
+## Where the plan gives way past key_line and gaps (spec 15.34, B.2):
+## "size levels step reason". The size is the window's, with "@1.5" /
+## "@2.0" at that font scale and "/he" in Hebrew (_fallback_size()); the
+## levels a comma list. Recorded at font 1.0 with key hints, on sideways
+## phones (touch, key hints hidden), and in THE MATRIX at font 1.5 / 2.0 and
+## in Hebrew. The pass fails when the steps the plans took differ from this
+## list either way (_check_fallbacks()). Font 2.0 on a phone held sideways
+## refuses the wings in every case (wings_refused): two 372 px wings leave
+## no 256 px column for the board.
 const LAYOUT_FALLBACKS: PackedStringArray = [
-	"1024x600 5 level_line_in_corners stacked: the header gives way, the board keeps 44",
-	"1280x720 13 level_line_in_corners stacked: the header gives way, the board keeps 44",
-	"1280x720 14 level_line_in_corners stacked: the header gives way, the board keeps 44",
-	"1280x720 15 level_line_in_corners stacked: the header gives way, the board keeps 44",
-	"1280x720 16 level_line_in_corners stacked: the header gives way, the board keeps 44",
-	"1280x720 17 level_line_in_corners stacked: the header gives way, the board keeps 44",
-	"960x540 23 help_one_line wings: the left wing is taller than the view",
-	"390x664 1 level_line_in_corners header lines until Tasks 10 and 16",
-	"390x664 1 help_one_line header lines until Tasks 10 and 16",
-	"390x664 5 level_line_in_corners header lines until Tasks 10 and 16",
-	"390x664 5 help_one_line header lines until Tasks 10 and 16",
-	"390x664 5 cell_to_floor header lines until Tasks 10 and 16",
-	"390x664 9 level_line_in_corners header lines until Tasks 10 and 16",
-	"390x664 9 help_one_line header lines until Tasks 10 and 16",
-	"390x664 9 cell_to_floor header lines until Tasks 10 and 16",
-	"390x664 9 page_scroll header lines until Tasks 10 and 16",
-	"390x664 13 level_line_in_corners header lines until Tasks 10 and 16",
-	"390x664 13 help_one_line header lines until Tasks 10 and 16",
-	"390x664 13 cell_to_floor header lines until Tasks 10 and 16",
-	"390x664 18 level_line_in_corners header lines until Tasks 10 and 16",
-	"390x664 18 help_one_line header lines until Tasks 10 and 16",
-	"390x664 18 cell_to_floor header lines until Tasks 10 and 16",
-	"390x664 18 page_scroll header lines until Tasks 10 and 16",
-	"390x664 23 level_line_in_corners header lines until Tasks 10 and 16",
-	"390x664 23 help_one_line header lines until Tasks 10 and 16",
-	"390x664 23 cell_to_floor header lines until Tasks 10 and 16",
-	"390x664 23 page_scroll header lines until Tasks 10 and 16",
-	"390x664 25 level_line_in_corners header lines until Tasks 10 and 16",
-	"390x664 25 help_one_line header lines until Tasks 10 and 16",
-	"390x664 25 cell_to_floor header lines until Tasks 10 and 16",
-	"390x664 25 page_scroll header lines until Tasks 10 and 16",
-	"360x560 1 level_line_in_corners header lines until Tasks 10 and 16",
-	"360x560 1 help_one_line header lines until Tasks 10 and 16",
-	"360x560 1 cell_to_floor the upright target is the width cell",
-	"360x560 5 level_line_in_corners header lines until Tasks 10 and 16",
-	"360x560 5 help_one_line header lines until Tasks 10 and 16",
-	"360x560 5 cell_to_floor header lines until Tasks 10 and 16",
-	"360x560 9 level_line_in_corners header lines until Tasks 10 and 16",
-	"360x560 9 help_one_line header lines until Tasks 10 and 16",
-	"360x560 9 cell_to_floor header lines until Tasks 10 and 16",
-	"360x560 13 level_line_in_corners header lines until Tasks 10 and 16",
-	"360x560 13 help_one_line header lines until Tasks 10 and 16",
-	"360x560 13 cell_to_floor header lines until Tasks 10 and 16",
-	"360x560 13 page_scroll header lines until Tasks 10 and 16",
-	"360x560 18 level_line_in_corners header lines until Tasks 10 and 16",
-	"360x560 18 help_one_line header lines until Tasks 10 and 16",
-	"360x560 18 cell_to_floor header lines until Tasks 10 and 16",
-	"360x560 18 page_scroll header lines until Tasks 10 and 16",
-	"360x560 23 level_line_in_corners header lines until Tasks 10 and 16",
-	"360x560 23 help_one_line header lines until Tasks 10 and 16",
-	"360x560 23 cell_to_floor header lines until Tasks 10 and 16",
-	"360x560 23 page_scroll header lines until Tasks 10 and 16",
-	"360x560 23 tray_words four tiles and Pulse need more than 340 points",
-	"360x560 23 tray_row four tiles and Pulse need more than 340 points",
-	"360x560 25 level_line_in_corners header lines until Tasks 10 and 16",
-	"360x560 25 help_one_line header lines until Tasks 10 and 16",
-	"360x560 25 cell_to_floor header lines until Tasks 10 and 16",
-	"360x560 25 page_scroll header lines until Tasks 10 and 16",
-	"360x560 25 tray_words four tiles and Pulse need more than 340 points",
-	"360x560 25 tray_row four tiles and Pulse need more than 340 points",
-	"752x290 1 help_one_line sideways wings: the help sentence keeps one line",
-	"752x290 5 help_one_line sideways wings: the help sentence keeps one line",
-	"752x290 5 tray_44 sideways wings: the tray tiles go to 44 px",
-	"752x290 5 combo_icons sideways wings: the combo goals show their icons",
-	"752x290 5 wing_scroll sideways wings: the right wing is taller than the phone",
-	"752x290 9 help_one_line sideways wings: the help sentence keeps one line",
-	"752x290 9 tray_44 sideways wings: the tray tiles go to 44 px",
-	"752x290 9 combo_icons sideways wings: the combo goals show their icons",
-	"752x290 9 wing_scroll sideways wings: the right wing is taller than the phone",
-	"752x290 13 help_one_line sideways wings: the help sentence keeps one line",
-	"752x290 13 tray_44 sideways wings: the tray tiles go to 44 px",
-	"752x290 13 combo_icons sideways wings: the combo goals show their icons",
-	"752x290 13 wing_scroll sideways wings: the right wing is taller than the phone",
-	"752x290 18 help_one_line sideways wings: the help sentence keeps one line",
-	"752x290 18 tray_44 sideways wings: the tray tiles go to 44 px",
-	"752x290 18 combo_icons sideways wings: the combo goals show their icons",
-	"752x290 18 wing_scroll sideways wings: the right wing is taller than the phone",
-	"752x290 23 help_one_line sideways wings: the help sentence keeps one line",
-	"752x290 23 tray_44 sideways wings: the tray tiles go to 44 px",
-	"752x290 23 combo_icons sideways wings: the combo goals show their icons",
-	"752x290 23 wing_scroll sideways wings: the right wing is taller than the phone",
-	"752x290 25 help_one_line sideways wings: the help sentence keeps one line",
-	"752x290 25 tray_44 sideways wings: the tray tiles go to 44 px",
-	"752x290 25 combo_icons sideways wings: the combo goals show their icons",
-	"752x290 25 wing_scroll sideways wings: the right wing is taller than the phone",
+	"320x460 1,5,9,13,18,23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
+	"320x460 1,5,9,13,18,23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
+	"320x460 1,5,9,13,18,23,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"320x460 13,18,23,25 page_scroll upright: the floor does not fit under the header and rows; the page scrolls",
+	"344x780 23,25 tray_words upright: four tiles and Pulse need more than the width; the tiles drop their words",
+	"344x780 23,25 tray_row upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
+	"344x780 23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
+	"344x780 23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
+	"344x780 25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"360x560 23,25 tray_words upright: four tiles and Pulse need more than the width; the tiles drop their words",
+	"360x560 23,25 tray_row upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
+	"360x560 1,5,9,13,18,23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
+	"360x560 1,5,9,13,18,23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
+	"360x560 1,5,9,13,18,23,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"360x560 13,18,23,25 page_scroll upright: the floor does not fit under the header and rows; the page scrolls",
+	"360x664 23,25 tray_words upright: four tiles and Pulse need more than the width; the tiles drop their words",
+	"360x664 23,25 tray_row upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
+	"360x664 1,5,9,13,18,23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
+	"360x664 5,9,13,18,23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
+	"360x664 9,13,18,23,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"360x664 9,18,23,25 page_scroll upright: the floor does not fit under the header and rows; the page scrolls",
+	"360x712 23,25 tray_words upright: four tiles and Pulse need more than the width; the tiles drop their words",
+	"360x712 23,25 tray_row upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
+	"360x712 9,13,18,23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
+	"360x712 9,13,18,23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
+	"360x712 13,18,23,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"360x712 23,25 page_scroll upright: the floor does not fit under the header and rows; the page scrolls",
+	"375x553 23,25 tray_words upright: four tiles and Pulse need more than the width; the tiles drop their words",
+	"375x553 23,25 tray_row upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
+	"375x553 1,5,9,13,18,23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
+	"375x553 1,5,9,13,18,23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
+	"375x553 1,5,9,13,18,23,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"375x553 13,18,23,25 page_scroll upright: the floor does not fit under the header and rows; the page scrolls",
+	"375x635 23,25 tray_words upright: four tiles and Pulse need more than the width; the tiles drop their words",
+	"375x635 23,25 tray_row upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
+	"375x635 1,5,9,13,18,23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
+	"375x635 1,5,9,13,18,23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
+	"375x635 5,9,13,18,23,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"375x635 5,9,18,23,25 page_scroll upright: the floor does not fit under the header and rows; the page scrolls",
+	"390x664 1,5,9,13,18,23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
+	"390x664 1,5,9,13,18,23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
+	"390x664 5,9,13,18,23,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"390x664 9,18,23,25 page_scroll upright: the floor does not fit under the header and rows; the page scrolls",
+	"390x750 9,13,18,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
+	"390x750 13,18,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
+	"390x750 18,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"402x679 1,5,9,13,18,23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
+	"402x679 5,9,13,18,23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
+	"402x679 5,9,13,18,23,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"402x679 9,18,25 page_scroll upright: the floor does not fit under the header and rows; the page scrolls",
+	"412x795 18 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
+	"412x795 18 help_one_line upright: the help sentence keeps one line before the board shrinks",
+	"430x740 5,9,13,18,23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
+	"430x740 5,9,13,18,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
+	"430x740 9,13,18,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"568x270 1,5,9,13,18,23,25 help_one_line sideways wings: the help sentence keeps one line",
+	"568x270 5,9,13,18,23,25 tray_44 sideways wings: the tray tiles go to 44 px",
+	"568x270 5,9,13,18,23,25 combo_icons sideways wings: the combo goals show their icons",
+	"568x270 9,13,18,23,25 cell_to_width sideways: the column between the wings sets the cell under 24 px (F7, width; awaits ratification)",
+	"568x270 5,9,13,18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
+	"667x325 5,9,13,18,23,25 help_one_line sideways wings: the help sentence keeps one line",
+	"667x325 5,9,13,18,23,25 tray_44 sideways wings: the tray tiles go to 44 px",
+	"667x325 9,13,18,23,25 combo_icons sideways wings: the combo goals show their icons",
+	"667x325 23,25 cell_to_width sideways: the column between the wings sets the cell under 24 px (F7, width; awaits ratification)",
+	"667x325 9,13,18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
+	"673x841 1,5,9,13,18,23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
+	"673x841 1,5,9,13,18,23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
+	"673x841 1,5,9,13,18,23,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"750x340 5,9,13,18,23,25 help_one_line sideways wings: the help sentence keeps one line",
+	"750x340 5,9,13,18,23,25 tray_44 sideways wings: the tray tiles go to 44 px",
+	"750x340 9,13,18,23,25 combo_icons sideways wings: the combo goals show their icons",
+	"750x340 13,18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
+	"752x290 1,5,9,13,18,23,25 help_one_line sideways wings: the help sentence keeps one line",
+	"752x290 5,9,13,18,23,25 tray_44 sideways wings: the tray tiles go to 44 px",
+	"752x290 5,9,13,18,23,25 combo_icons sideways wings: the combo goals show their icons",
 	"752x290 25 cell_to_fit sideways: 12 rows do not fit at 24 px, the cell that fits (F7)",
-	"750x340 5 help_one_line sideways wings: the help sentence keeps one line",
-	"750x340 5 tray_44 sideways wings: the tray tiles go to 44 px",
-	"750x340 9 help_one_line sideways wings: the help sentence keeps one line",
-	"750x340 9 tray_44 sideways wings: the tray tiles go to 44 px",
-	"750x340 9 combo_icons sideways wings: the combo goals show their icons",
-	"750x340 13 help_one_line sideways wings: the help sentence keeps one line",
-	"750x340 13 tray_44 sideways wings: the tray tiles go to 44 px",
-	"750x340 13 combo_icons sideways wings: the combo goals show their icons",
-	"750x340 13 wing_scroll sideways wings: the right wing is taller than the phone",
-	"750x340 18 help_one_line sideways wings: the help sentence keeps one line",
-	"750x340 18 tray_44 sideways wings: the tray tiles go to 44 px",
-	"750x340 18 combo_icons sideways wings: the combo goals show their icons",
-	"750x340 18 wing_scroll sideways wings: the right wing is taller than the phone",
-	"750x340 23 help_one_line sideways wings: the help sentence keeps one line",
-	"750x340 23 tray_44 sideways wings: the tray tiles go to 44 px",
-	"750x340 23 combo_icons sideways wings: the combo goals show their icons",
-	"750x340 23 wing_scroll sideways wings: the right wing is taller than the phone",
-	"750x340 25 help_one_line sideways wings: the help sentence keeps one line",
-	"750x340 25 tray_44 sideways wings: the tray tiles go to 44 px",
-	"750x340 25 combo_icons sideways wings: the combo goals show their icons",
-	"750x340 25 wing_scroll sideways wings: the right wing is taller than the phone",
-	"667x325 5 help_one_line sideways wings: the help sentence keeps one line",
-	"667x325 5 tray_44 sideways wings: the tray tiles go to 44 px",
-	"667x325 9 help_one_line sideways wings: the help sentence keeps one line",
-	"667x325 9 tray_44 sideways wings: the tray tiles go to 44 px",
-	"667x325 9 combo_icons sideways wings: the combo goals show their icons",
-	"667x325 9 wing_scroll sideways wings: a wing is taller than the phone",
-	"667x325 13 help_one_line sideways wings: the help sentence keeps one line",
-	"667x325 13 tray_44 sideways wings: the tray tiles go to 44 px",
-	"667x325 13 combo_icons sideways wings: the combo goals show their icons",
-	"667x325 13 wing_scroll sideways wings: a wing is taller than the phone",
-	"667x325 18 help_one_line sideways wings: the help sentence keeps one line",
-	"667x325 18 tray_44 sideways wings: the tray tiles go to 44 px",
-	"667x325 18 combo_icons sideways wings: the combo goals show their icons",
-	"667x325 18 wing_scroll sideways wings: a wing is taller than the phone",
-	"667x325 23 help_one_line sideways wings: the help sentence keeps one line",
-	"667x325 23 tray_44 sideways wings: the tray tiles go to 44 px",
-	"667x325 23 combo_icons sideways wings: the combo goals show their icons",
-	"667x325 23 wing_scroll sideways wings: a wing is taller than the phone",
-	"667x325 23 cell_to_width sideways: the column between the wings sets the cell under 24 px (F7, width; awaits ratification)",
-	"667x325 25 help_one_line sideways wings: the help sentence keeps one line",
-	"667x325 25 tray_44 sideways wings: the tray tiles go to 44 px",
-	"667x325 25 combo_icons sideways wings: the combo goals show their icons",
-	"667x325 25 wing_scroll sideways wings: a wing is taller than the phone",
-	"667x325 25 cell_to_width sideways: the column between the wings sets the cell under 24 px (F7, width; awaits ratification)",
-	"568x270 1 help_one_line sideways wings: the help sentence keeps one line",
-	"568x270 5 help_one_line sideways wings: the help sentence keeps one line",
-	"568x270 5 tray_44 sideways wings: the tray tiles go to 44 px",
-	"568x270 5 combo_icons sideways wings: the combo goals show their icons",
-	"568x270 5 wing_scroll sideways wings: a wing is taller than the phone",
-	"568x270 9 help_one_line sideways wings: the help sentence keeps one line",
-	"568x270 9 tray_44 sideways wings: the tray tiles go to 44 px",
-	"568x270 9 combo_icons sideways wings: the combo goals show their icons",
-	"568x270 9 wing_scroll sideways wings: a wing is taller than the phone",
-	"568x270 9 cell_to_width sideways: the column between the wings sets the cell under 24 px (F7, width; awaits ratification)",
-	"568x270 13 help_one_line sideways wings: the help sentence keeps one line",
-	"568x270 13 tray_44 sideways wings: the tray tiles go to 44 px",
-	"568x270 13 combo_icons sideways wings: the combo goals show their icons",
-	"568x270 13 wing_scroll sideways wings: a wing is taller than the phone",
-	"568x270 13 cell_to_width sideways: the column between the wings sets the cell under 24 px (F7, width; awaits ratification)",
-	"568x270 18 help_one_line sideways wings: the help sentence keeps one line",
-	"568x270 18 tray_44 sideways wings: the tray tiles go to 44 px",
-	"568x270 18 combo_icons sideways wings: the combo goals show their icons",
-	"568x270 18 wing_scroll sideways wings: a wing is taller than the phone",
-	"568x270 18 cell_to_width sideways: the column between the wings sets the cell under 24 px (F7, width; awaits ratification)",
-	"568x270 23 help_one_line sideways wings: the help sentence keeps one line",
-	"568x270 23 tray_44 sideways wings: the tray tiles go to 44 px",
-	"568x270 23 combo_icons sideways wings: the combo goals show their icons",
-	"568x270 23 wing_scroll sideways wings: a wing is taller than the phone",
-	"568x270 23 cell_to_width sideways: the column between the wings sets the cell under 24 px (F7, width; awaits ratification)",
-	"568x270 25 help_one_line sideways wings: the help sentence keeps one line",
-	"568x270 25 tray_44 sideways wings: the tray tiles go to 44 px",
-	"568x270 25 combo_icons sideways wings: the combo goals show their icons",
-	"568x270 25 wing_scroll sideways wings: a wing is taller than the phone",
-	"568x270 25 cell_to_width sideways: the column between the wings sets the cell under 24 px (F7, width; awaits ratification)",
+	"752x290 5,9,13,18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
+	"768x1024 1,5,9,13,18,23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
+	"768x1024 5,9,13,18,23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
+	"768x1024 5,9,13,18,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"800x360 5,9,13,18,23,25 help_one_line sideways wings: the help sentence keeps one line",
+	"800x360 9,13,18,23,25 tray_44 sideways wings: the tray tiles go to 44 px",
+	"800x360 13,18,23,25 combo_icons sideways wings: the combo goals show their icons",
+	"800x360 13,18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
+	"844x390 9,13,18,23,25 help_one_line sideways wings: the help sentence keeps one line",
+	"844x390 13,18,23,25 tray_44 sideways wings: the tray tiles go to 44 px",
+	"844x390 13,18,23,25 combo_icons sideways wings: the combo goals show their icons",
+	"844x390 18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
+	"870x350 5,9,13,18,23,25 help_one_line sideways wings: the help sentence keeps one line",
+	"870x350 9,13,18,23,25 tray_44 sideways wings: the tray tiles go to 44 px",
+	"870x350 9,13,18,23,25 combo_icons sideways wings: the combo goals show their icons",
+	"870x350 13,18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
+	"960x540 23 help_one_line wings: the left wing is taller than the view; the help keeps one line",
+	"1024x600 5 level_line_in_corners stacked: the level line joins the corner row before the board shrinks",
+	"1024x768 18,23 level_line_in_corners stacked: the level line joins the corner row before the board shrinks",
+	"1024x768 18,23 help_one_line stacked: the help sentence keeps one line before the board shrinks",
+	"1280x720 13,14,15,16,17 level_line_in_corners stacked: the level line joins the corner row before the board shrinks",
+	"960x540@1.5 1 level_line_in_corners font 1.5 stacked: the level line joins the corner row before the board shrinks",
+	"960x540@1.5 1 help_one_line font 1.5 stacked: the help sentence keeps one line before the board shrinks",
+	"960x540@1.5 5,9,13,18,23,25 help_one_line font 1.5 wings: the left wing is taller than the view; the help keeps one line",
+	"960x540@1.5 9,13,18,23,25 tray_44 font 1.5 wings: the left wing is still too tall; the tray tiles go to 44 px",
+	"960x540@1.5 13,18,23,25 combo_icons font 1.5 wings: the left wing is still too tall; the combo goals show their icons",
+	"960x540@1.5 13,18,23,25 wing_scroll font 1.5 wings: a wing is taller than the view even when tight; it scrolls",
+	"1024x600@1.5 1 level_line_in_corners font 1.5 stacked: the level line joins the corner row before the board shrinks",
+	"1024x600@1.5 9,13,18,23,25 help_one_line font 1.5 wings: the left wing is taller than the view; the help keeps one line",
+	"1024x600@1.5 13,18,23,25 tray_44 font 1.5 wings: the left wing is still too tall; the tray tiles go to 44 px",
+	"1024x600@1.5 13,18,23,25 combo_icons font 1.5 wings: the left wing is still too tall; the combo goals show their icons",
+	"1024x600@1.5 18,23,25 wing_scroll font 1.5 wings: a wing is taller than the view even when tight; it scrolls",
+	"1280x720@1.5 5 level_line_in_corners font 1.5 stacked: the level line joins the corner row before the board shrinks",
+	"1280x720@1.5 18,23,25 help_one_line font 1.5 wings: the left wing is taller than the view; the help keeps one line",
+	"1280x720@1.5 23 tray_44 font 1.5 wings: the left wing is still too tall; the tray tiles go to 44 px",
+	"320x460@2.0 9,13,18,23,25 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
+	"320x460@2.0 9,13,18,23,25 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
+	"320x460@2.0 1,5,9,13,18,23,25 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
+	"320x460@2.0 1,5,9,13,18,23,25 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
+	"320x460@2.0 1,5,9,13,18,23,25 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"320x460@2.0 1,5,9,13,18,23,25 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
+	"344x780@2.0 9,13,18,23,25 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
+	"344x780@2.0 9,13,18,23,25 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
+	"344x780@2.0 1,5,9,13,18,23,25 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
+	"344x780@2.0 1,5,9,13,18,23,25 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
+	"344x780@2.0 1,5,9,13,18,23,25 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"344x780@2.0 5,9,13,18,23,25 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
+	"360x560@2.0 9,13,18,23,25 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
+	"360x560@2.0 9,13,18,23,25 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
+	"360x560@2.0 1,5,9,13,18,23,25 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
+	"360x560@2.0 1,5,9,13,18,23,25 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
+	"360x560@2.0 1,5,9,13,18,23,25 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"360x560@2.0 1,5,9,13,18,23,25 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
+	"360x664@2.0 9,13,18,23,25 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
+	"360x664@2.0 9,13,18,23,25 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
+	"360x664@2.0 1,5,9,13,18,23,25 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
+	"360x664@2.0 1,5,9,13,18,23,25 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
+	"360x664@2.0 1,5,9,13,18,23,25 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"360x664@2.0 1,5,9,13,18,23,25 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
+	"360x712@2.0 9,13,18,23,25 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
+	"360x712@2.0 9,13,18,23,25 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
+	"360x712@2.0 1,5,9,13,18,23,25 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
+	"360x712@2.0 1,5,9,13,18,23,25 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
+	"360x712@2.0 1,5,9,13,18,23,25 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"360x712@2.0 1,5,9,13,18,23,25 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
+	"375x553@2.0 9,13,18,23,25 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
+	"375x553@2.0 9,13,18,23,25 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
+	"375x553@2.0 1,5,9,13,18,23,25 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
+	"375x553@2.0 1,5,9,13,18,23,25 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
+	"375x553@2.0 1,5,9,13,18,23,25 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"375x553@2.0 1,5,9,13,18,23,25 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
+	"375x635@2.0 9,13,18,23,25 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
+	"375x635@2.0 9,13,18,23,25 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
+	"375x635@2.0 1,5,9,13,18,23,25 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
+	"375x635@2.0 1,5,9,13,18,23,25 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
+	"375x635@2.0 1,5,9,13,18,23,25 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"375x635@2.0 1,5,9,13,18,23,25 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
+	"390x664@2.0 9,13,18,23,25 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
+	"390x664@2.0 9,13,18,23,25 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
+	"390x664@2.0 1,5,9,13,18,23,25 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
+	"390x664@2.0 1,5,9,13,18,23,25 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
+	"390x664@2.0 1,5,9,13,18,23,25 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"390x664@2.0 1,5,9,13,18,23,25 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
+	"390x750@2.0 9,13,18,23,25 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
+	"390x750@2.0 9,13,18,23,25 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
+	"390x750@2.0 1,5,9,13,18,23,25 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
+	"390x750@2.0 1,5,9,13,18,23,25 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
+	"390x750@2.0 1,5,9,13,18,23,25 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"390x750@2.0 1,5,9,13,18,23,25 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
+	"390x797@2.0 9,13,18,23,25 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
+	"390x797@2.0 9,13,18,23,25 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
+	"390x797@2.0 1,5,9,13,18,23,25 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
+	"390x797@2.0 1,5,9,13,18,23,25 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
+	"390x797@2.0 1,5,9,13,18,23,25 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"390x797@2.0 1,5,9,13,18,23,25 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
+	"402x679@2.0 9,13,18,23,25 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
+	"402x679@2.0 9,13,18,23,25 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
+	"402x679@2.0 1,5,9,13,18,23,25 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
+	"402x679@2.0 1,5,9,13,18,23,25 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
+	"402x679@2.0 1,5,9,13,18,23,25 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"402x679@2.0 1,5,9,13,18,23,25 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
+	"412x795@2.0 9,13,18,23,25 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
+	"412x795@2.0 9,13,18,23,25 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
+	"412x795@2.0 1,5,9,13,18,23,25 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
+	"412x795@2.0 1,5,9,13,18,23,25 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
+	"412x795@2.0 1,5,9,13,18,23,25 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"412x795@2.0 1,5,9,13,18,23,25 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
+	"430x740@2.0 9,13,18,23,25 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
+	"430x740@2.0 9,13,18,23,25 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
+	"430x740@2.0 1,5,9,13,18,23,25 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
+	"430x740@2.0 1,5,9,13,18,23,25 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
+	"430x740@2.0 1,5,9,13,18,23,25 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"430x740@2.0 1,5,9,13,18,23,25 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
+	"568x270@2.0 1,5,9,13,18,23,25 wings_refused font 2.0 sideways: two wings leave the board under WINGS_MIDDLE_MIN; stacked instead (spec B.2 amendment)",
+	"568x270@2.0 1,5,9,13,18,23,25 level_line_in_corners font 2.0 sideways, wings refused: the level line joins the corner row",
+	"568x270@2.0 1,5,9,13,18,23,25 help_one_line font 2.0 sideways, wings refused: the help sentence keeps one line",
+	"568x270@2.0 1,5,9,13,18,23,25 cell_to_floor font 2.0 sideways, wings refused: the cell gives way under 44",
+	"568x270@2.0 1,5,9,13,18,23,25 page_scroll font 2.0 sideways, wings refused: the page scrolls and the board asks for the phone upright",
+	"667x325@2.0 1,5,9,13,18,23,25 wings_refused font 2.0 sideways: two wings leave the board under WINGS_MIDDLE_MIN; stacked instead (spec B.2 amendment)",
+	"667x325@2.0 1,5,9,13,18,23,25 level_line_in_corners font 2.0 sideways, wings refused: the level line joins the corner row",
+	"667x325@2.0 1,5,9,13,18,23,25 help_one_line font 2.0 sideways, wings refused: the help sentence keeps one line",
+	"667x325@2.0 1,5,9,13,18,23,25 cell_to_floor font 2.0 sideways, wings refused: the cell gives way under 44",
+	"667x325@2.0 1,5,9,13,18,23,25 page_scroll font 2.0 sideways, wings refused: the page scrolls and the board asks for the phone upright",
+	"673x841@2.0 23,25 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
+	"673x841@2.0 23,25 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
+	"673x841@2.0 1,5,9,13,18,23,25 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
+	"673x841@2.0 1,5,9,13,18,23,25 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
+	"673x841@2.0 1,5,9,13,18,23,25 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"673x841@2.0 1,5,9,13,18,23,25 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
+	"750x340@2.0 1,5,9,13,18,23,25 wings_refused font 2.0 sideways: two wings leave the board under WINGS_MIDDLE_MIN; stacked instead (spec B.2 amendment)",
+	"750x340@2.0 1,5,9,13,18,23,25 level_line_in_corners font 2.0 sideways, wings refused: the level line joins the corner row",
+	"750x340@2.0 1,5,9,13,18,23,25 help_one_line font 2.0 sideways, wings refused: the help sentence keeps one line",
+	"750x340@2.0 1,5,9,13,18,23,25 cell_to_floor font 2.0 sideways, wings refused: the cell gives way under 44",
+	"750x340@2.0 1,5,9,13,18,23,25 page_scroll font 2.0 sideways, wings refused: the page scrolls and the board asks for the phone upright",
+	"752x290@2.0 1,5,9,13,18,23,25 wings_refused font 2.0 sideways: two wings leave the board under WINGS_MIDDLE_MIN; stacked instead (spec B.2 amendment)",
+	"752x290@2.0 1,5,9,13,18,23,25 level_line_in_corners font 2.0 sideways, wings refused: the level line joins the corner row",
+	"752x290@2.0 1,5,9,13,18,23,25 help_one_line font 2.0 sideways, wings refused: the help sentence keeps one line",
+	"752x290@2.0 1,5,9,13,18,23,25 cell_to_floor font 2.0 sideways, wings refused: the cell gives way under 44",
+	"752x290@2.0 1,5,9,13,18,23,25 page_scroll font 2.0 sideways, wings refused: the page scrolls and the board asks for the phone upright",
+	"768x1024@2.0 1,5,9,13,18,23,25 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
+	"768x1024@2.0 1,5,9,13,18,23,25 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
+	"768x1024@2.0 1,5,9,13,18,23,25 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"768x1024@2.0 5,9,13,18,23,25 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
+	"800x360@2.0 1,5,9,13,18,23,25 wings_refused font 2.0 sideways: two wings leave the board under WINGS_MIDDLE_MIN; stacked instead (spec B.2 amendment)",
+	"800x360@2.0 1,5,9,13,18,23,25 level_line_in_corners font 2.0 sideways, wings refused: the level line joins the corner row",
+	"800x360@2.0 1,5,9,13,18,23,25 help_one_line font 2.0 sideways, wings refused: the help sentence keeps one line",
+	"800x360@2.0 1,5,9,13,18,23,25 cell_to_floor font 2.0 sideways, wings refused: the cell gives way under 44",
+	"800x360@2.0 1,5,9,13,18,23,25 page_scroll font 2.0 sideways, wings refused: the page scrolls and the board asks for the phone upright",
+	"844x390@2.0 1,5,9,13,18,23,25 wings_refused font 2.0 sideways: two wings leave the board under WINGS_MIDDLE_MIN; stacked instead (spec B.2 amendment)",
+	"844x390@2.0 1,5,9,13,18,23,25 level_line_in_corners font 2.0 sideways, wings refused: the level line joins the corner row",
+	"844x390@2.0 1,5,9,13,18,23,25 help_one_line font 2.0 sideways, wings refused: the help sentence keeps one line",
+	"844x390@2.0 1,5,9,13,18,23,25 cell_to_floor font 2.0 sideways, wings refused: the cell gives way under 44",
+	"844x390@2.0 1,5,9,13,18,23,25 page_scroll font 2.0 sideways, wings refused: the page scrolls and the board asks for the phone upright",
+	"870x350@2.0 1,5,9,13,18,23,25 wings_refused font 2.0 sideways: two wings leave the board under WINGS_MIDDLE_MIN; stacked instead (spec B.2 amendment)",
+	"870x350@2.0 1,5,9,13,18,23,25 level_line_in_corners font 2.0 sideways, wings refused: the level line joins the corner row",
+	"870x350@2.0 1,5,9,13,18,23,25 help_one_line font 2.0 sideways, wings refused: the help sentence keeps one line",
+	"870x350@2.0 1,5,9,13,18,23,25 cell_to_floor font 2.0 sideways, wings refused: the cell gives way under 44",
+	"870x350@2.0 1,5,9,13,18,23,25 page_scroll font 2.0 sideways, wings refused: the page scrolls and the board asks for the phone upright",
+	"960x540@2.0 1,5,9,13,18,23,25 level_line_in_corners font 2.0 stacked: the level line joins the corner row before the board shrinks",
+	"960x540@2.0 1,5,9,13,18,23,25 help_one_line font 2.0 stacked: the help sentence keeps one line before the board shrinks",
+	"960x540@2.0 1,5,9,13,18,23,25 cell_to_floor font 2.0 stacked under 44: the wings are refused (WINGS_MIDDLE_MIN) or give no larger cell",
+	"960x540@2.0 5,9,13,18,23,25 page_scroll font 2.0 stacked: even 24 px does not fit under the header and rows; the page scrolls",
+	"1000x1100@2.0 13,18,23,25 level_line_in_corners font 2.0 stacked: the level line joins the corner row before the board shrinks",
+	"1000x1100@2.0 18,23,25 help_one_line font 2.0 stacked: the help sentence keeps one line before the board shrinks",
+	"1000x1100@2.0 18,23,25 cell_to_floor font 2.0 stacked under 44: the wings are refused (WINGS_MIDDLE_MIN) or give no larger cell",
+	"1024x600@2.0 1,5,9,13,18,23,25 level_line_in_corners font 2.0 stacked: the level line joins the corner row before the board shrinks",
+	"1024x600@2.0 1,5,9,13,18,23,25 help_one_line font 2.0 stacked: the help sentence keeps one line before the board shrinks",
+	"1024x600@2.0 1,5,9,13,18,23,25 cell_to_floor font 2.0 stacked under 44: the wings are refused (WINGS_MIDDLE_MIN) or give no larger cell",
+	"1024x600@2.0 5,9,13,18,23,25 page_scroll font 2.0 stacked: even 24 px does not fit under the header and rows; the page scrolls",
+	"1024x768@2.0 5,9,13,18,23,25 level_line_in_corners font 2.0 stacked: the level line joins the corner row before the board shrinks",
+	"1024x768@2.0 5,9,13,18,23,25 help_one_line font 2.0 stacked: the help sentence keeps one line before the board shrinks",
+	"1024x768@2.0 5,9,13,18,23,25 cell_to_floor font 2.0 stacked under 44: the wings are refused (WINGS_MIDDLE_MIN) or give no larger cell",
+	"1024x768@2.0 13,18,23,25 page_scroll font 2.0 stacked: even 24 px does not fit under the header and rows; the page scrolls",
+	"1280x720@2.0 1 level_line_in_corners font 2.0 stacked: the level line joins the corner row before the board shrinks",
+	"1280x720@2.0 9,13,18,23,25 help_one_line font 2.0 wings: the left wing is taller than the view; the help keeps one line",
+	"1280x720@2.0 9,13,18,23,25 tray_44 font 2.0 wings: the left wing is still too tall; the tray tiles go to 44 px",
+	"1280x720@2.0 9,13,18,23,25 combo_icons font 2.0 wings: the left wing is still too tall; the combo goals show their icons",
+	"1280x720@2.0 13,18,23,25 wing_scroll font 2.0 wings: a wing is taller than the view even when tight; it scrolls",
+	"1366x1024@2.0 9,13,23,25 level_line_in_corners font 2.0 stacked: the level line joins the corner row before the board shrinks",
+	"1366x1024@2.0 23,25 help_one_line font 2.0 stacked: the help sentence keeps one line before the board shrinks",
+	"1366x1024@2.0 23,25 cell_to_floor font 2.0 stacked under 44: the wings are refused (WINGS_MIDDLE_MIN) or give no larger cell",
+	"320x460@2.0/he 9,13,18,23,25 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
+	"320x460@2.0/he 9,13,18,23,25 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
+	"320x460@2.0/he 1,5,9,13,18,23,25 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
+	"320x460@2.0/he 1,5,9,13,18,23,25 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
+	"320x460@2.0/he 1,5,9,13,18,23,25 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"320x460@2.0/he 1,5,9,13,18,23,25 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
+	"752x290@2.0/he 1,5,9,13,18,23,25 wings_refused font 2.0 sideways: two wings leave the board under WINGS_MIDDLE_MIN; stacked instead (spec B.2 amendment)",
+	"752x290@2.0/he 1,5,9,13,18,23,25 level_line_in_corners font 2.0 sideways, wings refused: the level line joins the corner row",
+	"752x290@2.0/he 1,5,9,13,18,23,25 help_one_line font 2.0 sideways, wings refused: the help sentence keeps one line",
+	"752x290@2.0/he 1,5,9,13,18,23,25 cell_to_floor font 2.0 sideways, wings refused: the cell gives way under 44",
+	"752x290@2.0/he 1,5,9,13,18,23,25 page_scroll font 2.0 sideways, wings refused: the page scrolls and the board asks for the phone upright",
 ]
 ## Languages whose replay is measured (_test_replay_fit()): English and the
 ## longest "Skip" + Space labels.
@@ -316,8 +453,8 @@ var _levels: Node = null
 var _settings: Node = null
 var _real_save_path: String = ""
 var _real_settings_path: String = ""
-## CLEAN BOARD: "size level step" -> true for every give-way step past
-## key_line and gaps the measured plans took (_record_steps()).
+## CLEAN BOARD: "size level step" -> "form arrangement" for every give-way
+## step past key_line and gaps the measured plans took (_record_steps()).
 var _taken: Dictionary = {}
 ## Whether _record_steps() records now (font 1.0, English, key hints).
 var _recording: bool = false
@@ -356,10 +493,11 @@ func _run() -> void:
 		await _tab_walks()
 		_finish()
 		return
-	# CLEAN BOARD: the levels at every size, every level at two sizes.
+	# CLEAN BOARD and THE MATRIX: the levels at every size, every level at
+	# two sizes.
 	_recording = true
 	var done: Dictionary = {}
-	for window: Vector2 in CLEAN_SIZES:
+	for window: Vector2 in MATRIX_SIZES:
 		for n: int in CLEAN_LEVELS:
 			done["%s %d" % [_size_name(window), n]] = true
 			await _test_clean_board(n, window)
@@ -367,13 +505,27 @@ func _run() -> void:
 		for n: int in range(1, count + 1):
 			if not done.has("%s %d" % [_size_name(window), n]):
 				await _test_clean_board(n, window)
-	KeyHints.touch_override = 1
-	KeyHints.shared().reset()
-	for window: Vector2 in SIDEWAYS_CLEAN_SIZES:
+	await _sideways_matrix(CLEAN_LEVELS)
+	# THE MATRIX at font scale 2.0 (and 1.5 on the landscape sizes of the
+	# WINGS_MIDDLE_MIN refusal), then in Hebrew on the smallest sizes.
+	for scale: float in [1.5, 2.0]:
+		_settings.call("set_font_scale", scale)
+		for window: Vector2 in (MATRIX_SIZES if scale == 2.0 else MATRIX_MID_FONT_SIZES):
+			for n: int in CLEAN_LEVELS:
+				await _test_clean_board(n, window)
+		if scale == 2.0:
+			await _sideways_matrix(CLEAN_LEVELS)
+	_settings.call("set_language", &"he")
+	for window: Vector2 in MATRIX_HEBREW_SIZES:
+		if UiStyle.form_for(window, UiStyle.FORM_LANDSCAPE, true) == UiStyle.FORM_SIDEWAYS:
+			KeyHints.touch_override = 1
+			KeyHints.shared().reset()
 		for n: int in CLEAN_LEVELS:
 			await _test_clean_board(n, window)
-	KeyHints.touch_override = -1
-	KeyHints.shared().reset()
+		KeyHints.touch_override = -1
+		KeyHints.shared().reset()
+	_settings.call("set_language", I18n.ENGLISH)
+	_settings.call("set_font_scale", 1.0)
 	_recording = false
 	_check_fallbacks()
 
@@ -588,6 +740,18 @@ func _free_portrait_board(board: Control) -> void:
 	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 
 
+## THE MATRIX: `levels` at every SIDEWAYS_CLEAN_SIZES size on a touch phone
+## (the sideways form), at the current font scale.
+func _sideways_matrix(levels: Array[int]) -> void:
+	KeyHints.touch_override = 1
+	KeyHints.shared().reset()
+	for window: Vector2 in SIDEWAYS_CLEAN_SIZES:
+		for n: int in levels:
+			await _test_clean_board(n, window)
+	KeyHints.touch_override = -1
+	KeyHints.shared().reset()
+
+
 ## CLEAN BOARD: level `n` for a window of `window` through every wave:
 ## planning, replay and the planning after the replay, each held to
 ## _check_clean(), with the readouts, the banner, the score and the combos.
@@ -672,7 +836,7 @@ func _check_clean(board: Control, label: String, n: int, window: Vector2) -> voi
 	var rtl: bool = I18n.is_rtl()
 	var fs: float = ThemePalette.font_scale()
 	var paged: bool = steps.has(&"page_scroll")
-	_record_steps(window, n, steps)
+	_record_steps(window, n, steps, StringName(plan.get(&"arrangement", &"")))
 	# No side panel and no strip.
 	var gone: PackedStringArray = PackedStringArray()
 	for node_name: String in GONE:
@@ -722,6 +886,22 @@ func _check_clean(board: Control, label: String, n: int, window: Vector2) -> voi
 		if wing_parts.has(&"row"):
 			_compare(wrong, "row", hud.get("_button_row") as Control, wing_parts[&"row"], origin)
 	_check(wrong.is_empty(), "%s: every part is in its plan rect %s" % [label, str(wrong)])
+	# No part overlaps another (the plan's rects; the wings by their parts).
+	var placed: Dictionary = {}
+	for id: Variant in rects:
+		if id != &"wing_left" and id != &"wing_right":
+			placed[id] = rects[id]
+	for id: Variant in wing_parts:
+		placed["wing " + String(id)] = wing_parts[id]
+	var overlaps: PackedStringArray = PackedStringArray()
+	var ids: Array = placed.keys()
+	for i: int in ids.size():
+		for j: int in range(i + 1, ids.size()):
+			var a: Rect2 = placed[ids[i]]
+			var b: Rect2 = placed[ids[j]]
+			if a.has_area() and b.has_area() and a.grow(-0.5).intersects(b.grow(-0.5)):
+				overlaps.append("%s %s / %s %s" % [ids[i], str(a), ids[j], str(b)])
+	_check(overlaps.is_empty(), "%s: no part overlaps another %s" % [label, str(overlaps)])
 	# The corners.
 	var edge: float = (10.0 if upright else 16.0) * maxf(1.0, fs) + 0.5
 	var levels: Rect2 = (hud.get("menu_button") as Control).get_global_rect()
@@ -871,16 +1051,28 @@ func _compare(wrong: PackedStringArray, id: String, part: Control, rect: Rect2, 
 
 
 ## CLEAN BOARD: notes every give-way step past key_line and gaps in `steps`
-## (font scale 1.0, English, key hints only).
-func _record_steps(window: Vector2, n: int, steps: Array) -> void:
-	if not _recording or not is_equal_approx(ThemePalette.font_scale(), 1.0) or I18n.language() != I18n.ENGLISH:
+## (with key hints, or sideways; while _recording), under _fallback_size().
+func _record_steps(window: Vector2, n: int, steps: Array, arrangement: StringName) -> void:
+	if not _recording:
 		return
 	if not Keycap.hints_shown() and UiStyle.form() != UiStyle.FORM_SIDEWAYS:
 		return
 	for step: Variant in steps:
 		if step == &"key_line" or step == &"gaps":
 			continue
-		_taken["%s %d %s" % [_size_name(window), n, String(step)]] = true
+		_taken["%s %d %s" % [_fallback_size(window), n, String(step)]] = "%s %s" % [String(UiStyle.form()), String(arrangement)]
+
+
+## The size word of a LAYOUT_FALLBACKS line: "390x664" at font scale 1.0 in
+## English, "390x664@2.0" at font scale 2.0, "320x460@2.0/he" in Hebrew.
+static func _fallback_size(window: Vector2) -> String:
+	var word: String = _size_name(window)
+	var fs: float = ThemePalette.font_scale()
+	if not is_equal_approx(fs, 1.0):
+		word += "@%.1f" % fs
+	if I18n.language() != I18n.ENGLISH:
+		word += "/" + String(I18n.language())
+	return word
 
 
 ## CLEAN BOARD: the steps taken equal LAYOUT_FALLBACKS exactly.
@@ -890,7 +1082,9 @@ func _check_fallbacks() -> void:
 		var words: PackedStringArray = line.split(" ", false)
 		_check(words.size() >= 4, "LAYOUT_FALLBACKS '%s' has a size, a level, a step and a reason" % line)
 		if words.size() >= 3:
-			listed["%s %s %s" % [words[0], words[1], words[2]]] = true
+			# The level word may list several levels: "1,5,9".
+			for level: String in words[1].split(",", false):
+				listed["%s %s %s" % [words[0], level, words[2]]] = true
 	var extra: PackedStringArray = PackedStringArray()
 	for key: String in _taken:
 		if not listed.has(key):
@@ -902,7 +1096,7 @@ func _check_fallbacks() -> void:
 	extra.sort()
 	unused.sort()
 	for key: String in extra:
-		print("  TAKEN, NOT LISTED: %s" % key)
+		print("  TAKEN, NOT LISTED: %s (%s)" % [key, _taken[key]])
 	_check(extra.is_empty() and unused.is_empty(),
 		"the give-way steps taken equal LAYOUT_FALLBACKS (taken, not listed: %s; listed, not taken: %s)" % [str(extra), str(unused)])
 

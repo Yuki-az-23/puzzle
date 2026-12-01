@@ -829,6 +829,8 @@ Extends 8, 14 and 15.12. The rules are `src/systems/wave_clock.gd` (pure, unit-t
 
 **Lifetime.** The pacer is a child of the board and is freed with it; leaving the level stops every timer.
 
+- **Amendment (2026-11-30): the clean board.** From the first run, clean board design (Part B). The "HUD fit" list and the per-source wave list (`WavePreview`) are replaced: the board screen has a header, a thin gauge and one control row, or the two wings, placed by one pure plan (`BoardLayout`); the wave readout speaks the whole next wave and the Emitter plates show the counts. See 15.34.
+
 ### 15.15 Visual style and tokens
 
 Approved 2026-11-17: direction C, "Synth Console" (dark console panels, chamfered corners, violet accent, lime signal). Full detail, values and contrast tables: `docs/superpowers/specs/2026-11-17-visual-style-design.md`, section 3 and 5.1.
@@ -856,6 +858,8 @@ Detail and sketches: `docs/superpowers/specs/2026-11-17-visual-style-design.md`,
 - Status: built. The tokens, fonts, Theme and its widget variations (the HUD and board use them instead of per-control overrides), the Settings tabs, the result tabs, the HUD rail and the compact layout are in place (visual style document, section 7). `tests/ui/test_hud_layout_smoke.gd` checks every level and every tutorial step at 960×540; the menus, Settings and result smoke tests have a 960×540 pass.
 - **Amendment (2026-11-22): tablets held sideways.** From testing on iPads. A sideways window taller than 16:9 (height at least 0.6 × width, `UiStyle.is_tall_landscape()`: 4:3 tablets, 1280×800) is laid out at its real shape: `content_base_size()` keeps the window's own aspect and scales it so the width is between 960 and 1280 (1024×768, 1180×820 and 1194×834 at scale 1; 1366×1024 becomes 1280×960). On such a screen (a) the grid is centred in the free area between the window's left edge and the rail, and keeps 0.45 cell free on every side (`GameBoard.LOST_MARK_REACH`), so the Emitter tags and the lost particles' crosses at its edge stay inside the window and clear of the rail; its cell may grow with the height past 720 (104 px × height / 720 at most); (b) the layout uses the real shape, not a 16:9 slice; (c) the rail is as tall as its parts and centred on the height, so there is no hollow band between the info block and the controls; the info block keeps the tallest height it needed in the level (nothing moves in a replay), and when the parts do not fit the rail is full height and the info block scrolls, as before; a window resized from such a shape to 16:9 gets the 16:9 rail back exactly (its one-line compact status line too). **Unchanged:** 1280×720, 960×540, every 16:9 or wider window and landscape phones (844×390 and smaller) are laid out exactly as before. Tests: `tests/unit/test_ui_style.gd` (base sizes), the tall sideways pass of `tests/ui/test_hud_layout_smoke.gd` (1024×768, 1180×820, 1194×834, 1280×960; levels 1, 7, 13, 21, 25: fit, clearance, centring, no hollow band; a resize from 1024×768 to 1024×576 at font scale 1.0 and 2.0) and `screens/shots.gd -- --size` at each tablet size.
 - **Amendment (2026-11-30): refusals name the next step.** From the first run, clean board design (Part F). Text that refuses a move or ends a try says what happened and how to go on, never blame; "lost" stays a particle term. See 15.39.
+
+- **Amendment (2026-11-30): the clean board, phones old to new.** From the first run, clean board design (Parts B and C). The rail, the tall rail and the compact rail are gone: every form is laid out by `BoardLayout` (stacked or wings) at the window's own size, sideways phones included, with the give-way order of 15.34 and the cell floors of 15.35. See 15.34 and 15.35.
 
 ### 15.17 Hints are visual, tiered by distance, free
 
@@ -909,6 +913,8 @@ An addition; sections 1-14 do not have it. The rules are `src/systems/rewind_sta
 
 **Controls.** The HUD's rewind buttons cost the rail no height: they sit left of the Pulse button (1280x720 at every font scale, and the compact layout whenever the timer is above the Pulse button) or, at 960x540 at font scale 1.0 where the timer shares the Pulse button's row, in the button row before Settings, whose four text buttons then use 6 px side padding and 4 px gaps so the row stays one row. The stamina is ON the Rewind button: three pips (filled = a point of stamina, hollow with a rim = spent, never colour alone) and the number ("2 of 3"). Where the row has room (1280x720 at font scales up to 1.5) the button also shows the word "Rewind" and the rewind key as a keycap; elsewhere a rewind pictogram, with the key in the tooltip (as a keycap) and in the description. The To wave 1 button shows a skip-to-start pictogram and, under it, its cost: one stamina pip and the number (2; 1 while wave 2 is planned), so the price is on the button itself and is a shape and a digit, never colour alone. The rewind key is a rebindable action (`rewind_wave`, default B) and is listed with the others in Settings, Controls. Names and descriptions: "Rewind" / "Rewind one wave. Costs 1 stamina, 2 of 3 left. Hold, or use To wave 1, to go back to the first wave for 2." and "To wave 1" / "Goes back to the planning of wave 1 ... Costs 2 stamina, 2 of 3 left."; a disabled button starts its description with the reason, and says it on the status line and through the announcer when it is clicked or tapped. Every rewind is announced ("Rewound to wave 2 of 5. Stamina 1 of 3.") and written on the status line; stamina that comes back is announced with the wave's result ("Stamina back: 2 of 3."). `tests/ui/test_hud_layout_smoke.gd` checks the buttons on every level at 1280x720 and 960x540, at font scale 2.0, at 1024x600 and with the mistakes toggle. The debug console has `stamina [0-3]`.
 - **Amendment (2026-11-28): icon rewind buttons.** From the simpler start (`docs/superpowers/specs/2026-11-27-simpler-start-design.md`, Icon buttons). This replaces the parts of **Controls** above that put a number and a keycap on the buttons. The Rewind button carries the rewind icon and the three stamina pips (filled against hollow, never colour alone), with the word "Rewind" (over the pips in the narrow form, beside the icon in the wide form); it draws no number and no keycap: the count ("2 of 3 left") and the key are in its tooltip (the key as a keycap) and its accessible description. The To wave 1 button is its icon alone: its cost (2; 1 while wave 2 is planned) is in its tooltip and accessible description, and a refused press says why on the status line and through the announcer. A touch player has no tooltip, so the price of To wave 1 is not on screen before the press; the pips on Rewind show what is left, and a press with too little stamina is refused and explained, never charged.
+
+- **Amendment (2026-11-30): rewind placement.** From the first run, clean board design (Part B). The rewind control sits in the one control row (stacked) or the right wing's row (wings), after the tray; its press rules are unchanged. See 15.34.
 
 ### 15.20 Display names
 
@@ -1012,6 +1018,8 @@ An addition (2026-11-19, from testing on an iPhone held upright). Full design: `
 - **Amendment (2026-11-22): upright tablets, "board first".** From testing on iPads. Supersedes "wider than 600 scaled up from a 600-wide base" in *The form*. An upright window wider than 600 points is laid out at its real width with the scale capped at 1.15 (`UiStyle.PORTRAIT_TABLET_SCALE`, `UiStyle.portrait_scale()`): 768×1024 is laid out at 668×890, 820×1180 at 713×1026, 834×1194 at 725×1038, 1024×1366 at 890×1188 (601×900 stays 600 wide, 700×1000 is 609×870). The info strip spreads across the width as it is (its parts share lines). The control panel uses the width to be shorter: the tray and the edit row share one line where they fit, and the rewind buttons move to the last row before Settings when that alone makes them fit and the last row still fits beside Pulse; the last row keeps Pulse at the bottom right, at most 220 points wide (`Hud.TABLET_PULSE_MAX`; 253 px at 1024×1366; a longer label keeps its own width), and its other buttons share the room left. The shared line follows the reading direction (right to left: the tray on the right, the edit row on the left, as Pulse moves to the left). The mistakes toggle goes to the strip's top line when that makes the panel shorter with the shared line counted, so showing it does not cost the shared line. The board comes first: its cell grows with the width (104 px × width / 600 at most) and the grid keeps 0.45 cell free on each side for its edge marks. **Unchanged:** phones (portrait width 360-600) are laid out exactly as before, `STRIP_FALLBACKS` and every portrait phone test stay as they are. Tests: `tests/unit/test_ui_style.gd` (bases and edges), the upright tablet pass of `tests/ui/test_hud_layout_smoke.gd` (the bases of 768×1024, 820×1180, 834×1194, 1024×1366, 601×900, 700×1000; levels 1, 7, 13, 21, 25: every portrait rule, the shared line, the clearance, Pulse's width; at 768×1024 also with the mistakes toggle and in Hebrew) and `screens/shots.gd -- --size` at each size.
 - **Amendment (2026-11-28): Pulse is one row on phones.** From the simpler start (`docs/superpowers/specs/2026-11-27-simpler-start-design.md`, Icon buttons). On a phone (portrait width 360-600) Pulse is one row high at its own minimum height, not the height of its row (up to 272 px at font scale 2.0), and is at most `Hud.TABLET_PULSE_MAX` wide like a tablet's; its label is the play icon with "Pulse", the icon alone on phones narrower than 400 points. Menu, Restart, Settings, Hint, Tutorial, Rotate and Remove are round 44 px icon buttons, which makes the control panel shorter (`STRIP_FALLBACKS`: 32 cases, measured again). Tablets and the landscape rail keep their layout.
 
+- **Amendment (2026-11-30): phones old to new.** From the first run, clean board design (Part C). The info strip, the control panel, the tablet panel and their fallbacks (`STRIP_FALLBACKS`, `CUE_CUT`) are gone: upright is the stacked arrangement of 15.34 from 320 wide, with the floors and the small-phone rule of 15.35, and a phone held sideways is its own form. See 15.34 and 15.35.
+
 ### 15.26 The game's look: "Dark Stage"
 
 An addition (2026-11-20). Full design: `docs/superpowers/specs/2026-11-20-game-look-design.md`; tokens and boxes: visual style document, section 9. **Numbering:** 15.25 is "Portrait layout", this ruling is 15.26 and "Story" is 15.27 (it was 15.25 on its own branch until the branches were merged).
@@ -1055,6 +1063,8 @@ An addition (2026-11-22). The whole design, with the owner's rulings, is `2026-1
 - **Not sent, not saved.** Nothing new in `PlayReport`, `ActionLog` or `SaveManager`; the marks stay on the device and no consent text changes.
 - **Tests.** The unit tests named in the design's section 10; on the real board `test_board_smoke` (marks after the replay), `test_hud_layout_smoke` (levels 19 and 20 with an unfed wave at 1280x720 and 960x540, font scales 1.0 and 2.0, and upright at both phone sizes, plus a starved first wave), `test_rewind_smoke` (a rewind restores marks and need on the HUD and the cell), `screens/shots.gd` (`board_waiting`) and `i18n_pseudo.gd` (`game_waiting_unfed`, `game_waiting_back`).
 
+- **Amendment (2026-11-30): the HUD row.** From the first run, clean board design (Part B). The Observers readout with its waiting marks sits in the header's count line (or the left wing), not in a strip row. See 15.34.
+
 ### 15.30 Tutorials closed by default
 
 An addition (2026-11-24; owner-approved design, plan `docs/superpowers/plans/2026-11-24-tutorial-closed.md`). **Overrides 15.10's "When it shows"**: the animated tutorial no longer opens at every level start, so the player learns by playing and the tutorial comes when it helps. The tutorials' own content (15.10's data, demos, controls and accessibility) is unchanged.
@@ -1070,6 +1080,8 @@ An addition (2026-11-24; owner-approved design, plan `docs/superpowers/plans/202
 - **Words.** Gentle, never blame: no "failed", "wrong", "mistake" or "should" in any of these texts. Every text is in all seven languages.
 - **Play data (15.21, 15.28).** No new event, no server change, no consent text change. `tut_open`'s `again` now means "opened by the player, or opened before in this visit": with tutorials closed the first opening of a visit is usually the player's, and `ActionLog.has_player_action()` must count it, so a level left right after reading the tutorial is still sent as `incomplete` at Detailed. The automatic openings (first visit, after two tries, a resume) keep `again` false. The wire shape (`again: boolean`) is unchanged and the server reads no meaning from it.
 - **Tests.** `tests/unit/test_tutorial_policy.gd` (every branch), `test_save_manager` (fails, seen and popped saved, reloaded and reset; an older save), `test_level_data::test_cue_parses_and_warns`, `test_level_progression_format::test_cue_levels`, `test_key_bindings` (T is the default and free), `test_action_log`; on the real board `test_board_smoke` (`_test_start_policy`, `_test_tutorial_pill`, the tutorials opened with the key), `test_hud_layout_smoke` (the pill in every layout, `_test_crowded_pill`), `test_wave_timing_smoke` (`_test_cue_holds_nothing`), `test_touch_hints_smoke` (`_test_cue`: no key on a touch phone), `test_rotation_smoke` (`_test_cue_flip`, `_test_tutorial_step`), `test_full_game`; `screens/shots.gd` (`board_cue`, `board_tutorial_pill`) and `i18n_pseudo.gd` (`game_level_NN_cue`, `game_level_NN_tutorial_pill`).
+
+- **Amendment (2026-11-30): the pill's place.** From the first run, clean board design (Part B). The Tutorial pill stands right after Hint in the one control row or the right wing; the start cue is the help sentence of the header (cut with "..." to one line only as a `LAYOUT_FALLBACKS` step). See 15.34.
 
 ### 15.31 Look port
 
@@ -1114,6 +1126,68 @@ An addition (2026-11-27). The owner approved the mock `.superpowers/mocks/2026-1
 - **One baseline.** Particles that share a cell sit along their own travel axis, centred on the cell, the lead in front; they no longer fan out on a ring round the centre. Up to 4 on an axis are spaced `min(0.3, 0.8 / count)` cell and each shows its digit. 5 and more (an Emitter's wave travels stacked; the stored solutions reach 12) are a string of beads 0.8 cell long, drawn from the back, with the number on the lead and on a bead behind only when its density differs from the bead in front and there is room for it (the owner's choice, 2026-11-27, over keeping the ring fan or one bead with "x8"). The count and every density stay in the cell's accessible text and the cell inspector. Off the line on purpose: Prism's fan while it plays, floating words, the E1 / O1 tags and the Emitter's own count plate in its corner (15.32).
 - **Meetings are a look, never a rule.** When two particles of different types pass near each other or travel together, each takes a little of the other's colour for about a second: at Full a soft thread of light between them, a lean of their rings towards the other's colour and a faint halo; at Light the halo only; nothing under reduced motion or in high contrast. Each pair meets once in a replay; at most 6 at a time at Full and 3 at Light; one over the cap is left out. A meeting never changes a digit, shape, type, score, chaos, sound, vibration, announcement, action-log event or play-data field, and it is never an error cue: only the two particles' own colours, no white flash, no `board.refused`, no shake. The bead's body, shape and digit are never recoloured.
 - **Cost.** No shader, no shader loop, no SubViewport and no screen texture is added: beads, rings, halos and what operators leave behind are textured quads from one committed picture (`assets/look/beads.png`), coloured by vertex colour so the colour-blind modes need no second picture. The amended Light budget is in the look spec, section 7.
+
+### 15.34 The clean board
+
+An addition (2026-11-30, design `2026-11-30-first-run-clean-board-design.md`,
+Part B). Overrides 15.16's rail sentences, 15.25's strip and panel, 15.14's
+"HUD fit" list, 15.19's rewind placement, 15.29's HUD row and 15.30's pill
+place.
+
+Amends 5.3 and 15.14 (owner decided, item 3, 2026-12-01): the per-source
+wave chips (`WavePreview`) are gone. The Emitter plates show the counts (15.32)
+and the wave readout speaks the whole wave: its accessible description reads
+"Next wave: 3 Amplitude circle particles from Emitter 1, moving down; ..." while
+planning, "This wave: ..." during the replay and "No more waves." once the level
+is over (`WaveIndicator.set_wave_particles()`, `next_wave_spoken()`). The
+tutorial's `wave` point highlights the readout. Nothing about the wave is lost
+to a keyboard or screen-reader player.
+
+The board screen has no side panel, strip or panel box. A header (level line;
+count line with wave readout and pips, score, three star marks with written
+targets, the Observers readout, combo goals where the level asks for them;
+one help sentence of at most two lines) sits above a thin board-wide gauge
+over the board; one control row (tray, Rewind and To wave 1, Hint, Tutorial,
+Restart, Notes when present, Pulse with the countdown) sits under it; Levels
+is top left, the flag and Settings top right; a key line built from the
+bindings sits at the bottom edge except on touch. Turn and Remove are 44 px
+buttons beside the selected operator. When the stacked form would put the
+cell under the level's floor and the side form gives a larger cell, the header
+and the controls move to the two sides ("wings"). One pure plan decides every
+size. Every readout the panel had stays reachable by keyboard and spoken in
+full. The wave list leaves the screen; the Emitter
+plates (15.32) show the counts and the wave readout speaks the whole next wave
+(amends 5.3 and 15.14). From level 2 the count line also shows par (15.38).
+
+### 15.35 Phones, old to new
+
+An addition (2026-11-30, Part C). Amends 15.16 and 15.25.
+
+The reference devices are the table in Part C.1, sized by the browser's
+visible area with its bars shown, and include the Galaxy S20 (about 360x664 /
+360x712 upright, 752x290 sideways) and the iPhone 13 (390x664 upright,
+750x340 sideways). Upright windows are laid out at their own size from 320x540
+(was 360x560). A landscape window under 540 points tall on a touch-only
+device is a sideways phone (left again at 560 tall; entering or leaving it is
+a flip as in 15.25; a short desktop window stays landscape): it is laid out
+at its own size down to 280 tall, in the wings arrangement, and offers "Turn your phone upright for a bigger board." when the cell falls
+under the level's floor (once per visit of a level, key-free, ended by any
+board action); the orientation is never locked. A board whose rows do not fit
+at 24 px there takes the cell that fits, never below 22 px (ruling F7,
+amended 2026-12-01; step `cell_to_fit`). A board too wide for the column
+between the wings keeps the width's cell, which may be under 22 px (step
+`cell_to_width`, a draft reading of F7 awaiting ratification); the board
+never runs under a wing. Wings that would leave the board's column under
+`BoardLayout.WINGS_MIDDLE_MIN` (128 px times the font scale) are refused in
+every form: at font 2.0 a phone held sideways is laid out stacked (step
+`wings_refused`), its page scrolls and the upright line offers the bigger
+board. Every step past "gaps" that a reference size takes is listed with its
+reason in `test_hud_layout_smoke`'s `LAYOUT_FALLBACKS`. Only the board screen uses the sideways size; the menus keep the
+landscape base until they get their own sideways layout. Below 280 tall it
+scales evenly; the iPhone SE 1st gen held sideways (~270) is the one named
+case under 44 px targets and 12 px text. A phone is "small"
+(cell floor 24) when it is under 360 wide or 600 tall. The page behind the
+canvas is the stage's colour; the canvas stays inside the safe area.
 
 ### 15.37 First run
 

@@ -341,6 +341,18 @@ Two arrangements:
   test_scrolling_wing`, which replaces `test_landscape_takes_no_scrolling_wing`).
   The `WINGS_MIDDLE_MIN` refusal stays: wings are never taken when the middle
   would be too narrow for the board.
+  *Amended 2026-12-01 (Task 14 ruling, Task 18):* B.2 never weighed a
+  sliver-wide board, so the `WINGS_MIDDLE_MIN` refusal (128 px, scaled with
+  the font: 256 at font 2.0) holds in every form. Landscape at font 1.5 and
+  2.0 on the small windows (960x540, 1024x600, 1280x720) stays stacked and
+  gives way to `cell_to_floor` and `page_scroll`. The sideways form at font
+  2.0 refuses the wings at every reference size (two 372 px wings leave no
+  256 px column) and falls back to stacked, with the first step
+  `wings_refused`; its page scrolls and the upright line (15.35) offers the
+  bigger board. Stacked in a sideways window, a tray wider than the room
+  beside Pulse takes its own line with Pulse under it at its end (the
+  `row_alone` part). Every refused case is a `LAYOUT_FALLBACKS` line,
+  checked by the matrix of `test_hud_layout_smoke` (C.4).
 
 **The rule.** Compute the cell for both arrangements. Use stacked when its
 cell is at least the level's floor (B.4) or at least the wings cell; else
@@ -647,9 +659,15 @@ on purpose.
   edge that drains. `PulseTimer`'s rules move with it:
   - last 10 s: a warning triangle and "!" ("0:08!") plus `warn` colour, never
     colour alone; no pulsing, no flashing;
+    *as built (Task 13, accepted 2026-12-01):* the warning is shape only
+    (triangle, "!", a heavier line) in Pulse's own ink: `status.warn` on
+    `stage.fill` is under 3:1, so the `warn` colour is not used on the pill;
   - held (menu, tutorial, hint, dialog, language popup): "‖" and the time;
   - reduced motion: the line steps in whole seconds;
   - high contrast: the line's empty track has a 2 px `line.control` outline;
+    *as built (Task 13, accepted 2026-12-01):* where `line.control` would
+    not reach 3:1 on Pulse's fill (as in high contrast), the outline is
+    Pulse's own ink, `on.stage` (`PulseFace.outline_color()`);
   - replay: the face is "Skip" with no time;
   - setting Off: no time and no line; Pulse shows its word only.
   - Narrow phones drop the word before the time (the time is the information).

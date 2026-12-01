@@ -70,8 +70,9 @@ extends Control
 ##   set_grid_size() tells the HUD the grid; board_area_changed tells the
 ##   board to lay out again. arrangement() gives the plan's arrangement
 ##   (BoardLayout.STACKED or WINGS). The sideways phone form
-##   (UiStyle.FORM_SIDEWAYS, spec 15.35 draft) is planned as itself: always
-##   wings, EDGE_SIDEWAYS from the sides.
+##   (UiStyle.FORM_SIDEWAYS, spec 15.35 draft) is planned as itself: wings,
+##   EDGE_SIDEWAYS from the sides; stacked only when the wings would leave
+##   the board under WINGS_MIDDLE_MIN (BoardLayout's wings_refused step).
 ##
 ## WINGS (design B.2): a grid whose stacked cell is under the floor takes
 ##   the wings when they give the larger cell (BoardLayout.plan(); which
@@ -1608,9 +1609,17 @@ func _measure_parts(view: Vector2, form: StringName, fs: float) -> Dictionary:
 		# _apply_plan() takes the wings. The row as stacked shows it: the
 		# tray first on one line, then the rewind control and the buttons
 		# (the tray may be in the left wing now).
+		# Stacked always stands EDGE from the sides, also in the sideways
+		# form (whose wings stand EDGE_SIDEWAYS; BoardLayout._stacked()).
+		inner = maxf(1.0, view.x - 2.0 * _bpx(BoardLayout.EDGE, fs))
 		var row: Array[Control] = [operator_tray, rewind_control, hint_button, tutorial_button, restart_button, mistakes_button]
 		var sizes: Dictionary = {operator_tray: operator_tray.grid_size(GameTypes.OP_TYPE_COUNT, false)}
-		parts[&"row"] = _line_size(row, maxf(1.0, inner - gap - _bpx(BoardLayout.PULSE_MAX_W, fs)), float(ROW_GAP), float(SEPARATION), sizes)
+		var room: float = maxf(1.0, inner - gap - _bpx(BoardLayout.PULSE_MAX_W, fs))
+		parts[&"row"] = _line_size(row, room, float(ROW_GAP), float(SEPARATION), sizes)
+		# The tray alone wider than the room beside Pulse: the row on its
+		# own line (BoardLayout's row_alone).
+		if operator_tray.visible and (sizes[operator_tray] as Vector2).x > room + 0.5:
+			parts[&"row_alone"] = _line_size(row, inner, float(ROW_GAP), float(SEPARATION), sizes)
 		parts[&"count_line"] = _line_size([wave_indicator, score_display, observers_readout] as Array[Control], inner, float(HEADER_GAP))
 		parts[&"combo_line"] = _line_size([combo_goals] as Array[Control], inner, float(HEADER_GAP))
 	if _key_line_wanted:

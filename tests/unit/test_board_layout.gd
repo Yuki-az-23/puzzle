@@ -290,7 +290,12 @@ func test_landscape_keeps_a_middle_column() -> void:
 	assert_true(middle < float(BoardLayout.WINGS_MIDDLE_MIN) * 2.0, "the column between the wings is narrow (%.0f)" % middle)
 	assert_eq(result[&"arrangement"], BoardLayout.STACKED, "372 px wings at font 2.0: stacked")
 	var sideways: Dictionary = BoardLayout.plan(Vector2(752, 290), UiStyle.FORM_SIDEWAYS, Vector2i(5, 5), 9, 2.0, parts)
-	assert_eq(sideways[&"arrangement"], BoardLayout.WINGS, "sideways still takes the wings")
+	assert_eq(sideways[&"arrangement"], BoardLayout.STACKED, "sideways refuses 372 px wings at 752 too: stacked")
+	var steps: Array[StringName] = sideways[&"steps"] as Array[StringName]
+	assert_true(not steps.is_empty() and steps[0] == BoardLayout.WINGS_REFUSED_STEP, "the sideways fallback says so first (%s)" % str(steps))
+	var normal: Dictionary = BoardLayout.plan(Vector2(752, 290), UiStyle.FORM_SIDEWAYS, Vector2i(5, 5), 9, 1.0, _wing_inputs(PARTS_COMPACT, 2))
+	assert_eq(normal[&"arrangement"], BoardLayout.WINGS, "sideways at font 1.0 keeps its wings")
+	assert_true(not (normal[&"steps"] as Array[StringName]).has(BoardLayout.WINGS_REFUSED_STEP), "and takes no refusal step")
 
 
 func test_rule_prefers_stacked_on_ties() -> void:
@@ -696,3 +701,21 @@ func test_upright_pulse_takes_its_least_width() -> void:
 	for id: StringName in [&"row", &"row_2", &"row_3"]:
 		if result[&"rects"].has(id):
 			assert_false((result[&"rects"][id] as Rect2).intersects(pulse), "%s does not overlap Pulse" % id)
+
+
+## A tray wider than the room beside Pulse (font 2.0 on a phone held
+## sideways, the wings refused): the row takes its own line and Pulse goes
+## under it at its end; nothing overlaps.
+func test_row_alone_puts_pulse_under_the_row() -> void:
+	var view: Vector2 = Vector2(568, 270)
+	var parts: Dictionary = PARTS_COMPACT.duplicate()
+	parts[&"row"] = Vector2(201, 335)
+	parts[&"row_alone"] = Vector2(480, 180)
+	var result: Dictionary = BoardLayout._stacked(view, UiStyle.FORM_LANDSCAPE, Vector2i(5, 5), 13, 2.0, parts)
+	var rects: Dictionary = result[&"rects"] as Dictionary
+	var row: Rect2 = rects[&"row"]
+	var pulse: Rect2 = rects[&"pulse"]
+	assert_true(is_equal_approx(row.size.x, 480.0) and is_equal_approx(row.size.y, 180.0), "the row has its whole width (%s)" % str(row))
+	assert_true(pulse.position.y >= row.end.y, "Pulse is under the row (%s, %s)" % [str(row), str(pulse)])
+	assert_true(is_equal_approx(pulse.end.x, row.end.x), "Pulse ends where the row ends")
+	assert_false(row.intersects(pulse), "row and Pulse do not overlap")

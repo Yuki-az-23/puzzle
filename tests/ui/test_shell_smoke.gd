@@ -1080,20 +1080,22 @@ func _test_key_hints() -> void:
 			var kl: Control = hud_five.get("key_line") as Control if hud_five != null else null
 			_check(kl != null and kl.is_visible_in_tree(), "the key line is visible on a landscape keyboard board")
 			# The key line is the first part to give way (BoardLayout's
-			# key_line step, spec 15.34): at 960x540, 390x664 and 390x844 it
-			# shows exactly when the plan keeps it, as the last row under the
-			# control row and Pulse.
+			# key_line step, spec 15.34) and the wings have none (design B.2):
+			# at 960x540 (wings for level 5 since the wings of task 17),
+			# 390x664 and 390x844 it shows exactly when the plan places it
+			# (a &"key_line" rect), as the last row under the control row and
+			# Pulse.
 			for small: Vector2i in [Vector2i(960, 540), Vector2i(390, 664), Vector2i(390, 844)]:
 				root.size = small
 				await _frames(8)
 				var hud_small: Control = _find("HUD") as Control
 				var kl_small: Control = hud_small.get("key_line") as Control if hud_small != null else null
 				var pulse_small: Control = hud_small.get("pulse_button") as Control if hud_small != null else null
-				var kept: bool = hud_small != null and not ((hud_small.call(&"layout_plan") as Dictionary).get(&"steps", []) as Array).has(&"key_line")
+				var kept: bool = hud_small != null and ((hud_small.call(&"layout_plan") as Dictionary).get(&"rects", {}) as Dictionary).has(&"key_line")
 				_check(kl_small != null and kl_small.is_visible_in_tree() == kept
 					and (not kept or (pulse_small != null and kl_small.get_global_rect().position.y >= pulse_small.get_global_rect().end.y - 0.5
 						and kl_small.get_global_rect().end.y <= hud_small.get_global_rect().end.y + 0.5)),
-					"level 5 at %dx%d: the key line shows as the last row exactly when the plan keeps it (kept: %s)" % [small.x, small.y, str(kept)])
+					"level 5 at %dx%d: the key line shows as the last row exactly when the plan places it (placed: %s, %s)" % [small.x, small.y, str(kept), str((hud_small.call(&"layout_plan") as Dictionary).get(&"arrangement", &"")) if hud_small != null else ""])
 			root.size = old_size
 			await _frames(2)
 	else:
