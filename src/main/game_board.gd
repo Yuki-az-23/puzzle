@@ -2172,6 +2172,7 @@ func _build_ui() -> void:
 		context_button.focus_exited.connect(func() -> void: _refresh_context.call_deferred())
 	_hud.mistakes_toggled.connect(_on_mistakes_toggled)
 	_hud.board_area_changed.connect(_layout)
+	_hud.focus_order_changed.connect(_on_hud_focus_order_changed)
 	_hud.rewind_control.rewind_requested.connect(_on_rewind_requested)
 	_hud.rewind_control.refused.connect(_on_rewind_refused)
 	_wire_focus_sounds(_hud)
@@ -2432,6 +2433,15 @@ func _neighbor_path(cell: GridCell, target: Vector2i) -> NodePath:
 ## Observers readout / combos -> grid. The grid end of the chain is the
 ## cursor cell, linked both ways: Hud.info_last_focus() may change with the
 ## reveal and the level's combos after the grid was built (_build_grid()).
+## The HUD moved the tray between the arrangements (Hud WINGS): the Tab
+## links to and from its tiles are made again.
+func _on_hud_focus_order_changed() -> void:
+	if _hud == null or _cells.is_empty():
+		return
+	_link_tab_order()
+	_link_hint_tab()
+
+
 func _link_tab_order() -> void:
 	var cell: GridCell = _cells.get(_cursor)
 	if cell == null or not cell.is_inside_tree():
@@ -2556,14 +2566,17 @@ static func floor_room(rects: Dictionary, bottom: float, area_end: float) -> flo
 ## lowest part of the layout plan's `rects` above the board and the highest
 ## part below it (the header and the control row; the window's top or
 ## `fallback`'s bottom when there is none), across `width` less `side` on
-## each side, so the chip is under no part of the HUD. `fallback` when the
-## plan has no board.
+## each side, so the chip is under no part of the HUD. Parts beside the
+## board (the wings, spec 15.34 draft B.2) narrow it to the room between
+## them. `fallback` when the plan has no board.
 static func chip_band(rects: Dictionary, width: float, side: float, fallback: Rect2) -> Rect2:
 	if not rects.has(&"board"):
 		return fallback
 	var board: Rect2 = rects[&"board"]
 	var top: float = 0.0
 	var bottom: float = INF
+	var left: float = 0.0
+	var right: float = width
 	for id: Variant in rects:
 		if id == &"board":
 			continue
@@ -2572,9 +2585,14 @@ static func chip_band(rects: Dictionary, width: float, side: float, fallback: Re
 			top = maxf(top, rect.end.y)
 		elif rect.position.y >= board.end.y - 0.5:
 			bottom = minf(bottom, rect.position.y)
+		elif rect.end.x <= board.position.x + 0.5:
+			# Beside the board (the wings, spec 15.34 draft B.2).
+			left = maxf(left, rect.end.x)
+		elif rect.position.x >= board.end.x - 0.5:
+			right = minf(right, rect.position.x)
 	if bottom == INF:
 		bottom = maxf(fallback.end.y, board.end.y)
-	return Rect2(side, top, maxf(40.0, width - 2.0 * side), maxf(0.0, bottom - top))
+	return Rect2(left + side, top, maxf(40.0, right - left - 2.0 * side), maxf(0.0, bottom - top))
 
 
 ## Gives the stage (EntropyBackdrop.set_pills()) each operator's pill box

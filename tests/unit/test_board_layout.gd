@@ -100,6 +100,150 @@ func test_twelve_rows_at_960_keep_44() -> void:
 	assert_true(result[&"rects"].has(&"wing_left") and result[&"rects"].has(&"wing_right"), "both wings")
 
 
+## The wings' measured inputs (Task 14) on `base`: the left wing's items
+## top to bottom ([id, natural, tight]), the right wing's button row and
+## Pulse, both wings BoardLayout.WING_W wide; `types` tray tiles 2 a line
+## (56x66 tall tiles, 80x44 compact, OperatorTray.SEPARATION 8 apart).
+func _wing_inputs(base: Dictionary, types: int, help_lines: int = 2) -> Dictionary:
+	var parts: Dictionary = base.duplicate()
+	var w: float = float(BoardLayout.WING_W)
+	var lines: int = ceili(float(types) / 2.0)
+	var per: int = mini(types, 2)
+	var tray: Vector2 = Vector2(56.0 * per + 8.0 * (per - 1), 66.0 * lines + 8.0 * (lines - 1))
+	var tray_44: Vector2 = Vector2(80.0 * per + 8.0 * (per - 1), 44.0 * lines + 8.0 * (lines - 1))
+	var items: Array = [
+		[&"levels", Vector2(44, 44)],
+		[&"level_line", Vector2(w, 24)],
+		[&"count_line", Vector2(w, 66)],
+		[&"gauge", Vector2(w, 18)],
+		[&"help", Vector2(w, 19.0 * help_lines), Vector2(w, 19)],
+		[&"tray", tray, tray_44],
+	]
+	if base.has(&"combo_line"):
+		items.insert(3, [&"combo_line", Vector2(w, 30), Vector2(w, 18)])
+	parts[&"wing_left_items"] = items
+	parts[&"wing_left"] = Vector2(w, 1)
+	parts[&"wing_right"] = Vector2(w, 1)
+	parts[&"wing_row"] = Vector2(w, 96)
+	parts[&"wing_pulse"] = Vector2(w, 56)
+	parts[&"tray_types"] = types
+	return parts
+
+
+## Spec B.2's table with the measured wing inputs: the big grids on short
+## windows go to the wings and keep their 44 px cells; tall windows stay
+## stacked.
+func test_big_grids_on_short_windows_take_the_wings() -> void:
+	var compact: Vector2 = _view(Vector2(960, 540), UiStyle.FORM_LANDSCAPE)
+	var l25: Dictionary = BoardLayout.plan(compact, UiStyle.FORM_LANDSCAPE, Vector2i(12, 12), 25, 1.0, _wing_inputs(PARTS_COMPACT, 4))
+	assert_eq(l25[&"arrangement"], BoardLayout.WINGS, "960x540 level 25 (12x12): wings")
+	assert_eq(float(l25[&"cell"]), 44.0, "960x540 level 25: 44 px cells")
+	for level: int in [23, 24]:
+		for size: Vector2 in [Vector2(960, 540), Vector2(1024, 600)]:
+			var view: Vector2 = _view(size, UiStyle.FORM_LANDSCAPE)
+			# grid_size is [width, height]: 12 wide, 10 tall.
+			var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(12, 10), level, 1.0, _wing_inputs(PARTS_COMPACT, 4))
+			assert_eq(result[&"arrangement"], BoardLayout.WINGS, "%s level %d (12x10): wings" % [str(size), level])
+			assert_true(float(result[&"cell"]) >= 44.0, "%s level %d: a %.0f px cell" % [str(size), level, float(result[&"cell"])])
+	var wide: Vector2 = _view(Vector2(1280, 720), UiStyle.FORM_LANDSCAPE)
+	var ten: Dictionary = BoardLayout.plan(wide, UiStyle.FORM_LANDSCAPE, Vector2i(10, 10), 20, 1.0, _wing_inputs(PARTS_LANDSCAPE, 4))
+	assert_eq(ten[&"arrangement"], BoardLayout.WINGS, "1280x720 10x10: wings (stacked %.0f, wings %.0f)" % [float(ten[&"stacked_cell"]), float(ten[&"wings_cell"])])
+	var tall: Vector2 = _view(Vector2(1280, 960), UiStyle.FORM_LANDSCAPE)
+	var twelve: Dictionary = BoardLayout.plan(tall, UiStyle.FORM_LANDSCAPE, Vector2i(12, 12), 25, 1.0, _wing_inputs(PARTS_LANDSCAPE, 4))
+	assert_eq(twelve[&"arrangement"], BoardLayout.STACKED, "1280x960 12x12: stacked (a %.0f px cell)" % float(twelve[&"cell"]))
+	assert_true(float(twelve[&"cell"]) >= 44.0, "1280x960 12x12 keeps the floor")
+
+
+## The wings' parts (wing_parts): the left wing top to bottom in its order,
+## the right wing with Settings at its top, Pulse at its bottom and the row
+## on top of Pulse; every part inside its wing, none over another or over
+## the board; mirrored() flips them with the wings.
+func test_wing_parts_inside_their_wings() -> void:
+	var view: Vector2 = _view(Vector2(960, 540), UiStyle.FORM_LANDSCAPE)
+	var parts: Dictionary = _wing_inputs(PARTS_COMPACT, 4)
+	var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(12, 12), 25, 1.0, parts)
+	for flip: bool in [false, true]:
+		var plan: Dictionary = BoardLayout.mirrored(result, view.x) if flip else result
+		var where: String = "mirrored" if flip else "left to right"
+		var rects: Dictionary = plan[&"rects"]
+		var wing_parts: Dictionary = plan[&"wing_parts"]
+		var left: Rect2 = rects[&"wing_left"]
+		var right: Rect2 = rects[&"wing_right"]
+		var board: Rect2 = rects[&"board"]
+		assert_false(left.intersects(board) or right.intersects(board), "%s: the wings are beside the board" % where)
+		var order: Array = [&"levels", &"level_line", &"count_line", &"gauge", &"help", &"tray"]
+		var last_y: float = -1.0
+		for id: StringName in order:
+			assert_true(wing_parts.has(id), "%s: the left wing has %s" % [where, id])
+			var r: Rect2 = wing_parts[id]
+			assert_true(left.grow(0.5).encloses(r), "%s: %s inside the left wing (%s in %s)" % [where, id, str(r), str(left)])
+			assert_true(r.position.y > last_y, "%s: %s under the part before it" % [where, id])
+			last_y = r.position.y
+		for id: StringName in [&"settings", &"flag", &"row", &"pulse"]:
+			var r: Rect2 = wing_parts[id]
+			assert_true(right.grow(0.5).encloses(r), "%s: %s inside the right wing (%s in %s)" % [where, id, str(r), str(right)])
+		assert_near((wing_parts[&"pulse"] as Rect2).end.y, view.y - float(BoardLayout.EDGE), "%s: Pulse at the right wing's bottom" % where, 0.5)
+		assert_true((wing_parts[&"row"] as Rect2).end.y <= (wing_parts[&"pulse"] as Rect2).position.y, "%s: the row on top of Pulse" % where)
+		var ids: Array = wing_parts.keys()
+		for i: int in ids.size():
+			var a: Rect2 = wing_parts[ids[i]]
+			assert_false(a.grow(-0.5).intersects(board), "%s: %s apart from the board" % [where, ids[i]])
+			for j: int in range(i + 1, ids.size()):
+				assert_false(a.grow(-0.5).intersects((wing_parts[ids[j]] as Rect2).grow(-0.5)), "%s: %s and %s apart" % [where, ids[i], ids[j]])
+		var levels: Rect2 = wing_parts[&"levels"]
+		if flip:
+			assert_near(levels.end.x, view.x - float(BoardLayout.EDGE), "mirrored: Levels at the top right", 0.5)
+			assert_near((wing_parts[&"settings"] as Rect2).position.x, float(BoardLayout.EDGE), "mirrored: Settings at the top left", 0.5)
+		else:
+			assert_eq(levels.position, Vector2(BoardLayout.EDGE, BoardLayout.EDGE), "Levels at the top left")
+		assert_eq(plan[&"rects"][&"board"], result[&"rects"][&"board"], "%s: the board stays where it is (centred)" % where)
+
+
+## A landscape window takes no wings that would scroll (the HUD draws the
+## wing's scroll with the sideways form, Task 17): stacked, whose page
+## scrolls, instead.
+func test_landscape_takes_no_scrolling_wing() -> void:
+	var view: Vector2 = _view(Vector2(960, 540), UiStyle.FORM_LANDSCAPE)
+	var parts: Dictionary = _wing_inputs(PARTS_COMPACT, 4)
+	parts[&"wing_row"] = Vector2(186, 600)
+	var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(12, 12), 25, 1.0, parts)
+	assert_eq(result[&"arrangement"], BoardLayout.STACKED, "a right wing taller than the view: stacked")
+	var sideways: Dictionary = BoardLayout.plan(Vector2(752, 290), UiStyle.FORM_SIDEWAYS, Vector2i(5, 5), 9, 1.0, parts)
+	assert_eq(sideways[&"arrangement"], BoardLayout.WINGS, "sideways still takes the wings")
+	assert_true((sideways[&"steps"] as Array).has(&"wing_scroll"), "and its wing scrolls")
+
+
+## Wings leave the board a middle column at least WINGS_MIDDLE_MIN wide
+## (scaled with the font): at font scale 2.0 on 960x540 the wings are ~372
+## px each and the column between them could not hold the hint chip, so
+## landscape stays stacked; with narrower wings the same grid takes them.
+func test_landscape_keeps_a_middle_column() -> void:
+	var view: Vector2 = _view(Vector2(960, 540), UiStyle.FORM_LANDSCAPE)
+	var parts: Dictionary = _wing_inputs(PARTS_COMPACT, 2)
+	var narrow: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(10, 10), 20, 1.0, parts)
+	assert_eq(narrow[&"arrangement"], BoardLayout.WINGS, "186 px wings leave room: wings (stacked %.0f, wings %.0f)" % [float(narrow[&"stacked_cell"]), float(narrow[&"wings_cell"])])
+	var wide: float = 2.0 * float(BoardLayout.WING_W)
+	parts[&"wing_left"] = Vector2(wide, 1)
+	parts[&"wing_right"] = Vector2(wide, 1)
+	parts[&"wing_row"] = Vector2(wide, 96)
+	parts[&"wing_pulse"] = Vector2(wide, 56)
+	var items: Array = parts[&"wing_left_items"] as Array
+	for item: Array in items:
+		if (item[1] as Vector2).x >= float(BoardLayout.WING_W):
+			item[1] = Vector2(wide, (item[1] as Vector2).y)
+	# A tall stacked header, as at font scale 2.0: on its own the stacked
+	# cell is under the floor and smaller than the wings cell.
+	parts[&"help"] = Vector2(440, 160)
+	parts[&"help_one"] = Vector2(440, 80)
+	var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(5, 3), 1, 2.0, parts)
+	assert_true(float(result[&"stacked_cell"]) < float(result[&"floor"]), "the stacked cell is under the floor (%.0f)" % float(result[&"stacked_cell"]))
+	var middle: float = view.x - 2.0 * wide
+	assert_true(middle < float(BoardLayout.WINGS_MIDDLE_MIN) * 2.0, "the column between the wings is narrow (%.0f)" % middle)
+	assert_eq(result[&"arrangement"], BoardLayout.STACKED, "372 px wings at font 2.0: stacked")
+	var sideways: Dictionary = BoardLayout.plan(Vector2(752, 290), UiStyle.FORM_SIDEWAYS, Vector2i(5, 5), 9, 2.0, parts)
+	assert_eq(sideways[&"arrangement"], BoardLayout.WINGS, "sideways still takes the wings")
+
+
 func test_rule_prefers_stacked_on_ties() -> void:
 	var view: Vector2 = _view(Vector2(960, 540), UiStyle.FORM_LANDSCAPE)
 	var ties: int = 0
@@ -232,6 +376,27 @@ func test_give_way_order_wings() -> void:
 		var wing: Rect2 = result[&"rects"][&"wing_left"]
 		assert_true(wing.size.y <= view.y - 16.0 + 0.5, "wing %d: inside the height (%s)" % [left_h, str(wing)])
 	assert_eq(seen.size(), BoardLayout.WINGS_STEPS.size(), "every wings step is reached (%s)" % str(seen.keys()))
+	# The same with the measured items (Task 14) on a 3-type tray: each step
+	# is taken only while a wing is still too tall.
+	var measured: Dictionary = {}
+	for help_lines: int in range(1, 12):
+		for count_h: int in range(20, 260, 12):
+			var base: Dictionary = PARTS_COMPACT.duplicate()
+			base[&"combo_line"] = Vector2(160, 30)
+			var parts: Dictionary = _wing_inputs(base, 3, help_lines)
+			(parts[&"wing_left_items"] as Array)[2] = [&"count_line", Vector2(186, count_h)]
+			var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_SIDEWAYS, Vector2i(5, 5), 9, 1.0, parts)
+			var steps: Array = result[&"steps"]
+			var where: String = "help %d lines, count %d" % [help_lines, count_h]
+			assert_true(_is_prefix(steps, BoardLayout.WINGS_STEPS), "%s: %s" % [where, str(steps)])
+			var wing: Rect2 = result[&"rects"][&"wing_left"]
+			assert_true(wing.size.y <= view.y - 16.0 + 0.5, "%s: inside the height (%s)" % [where, str(wing)])
+			if steps.has(&"tray_44"):
+				var tray: Rect2 = result[&"wing_parts"][&"tray"]
+				assert_eq(tray.size.y, 44.0 * 2.0 + 8.0, "%s: three tiles, two lines of 44" % where)
+			for step: StringName in steps:
+				measured[step] = true
+	assert_eq(measured.size(), BoardLayout.WINGS_STEPS.size(), "measured: every wings step is reached (%s)" % str(measured.keys()))
 
 
 func test_upright_rows() -> void:

@@ -95,6 +95,8 @@ const LEVEL_ENTROPY: int = 10
 const LEVEL_INTERIOR: int = 18
 const LEVEL_TIMED: int = 21
 const LEVEL_PLAIN: int = 5
+## A 12 by 10 grid: the wings at 1024x600 (design B.2).
+const LEVEL_WINGS: int = 23
 ## A level whose stored solution leaves operators in stock while wave 3 is
 ## planned (with entropy), so one more can be placed there.
 const LEVEL_SPARE: int = 16
@@ -226,6 +228,7 @@ func _run() -> void:
 	await _test_controls()
 	await _test_slide_off()
 	await _test_refit_mid_press()
+	await _test_refit_keeps_the_press()
 	await _test_lost_release()
 	await _test_disabled_says_why()
 	await _test_sizes(Vector2(1280.0, 720.0))
@@ -1188,6 +1191,74 @@ func _test_refit_mid_press() -> void:
 		"after the release the HUD is laid out for the new size")
 	_check(int(board.call("get_rewinds_used")) == 1, "the release adds nothing")
 	_check_no_errors("in the re-fit mid-press case")
+	await _free_board(board)
+
+
+## A re-fit that changes the arrangement (wings at 1024x600, stacked at
+## 1280x960, design B.2) waits for a press too: the rewind hold completes,
+## and an operator dragged on the board lands where it is released.
+func _test_refit_keeps_the_press() -> void:
+	_section("controls: a re-fit across the wings keeps the press")
+	var sizes: Array[Vector2] = [Vector2(1280.0, 720.0), Vector2(1280.0, 960.0)]
+	# Wave 2 of level 23 (it has two waves), stamina full.
+	var board: Control = await _make_board(LEVEL_WINGS, Vector2(1024.0, 600.0))
+	_plan_and_pulse(board)
+	_stamina.set_stamina(RewindStamina.MAX_STAMINA)
+	var control: RewindControl = _control_of(board)
+	var hud: Control = _hud_of(board)
+	var frame: Control = board.get_parent() as Control
+	_check(hud.call("arrangement") == &"wings", "level %d at 1024x600 takes the wings (%s)" % [LEVEL_WINGS, str(hud.call("arrangement"))])
+	var on_button: Vector2 = control.rewind_button.get_global_rect().get_center()
+	_mouse_button(on_button, true)
+	_check(control.is_holding(), "the press starts on the button")
+	control.step(0.3)
+	for window: Vector2 in sizes:
+		frame.size = window
+		await _frames(3)
+		_check(control.is_holding(), "at %s the press is still down" % str(window))
+	control.step(0.45)
+	_check(_session_of(board).turn_index == 0 and _stamina.stamina == 2,
+		"the hold completes: wave 1 (wave %d, stamina %d)" % [_session_of(board).turn_index + 1, _stamina.stamina])
+	_mouse_button(on_button, false)
+	await _frames(3)
+	_check(hud.call("arrangement") == &"stacked" and is_equal_approx((hud.get("_plan_for") as Vector2).y, 960.0),
+		"after the release the HUD is stacked for 1280x960 (%s)" % str(hud.call("arrangement")))
+	_check(int(board.call("get_rewinds_used")) == 1, "the release adds nothing")
+	await _free_board(board)
+	# An operator dragged across the same re-fits.
+	board = await _make_board(LEVEL_WINGS, Vector2(1024.0, 600.0))
+	hud = _hud_of(board)
+	frame = board.get_parent() as Control
+	var from: Vector2i = _place_extra(board)
+	var cells: Dictionary = board.get("_cells") as Dictionary
+	var session: GameSession = _session_of(board)
+	var level: LevelData = board.get("level") as LevelData
+	var to: Vector2i = NO_CELL
+	for y: int in level.grid_size.y:
+		for x: int in level.grid_size.x:
+			var pos: Vector2i = Vector2i(x, y)
+			# The last free cell in reading order, far from the first.
+			if from != NO_CELL and pos != from and session.move_code(from, pos) == &"":
+				to = pos
+	_check(from != NO_CELL and to != NO_CELL, "an operator to drag (%s -> %s)" % [str(from), str(to)])
+	if from != NO_CELL and to != NO_CELL:
+		var start: Vector2 = (cells[from] as Control).get_global_rect().get_center()
+		_mouse_button(start, true)
+		_mouse_drag(start + Vector2(30.0, 0.0))
+		await _frames(1)
+		_check(bool(board.get("_dragging")), "the drag starts")
+		for window: Vector2 in sizes:
+			frame.size = window
+			await _frames(3)
+			_check(bool(board.get("_dragging")), "at %s the drag goes on" % str(window))
+		var end: Vector2 = (cells[to] as Control).get_global_rect().get_center()
+		_mouse_drag(end)
+		_mouse_button(end, false)
+		await _frames(2)
+		session = _session_of(board)
+		_check(session.get_operator(to) != null and session.get_operator(from) == null,
+			"the operator lands where it is released (%s)" % str(to))
+	_check_no_errors("in the re-fit across the wings")
 	await _free_board(board)
 
 

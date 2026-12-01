@@ -30,6 +30,12 @@ extends SceneTree
 ##  - Every tutorial step fits 960x540 and both phones at font scale 1.0 and
 ##    2.0; the dialog and the HUD language popup upright.
 ##  - Waiting Observers (spec 15.29), REVEAL (HudReveal) and the Tab walk.
+##  - WINGS (design B.2, _test_wings()): levels 23 and 25 at 960x540 and
+##    1024x600 take the wings (Hud.arrangement()) with cells of at least 44;
+##    every wing part lies in its wing and none over the board; the tray
+##    two tiles a line; Pulse at the bottom of the right wing; in Hebrew
+##    the wings swap sides and the grid stays left to right. _check_clean()
+##    compares the wings' parts with the plan's wing_parts.
 ##
 ## Exit code: number of failed checks (capped at 100). The player's save and
 ## settings are never written: both point at scratch files for the run.
@@ -71,129 +77,38 @@ const GONE: Array[String] = ["Panel", "ControlPanel", "InfoStrip", "StripFlow", 
 ## English with key hints: "size level step reason", the size the window's.
 ## The pass fails when the steps the plans took differ from this list.
 const LAYOUT_FALLBACKS: PackedStringArray = [
-	"1280x720 8 level_line_in_corners stacked until the wings (Task 14)",
-	"1280x720 9 level_line_in_corners stacked until the wings (Task 14)",
-	"1280x720 10 level_line_in_corners stacked until the wings (Task 14)",
-	"1280x720 11 level_line_in_corners stacked until the wings (Task 14)",
-	"1280x720 12 level_line_in_corners stacked until the wings (Task 14)",
-	"1280x720 13 level_line_in_corners stacked until the wings (Task 14)",
-	"1280x720 13 help_one_line stacked until the wings (Task 14)",
-	"1280x720 14 level_line_in_corners stacked until the wings (Task 14)",
-	"1280x720 14 help_one_line stacked until the wings (Task 14)",
-	"1280x720 15 level_line_in_corners stacked until the wings (Task 14)",
-	"1280x720 15 help_one_line stacked until the wings (Task 14)",
-	"1280x720 16 level_line_in_corners stacked until the wings (Task 14)",
-	"1280x720 16 help_one_line stacked until the wings (Task 14)",
-	"1280x720 17 level_line_in_corners stacked until the wings (Task 14)",
-	"1280x720 17 help_one_line stacked until the wings (Task 14)",
-	"1280x720 18 level_line_in_corners stacked until the wings (Task 14)",
-	"1280x720 18 help_one_line stacked until the wings (Task 14)",
-	"1280x720 18 cell_to_floor stacked until the wings (Task 14)",
-	"1280x720 19 level_line_in_corners stacked until the wings (Task 14)",
-	"1280x720 19 help_one_line stacked until the wings (Task 14)",
-	"1280x720 19 cell_to_floor stacked until the wings (Task 14)",
-	"1280x720 20 level_line_in_corners stacked until the wings (Task 14)",
-	"1280x720 20 help_one_line stacked until the wings (Task 14)",
-	"1280x720 20 cell_to_floor stacked until the wings (Task 14)",
-	"1280x720 21 level_line_in_corners stacked until the wings (Task 14)",
-	"1280x720 21 help_one_line stacked until the wings (Task 14)",
-	"1280x720 21 cell_to_floor stacked until the wings (Task 14)",
-	"1280x720 22 level_line_in_corners stacked until the wings (Task 14)",
-	"1280x720 22 help_one_line stacked until the wings (Task 14)",
-	"1280x720 22 cell_to_floor stacked until the wings (Task 14)",
-	"1280x720 23 level_line_in_corners stacked until the wings (Task 14)",
-	"1280x720 23 help_one_line stacked until the wings (Task 14)",
-	"1280x720 23 cell_to_floor stacked until the wings (Task 14)",
-	"1280x720 24 level_line_in_corners stacked until the wings (Task 14)",
-	"1280x720 24 help_one_line stacked until the wings (Task 14)",
-	"1280x720 24 cell_to_floor stacked until the wings (Task 14)",
-	"1280x720 25 level_line_in_corners stacked until the wings (Task 14)",
-	"1280x720 25 help_one_line stacked until the wings (Task 14)",
-	"1280x720 25 cell_to_floor stacked until the wings (Task 14)",
-	"1024x600 5 level_line_in_corners stacked until the wings (Task 14)",
-	"1024x600 5 help_one_line stacked until the wings (Task 14)",
-	"1024x600 5 cell_to_floor stacked until the wings (Task 14)",
-	"1024x600 9 level_line_in_corners stacked until the wings (Task 14)",
-	"1024x600 9 help_one_line stacked until the wings (Task 14)",
-	"1024x600 9 cell_to_floor stacked until the wings (Task 14)",
-	"1024x600 13 level_line_in_corners stacked until the wings (Task 14)",
-	"1024x600 13 help_one_line stacked until the wings (Task 14)",
-	"1024x600 13 cell_to_floor stacked until the wings (Task 14)",
-	"1024x600 18 level_line_in_corners stacked until the wings (Task 14)",
-	"1024x600 18 help_one_line stacked until the wings (Task 14)",
-	"1024x600 18 cell_to_floor stacked until the wings (Task 14)",
-	"1024x600 23 level_line_in_corners stacked until the wings (Task 14)",
-	"1024x600 23 help_one_line stacked until the wings (Task 14)",
-	"1024x600 23 cell_to_floor stacked until the wings (Task 14)",
-	"1024x600 25 level_line_in_corners stacked until the wings (Task 14)",
-	"1024x600 25 help_one_line stacked until the wings (Task 14)",
-	"1024x600 25 cell_to_floor stacked until the wings (Task 14)",
-	"1024x600 25 page_scroll stacked until the wings (Task 14)",
-	"960x540 4 level_line_in_corners stacked until the wings (Task 14)",
-	"960x540 5 level_line_in_corners stacked until the wings (Task 14)",
-	"960x540 5 help_one_line stacked until the wings (Task 14)",
-	"960x540 5 cell_to_floor stacked until the wings (Task 14)",
-	"960x540 6 level_line_in_corners stacked until the wings (Task 14)",
-	"960x540 6 help_one_line stacked until the wings (Task 14)",
-	"960x540 6 cell_to_floor stacked until the wings (Task 14)",
-	"960x540 7 level_line_in_corners stacked until the wings (Task 14)",
-	"960x540 7 help_one_line stacked until the wings (Task 14)",
-	"960x540 7 cell_to_floor stacked until the wings (Task 14)",
-	"960x540 8 level_line_in_corners stacked until the wings (Task 14)",
-	"960x540 8 help_one_line stacked until the wings (Task 14)",
-	"960x540 8 cell_to_floor stacked until the wings (Task 14)",
-	"960x540 9 level_line_in_corners stacked until the wings (Task 14)",
-	"960x540 9 help_one_line stacked until the wings (Task 14)",
-	"960x540 9 cell_to_floor stacked until the wings (Task 14)",
-	"960x540 10 level_line_in_corners stacked until the wings (Task 14)",
-	"960x540 10 help_one_line stacked until the wings (Task 14)",
-	"960x540 10 cell_to_floor stacked until the wings (Task 14)",
-	"960x540 11 level_line_in_corners stacked until the wings (Task 14)",
-	"960x540 11 help_one_line stacked until the wings (Task 14)",
-	"960x540 11 cell_to_floor stacked until the wings (Task 14)",
-	"960x540 12 level_line_in_corners stacked until the wings (Task 14)",
-	"960x540 12 help_one_line stacked until the wings (Task 14)",
-	"960x540 12 cell_to_floor stacked until the wings (Task 14)",
-	"960x540 13 level_line_in_corners stacked until the wings (Task 14)",
-	"960x540 13 help_one_line stacked until the wings (Task 14)",
-	"960x540 13 cell_to_floor stacked until the wings (Task 14)",
-	"960x540 14 level_line_in_corners stacked until the wings (Task 14)",
-	"960x540 14 help_one_line stacked until the wings (Task 14)",
-	"960x540 14 cell_to_floor stacked until the wings (Task 14)",
-	"960x540 15 level_line_in_corners stacked until the wings (Task 14)",
-	"960x540 15 help_one_line stacked until the wings (Task 14)",
-	"960x540 15 cell_to_floor stacked until the wings (Task 14)",
-	"960x540 16 level_line_in_corners stacked until the wings (Task 14)",
-	"960x540 16 help_one_line stacked until the wings (Task 14)",
-	"960x540 16 cell_to_floor stacked until the wings (Task 14)",
-	"960x540 17 level_line_in_corners stacked until the wings (Task 14)",
-	"960x540 17 help_one_line stacked until the wings (Task 14)",
-	"960x540 17 cell_to_floor stacked until the wings (Task 14)",
-	"960x540 18 level_line_in_corners stacked until the wings (Task 14)",
-	"960x540 18 help_one_line stacked until the wings (Task 14)",
-	"960x540 18 cell_to_floor stacked until the wings (Task 14)",
-	"960x540 19 level_line_in_corners stacked until the wings (Task 14)",
-	"960x540 19 help_one_line stacked until the wings (Task 14)",
-	"960x540 19 cell_to_floor stacked until the wings (Task 14)",
-	"960x540 20 level_line_in_corners stacked until the wings (Task 14)",
-	"960x540 20 help_one_line stacked until the wings (Task 14)",
-	"960x540 20 cell_to_floor stacked until the wings (Task 14)",
-	"960x540 21 level_line_in_corners stacked until the wings (Task 14)",
-	"960x540 21 help_one_line stacked until the wings (Task 14)",
-	"960x540 21 cell_to_floor stacked until the wings (Task 14)",
-	"960x540 22 level_line_in_corners stacked until the wings (Task 14)",
-	"960x540 22 help_one_line stacked until the wings (Task 14)",
-	"960x540 22 cell_to_floor stacked until the wings (Task 14)",
-	"960x540 23 level_line_in_corners stacked until the wings (Task 14)",
-	"960x540 23 help_one_line stacked until the wings (Task 14)",
-	"960x540 23 cell_to_floor stacked until the wings (Task 14)",
-	"960x540 24 level_line_in_corners stacked until the wings (Task 14)",
-	"960x540 24 help_one_line stacked until the wings (Task 14)",
-	"960x540 24 cell_to_floor stacked until the wings (Task 14)",
-	"960x540 25 level_line_in_corners stacked until the wings (Task 14)",
-	"960x540 25 help_one_line stacked until the wings (Task 14)",
-	"960x540 25 cell_to_floor stacked until the wings (Task 14)",
-	"960x540 25 page_scroll stacked until the wings (Task 14)",
+	"1280x720 8 level_line_in_corners stacked: the header gives way, the board keeps 44",
+	"1280x720 9 level_line_in_corners stacked: the header gives way, the board keeps 44",
+	"1280x720 10 level_line_in_corners stacked: the header gives way, the board keeps 44",
+	"1280x720 11 level_line_in_corners stacked: the header gives way, the board keeps 44",
+	"1280x720 12 level_line_in_corners stacked: the header gives way, the board keeps 44",
+	"1280x720 13 level_line_in_corners stacked: the header gives way, the board keeps 44",
+	"1280x720 13 help_one_line stacked: the header gives way, the board keeps 44",
+	"1280x720 14 level_line_in_corners stacked: the header gives way, the board keeps 44",
+	"1280x720 14 help_one_line stacked: the header gives way, the board keeps 44",
+	"1280x720 15 level_line_in_corners stacked: the header gives way, the board keeps 44",
+	"1280x720 15 help_one_line stacked: the header gives way, the board keeps 44",
+	"1280x720 16 level_line_in_corners stacked: the header gives way, the board keeps 44",
+	"1280x720 16 help_one_line stacked: the header gives way, the board keeps 44",
+	"1280x720 17 level_line_in_corners stacked: the header gives way, the board keeps 44",
+	"1280x720 17 help_one_line stacked: the header gives way, the board keeps 44",
+	"1024x600 18 help_one_line wings: the left wing is taller than the view",
+	"1024x600 23 help_one_line wings: the left wing is taller than the view",
+	"1024x600 23 tray_44 wings: the tray's tiles take 44 px",
+	"1024x600 25 help_one_line wings: the left wing is taller than the view",
+	"1024x600 25 tray_44 wings: the tray's tiles take 44 px",
+	"960x540 4 level_line_in_corners stacked: the header gives way, the board keeps 44",
+	"960x540 13 help_one_line wings: the left wing is taller than the view",
+	"960x540 14 help_one_line wings: the left wing is taller than the view",
+	"960x540 18 help_one_line wings: the left wing is taller than the view",
+	"960x540 18 tray_44 wings: the tray's tiles take 44 px",
+	"960x540 20 help_one_line wings: the left wing is taller than the view",
+	"960x540 23 help_one_line wings: the left wing is taller than the view",
+	"960x540 23 tray_44 wings: the tray's tiles take 44 px",
+	"960x540 23 combo_icons wings: no icons form of the combo goals yet (Task 17), nothing drawn",
+	"960x540 25 help_one_line wings: the left wing is taller than the view",
+	"960x540 25 tray_44 wings: the tray's tiles take 44 px",
+	"960x540 25 combo_icons wings: no icons form of the combo goals yet (Task 17), nothing drawn",
 	"390x664 1 level_line_in_corners header lines until Tasks 10 and 16",
 	"390x664 1 help_one_line header lines until Tasks 10 and 16",
 	"390x664 5 level_line_in_corners header lines until Tasks 10 and 16",
@@ -237,18 +152,18 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"360x560 18 help_one_line header lines until Tasks 10 and 16",
 	"360x560 18 cell_to_floor header lines until Tasks 10 and 16",
 	"360x560 18 page_scroll header lines until Tasks 10 and 16",
-	"360x560 23 tray_words four tiles and Pulse need more than 340 points",
-	"360x560 23 tray_row four tiles and Pulse need more than 340 points",
 	"360x560 23 level_line_in_corners header lines until Tasks 10 and 16",
 	"360x560 23 help_one_line header lines until Tasks 10 and 16",
 	"360x560 23 cell_to_floor header lines until Tasks 10 and 16",
 	"360x560 23 page_scroll header lines until Tasks 10 and 16",
-	"360x560 25 tray_words four tiles and Pulse need more than 340 points",
-	"360x560 25 tray_row four tiles and Pulse need more than 340 points",
+	"360x560 23 tray_words four tiles and Pulse need more than 340 points",
+	"360x560 23 tray_row four tiles and Pulse need more than 340 points",
 	"360x560 25 level_line_in_corners header lines until Tasks 10 and 16",
 	"360x560 25 help_one_line header lines until Tasks 10 and 16",
 	"360x560 25 cell_to_floor header lines until Tasks 10 and 16",
 	"360x560 25 page_scroll header lines until Tasks 10 and 16",
+	"360x560 25 tray_words four tiles and Pulse need more than 340 points",
+	"360x560 25 tray_row four tiles and Pulse need more than 340 points",
 ]
 ## Languages whose replay is measured (_test_replay_fit()): English and the
 ## longest "Skip" + Space labels.
@@ -404,6 +319,13 @@ func _run() -> void:
 			await _test_reveal(n, frame)
 	for frame: Vector2 in [Vector2(1280.0, 720.0), Vector2(390.0, 664.0)]:
 		await _test_focus_walk(1, frame)
+	# WINGS (design B.2): big grids on short windows.
+	for code: StringName in [I18n.ENGLISH, &"he"]:
+		_settings.call("set_language", code)
+		for window: Vector2 in [Vector2(960.0, 540.0), Vector2(1024.0, 600.0)]:
+			for n: int in [23, 25]:
+				await _test_wings(n, window)
+	_settings.call("set_language", I18n.ENGLISH)
 	# The count line (spec 15.34 draft, design B.3): wave, score, star
 	# marks, the Observers readout; the score's gain; the wait chip.
 	for frame: Vector2 in [Vector2(1280.0, 720.0), Vector2(390.0, 664.0)]:
@@ -675,6 +597,18 @@ func _check_clean(board: Control, label: String, n: int, window: Vector2) -> voi
 			continue
 		var held: Control = hud.get("operator_tray") if StringName(holds.get(id, &"all")) == &"tray" else hud.get("_button_row")
 		_compare(wrong, String(id), held, rects[id], origin)
+	# WINGS: the parts in the wings' rects (wing_parts).
+	var wing_parts: Dictionary = plan.get(&"wing_parts", {}) as Dictionary
+	if plan.get(&"arrangement") == &"wings":
+		for id: StringName in PART_OF_RECT:
+			var part: Control = hud.get(PART_OF_RECT[id]) as Control
+			if wing_parts.has(id) and part != null and part.is_visible_in_tree():
+				_compare(wrong, String(id), part, wing_parts[id], origin)
+		var tray: Control = hud.get("operator_tray") as Control
+		if wing_parts.has(&"tray") and tray.is_visible_in_tree():
+			_compare(wrong, "tray", tray, wing_parts[&"tray"], origin)
+		if wing_parts.has(&"row"):
+			_compare(wrong, "row", hud.get("_button_row") as Control, wing_parts[&"row"], origin)
 	_check(wrong.is_empty(), "%s: every part is in its plan rect %s" % [label, str(wrong)])
 	# The corners.
 	var edge: float = (10.0 if upright else 16.0) * maxf(1.0, fs) + 0.5
@@ -733,6 +667,82 @@ func _check_clean(board: Control, label: String, n: int, window: Vector2) -> voi
 				after = sibling
 				break
 		_check(after == tutorial, "%s: the Tutorial pill comes right after Hint (%s)" % [label, after.name if after != null else "nothing"])
+
+
+## WINGS (design B.2): level `n` for a window of `window` takes the wings;
+## every part in its wing, none over the grid; the tray two tiles a line;
+## Pulse at the bottom of the right wing; right to left the wings swap
+## sides and the grid does not mirror. Then the clean board's rules.
+func _test_wings(n: int, window: Vector2) -> void:
+	var where: String = "wings level %d at %s %s" % [n, _size_name(window), I18n.language()]
+	_section(where)
+	var board: Control = await _make_any_board(n, window)
+	var hud: Control = _any_hud(board)
+	if hud == null:
+		_check(false, "%s: the HUD exists" % where)
+		await _free_any_board(board)
+		return
+	var plan: Dictionary = hud.call("layout_plan")
+	_check(hud.call("arrangement") == BoardLayout.WINGS, "%s: the wings (%s; stacked %.0f, wings %.0f)" % [where,
+		str(hud.call("arrangement")), float(plan.get(&"stacked_cell", 0.0)), float(plan.get(&"wings_cell", 0.0))])
+	_check(float(plan.get(&"cell", 0.0)) >= 44.0, "%s: cells of at least 44 (%.0f)" % [where, float(plan.get(&"cell", 0.0))])
+	var rects: Dictionary = plan.get(&"rects", {}) as Dictionary
+	var origin: Vector2 = hud.global_position
+	var view: Vector2 = hud.get("_plan_for") as Vector2
+	var left: Rect2 = rects.get(&"wing_left", Rect2())
+	var right: Rect2 = rects.get(&"wing_right", Rect2())
+	left.position += origin
+	right.position += origin
+	var grid: Control = board.find_child("GridContainer", true, false) as Control
+	var grid_rect: Rect2 = grid.get_global_rect()
+	# Every shown part: inside one wing, apart from the grid.
+	var outside: PackedStringArray = PackedStringArray()
+	var over: PackedStringArray = PackedStringArray()
+	for field: String in ["menu_button", "settings_button", "language_picker", "_level_label", "_count_line", "_combo_line",
+			"_status_label", "entropy_gauge", "operator_tray", "_button_row", "pulse_button"]:
+		var part: Control = hud.get(field) as Control
+		if part == null or not part.is_visible_in_tree():
+			continue
+		var r: Rect2 = part.get_global_rect()
+		if not (left.grow(1.0).encloses(r) or right.grow(1.0).encloses(r)):
+			outside.append("%s %s" % [field, str(r)])
+		if r.grow(-0.5).intersects(grid_rect):
+			over.append("%s %s" % [field, str(r)])
+	_check(outside.is_empty(), "%s: every part in its wing (left %s, right %s) %s" % [where, str(left), str(right), str(outside)])
+	_check(over.is_empty(), "%s: no part over the grid %s %s" % [where, str(grid_rect), str(over)])
+	# The tray: two tiles a line.
+	var tray: Control = hud.get("operator_tray") as Control
+	var lines: Dictionary = {}
+	var shown: int = 0
+	for tile: Node in tray.get_children():
+		var button: Control = tile as Control
+		if button == null or not button.visible:
+			continue
+		shown += 1
+		var y: int = roundi(button.get_global_rect().position.y)
+		lines[y] = int(lines.get(y, 0)) + 1
+	var widest: int = 0
+	for y: Variant in lines:
+		widest = maxi(widest, int(lines[y]))
+	_check(shown > 0 and widest <= 2 and lines.size() == ceili(float(shown) / 2.0),
+		"%s: the tray shows %d tiles two a line (%s)" % [where, shown, str(lines)])
+	# Pulse at the bottom of the right wing.
+	var pulse: Rect2 = (hud.get("pulse_button") as Control).get_global_rect()
+	_check(right.grow(1.0).encloses(pulse) and absf(pulse.end.y - right.end.y) <= 1.0,
+		"%s: Pulse %s at the bottom of the right wing %s" % [where, str(pulse), str(right)])
+	# Right to left: the wings swap sides, the grid stays left to right.
+	var rtl: bool = I18n.is_rtl()
+	var levels: Rect2 = (hud.get("menu_button") as Control).get_global_rect()
+	var left_side: bool = levels.get_center().x < origin.x + view.x * 0.5
+	_check(left_side != rtl, "%s: Levels in the %s wing (%s)" % [where, "right" if rtl else "left", str(levels)])
+	var cells: Dictionary = board.get("_cells") as Dictionary
+	var first: Control = cells.get(Vector2i(0, 0)) as Control
+	var second: Control = cells.get(Vector2i(1, 0)) as Control
+	_check(first != null and second != null and first.get_global_rect().position.x < second.get_global_rect().position.x,
+		"%s: the grid stays left to right" % where)
+	_check_clean(board, where, n, window)
+	_check_no_errors(where)
+	await _free_any_board(board)
 
 
 ## Adds to `wrong` when `part`'s rect is not `rect` (HUD coordinates) within

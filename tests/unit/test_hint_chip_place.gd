@@ -129,6 +129,21 @@ func test_chip_band_is_between_the_parts_above_and_below_the_board() -> void:
 		"no plan: the fallback area")
 
 
+# In wings (spec 15.34 draft B.2) the parts stand beside the board: the band
+# is the room between the wings, never over them.
+func test_chip_band_keeps_between_the_wings() -> void:
+	var GameBoard: GDScript = load("res://src/main/game_board.gd") as GDScript
+	var rects: Dictionary = {
+		&"wing_left": Rect2(16.0, 16.0, 186.0, 400.0),
+		&"board": Rect2(216.0, 6.0, 528.0, 528.0),
+		&"wing_right": Rect2(758.0, 16.0, 186.0, 508.0),
+	}
+	var band: Rect2 = GameBoard.call(&"chip_band", rects, 960.0, 3.0, Rect2(210.0, 0.0, 540.0, 540.0))
+	assert_eq(band, Rect2(205.0, 0.0, 550.0, 540.0), "between the wings, top to the fallback's bottom")
+	for id: StringName in [&"wing_left", &"wing_right"]:
+		assert_false(band.intersects(rects[id] as Rect2), "the band is under no %s" % String(id))
+
+
 # The room for the stage's floor under the grid (GameBoard.floor_room(),
 # spec 15.34 draft): down to the nearest part below the grid's bottom edge,
 # the board area's end when none is below it, never negative.

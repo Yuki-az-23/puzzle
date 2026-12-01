@@ -37,27 +37,43 @@ extends RefCounted
 ##   &"wing_left" / &"wing_right"  each wing's natural width and height in
 ##                  the wings arrangement (B.2).
 ## and one int, &"tray_types" (the number of tray tiles; 1 when absent),
-## for the wing's tray lines (2 tiles a line). A part absent from `parts`
-## or of zero size gets no rect and takes no space.
+## for the wing's tray lines (2 tiles a line). The HUD also measures the
+## wings' parts one by one, so the plan can place them:
+##   &"wing_left_items" an Array of [id, natural Vector2, tight Vector2],
+##                  top to bottom (levels, level_line, count_line,
+##                  combo_line, gauge, help, tray); `tight` is the size after
+##                  the item's WINGS_STEPS step (WING_ITEM_STEP);
+##   &"wing_row"    the right wing's button block (Hint, Tutorial, Restart,
+##                  Notes, Rewind + To wave 1), wrapped to the wing's width;
+##   &"wing_pulse"  Pulse, the wing's full width.
+## Without them the wings are measured from &"wing_left" / &"wing_right"
+## alone and &"wing_parts" is empty. A part absent from `parts` or of zero
+## size gets no rect and takes no space.
 ##
 ## OUTPUT. {&"arrangement": STACKED or WINGS, &"cell", &"floor" (cell_floor()),
 ## &"steps" (the give-way steps taken, in order), &"rects" (id -> Rect2 in
 ## view points), &"row_holds" (row id -> &"tray", &"buttons" or &"all"),
 ## &"stacked_cell", &"wings_cell" (each arrangement's cell; 0 when it was not
-## tried)}. Rect ids: &"levels", &"flag", &"settings", &"level_line",
+## tried), &"wing_parts" (wings only: id -> Rect2 of each wing part, ids
+## levels, level_line, count_line, combo_line, gauge, help, tray in the left
+## wing, settings, flag, row, pulse in the right)}. Rect ids: &"levels", &"flag", &"settings", &"level_line",
 ## &"count_line", &"combo_line", &"help", &"gauge", &"board" (the grid
 ## itself, without its margin), &"row", &"row_2", &"row_3" (control lines
 ## counted from the bottom, Pulse not in them), &"pulse", &"key_line",
 ## &"wing_left", &"wing_right"; a part that is not shown has none. In wings
-## the wings hold every part but the board (the HUD lays them out top to
-## bottom inside their rects), so only &"wing_left", &"wing_right" and
-## &"board" are given. Rects are left to right; mirrored() gives the right
-## to left plan.
+## the wings hold every part but the board, so &"rects" gives only
+## &"wing_left", &"wing_right" and &"board", and &"wing_parts" places the
+## parts inside them. Rects are left to right; mirrored() gives the right to
+## left plan (both rects and wing_parts; the board's cells stay left to
+## right, the HUD pins the grid).
 ##
 ## THE RULE. Compute the cell for both arrangements. Use stacked when its
 ## cell is at least the level's floor or at least the wings cell (a tie is
 ## stacked); else wings. Upright never uses wings; the sideways phone form
-## always does. The cell is clamped to [CELL_MIN, MAX_CELL].
+## always does. Landscape takes no wings plan that needs wing_scroll (only
+## the sideways form draws a wing that scrolls), nor one whose wings leave
+## the board's column narrower than WINGS_MIDDLE_MIN (the hint chip needs
+## it: a large font scale on a small window); it stays stacked. The cell is clamped to [CELL_MIN, MAX_CELL].
 ##
 ## STACKED, top to bottom: the corner row (Levels left; flag and Settings
 ## right; ROUND tall, EDGE from the edges, EDGE_UPRIGHT upright), GAP, the
@@ -92,8 +108,13 @@ extends RefCounted
 ##
 ## WINGS: the board takes the full height (its margin above and below) and
 ## sits centred, in the whole width when it clears both wings, else between
-## them; the wings stand EDGE (EDGE_SIDEWAYS sideways) from the sides,
-## vertically centred. When a wing is taller than the view less two edges
+## them; the wings stand EDGE (EDGE_SIDEWAYS sideways) from the sides and
+## from the top. The left wing is as tall as its parts, top to bottom:
+## Levels, the level line, the count line, the combo goals, the gauge (no
+## words), the help sentence, the tray (2 tiles a line). The right wing is
+## the view's height less two edges: Settings in its top trailing corner
+## with the flag before it, the button block, and Pulse the wing's full
+## width at its bottom, the block a gap above it. When a wing is taller than the view less two edges
 ## (WINGS_STEPS, in this order): help_one_line, tray_44 (tray tiles TRAY_TILE
 ## -> TRAY_TILE_TIGHT), combo_icons (the combo goals keep their icons,
 ## COMBO_ICONS_H), gaps (GAP -> GAP_TIGHT between the wing's parts), then
@@ -123,6 +144,14 @@ const PULSE_MIN_W: int = 96
 const PULSE_MAX_W: int = 150
 ## The combo goals as icons only (wings give-way).
 const COMBO_ICONS_H: int = 18
+## A wing's width at scale 1 (mock: ~186 at 960); never narrower than its
+## widest part (wing_width()).
+const WING_W: int = 186
+## Landscape wings leave the board's column between them at least this wide
+## (scaled with the font): the hint chip and the context buttons need it.
+const WINGS_MIDDLE_MIN: int = 128
+## The left wing item each give-way step gives its tight size.
+const WING_ITEM_STEP: Dictionary = {&"help": &"help_one_line", &"tray": &"tray_44", &"combo_line": &"combo_icons"}
 ## Board sizes (never scaled with the font).
 const CELL_MIN: float = 24.0
 const MAX_CELL: float = 104.0
@@ -167,17 +196,34 @@ static func margin(view: Vector2, window_form: StringName, cell: float) -> float
 	return UiStyle.compact_or(view, float(EDGE), UiStyle.COMPACT_BOARD_MARGIN)
 
 
+## A wing's width (pure): WING_W scaled with the font, at least `least`
+## (the wing's widest part that cannot wrap).
+static func wing_width(font_scale: float, least: float) -> float:
+	return maxf(_px(WING_W, font_scale), ceilf(least))
+
+
 ## The same plan right to left (pure): every rect flipped about the view's
 ## middle. The board's place flips with the rest (stacked it is centred, so
 ## it stays; between two wings of different widths it moves with them), and
 ## what is drawn inside it stays left to right.
 static func mirrored(result: Dictionary, view_width: float) -> Dictionary:
 	var out: Dictionary = result.duplicate(true)
-	var rects: Dictionary = out.get(&"rects", {}) as Dictionary
-	for id: StringName in rects.keys():
-		var r: Rect2 = rects[id]
-		rects[id] = Rect2(view_width - r.position.x - r.size.x, r.position.y, r.size.x, r.size.y)
+	for key: StringName in [&"rects", &"wing_parts"]:
+		var rects: Dictionary = out.get(key, {}) as Dictionary
+		for id: StringName in rects.keys():
+			var r: Rect2 = rects[id]
+			rects[id] = Rect2(view_width - r.position.x - r.size.x, r.position.y, r.size.x, r.size.y)
 	return out
+
+
+## The width between a wings plan's two wings (pure).
+static func _wings_middle(wings: Dictionary) -> float:
+	var rects: Dictionary = wings.get(&"rects", {}) as Dictionary
+	if not rects.has(&"wing_left") or not rects.has(&"wing_right"):
+		return INF
+	var left: Rect2 = rects[&"wing_left"]
+	var right: Rect2 = rects[&"wing_right"]
+	return right.position.x - left.end.x
 
 
 ## The plan (see the header).
@@ -190,6 +236,13 @@ static func plan(view: Vector2, window_form: StringName, grid: Vector2i, level_n
 		stacked = _stacked(view, window_form, g, level_number, font_scale, parts)
 	if window_form != UiStyle.FORM_UPRIGHT:
 		wings = _wings(view, window_form, g, font_scale, parts)
+		# Landscape takes no wing that scrolls: stacked (its page scrolls)
+		# instead. Only the sideways form draws the wing's scroll (Task 17).
+		# Nor wings that leave the board's column narrower than
+		# WINGS_MIDDLE_MIN (a large font scale on a small window).
+		if window_form == UiStyle.FORM_LANDSCAPE and ((wings[&"steps"] as Array).has(&"wing_scroll")
+				or _wings_middle(wings) < _px(WINGS_MIDDLE_MIN, font_scale)):
+			wings = {}
 	var chosen: Dictionary = wings
 	if not stacked.is_empty():
 		var s_cell: float = float(stacked[&"cell"])
@@ -532,8 +585,11 @@ static func _wings(view: Vector2, window_form: StringName, g: Vector2i, font_sca
 	var edge: float = _px(EDGE_SIDEWAYS if sideways else EDGE, font_scale)
 	var left: Vector2 = _size(parts, &"wing_left")
 	var right: Vector2 = _size(parts, &"wing_right")
+	var items: Array = parts.get(&"wing_left_items", []) as Array
+	var measured_right: bool = _has(parts, &"wing_pulse")
 	var avail_h: float = view.y - 2.0 * edge
-	# Savings of each step (left, right).
+	var steps: Array[StringName] = []
+	# Savings of each step (left, right) for wings given as sizes only.
 	var gap_saving: float = _px(GAP, font_scale) - _px(GAP_TIGHT, font_scale)
 	var left_items: int = 2  # Levels and the tray
 	for id: StringName in [&"level_line", &"count_line", &"combo_line", &"gauge", &"help"]:
@@ -546,9 +602,12 @@ static func _wings(view: Vector2, window_form: StringName, g: Vector2i, font_sca
 		&"combo_icons": Vector2(maxf(0.0, _size(parts, &"combo_line").y - _px(COMBO_ICONS_H, font_scale)) if _has(parts, &"combo_line") else 0.0, 0.0),
 		&"gaps": Vector2(float(left_items - 1) * gap_saving, 3.0 * gap_saving),
 	}
-	var steps: Array[StringName] = []
 	var hl: float = left.y
 	var hr: float = right.y
+	if not items.is_empty():
+		hl = _left_height(items, steps, font_scale)
+	if measured_right:
+		hr = _right_height(parts, steps, font_scale)
 	for step: StringName in WINGS_STEPS:
 		if maxf(hl, hr) <= avail_h + 0.001:
 			break
@@ -556,10 +615,10 @@ static func _wings(view: Vector2, window_form: StringName, g: Vector2i, font_sca
 		if step == &"wing_scroll":
 			hl = minf(hl, avail_h)
 			hr = minf(hr, avail_h)
-		else:
-			var s: Vector2 = savings[step]
-			hl = maxf(0.0, hl - s.x)
-			hr = maxf(0.0, hr - s.y)
+			continue
+		var s: Vector2 = savings[step]
+		hl = _left_height(items, steps, font_scale) if not items.is_empty() else maxf(0.0, hl - s.x)
+		hr = _right_height(parts, steps, font_scale) if measured_right else maxf(0.0, hr - s.y)
 	var area: Vector2 = Vector2(view.x - 2.0 * edge - left.x - right.x, view.y)
 	var cell: float = clampf(_fit(area, g, view, window_form), CELL_MIN, MAX_CELL)
 	var m: float = margin(view, window_form, cell)
@@ -572,7 +631,86 @@ static func _wings(view: Vector2, window_form: StringName, g: Vector2i, font_sca
 	var rects: Dictionary = {}
 	rects[&"board"] = Rect2(bx, (view.y - board_size.y) / 2.0, board_size.x, board_size.y)
 	if left != Vector2.ZERO:
-		rects[&"wing_left"] = Rect2(edge, (view.y - hl) / 2.0, left.x, hl)
+		rects[&"wing_left"] = Rect2(edge, edge, left.x, hl)
 	if right != Vector2.ZERO:
-		rects[&"wing_right"] = Rect2(view.x - edge - right.x, (view.y - hr) / 2.0, right.x, hr)
-	return {&"arrangement": WINGS, &"cell": cell, &"steps": steps, &"rects": rects, &"row_holds": {}}
+		rects[&"wing_right"] = Rect2(view.x - edge - right.x, edge, right.x, avail_h if measured_right else hr)
+	var wing_parts: Dictionary = {}
+	if not items.is_empty() and rects.has(&"wing_left"):
+		_place_left_wing(rects[&"wing_left"], items, steps, font_scale, wing_parts)
+	if measured_right and rects.has(&"wing_right"):
+		_place_right_wing(rects[&"wing_right"], parts, steps, font_scale, wing_parts)
+	return {&"arrangement": WINGS, &"cell": cell, &"steps": steps, &"rects": rects, &"wing_parts": wing_parts, &"row_holds": {}}
+
+
+## The size a left wing item takes after `steps` (WING_ITEM_STEP: the step
+## that gives it its tight size).
+static func _item_size(item: Array, steps: Array[StringName]) -> Vector2:
+	var id: StringName = item[0]
+	var natural: Vector2 = item[1]
+	var step: StringName = WING_ITEM_STEP.get(id, &"")
+	if item.size() > 2 and step != &"" and steps.has(step):
+		return item[2]
+	return natural
+
+
+## The gap between the parts of a wing after `steps`.
+static func _wing_gap(steps: Array[StringName], font_scale: float) -> float:
+	return _px(GAP_TIGHT if steps.has(&"gaps") else GAP, font_scale)
+
+
+## The left wing's height after `steps`: its items top to bottom, a wing gap
+## apart (an item of zero size takes no place).
+static func _left_height(items: Array, steps: Array[StringName], font_scale: float) -> float:
+	var gap: float = _wing_gap(steps, font_scale)
+	var total: float = 0.0
+	var count: int = 0
+	for item: Array in items:
+		var size: Vector2 = _item_size(item, steps)
+		if size.x <= 0.0 or size.y <= 0.0:
+			continue
+		total += size.y
+		count += 1
+	return total + gap * float(maxi(0, count - 1))
+
+
+## The right wing's least height after `steps`: the corner row (ROUND), the
+## button row and Pulse, a wing gap apart.
+static func _right_height(parts: Dictionary, steps: Array[StringName], font_scale: float) -> float:
+	var gap: float = _wing_gap(steps, font_scale)
+	var total: float = _px(ROUND, font_scale) + gap + _size(parts, &"wing_pulse").y
+	if _has(parts, &"wing_row"):
+		total += gap + _size(parts, &"wing_row").y
+	return total
+
+
+## The left wing's parts, top to bottom from the wing's top, each at the
+## wing's leading edge (left; mirrored() flips them).
+static func _place_left_wing(wing: Rect2, items: Array, steps: Array[StringName], font_scale: float, out: Dictionary) -> void:
+	var gap: float = _wing_gap(steps, font_scale)
+	var y: float = wing.position.y
+	for item: Array in items:
+		var size: Vector2 = _item_size(item, steps)
+		if size.x <= 0.0 or size.y <= 0.0:
+			continue
+		out[item[0]] = Rect2(wing.position.x, y, minf(size.x, wing.size.x), size.y)
+		y += size.y + gap
+
+
+## The right wing's parts: Settings in the top corner with the flag beside
+## it, Pulse at the wing's bottom across the wing, the button row on top of
+## Pulse.
+static func _place_right_wing(wing: Rect2, parts: Dictionary, steps: Array[StringName], font_scale: float, out: Dictionary) -> void:
+	var gap: float = _wing_gap(steps, font_scale)
+	var round_px: float = _px(ROUND, font_scale)
+	var tight: float = _px(GAP_TIGHT, font_scale)
+	var settings: Rect2 = Rect2(wing.end.x - round_px, wing.position.y, round_px, round_px)
+	out[&"settings"] = settings
+	if _has(parts, &"corners"):
+		var flag: Vector2 = _size(parts, &"corners")
+		out[&"flag"] = Rect2(settings.position.x - tight - flag.x, settings.position.y + (round_px - minf(flag.y, round_px)) / 2.0, flag.x, minf(flag.y, round_px))
+	var pulse_size: Vector2 = _size(parts, &"wing_pulse")
+	var pulse: Rect2 = Rect2(wing.position.x, wing.end.y - pulse_size.y, wing.size.x, pulse_size.y)
+	out[&"pulse"] = pulse
+	if _has(parts, &"wing_row"):
+		var row: Vector2 = _size(parts, &"wing_row")
+		out[&"row"] = Rect2(wing.position.x, pulse.position.y - gap - row.y, wing.size.x, row.y)

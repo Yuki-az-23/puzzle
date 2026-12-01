@@ -65,9 +65,25 @@ extends Control
 ##   coordinates; page_min_height() is the page the board makes scroll when
 ##   the plan took page_scroll (GameBoard._update_page()), 0 otherwise.
 ##   set_grid_size() tells the HUD the grid; board_area_changed tells the
-##   board to lay out again. The sideways phone form (UiStyle.FORM_SIDEWAYS)
-##   is laid out as landscape stacked until the wings arrive (Task 14 of
-##   the plan); until then every view is stacked.
+##   board to lay out again. arrangement() gives the plan's arrangement
+##   (BoardLayout.STACKED or WINGS). The sideways phone form
+##   (UiStyle.FORM_SIDEWAYS) is still laid out as landscape (Task 17).
+##
+## WINGS (design B.2): a big grid on a short landscape window (levels 23-25
+##   at 960x540 and 1024x600, a 10 by 10 grid at 1280x720) takes the wings
+##   when they give the larger cell. _measure_parts() then also measures
+##   each wing part at the wing's width (_measure_wings()); _apply_wings()
+##   puts each part in its &"wing_parts" rect. The left wing: Levels, the
+##   level line, the count line, the combo goals, the gauge (no words), the
+##   help sentence and the tray, two tiles a line (columns 2; 44 px tiles
+##   when the plan took tray_44). The right wing: the flag and Settings, the
+##   button row (Hint, Tutorial, Restart, Notes, Rewind and To wave 1,
+##   aligned to the end, wrapped) and Pulse the wing's full width at its
+##   bottom. No key line in wings. _arrange() moves the tray out of the
+##   control row (a child of the HUD) and back, only when the arrangement
+##   changes, and emits focus_order_changed (deferred) so the board links
+##   the Tab order again (the links are paths). In right to left the wings
+##   swap sides (BoardLayout.mirrored()); the grid stays left to right.
 ##
 ## REVEAL (simpler start, src/systems/hud_reveal.gd): the board calls
 ## apply_reveal(HudReveal.shown_controls(level, show_all)) with the ids
@@ -123,14 +139,18 @@ extends Control
 ##   cannot hold; it shows its cost as one pip and the number). The HUD only
 ##   places them in the control row and passes the board's state on
 ##   (set_rewind_state()); the board connects to the control's signals. They
-##   never change parents. While a press of it (or of the rewind key) is
+##   never change parents (in wings they move to the row's end). While a press of it (or of the rewind key) is
 ##   down (RewindControl.press_down()) a re-fit waits for press_released
 ##   (_relayout() returns at once, _keep_rewind_put(); board_area(),
 ##   layout_plan() and page_min_height() give the last plan meanwhile), so
 ##   a window re-fitted or turned mid-press (spec 15.25) never slides the
 ##   control row from under the pointer and never drops the press half-way.
 ##   The release lays the HUD out again, deferred, and emits
-##   board_area_changed when the area moved.
+##   board_area_changed when the area moved. A press of a tray tile waits
+##   the same way (_keep_tray_put(): button_down / button_up of the tiles),
+##   because a re-fit between stacked and wings moves the tray to another
+##   parent, and a control taken out of the tree loses its press. A drag on
+##   the board needs nothing: the grid keeps the pointer.
 ##
 ## PULSE WORD: Pulse shows its play triangle with the word "Pulse" (and the
 ##   replay's skip sign with "Skip"), and the icon alone where its widest
@@ -252,6 +272,9 @@ signal mistakes_toggled(shown: bool)
 ## Portrait form only: board_area() changed (a resize, the grid size, a row
 ## that wraps differently). The board lays the grid out again.
 signal board_area_changed()
+## The tray changed parents (WINGS in the header): the Tab links the board
+## made to and from its tiles are stale, and the board makes them again.
+signal focus_order_changed()
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
@@ -389,6 +412,12 @@ var _skip_bare: bool = false
 ## A layout left the rewind control in its row because a press was down
 ## (REWIND in the header); it is placed again when the press is over.
 var _rewind_move_waiting: bool = false
+## WINGS: true while the parts stand in the wings (_arrange()).
+var _wings: bool = false
+## WINGS: a press of a tray tile is down (button_down, not yet button_up),
+## and a layout waited for it.
+var _tray_press_down: bool = false
+var _tray_move_waiting: bool = false
 ## Portrait: Pulse shows its triangle without "Pulse" (PULSE WORD).
 var _pulse_bare: bool = false
 var _compact: bool = false
@@ -510,6 +539,11 @@ func layout_plan() -> Dictionary:
 	if _plan.is_empty() or not _plan_for.is_equal_approx(_view_size()):
 		_relayout(false)
 	return _plan
+
+
+## The last plan's arrangement: BoardLayout.STACKED or BoardLayout.WINGS.
+func arrangement() -> StringName:
+	return StringName(layout_plan().get(&"arrangement", &""))
 
 
 ## The help sentence (the board's status line, "Status"): centred above the
@@ -1160,6 +1194,11 @@ func _build() -> void:
 		add_child(operator_tray)
 	else:
 		button_row.add_child(operator_tray)
+	for op_type: int in GameTypes.OP_TYPE_COUNT:
+		var tile: Button = operator_tray.button_for(op_type)
+		if tile != null:
+			tile.button_down.connect(_on_tray_button_down)
+			tile.button_up.connect(_on_tray_button_up)
 	rewind_control = RewindControl.new()
 	rewind_control.press_released.connect(_on_rewind_press_released)
 	button_row.add_child(rewind_control)
@@ -1414,7 +1453,7 @@ func _relayout(notify: bool = true) -> void:
 	# A press of the rewind control is down: the re-fit waits for its
 	# release (REWIND in the header), or the control row would slide from
 	# under the pointer and the hold would stop counting.
-	if not _plan.is_empty() and _keep_rewind_put():
+	if not _plan.is_empty() and (_keep_rewind_put() or _keep_tray_put()):
 		return
 	var view: Vector2 = _view_size()
 	if view.x < 1.0 or view.y < 1.0:
@@ -1484,14 +1523,16 @@ func _measure_parts(view: Vector2, form: StringName, fs: float) -> Dictionary:
 			parts[&"tray"] = operator_tray.get_combined_minimum_size()
 	else:
 		operator_tray.width_limit = 0.0
-		var row: Array[Control] = []
-		for child: Node in _button_row.get_children():
-			row.append(child as Control)
-		parts[&"row"] = _line_size(row, maxf(1.0, inner - gap - _bpx(BoardLayout.PULSE_MAX_W, fs)), float(ROW_GAP), float(SEPARATION))
-		# The wings are not built yet (Task 14 of the plan): a wing as large
-		# as the view keeps every size stacked.
-		parts[&"wing_left"] = view
-		parts[&"wing_right"] = view
+		_measure_wings(parts, fs)
+		# Stacked last, so the parts keep their stacked strip widths until
+		# _apply_plan() takes the wings. The row as stacked shows it: the
+		# tray first on one line, then the rewind control and the buttons
+		# (the tray may be in the left wing now).
+		var row: Array[Control] = [operator_tray, rewind_control, hint_button, tutorial_button, restart_button, mistakes_button]
+		var sizes: Dictionary = {operator_tray: operator_tray.grid_size(GameTypes.OP_TYPE_COUNT, false)}
+		parts[&"row"] = _line_size(row, maxf(1.0, inner - gap - _bpx(BoardLayout.PULSE_MAX_W, fs)), float(ROW_GAP), float(SEPARATION), sizes)
+		parts[&"count_line"] = _line_size([wave_indicator, score_display, observers_readout] as Array[Control], inner, float(HEADER_GAP))
+		parts[&"combo_line"] = _line_size([combo_goals, wave_preview] as Array[Control], inner, float(HEADER_GAP))
 	if _key_line_wanted:
 		parts[&"key_line"] = _key_line_size(inner)
 	return parts
@@ -1529,12 +1570,20 @@ func _key_line_size(inner: float) -> Vector2:
 ## A wrapping line of `controls` (the shown ones) at most `max_w` wide,
 ## `gap` apart: its natural size (the widest of its lines, the lines'
 ## heights and `v_gap` between them, the flow's v_separation). A part with a strip size (the score, the
-## Observers readout, the combos, the wave list) is given that width.
-func _line_size(controls: Array[Control], max_w: float, gap: float, v_gap: float = 4.0) -> Vector2:
+## Observers readout, the combos, the wave list) is given that width. A
+## part in `sizes` (Control -> Vector2) is measured at that size instead.
+func _line_size(controls: Array[Control], max_w: float, gap: float, v_gap: float = 4.0, sizes: Dictionary = {}) -> Vector2:
 	var widths: Array[float] = []
 	var heights: Array[float] = []
 	for part: Control in controls:
 		if part == null or not part.visible:
+			continue
+		if sizes.has(part):
+			# A size given for the arrangement measured (the tray's lines).
+			var given: Vector2 = sizes[part]
+			if given.x > 0.0 and given.y > 0.0:
+				widths.append(ceilf(minf(given.x, max_w)))
+				heights.append(ceilf(given.y))
 			continue
 		var want: Vector2 = Vector2.ZERO
 		if part.has_method(&"strip_size"):
@@ -1581,6 +1630,11 @@ func _line_size(controls: Array[Control], max_w: float, gap: float, v_gap: float
 func _apply_plan(plan: Dictionary, fs: float) -> void:
 	var rects: Dictionary = plan.get(&"rects", {}) as Dictionary
 	var steps: Array = plan.get(&"steps", []) as Array
+	var wings: bool = StringName(plan.get(&"arrangement", &"")) == BoardLayout.WINGS
+	_arrange(wings)
+	if wings:
+		_apply_wings(plan, fs)
+		return
 	_put(menu_button, rects.get(&"levels"))
 	_put(settings_button, rects.get(&"settings"))
 	if rects.has(&"flag"):
@@ -1608,6 +1662,120 @@ func _apply_plan(plan: Dictionary, fs: float) -> void:
 	key_line.visible = _key_line_wanted and rects.has(&"key_line")
 	if key_line.visible:
 		_put(key_line, rects[&"key_line"])
+
+
+## WINGS: the parts' natural sizes in the wings, into `parts` (see
+## BoardLayout's INPUT): the left wing's items top to bottom (Levels, the
+## level line, the count line, the combo goals, the gauge, the help
+## sentence, the tray two tiles a line), each wing's width, the right
+## wing's button row (Hint, Tutorial, Restart, Notes, then the rewind
+## control) and Pulse.
+func _measure_wings(parts: Dictionary, fs: float) -> void:
+	var round_px: float = _bpx(BoardLayout.ROUND, fs)
+	var tray_shown: bool = operator_tray.visible
+	var tray: Vector2 = operator_tray.grid_size(2, false) if tray_shown else Vector2.ZERO
+	var tray_44: Vector2 = operator_tray.grid_size(2, true) if tray_shown else Vector2.ZERO
+	# The score row cannot wrap: the wing is at least as wide as its widest
+	# form (the widest score and gain this level shows), so a gain never
+	# pushes the count line past the wing.
+	var score_w: float = score_display.stable_width() if score_display.visible else 0.0
+	var left_w: float = BoardLayout.wing_width(fs, maxf(maxf(round_px, score_w), maxf(tray.x, tray_44.x)))
+	var flag: Vector2 = parts.get(&"corners", Vector2.ZERO)
+	var corner_w: float = round_px + (flag.x + _bpx(BoardLayout.GAP_TIGHT, fs) if flag.x > 0.0 else 0.0)
+	var rewind_w: float = rewind_control.get_combined_minimum_size().x if rewind_control.visible else 0.0
+	var right_w: float = BoardLayout.wing_width(fs, maxf(maxf(corner_w, rewind_w), _bpx(BoardLayout.PULSE_MIN_W, fs)))
+	var items: Array = []
+	items.append([&"levels", Vector2(round_px, round_px)])
+	items.append([&"level_line", Vector2(left_w, _level_line_size().y)])
+	items.append([&"count_line", _line_size([wave_indicator, score_display, observers_readout] as Array[Control], left_w, float(HEADER_GAP))])
+	# The combo goals have no icons form yet (the sideways form, Task 17):
+	# combo_icons gives them nothing.
+	var combo: Vector2 = _line_size([combo_goals, wave_preview] as Array[Control], left_w, float(HEADER_GAP))
+	items.append([&"combo_line", combo, combo])
+	if entropy_gauge.visible:
+		items.append([&"gauge", Vector2(left_w, _bpx(BoardLayout.GAUGE_H, fs))])
+	var line: float = _status_line_height()
+	items.append([&"help", Vector2(left_w, line * 2.0), Vector2(left_w, line)])
+	if tray_shown:
+		items.append([&"tray", tray, tray_44])
+	parts[&"wing_left_items"] = items
+	parts[&"wing_left"] = Vector2(left_w, 1.0)
+	parts[&"wing_right"] = Vector2(right_w, 1.0)
+	var row: Array[Control] = [hint_button, tutorial_button, restart_button, mistakes_button, rewind_control]
+	parts[&"wing_row"] = _line_size(row, right_w, float(ROW_GAP), float(SEPARATION))
+	parts[&"wing_pulse"] = Vector2(right_w, maxf(_bpx(BoardLayout.TRAY_TILE, fs), pulse_button.get_combined_minimum_size().y))
+
+
+## WINGS: puts every part in its rect of the plan's wing_parts. The count and
+## combo lines are measured again at the wing's width first (their parts keep
+## the stacked strip widths from _measure_parts()). The key line has no place
+## in the wings.
+func _apply_wings(plan: Dictionary, fs: float) -> void:
+	var rects: Dictionary = plan.get(&"rects", {}) as Dictionary
+	var parts: Dictionary = plan.get(&"wing_parts", {}) as Dictionary
+	var steps: Array = plan.get(&"steps", []) as Array
+	var left: Rect2 = rects.get(&"wing_left", Rect2())
+	_line_size([wave_indicator, score_display, observers_readout] as Array[Control], left.size.x, float(HEADER_GAP))
+	_line_size([combo_goals, wave_preview] as Array[Control], left.size.x, float(HEADER_GAP))
+	_put(menu_button, parts.get(&"levels"))
+	_put(settings_button, parts.get(&"settings"))
+	if parts.has(&"flag"):
+		_put(language_picker, parts[&"flag"])
+	_level_label.visible = parts.has(&"level_line")
+	_put(_level_label, parts.get(&"level_line"))
+	_count_line.visible = parts.has(&"count_line")
+	_put(_count_line, parts.get(&"count_line"))
+	_combo_line.visible = parts.has(&"combo_line")
+	_put(_combo_line, parts.get(&"combo_line"))
+	_status_label.max_lines_visible = 1 if steps.has(&"help_one_line") else 2
+	_put(_status_label, parts.get(&"help"))
+	if parts.has(&"gauge"):
+		_put(entropy_gauge, parts[&"gauge"])
+	operator_tray.compact = steps.has(&"tray_44")
+	_put(operator_tray, parts.get(&"tray"))
+	_put(_button_row, parts.get(&"row"))
+	_fit_pulse(parts.get(&"pulse"), fs)
+	key_line.visible = false
+
+
+## WINGS: moves the parts between the arrangements (landscape only; the
+## upright HUD never takes wings). In the wings the tray is the HUD's own
+## child, two tiles a line, just before the control row (so Tab still goes
+## tray -> buttons), the rewind control ends the row, and the header lines
+## start at the leading edge; stacked, the tray is back at the row's start
+## on one line with the rewind control after it, the lines centred. A tile
+## that had the keyboard focus keeps it, and focus_order_changed tells the
+## board its Tab links are stale. Never called while a press of a tray tile
+## or the rewind control is down (_relayout() waits).
+func _arrange(wings: bool) -> void:
+	if _portrait or wings == _wings or operator_tray == null:
+		return
+	_wings = wings
+	var focus: Control = get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	var had_focus: bool = focus != null and operator_tray.is_ancestor_of(focus)
+	if wings:
+		operator_tray.columns = 2
+		operator_tray.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		operator_tray.reparent(self, false)
+		move_child(operator_tray, _button_row.get_index())
+		_button_row.move_child(rewind_control, -1)
+	else:
+		operator_tray.columns = GameTypes.OP_TYPE_COUNT
+		operator_tray.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		operator_tray.compact = false
+		operator_tray.reparent(_button_row, false)
+		_button_row.move_child(operator_tray, 0)
+		_button_row.move_child(rewind_control, 1)
+	var flow: FlowContainer.AlignmentMode = FlowContainer.ALIGNMENT_BEGIN if wings else FlowContainer.ALIGNMENT_CENTER
+	_count_line.alignment = flow
+	_combo_line.alignment = flow
+	_button_row.alignment = FlowContainer.ALIGNMENT_END if wings else FlowContainer.ALIGNMENT_CENTER
+	var text: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT if wings else HORIZONTAL_ALIGNMENT_CENTER
+	_level_label.horizontal_alignment = text
+	_status_label.horizontal_alignment = text
+	if had_focus and focus.is_inside_tree():
+		focus.grab_focus.call_deferred()
+	focus_order_changed.emit.call_deferred()
 
 
 ## Moves `control` to `rect` (a Rect2 or null: left where it is).
@@ -1645,6 +1813,30 @@ func _keep_rewind_put() -> bool:
 		return false
 	_rewind_move_waiting = true
 	return true
+
+
+## True while the tray must stay where it is (a press of one of its tiles is
+## down, WINGS in the header); notes that it is to be placed again.
+func _keep_tray_put() -> bool:
+	if not _tray_press_down:
+		return false
+	_tray_move_waiting = true
+	return true
+
+
+func _on_tray_button_down() -> void:
+	_tray_press_down = true
+
+
+## A tile's press is over (released, inside or not): a layout that waited
+## runs again, deferred, after the tile has emitted its press.
+func _on_tray_button_up() -> void:
+	_tray_press_down = false
+	if not _tray_move_waiting:
+		return
+	_tray_move_waiting = false
+	if is_inside_tree():
+		_layout_panel.call_deferred()
 
 
 ## The press is over: a layout that left the rewind control in place runs
