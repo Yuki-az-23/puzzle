@@ -145,7 +145,9 @@ const PULSE_MAX_W: int = 150
 ## The combo goals as icons only (wings give-way).
 const COMBO_ICONS_H: int = 18
 ## A wing's width at scale 1 (mock: ~186 at 960); never narrower than its
-## widest part (wing_width()).
+## widest part (wing_width()). The HUD counts the score row at its widest
+## form (ScoreDisplay.stable_width(), the gain beside the score), so the
+## left wing is ~212 px at 960 on most levels (B.2's 186 was not measured).
 const WING_W: int = 186
 ## Landscape wings leave the board's column between them at least this wide
 ## (scaled with the font): the hint chip and the context buttons need it.

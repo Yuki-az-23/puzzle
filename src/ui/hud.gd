@@ -69,9 +69,10 @@ extends Control
 ##   (BoardLayout.STACKED or WINGS). The sideways phone form
 ##   (UiStyle.FORM_SIDEWAYS) is still laid out as landscape (Task 17).
 ##
-## WINGS (design B.2): a big grid on a short landscape window (levels 23-25
-##   at 960x540 and 1024x600, a 10 by 10 grid at 1280x720) takes the wings
-##   when they give the larger cell. _measure_parts() then also measures
+## WINGS (design B.2): a grid whose stacked cell is under the floor takes
+##   the wings when they give the larger cell (BoardLayout.plan(); which
+##   levels and windows do is listed in test_hud_layout_smoke's
+##   LAYOUT_FALLBACKS). _measure_parts() then also measures
 ##   each wing part at the wing's width (_measure_wings()); _apply_wings()
 ##   puts each part in its &"wing_parts" rect. The left wing: Levels, the
 ##   level line, the count line, the combo goals, the gauge (no words), the
@@ -149,7 +150,10 @@ extends Control
 ##   board_area_changed when the area moved. A press of a tray tile waits
 ##   the same way (_keep_tray_put(): button_down / button_up of the tiles),
 ##   because a re-fit between stacked and wings moves the tray to another
-##   parent, and a control taken out of the tree loses its press. A drag on
+##   parent, and a control taken out of the tree loses its press. A release
+##   that never arrives (the window or application loses focus, the tile
+##   loses focus or is hidden) ends the wait too (_drop_tray_press()), so a
+##   lost release never holds later re-fits back. A drag on
 ##   the board needs nothing: the grid keeps the pointer.
 ##
 ## PULSE WORD: Pulse shows its play triangle with the word "Pulse" (and the
@@ -486,6 +490,10 @@ func _process(delta: float) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED and pulse_button != null and not _laying_out:
 		_relayout()
+	# A tile's release that happens while the window is away never arrives
+	# (no button_up): the tray's wait ends here (_drop_tray_press()).
+	elif what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_drop_tray_press()
 
 
 # ----------------------------------------------------------------------------
@@ -1199,6 +1207,10 @@ func _build() -> void:
 		if tile != null:
 			tile.button_down.connect(_on_tray_button_down)
 			tile.button_up.connect(_on_tray_button_up)
+			# A press whose release is lost (focus moved away, the tile hidden)
+			# must not hold every later re-fit back.
+			tile.focus_exited.connect(_drop_tray_press)
+			tile.visibility_changed.connect(_drop_tray_press)
 	rewind_control = RewindControl.new()
 	rewind_control.press_released.connect(_on_rewind_press_released)
 	button_row.add_child(rewind_control)
@@ -1831,6 +1843,15 @@ func _on_tray_button_down() -> void:
 ## A tile's press is over (released, inside or not): a layout that waited
 ## runs again, deferred, after the tile has emitted its press.
 func _on_tray_button_up() -> void:
+	_drop_tray_press()
+
+
+## The tray's press is over or lost (button_up, a tile's focus_exited or
+## visibility_changed, the window or application losing focus): the wait of
+## _keep_tray_put() ends and a layout that waited runs again, deferred.
+func _drop_tray_press() -> void:
+	if not _tray_press_down and not _tray_move_waiting:
+		return
 	_tray_press_down = false
 	if not _tray_move_waiting:
 		return

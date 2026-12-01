@@ -229,6 +229,7 @@ func _run() -> void:
 	await _test_slide_off()
 	await _test_refit_mid_press()
 	await _test_refit_keeps_the_press()
+	await _test_lost_tray_release()
 	await _test_lost_release()
 	await _test_disabled_says_why()
 	await _test_sizes(Vector2(1280.0, 720.0))
@@ -1251,6 +1252,11 @@ func _test_refit_keeps_the_press() -> void:
 			frame.size = window
 			await _frames(3)
 			_check(bool(board.get("_dragging")), "at %s the drag goes on" % str(window))
+			# A drag holds no layout back: the HUD follows each size (wings
+			# -> wings -> stacked, design B.2).
+			var wanted: StringName = &"wings" if window.y < 900.0 else &"stacked"
+			_check(hud.call("arrangement") == wanted and (hud.get("_plan_for") as Vector2).is_equal_approx(window),
+				"at %s the HUD is %s (%s)" % [str(window), wanted, str(hud.call("arrangement"))])
 		var end: Vector2 = (cells[to] as Control).get_global_rect().get_center()
 		_mouse_drag(end)
 		_mouse_button(end, false)
@@ -1259,6 +1265,76 @@ func _test_refit_keeps_the_press() -> void:
 		_check(session.get_operator(to) != null and session.get_operator(from) == null,
 			"the operator lands where it is released (%s)" % str(to))
 	_check_no_errors("in the re-fit across the wings")
+	await _free_board(board)
+
+
+## A press of a tray tile whose release never arrives (the window loses
+## focus mid-press: Godot sends no button_up) must not hold later re-fits
+## back (hud.gd WINGS, _drop_tray_press()).
+func _test_lost_tray_release() -> void:
+	_section("controls: a lost tray release does not hold the re-fit")
+	var board: Control = await _make_board(LEVEL_WINGS, Vector2(1024.0, 600.0))
+	var hud: Control = _hud_of(board)
+	var frame: Control = board.get_parent() as Control
+	var tray: Control = hud.get("operator_tray") as Control
+	var tile: Button = null
+	for op_type: int in GameTypes.OP_TYPE_COUNT:
+		var candidate: Button = tray.call(&"button_for", op_type) as Button
+		if candidate != null and candidate.is_visible_in_tree():
+			tile = candidate
+			break
+	_check(tile != null, "a tray tile to press")
+	if tile == null:
+		await _free_board(board)
+		return
+	_check(hud.call("arrangement") == &"wings", "level %d at 1024x600 takes the wings (%s)" % [LEVEL_WINGS, str(hud.call("arrangement"))])
+	var at: Vector2 = tile.get_global_rect().get_center()
+	_mouse_button(at, true)
+	await _frames(1)
+	_check(bool(hud.get("_tray_press_down")), "the tile's press is down")
+	frame.size = Vector2(1280.0, 960.0)
+	await _frames(3)
+	_check(not (hud.get("_plan_for") as Vector2).is_equal_approx(Vector2(1280.0, 960.0)),
+		"while the press is down the re-fit waits (%s)" % str(hud.get("_plan_for")))
+	# The window loses focus; the release never comes.
+	hud.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	await _frames(3)
+	_check(not bool(hud.get("_tray_press_down")), "window focus out ends the tray's press")
+	_check((hud.get("_plan_for") as Vector2).is_equal_approx(Vector2(1280.0, 960.0)) and hud.call("arrangement") == &"stacked",
+		"the waiting re-fit runs: stacked for 1280x960 (%s, %s)" % [str(hud.get("_plan_for")), str(hud.call("arrangement"))])
+	# Later re-fits follow the window too.
+	frame.size = Vector2(1024.0, 600.0)
+	await _frames(3)
+	_check((hud.get("_plan_for") as Vector2).is_equal_approx(Vector2(1024.0, 600.0)) and hud.call("arrangement") == &"wings",
+		"the next resize is followed: wings for 1024x600 (%s, %s)" % [str(hud.get("_plan_for")), str(hud.call("arrangement"))])
+	# The same for the application, and for a tile that loses focus.
+	for how: String in ["application focus out", "the tile loses focus"]:
+		tile = null
+		for op_type: int in GameTypes.OP_TYPE_COUNT:
+			var candidate: Button = tray.call(&"button_for", op_type) as Button
+			if candidate != null and candidate.is_visible_in_tree():
+				tile = candidate
+				break
+		at = tile.get_global_rect().get_center()
+		_mouse_button(at, true)
+		await _frames(1)
+		_check(bool(hud.get("_tray_press_down")), "%s: the tile's press is down" % how)
+		frame.size = Vector2(1280.0, 960.0)
+		await _frames(3)
+		if how == "application focus out":
+			hud.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+		else:
+			tile.release_focus()
+		await _frames(3)
+		_check(not bool(hud.get("_tray_press_down")) and (hud.get("_plan_for") as Vector2).is_equal_approx(Vector2(1280.0, 960.0)),
+			"%s: the press ends and the HUD follows 1280x960 (%s)" % [how, str(hud.get("_plan_for"))])
+		_mouse_button(at, false)
+		await _frames(1)
+		frame.size = Vector2(1024.0, 600.0)
+		await _frames(3)
+	_mouse_button(at, false)
+	await _frames(1)
+	_check_no_errors("with a lost tray release")
 	await _free_board(board)
 
 
