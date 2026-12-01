@@ -8,7 +8,8 @@ extends Control
 ## and guilt (spec 15.27 A.11).
 ##
 ## CONTINUING
-##   One press continues to the title screen: the Continue button (click, tap,
+##   One press continues (to level 1 on a save with no star, else to the title;
+##   route_target()): the Continue button (click, tap,
 ##   or Confirm on it; it has the focus from the start), Confirm (ui_accept)
 ##   anywhere, Escape (ui_cancel), or a system / browser back request
 ##   (handle_back()). Nothing advances on a timer: a screen-reader user gets
@@ -19,7 +20,7 @@ extends Control
 ##   The screen plays no sound when it opens and nothing flashes. While it is
 ##   open it holds the music back (AudioManager.set_music_hold(true) in
 ##   _ready()), so the music does not fade in behind the note; the hold is
-##   released in continue_to_title() and again in _exit_tree(), so no way of
+##   released in continue_on() and again in _exit_tree(), so no way of
 ##   leaving the screen keeps it. The only motions are the note's arrival
 ##   (see ARRIVAL; none under reduced motion) and the slow breath of the
 ##   drawing's screen glow, which is off under reduced motion and in high
@@ -293,12 +294,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed(&"ui_accept") or event.is_action_pressed(&"ui_cancel"):
 		get_viewport().set_input_as_handled()
-		continue_to_title()
+		continue_on()
 
 
 ## Main's "back" (Android back, browser back): the same as Continue.
 func handle_back() -> bool:
-	continue_to_title()
+	continue_on()
 	return true
 
 
@@ -340,13 +341,30 @@ func _on_continue_input(event: InputEvent) -> void:
 	_continue_button.accept_event()
 
 
-## Leaves for the title screen (once; later calls do nothing).
-func continue_to_title() -> void:
+## Where Continue leads (spec 15.37 draft, first run): the board on level 1
+## when the save has no star and level 1 has a file, else the title.
+static func route_target(total_stars: int, has_level_one: bool) -> StringName:
+	if total_stars == 0 and has_level_one:
+		return Shell.SCREEN_GAME
+	return Shell.SCREEN_TITLE
+
+
+## Leaves for route_target()'s screen (once; later calls do nothing). A missing
+## save or level manager routes to the title.
+func continue_on() -> void:
 	if _leaving:
 		return
 	_leaving = true
 	_hold_music(false)
-	Shell.go_to(Shell.SCREEN_TITLE, {})
+	var saves: Shell.SaveScript = Shell.saves()
+	var levels: Shell.LevelsScript = Shell.levels()
+	var target: StringName = Shell.SCREEN_TITLE
+	if saves != null and levels != null:
+		target = route_target(saves.total_stars(), levels.has_level(1))
+	if target == Shell.SCREEN_GAME:
+		Shell.go_to(target, {"level_number": 1})
+	else:
+		Shell.go_to(target, {})
 
 
 ## The whole note as one run of sentences for screen readers: the note, the
@@ -492,7 +510,7 @@ func _build() -> void:
 	_continue_button.remove_meta(Shell.META_FONT)
 	_continue_button.remove_meta(Shell.META_KIND)
 	_continue_button.theme_type_variation = UiStyle.BUTTON_PULSE
-	_continue_button.pressed.connect(continue_to_title)
+	_continue_button.pressed.connect(continue_on)
 	_continue_button.gui_input.connect(_on_continue_input)
 	if upright:
 		_footer = MarginContainer.new()

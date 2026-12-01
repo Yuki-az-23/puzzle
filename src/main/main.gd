@@ -35,8 +35,9 @@ extends Control
 ## main.tscn), and `show_splash` is true (the default). A Main that a test
 ## or tool instantiates and adds to the tree itself is not the current
 ## scene and starts on the title screen, as it always did. Nothing navigates
-## to the splash afterwards, so it is shown once per launch; "back" on it
-## leads to the title.
+## to the splash afterwards, so it is shown once per launch. Its Continue leads
+## to level 1 on a save with no star (spec 15.37 draft, first run) and to the
+## title otherwise; "back" on it is the same as Continue.
 ##
 ## The switch itself is synchronous: when navigate returns, the new screen is
 ## in the tree and `current_screen` points at it. The old screen is hidden,
