@@ -552,10 +552,11 @@ func test_no_blame_words() -> void:
 	var others: Array = [
 		{"reason": "rejected", "cell": [6, 3], "at": [6, 3], "type": BLUE, "count": 1, "density": 1},
 		{"reason": "exit", "cell": [6, 1], "at": [7, 1], "type": BLUE, "count": 1, "density": 1},
+		{"reason": "timeout", "cell": [2, 2], "at": [2, 2], "type": RED, "count": 2, "density": 4},
 	]
 	var other_record: Dictionary = _record(0, {"lost": others.size(), "perfect": false, "losses": others, "timed_out": true})
 	var other: Dictionary = AttemptAnalysis.analyse(make_level(), _attempt([other_record]))
-	for kind: String in ["rejected", "exit"]:
+	for kind: String in ["rejected", "exit", "timeout"]:
 		assert_false(_find(other, kind).is_empty(), "the sample has a %s loss: %s" % [kind, _kinds(other)])
 	_strings_in(other.get("mistakes", []), texts)
 	texts.append(AttemptAnalysis.star_line(false, 0, 0, 1000, 2000))

@@ -3,9 +3,9 @@
   "number": 7,
   "name": "Pressure",
   "world": 2,
-  "intro": "End in Equilibrium: Overlord above it and Basis below it lose.",
+  "intro": "End in Equilibrium: Overlord above and Basis below end the try.",
   "hint": "Wave 1 needs three Kins in a loop. When the dense particles come, swap one Kin of the loop for the Tide: refined particles cool the gauge.",
-  "cue": "New: too much chaos loses.",
+  "cue": "New: too much chaos ends the try.",
   "tutorial": [
     {
       "caption": "Every particle in | pushes [chaos:chaos] up",

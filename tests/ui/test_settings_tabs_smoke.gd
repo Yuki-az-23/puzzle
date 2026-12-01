@@ -562,9 +562,9 @@ func _test_vibration() -> void:
 		items.append(option.get_item_text(i))
 	_check(items == PackedStringArray(["Off", "Soft", "Strong"]), "the option offers Off, Soft and Strong (%s)" % ", ".join(items))
 	_check(option.selected == 1 and _settings.get(&"haptics") == &"soft", "Soft is the default (%s)" % str(_settings.get(&"haptics")))
-	_check(option.accessibility_name == "Vibration, Soft" and option.accessibility_description.contains("Nothing on a loss"), "the option is named and described for screen readers (%s)" % option.accessibility_name)
+	_check(option.accessibility_name == "Vibration, Soft" and option.accessibility_description.contains("Nothing when a try ends without a win"), "the option is named and described for screen readers (%s)" % option.accessibility_name)
 	var help: Label = row.find_child("RowHelp", true, false) as Label
-	_check(help != null and help.text == "Short, soft pulses on a phone or a game controller. Nothing on a loss.", "the row explains itself in one line")
+	_check(help != null and help.text == "Short, soft pulses on a phone or a game controller. Nothing when a try ends without a win.", "the row explains itself in one line")
 	_check(not test_button.visible, "nothing can vibrate: the Test button is hidden")
 	option.grab_focus()
 	await _frames(2)

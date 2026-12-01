@@ -5,7 +5,7 @@
   "world": 2,
   "intro": "End near an Equilibrium edge for a 200 bonus.",
   "hint": "The Tide cools the first burst. Then take it away, or the gauge sinks to Basis. End the last wave just inside the top edge for the near-miss bonus.",
-  "cue": "New: too much order loses too.",
+  "cue": "New: too much order ends the try too.",
   "tutorial": [
     {
       "caption": "The [subtractor:Tide] cools: | too cold is [bad:Basis]",

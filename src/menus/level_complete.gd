@@ -1680,7 +1680,7 @@ static func _mistake_head(mistake: Dictionary) -> String:
 	# The separator is a template, so a language can use its own dash.
 	var head: String = parts[0]
 	for i: int in range(1, parts.size()):
-		head = I18n.t_noted("%s - %s (parts of a mistake card's title)") % [head, parts[i]]
+		head = I18n.t_noted("%s - %s (parts of a note card's title)") % [head, parts[i]]
 	return head
 
 

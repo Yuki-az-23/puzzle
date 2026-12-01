@@ -198,9 +198,9 @@ Introduces the Perfect Loop combo and entropy management.
   | Level | Grid | New idea (cue) | Solution shape | Operators (stock / par) | Waves |
   |-------|------|----------------|----------------|-------------------------|-------|
   | 6 Clean Cut | 4x3 | "New: a Tide shatters small particles." | chain added later: the Tide in wave 2, before the Kin | 1 Kin + 1 Tide (2 / 2) | 2 |
-  | 7 Pressure | 5x5, Barrier at [2,1] | "New: too much chaos loses." (gauge, Overlord end) | loop: Kin, Tide, Kin | 3 Kins + 1 Tide (4 / 3) | 4 |
+  | 7 Pressure | 5x5, Barrier at [2,1] | "New: too much chaos ends the try." (gauge, Overlord end) | loop: Kin, Tide, Kin | 3 Kins + 1 Tide (4 / 3) | 4 |
   | 8 Wave Collapse | 5x5 | "New: Kin, then Tide: a Perfect Loop." (`required_combos: ["perfect_loop"]`) | Sharpen, moved: the Kin-Tide pair follows the busier stream | 2 Kins + 1 Tide (3 / 2) | 3 |
-  | 9 Close Call | 5x5 | "New: too much order loses too." (Basis end, the edge bonus) | subtract: the Tide removed in wave 2 | 1 Tide (1 / 1) | 3 |
+  | 9 Close Call | 5x5 | "New: too much order ends the try too." (Basis end, the edge bonus) | subtract: the Tide removed in wave 2 | 1 Tide (1 / 1) | 3 |
   | 10 Balance Act | 6x6 | no cue (practice: both gauge ends, the cap, a type with no Observer) | rebuild all in wave 3 | 2 Kins + 1 Tide (3 / 3) | 3 |
 
 ### World 3: Multiplication (Levels 11-15) — `[+]` `[-]` + `[*]`

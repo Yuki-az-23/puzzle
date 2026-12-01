@@ -1225,7 +1225,7 @@ func _build_motion(page: VBoxContainer) -> void:
 	if _portrait:
 		_vibration.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var row: PanelContainer = _add_row(page, "VibrationRow", I18n.t("Vibration"),
-		I18n.t("Short, soft pulses on a phone or a game controller. Nothing on a loss."),
+		I18n.t("Short, soft pulses on a phone or a game controller. Nothing when a try ends without a win."),
 		_vibration_box, _vibration)
 	# The row's second control: next after the option in the focus order.
 	# With two controls the row's ring would not say which has the focus, so
