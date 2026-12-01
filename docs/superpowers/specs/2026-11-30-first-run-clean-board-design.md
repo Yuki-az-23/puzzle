@@ -459,8 +459,9 @@ as `TrayLine` does today.
 
 **`HudReveal`.** `WavePreview` is removed; `ZoneProgress` becomes the
 Observers readout (fixed); `PulseTimer` becomes the Pulse countdown, shown on
-every level unless the setting is Off; `par` (the par chip) added, shown
-from level 2.
+every level unless the setting is Off; `ParChip` (the par chip) added, shown
+from level 2 (ruling F11, 2026-12-01: the id is `&"ParChip"`, the node's
+name, like every other `HudReveal` id; the earlier draft called it `par`).
 "Show all controls" still shows every by-level control.
 
 **Rotation (15.25).** A flip still reopens the screen and waits while
@@ -799,9 +800,12 @@ already limits the peak, so it is the one count that reads the same on the
 board, on the result screen and in the verifier, whatever a solution does
 between waves.
 Convention: a level that shows par usually gives one spare operator (level
-6 gives none by design: par 2 = stock), and its `3_star` is above
-`solution - 50`; `verify_levels.gd` warns when the `3_star` rule fails. The result
-screen adds "You used 3; best is 2". `HudReveal` id `par` from 2.
+6 gives none by design: par 2 = stock; as built, levels 9 and 10 give none
+either), and its `3_star` is above
+`solution - 50`; `verify_levels.gd` warns when the `3_star` rule fails (on
+levels 2-10; a note on 11-25). The result
+screen adds "You used 3; best is 2". `HudReveal` id `ParChip` from 2 (ruling
+F11; was `par`).
 
 **Process.** Draft L2, 4, 5, 6 outside `src/levels/data`, check each with
 `tests/verify_levels.gd -- --file PATH` (exists, `verify_levels.gd:10,17`) and
@@ -1052,8 +1056,9 @@ a flip as in 15.25; a short desktop window stays landscape): it is laid out
 at its own size down to 280 tall, in the wings arrangement, and offers "Turn your phone upright for a bigger board." when the cell falls
 under the level's floor (once per visit of a level, key-free, ended by any
 board action); the orientation is never locked. A board whose rows do not fit
-at 24 px there takes the cell that fits, never below 22 px (amended
-2026-12-01). Only the board screen uses the sideways size; the menus keep the
+at 24 px there takes the cell that fits, never below 22 px unless the width
+binds (amended 2026-12-01; a board too wide between the wings keeps the
+width's cell). Only the board screen uses the sideways size; the menus keep the
 landscape base until they get their own sideways layout. Below 280 tall it
 scales evenly; the iPhone SE 1st gen held sideways (~270) is the one named
 case under 44 px targets and 12 px text. A phone is "small"

@@ -170,6 +170,16 @@ Introduces particle flow, density, and collection zones.
 | 4 | 7x7 | Obstacles (walls) | Navigate around walls to reach zones |
 | 5 | 8x8 | Boss: Dense wave | Large wave of mixed particles, tight collection window |
 
+- **Amendment (2026-11-30): World 1 rebuilt.** From the first run, clean board design (`docs/superpowers/specs/2026-11-30-first-run-clean-board-design.md`, Part E). The table above is replaced by this one; Kin only, one idea per level, tiny boards, `"entropy": null`. See 15.38.
+
+  | Level | Grid | New idea (cue) | Solution shape | Kins (stock / par) | Waves |
+  |-------|------|----------------|----------------|--------------------|-------|
+  | 1 First Pulse | 3x3 | "New: a Kin turns a stream." | L, 1 Kin (guide glow, silent arming) | 1 / 1 | 1 |
+  | 2 Turn | 4x4, Barrier at [3,0] | "New: a Kin can face any way." | Z, 2 Kins | 3 / 2 | 2 |
+  | 3 Together | 4x4 | "New: two streams can share one Kin." | crossing merge, 1 Kin | 2 / 1 | 2 |
+  | 4 Its Own Type | 4x4 | "New: an Observer takes one type." | one cell, turned between waves | 2 / 1 | 2 |
+  | 5 At Most Nine | 4x4 | "New: at most 9; the rest is lost." | split: move one Kin, add a second (Rewind taught here) | 3 / 2 | 3 |
+
 ### World 2: Resolution (Levels 6-10) — `[+]` + `[-]`
 
 Introduces the Perfect Loop combo and entropy management.
@@ -181,6 +191,16 @@ Introduces the Perfect Loop combo and entropy management.
 | 8 | 8x8 | Wave Collapse combo | Dense clusters collapse into refined units |
 | 9 | 8x8 | Near-miss scoring | End turn barely in equilibrium for bonus |
 | 10 | 8x8 | Boss: Balance act | Must build mass AND collapse it before overload |
+
+- **Amendment (2026-11-30): World 2 rebuilt.** From the first run, clean board design (Part E). The table above is replaced by this one; the gauge starts on level 7 (`"entropy": null` on 6). The four rules levels 11-25 rely on stay here: the Perfect Loop and the Tide's halving of density 5 or more (8), the Equilibrium edge bonus (9), a type with no Observer (10). See 15.38.
+
+  | Level | Grid | New idea (cue) | Solution shape | Operators (stock / par) | Waves |
+  |-------|------|----------------|----------------|-------------------------|-------|
+  | 6 Clean Cut | 4x3 | "New: a Tide shatters small particles." | chain added later: the Tide in wave 2, before the Kin | 1 Kin + 1 Tide (2 / 2) | 2 |
+  | 7 Pressure | 5x5, Barrier at [2,1] | "New: too much chaos loses." (gauge, Overlord end) | loop: Kin, Tide, Kin | 3 Kins + 1 Tide (4 / 3) | 4 |
+  | 8 Wave Collapse | 5x5 | "New: Kin, then Tide: a Perfect Loop." (`required_combos: ["perfect_loop"]`) | Sharpen, moved: the Kin-Tide pair follows the busier stream | 2 Kins + 1 Tide (3 / 2) | 3 |
+  | 9 Close Call | 5x5 | "New: too much order loses too." (Basis end, the edge bonus) | subtract: the Tide removed in wave 2 | 1 Tide (1 / 1) | 3 |
+  | 10 Balance Act | 6x6 | no cue (practice: both gauge ends, the cap, a type with no Observer) | rebuild all in wave 3 | 2 Kins + 1 Tide (3 / 3) | 3 |
 
 ### World 3: Multiplication (Levels 11-15) — `[+]` `[-]` + `[*]`
 
@@ -677,6 +697,7 @@ The turn multiplier is the highest one triggered that turn.
 - End of level: +50 per operator left in stock; +200 near-miss bonus if entropy ends within 5 points of an equilibrium edge.
 - A collector's `required` counts **density units** delivered, so merging never hurts progress.
 - Stars: completing the level always gives at least 1 star; `2_star` and `3_star` are score thresholds.
+- **Amendment (2026-11-30): par is shown, stars stay score-based.** From the first run, clean board design (Part E, owner decided item 5). The scoring formula and the star thresholds' meaning are unchanged. From level 2 the header shows par (operators used against the stored solution's count; display only). A level that shows par should set `3_star` above the stored solution's score less 50, so that three stars and matching par come together; `verify_levels.gd` checks it (a warning on levels 2-10, a note on 11-25, whose stars this programme does not change). See 15.38.
 
 ### 15.6 Entropy
 
@@ -791,6 +812,7 @@ Extends 7 and 15.8. Every pulse round of a level must ask more than the round be
 
 **Static play.** The verifier replays the stored solution's round-1 arrangement, unchanged, for every round. If that reaches 3 stars, the level **fails**. Only a level with `"allow_static": true` is exempt, and only level 1 may set it; on a later level it is a warning. A static win below 3 stars is a warning. So is any other arrangement from the solution that reaches 3 stars when held from round 1. The report also counts how many rounds of the solution change the arrangement. This check uses the solution's own arrangements only; it does not search every possible static arrangement.
 - **Amendment (2026-11-28): static play up to level 3.** From the simpler start (`docs/superpowers/specs/2026-11-27-simpler-start-design.md`, Pacing). `LAST_LEVEL_ALLOWED_STATIC` goes from 1 to 3: levels 1, 2 and 3 may set `"allow_static": true` and be won with one arrangement; re-planning is the limit level 4 brings, so the escalation rule starts there. Levels 4 and later may not set it (a warning).
+- **Amendment (2026-11-30): levels 1-10 rebuilt, `allow_static` unchanged.** From the first run, clean board design (Part E). The rebuilt levels 1, 2 and 3 set `"allow_static": true` (level 1 has one wave; 2 and 3 can be won with one arrangement held); levels 4-10 do not, and each of their stored solutions re-plans at least once. `LAST_LEVEL_ALLOWED_STATIC` stays 3. See 15.38.
 
 
 **The solution is the best play.** A level's stored `solution` must be the best play found for every turn, not just a winning one. The on-board hints and the result screen's comparison (15.11) are computed from it.
@@ -1083,6 +1105,8 @@ An addition (2026-11-24; owner-approved design, plan `docs/superpowers/plans/202
 
 - **Amendment (2026-11-30): the pill's place.** From the first run, clean board design (Part B). The Tutorial pill stands right after Hint in the one control row or the right wing; the start cue is the help sentence of the header (cut with "..." to one line only as a `LAYOUT_FALLBACKS` step). See 15.34.
 
+- **Amendment (2026-11-30): the cue list after levels 1-10 were rebuilt.** From the first run, clean board design (Part E). Levels 1-9 each carry a "New: ..." cue (8 joins with the Perfect Loop, 9 with the Basis end; 10, the practice level, has none). The cue levels are `CUE_LEVELS` = 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 14, 16, 17, 19 and 21; level 21 leaves the list when it no longer introduces the timer (15.36, release 4). The "New: " prefix is now on levels 1-9; the suffix rule (`GameBoard.cue_has_suffix()`: none on levels 1-5) is unchanged. See 15.38.
+
 ### 15.31 Look port
 
 An addition (2026-11-24). The landing page's look, proven in the separate showcase scene (`screens/look_showcase/`), moves onto the game's board and its pieces. The whole design, with the owner's answers and the controller's calls (its section 10), is `2026-11-20-landing-look-port-design.md`; the build is `docs/superpowers/plans/2026-11-24-look-port.md`. It overrides 8.1 and the look spec's (`2026-11-20-game-look-design.md`) decision 2 for the operator colours, and that spec's no-red rule for the one refused-move signal.
@@ -1173,11 +1197,13 @@ a flip as in 15.25; a short desktop window stays landscape): it is laid out
 at its own size down to 280 tall, in the wings arrangement, and offers "Turn your phone upright for a bigger board." when the cell falls
 under the level's floor (once per visit of a level, key-free, ended by any
 board action); the orientation is never locked. A board whose rows do not fit
-at 24 px there takes the cell that fits, never below 22 px (ruling F7,
-amended 2026-12-01; step `cell_to_fit`). A board too wide for the column
-between the wings keeps the width's cell, which may be under 22 px (step
-`cell_to_width`, a draft reading of F7 awaiting ratification); the board
-never runs under a wing. Wings that would leave the board's column under
+at 24 px there takes the cell that fits, never below 22 px unless the width
+binds (ruling F7, amended 2026-12-01; step `cell_to_fit`). Where the width
+binds, a board too wide for the column between the wings keeps the width's
+cell, which may be under 22 px (step `cell_to_width`; ratified 2026-12-01:
+12-wide boards get about 21 px at 667x325 and 15-18 px at 568x270, because a
+board that scrolls sideways would be worse); the board never runs under a
+wing. Wings that would leave the board's column under
 `BoardLayout.WINGS_MIDDLE_MIN` (128 px times the font scale) are refused in
 every form: at font 2.0 a phone held sideways is laid out stacked (step
 `wings_refused`), its page scrolls and the upright line offers the bigger
@@ -1196,6 +1222,28 @@ An addition (2026-11-30, design `2026-11-30-first-run-clean-board-design.md`, Pa
 On a save with no star, the creator splash's Continue opens level 1, not the title. The title, its play data question and its language bar are first shown after level 1. Nothing is sent before the player answers; the first win of a player routed this way is not counted. A player with no star is routed to level 1 on every launch. 15.30's tutorial rule is unchanged for this start. 15.22's sentence on the language bar's first show and the question "on the first launch, over the open bar" now reads "on the first title of a launch".
 
 The play data card gains a fourth button of the same size, "Not now", which has the focus and answers Escape (Escape was Level counts only). "Not now" stores nothing but its own counter; sharing stays off and nothing is sent. The card asks again on the next launch, at most twice; after that the question is only in Settings, Progress (amends 15.21, where the question never returned). The attempt number is game state, counted on every finish, also before the answer (amends 15.21).
+
+### 15.38 Levels 1-10
+
+An addition (2026-11-30, design `2026-11-30-first-run-clean-board-design.md`, Part E; owner decided items 5, 8 and 13, 2026-12-01). Amends section 7's World 1 and World 2 tables, 15.5, 15.12's note on `allow_static`, 15.30's cue list and the simpler-start design's level table (`2026-11-27-simpler-start-design.md`, Pacing).
+
+**The levels.** Levels 1-10 are replaced in place (25 levels in all; levels 11-25 keep their boards and solutions). Each teaches one idea, said in one sentence by its "New: ..." cue (at most 40 characters, no keys, no device-specific verbs), on a board of 3x3 to 6x6: Kin (1), facing (2), merging (3), one type per Observer (4), the cap of 9 and Rewind (5), Tide (6), the gauge and its Overlord end (7), the Perfect Loop and the Tide's halving of density 5 or more (8), the Basis end and the Equilibrium edge bonus (9), then a practice level with both gauge ends, the cap and a type that has no Observer (10, no cue). The tables are in section 7's amendments. From level 2 the obvious move is wrong and the path preview shows why before the pulse; each level's `_design` records its solution's shape, and no two stored solutions share a shape. Level 1 has one wave and keeps `"guide": true` (guide glow, silent arming, facing right). `"entropy": null` on 1-6; the gauge from 7. `allow_static` stays on 1-3 only (15.12). `required_combos: ["perfect_loop"]` stays on level 8, so combo goals show on 8, 18, 23 and 25. Level 5 teaches Rewind with a tutorial step and its hint; `HudReveal` is unchanged (Rotate from 2, score from 3, Remove and Rewind from 5). On levels 1-5 the intro is at most 15 words and the hint at most 20. Every tutorial plays the obvious move first, then the fix.
+
+**Level 1 stays 3x3** at the 104 px cell cap (owner decided, item 13). A 3x3 board at that cap may look empty; it is watched in the playtests (Part G) and the cap is lowered only if players say so.
+
+**Cues.** The cue levels are 1-9, 11, 14, 16, 17, 19 and 21 (`CUE_LEVELS` in `test_level_progression_format`); 21 leaves the list when it no longer introduces the timer (15.36). Levels 1-9 start with "New: "; the board adds the tutorial sentence on levels 6 and later only (15.30).
+
+**Par** (owner decided, item 5). From level 2 the header's count line shows par: the operators used and the stored solution's count, "Kin 2 · best 1" (the level's one operator type by its display name, "Operators" on a level that offers two or more). The rules are the pure `src/systems/par_count.gd` (`ParCount`); the view is `src/ui/par_chip.gd`, node and `HudReveal` id `&"ParChip"`, shown from level 2 (ruling F11: the design's id `par` is this id; "Show all controls" shows it on level 1 too). Par is display only: no rule, score, star, sound, action-log event or play data field reads it, and there is no new level key.
+
+- **"Used" is the peak:** the most operators on the board at once in any wave of the try, counted the same way for the player and for the stored solution (`ParCount.of_solution()`). While a wave is planned it is the peak so far: the finished waves' peaks and the most on the board in the wave being planned. A move or a turn costs nothing, an operator placed and removed still counts, and a rewind gives back the count of the wave it returns to.
+- **Fit.** The chip sits in the count line where the other parts leave room (at the end, or after an earlier part where that keeps the line count; never before the wave readout). Where there is too little it drops the name ("2 · best 1"), then the words ("2/1"). It never adds a header line: where the other parts fill one whole line, the chip is put away at that size, hidden and no Tab stop, and the result screen's Summary still gives the count (upright tablets and font 2.0; never a phone at font 1.0; each case pinned in `test_hud_layout_smoke`'s `PAR_CHIP_AWAY`).
+- **Screen readers.** Its accessible name and tooltip are always the whole sentence ("2 operators used; the best solution uses 1."), and it is a Tab stop in the count line's drawn order, before the combo goals.
+- **Result screen.** The Summary adds "You used 2; best is 2." It never names a cell, place or direction of the solution.
+- **Stars stay score-based** (amends 15.5). A level that shows par usually gives one spare operator (levels 6, 9 and 10 give none by design: par = stock) and sets its 3-star score above the stored solution's score less 50, so three stars and matching par come together. `verify_levels.gd` warns when a level 2-10 sets its 3-star score at or under the solution's score less 50; on levels 11-25, whose stars this programme does not change, it prints the same gap as a note (raising them is the owner's call).
+
+**Old saves** (owner decided, item 8). Testers' stars on levels 1-10 now sit on new puzzles; that is accepted for test builds. The build number is raised (0.35.0). On the first load of a save from before the new levels (`SaveManager`'s `meta/levels_version` below `LEVELS_VERSION` = 2) that has any progress, the tutorial facts and fail counts of levels 1-10 (`tutorial/seen_<n>`, `tutorial/popped_<n>`, `progress/fails_<n>`) are reset once (`migrate_levels()`); stars, best scores, unlocks and every level 11-25 fact are never wiped. The version is then stored, so it never runs again.
+
+**Tests.** `test_level_progression_format` (`CUE_LEVELS`, the "New: " prefix, level 1's one wave, the shapes), `test_par_count`, `test_level_verifier` (the par gap warning and note), `test_save_manager` (old saves: stars kept, flags of 1-10 reset once, 11-25 untouched), `test_hud_reveal`, `test_tutorial`, `test_display_names`, `test_i18n`, `test_ru_glossary`; `verify_levels.gd`, `hint_player.gd` (also `--scramble` and `--late 1`), `test_full_game`, `test_board_smoke` (guided start) and `test_hud_layout_smoke` (the chip's fit and `PAR_CHIP_AWAY`).
 
 ### 15.39 Words of relief
 

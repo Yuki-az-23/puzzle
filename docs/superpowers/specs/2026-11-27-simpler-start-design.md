@@ -80,6 +80,21 @@ Each new rule arrives as **one new limit** on a small board, in one sentence. Th
 - Level 5 stays the World 1 exam: it uses every limit from 1-4 and needs a re-plan, so Rewind appears there.
 - The table in "How the three parts fit together" follows this one.
 
+**Amendment (2026-11-30): levels 1-10 rebuilt.** From the first run, clean board design (`2026-11-30-first-run-clean-board-design.md`, Part E; spec 15.38). The table above is replaced by this one for World 1, and levels 6-10 are rebuilt too (their boards, solutions and stars change; 11-25 keep theirs). The cap of 9 comes back into World 1 on level 5, which teaches Rewind; Barriers are shown on level 2 without a level of their own. From level 2 the header also shows par (the par chip).
+
+| Level | The new limit (its cue) | What the player does about it | Control it brings |
+|---|---|---|---|
+| 1 First Pulse (3x3, 1 wave) | "New: a Kin turns a stream." | place the one Kin on the glowing cell, Pulse | tray (Kin), Pulse |
+| 2 Turn (4x4, a Barrier) | "New: a Kin can face any way." | turn the Kins so the stream misses the Barrier (Z, 2 Kins) | Rotate, par |
+| 3 Together (4x4) | "New: two streams can share one Kin." | put one Kin where both streams cross, so they merge | score and stars |
+| 4 Its Own Type (4x4) | "New: an Observer takes one type." | turn the one Kin between waves for the second type | none (the wave preview list is gone, 15.34) |
+| 5 At Most Nine (4x4) | "New: at most 9; the rest is lost." | split the junction: move one Kin, add a second | Remove, Rewind and To wave 1 |
+| 6 Clean Cut (4x3) | "New: a Tide shatters small particles." | add the Tide in wave 2, before the Kin | Tide tile |
+| 7 Pressure (5x5) | "New: too much chaos loses." | a loop of Kin, Tide, Kin | gauge |
+| 8 Wave Collapse (5x5) | "New: Kin, then Tide: a Perfect Loop." | a Kin, then a Tide on the same particles | combo goal |
+| 9 Close Call (5x5) | "New: too much order loses too." | take the Tide away in wave 2; end near an edge | none |
+| 10 Balance Act (6x6) | no cue (practice) | rebuild every piece in wave 3 | none |
+
 **Levels 6-25: the same boards, one sentence each.** Their boards, solutions and stars do not change. Each level's `"intro"` becomes its one new limit in at most 12 words, in the style of "Your trail is a wall." ("Tide shatters small particles.", "Keep the gauge in Equilibrium."). The longer explanation that is there today moves to `"hint"` and the tutorial. A level with no new limit (a boss level) says what it asks of the player in one sentence ("Five waves. Keep both streams apart."). Text only: every changed key is translated in all six catalogs. (our call)
 
 **Why not more levels.** True two-levels-per-rule needs more levels: World 1 at 10 levels, 30 in all. That renumbers save keys, breaks "5 worlds of 5" (`GameTypes.world_of()`, level select's fit, the verifier's "all 25", telemetry level numbers and the server's measures). It is a release of its own. It is listed as owner decision 1, with "in place" as the recommendation.
@@ -124,6 +139,8 @@ The parts below were drafted separately and then checked against the code. Where
 | 4 | a second type, move (drag) | wave preview list |
 | 5 | Barriers, remove; the World 1 exam | Remove, Rewind and To wave 1 |
 | 6+ | as today | everything the level's data uses (operators, gauge, combos, timer) |
+
+**Amendment (2026-11-30):** with levels 1-10 rebuilt (spec 15.38), level 2 also brings the par chip (`HudReveal` id `ParChip`), level 4 brings nothing (the wave preview list is gone, spec 15.34), and level 5 teaches the cap of 9 and Rewind; see the amended Pacing table above.
 
 Keys of a control not yet shown still work (part 2). Rewind appears on level 5, where it first earns its place (our call). On levels 1-4 a touch player undoes with Restart or by dragging a Kin. This replaces part 2's "rewind from L1" risk note.
 
