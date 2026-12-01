@@ -1314,6 +1314,9 @@ func _test_lost_tray_release() -> void:
 	# The same for the application, and for a tile that loses focus.
 	for how: String in ["application focus out", "the tile loses focus"]:
 		tile = _visible_tray_tile(tray)
+		_check(tile != null, "%s: a tray tile to press" % how)
+		if tile == null:
+			break
 		at = tile.get_global_rect().get_center()
 		_mouse_button(at, true)
 		await _frames(1)
