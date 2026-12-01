@@ -40,7 +40,9 @@ extends Node
 ##
 ## AUTO-PULSE. With LevelData.auto_pulse_seconds > 0 and the player's
 ## "Auto-pulse timer" setting not Off, wave 1 counts down from its first
-## unheld frame (no break; its start is announced then) and every later wave
+## unheld frame (no break; its start is announced then; the first countdown
+## of a save adds "Settings can give more time." once, spec 15.36, and
+## SaveManager.mark_timer_explained() remembers it) and every later wave
 ## starts with a short visible break (WaveClock.BREAK_SECONDS), then counts
 ## down. At 10 and 5 seconds it
 ## announces the time left, in the last 3 seconds it plays a soft tick
@@ -292,7 +294,12 @@ func _handle(event: Dictionary) -> void:
 	match kind:
 		WaveClock.EVENT_START:
 			if clock.wave == 0:
-				_speak(I18n.t("Auto-pulse in %s. Pulse earlier when you are ready.") % WaveClock.spoken_time(float(seconds)))
+				var text: String = I18n.t("Auto-pulse in %s. Pulse earlier when you are ready.") % WaveClock.spoken_time(float(seconds))
+				var saves: Node = _autoload(&"SaveManager")
+				if saves != null and saves.has_method(&"timer_explained") and not bool(saves.call(&"timer_explained")):
+					text += " " + I18n.t("Settings can give more time.")
+					saves.call(&"mark_timer_explained")
+				_speak(text)
 		WaveClock.EVENT_WARN:
 			_speak(I18n.t("%s left before the auto-pulse.") % WaveClock.spoken_time(float(seconds)))
 		WaveClock.EVENT_TICK:

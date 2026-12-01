@@ -51,8 +51,8 @@ extends RefCounted
 ##     line.control outline (outline_color(): Pulse's own ink where
 ##     line.control would not reach 3:1 on Pulse's fill, as in high contrast,
 ##     where both are white). No pulsing, no flashing.
-## Nothing is drawn while `revealed` is false (HudReveal: until Task 29 of the
-## plan only on auto-pulse levels), with the timer setting Off (no time, no
+## Nothing is drawn while `revealed` is false (HudReveal: on every level
+## unless the timer setting is Off), with the timer setting Off (no time, no
 ## line: Pulse shows its word only), once the level is over, and in the
 ## replay (Pulse is "Skip" there, set by the HUD).
 ## The break between waves shows the full time and a full line.

@@ -3608,6 +3608,13 @@ func _show_all_controls() -> bool:
 	return node != null and bool(node.get("show_all_controls"))
 
 
+## The player's "Auto-pulse timer" setting is Off (HudReveal hides the
+## countdown on Pulse then; false without SettingsManager).
+func _timer_off() -> bool:
+	var node: Node = ThemePalette.settings()
+	return node != null and StringName(str(node.get("auto_pulse_timer"))) == WavePacer.WaveClock.TIMER_OFF
+
+
 ## PAR (spec 15.38): the number of operators on the board now.
 func _operators_now() -> int:
 	return session.grid.operator_count() if session != null else 0
@@ -3653,7 +3660,7 @@ func _refresh_hud() -> void:
 	# The controls this level introduces (HudReveal; every one with the
 	# "Show all controls" setting). After the stock, which hides the tiles the
 	# level does not offer, so the HUD lays out once with both.
-	_hud.apply_reveal(HudReveal.shown_controls(level, _show_all_controls()))
+	_hud.apply_reveal(HudReveal.shown_controls(level, _show_all_controls(), _timer_off()))
 	if session.is_finished:
 		_hud.set_mode(Hud.MODE_LOCKED)
 	else:
@@ -5849,8 +5856,9 @@ func _process(delta: float) -> void:
 func _on_setting_changed(key: StringName, _value: Variant) -> void:
 	if not _built:
 		return
-	if key == &"show_all_controls":
-		# The HUD's controls only: no reload, so the wave and the placed
+	if key == &"show_all_controls" or key == &"auto_pulse_timer":
+		# The HUD's controls only (the timer setting shows or hides the
+		# countdown on Pulse): no reload, so the wave and the placed
 		# operators stay as they are.
 		_refresh_hud()
 		return

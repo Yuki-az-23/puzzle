@@ -6,7 +6,7 @@ extends RefCounted
 ## follows that data on every level.
 ##
 ##     const HudReveal := preload("res://src/systems/hud_reveal.gd")
-##     hud.apply_reveal(HudReveal.shown_controls(level, show_all))
+##     hud.apply_reveal(HudReveal.shown_controls(level, show_all, timer_off))
 ##     if HudReveal.shown(&"RemoveButton", level): ...
 ##
 ## THE IDS are the HUD's node names (src/ui/hud.gd, src/ui/operator_tray.gd):
@@ -25,12 +25,17 @@ extends RefCounted
 ##   ComboGoals                            while the level requires combos
 ##   PulseTimer                            the countdown on the Pulse button
 ##                                         (src/ui/pulse_face.gd; the id
-##                                         kept its old node's name): while
-##                                         level.has_auto_pulse() (the
-##                                         level's data, never the player's
-##                                         timer setting)
+##                                         kept its old node's name): on
+##                                         every level (every level has a
+##                                         countdown, spec 15.36) while
+##                                         level.has_auto_pulse() and the
+##                                         player's timer setting is not Off
 ## `show_all` (the player's "Show all controls", Task 8) shows every BY_LEVEL
 ## row on every level; the data rows stay as the level's data says.
+## `timer_off` is the player's "Auto-pulse timer" setting at Off: the caller
+## passes `SettingsManager.auto_pulse_timer == &"off"` (this script reads no
+## autoload). It hides only the countdown, on every level, and `show_all`
+## does not show a countdown it hides.
 ## The TutorialButton row is the reveal's part only: the HUD still hides
 ## the pill on a level with nothing to show (Hud.set_tutorial_available()).
 ## The keys of a hidden control keep working (X, F5, T, H, B, 1-4 refuse a
@@ -95,8 +100,9 @@ const POINT_TARGET_IDS: Dictionary = {
 
 
 ## Whether `level` shows `control` (an id above; true for FIXED_IDS, false
-## for an unknown id). `show_all` shows every BY_LEVEL row.
-static func shown(control: StringName, level: LevelData, show_all: bool = false) -> bool:
+## for an unknown id). `show_all` shows every BY_LEVEL row; `timer_off`
+## hides the countdown (&"PulseTimer") and nothing else.
+static func shown(control: StringName, level: LevelData, show_all: bool = false, timer_off: bool = false) -> bool:
 	if ALWAYS.has(control) or FIXED_IDS.has(control):
 		return true
 	if BY_LEVEL.has(control):
@@ -112,15 +118,15 @@ static func shown(control: StringName, level: LevelData, show_all: bool = false)
 		&"ComboGoals":
 			return not level.required_combos.is_empty()
 		&"PulseTimer":
-			return level.has_auto_pulse()
+			return not timer_off and level.has_auto_pulse()
 	return false
 
 
 ## Every id of CONTROL_IDS that `level` shows, in CONTROL_IDS order.
-static func shown_controls(level: LevelData, show_all: bool = false) -> Array[StringName]:
+static func shown_controls(level: LevelData, show_all: bool = false, timer_off: bool = false) -> Array[StringName]:
 	var result: Array[StringName] = []
 	for control: StringName in CONTROL_IDS:
-		if shown(control, level, show_all):
+		if shown(control, level, show_all, timer_off):
 			result.append(control)
 	return result
 

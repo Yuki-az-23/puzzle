@@ -2928,7 +2928,7 @@ func _test_restart_stops_the_wave() -> void:
 ## and the placed operators stay as they were; turning it off hides it again.
 func _test_show_all_controls() -> void:
 	print("")
-	print("--- Show all controls on level 1, mid-wave 2 ---")
+	print("--- Show all controls and the timer setting on level 1 ---")
 	_settings.call("set_show_all_controls", false)
 	var board: Control = await _driven_board(1, 1, Vector2(1280.0, 720.0), false)
 	var session: GameSession = _session_of(board)
@@ -2951,6 +2951,32 @@ func _test_show_all_controls() -> void:
 	_settings.call("set_show_all_controls", false)
 	await _frames(1)
 	_check(remove != null and not remove.visible, "level 1: Remove is hidden again with the setting off")
+	await _free_framed_board(board)
+	# The countdown on Pulse (spec 15.36, Task 29): on every level, gone at
+	# Off (also with Show all controls), back at once, with no reload. Its
+	# own board at wave 1, still planning: the board above is past level 1's
+	# last wave, where the face has no time to show.
+	board = await _driven_board(1, 0, Vector2(1280.0, 720.0), false)
+	session = _session_of(board)
+	level = board.get("level")
+	placed = session.operators_placed().size()
+	_check(session.phase == GameSession.PHASE_PLAN and not session.is_finished,
+		"level 1: a fresh board is planning wave 1 (phase %s)" % session.phase)
+	var face: RefCounted = (board.get_node("HUD") as Node).get("pulse_face")
+	_check(face != null and bool(face.get("revealed")) and not String(face.call("time_line_text")).is_empty(),
+		"level 1: the countdown shows on Pulse ('%s', %s)" % [face.call("time_line_text") if face != null else "", _clock_note(face)])
+	_settings.call("set_auto_pulse_timer", &"off")
+	_settings.call("set_show_all_controls", true)
+	await _frames(1)
+	_check(face != null and not bool(face.get("revealed")) and String(face.call("time_line_text")).is_empty(),
+		"level 1: the timer Off hides the countdown, also with Show all controls")
+	_settings.call("set_show_all_controls", false)
+	_settings.call("set_auto_pulse_timer", &"standard")
+	await _frames(1)
+	_check(face != null and bool(face.get("revealed")) and not String(face.call("time_line_text")).is_empty(),
+		"level 1: back at Standard the countdown shows again ('%s', %s)" % [face.call("time_line_text") if face != null else "", _clock_note(face)])
+	_check(board.get("level") == level and _session_of(board) == session and session.operators_placed().size() == placed,
+		"level 1: the timer setting reloads nothing")
 	_check_no_errors("level 1: Show all controls")
 	await _free_framed_board(board)
 
@@ -3167,6 +3193,14 @@ func _driven_board(n: int, turn: int, frame: Vector2, portrait: bool) -> Control
 	board.call("set_cascade_speed", 1.0)
 	board.set_process(false)
 	return board
+
+
+## The face's clock in words, for a failing check's message.
+func _clock_note(face: RefCounted) -> String:
+	var clock: RefCounted = face.get("clock") if face != null else null
+	if clock == null:
+		return "no clock"
+	return "phase %s, limit %.1f, left %.1f, revealed %s" % [clock.get("phase"), float(clock.get("limit")), float(clock.call("time_left")), face.get("revealed")]
 
 
 ## The board's operator views (not those on their way out).

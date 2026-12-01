@@ -1547,5 +1547,6 @@
 	"The Tide shatters Frequency before the Observer. In wave 3 dense Amplitude climbs that column: clear it, or the gauge sinks to Basis. Give each stream its own Kin and let the Tide halve both where they meet.": "Tide rozbija Frequency przed elementem Observer. W fali 3 gęsta Amplitude wspina się tą kolumną: oczyść ją, bo wskaźnik opadnie do Basis. Daj każdemu strumieniowi własny Kin i niech Tide zmniejszy oba o połowę tam, gdzie się spotykają.",
 	"End in Equilibrium: Overlord above it and Basis below it lose.": "Zakończ w Equilibrium: Overlord powyżej i Basis poniżej przegrywają.",
 	"Remove the [subtractor:Tide]: | hold it, or {key:remove_operator}": "Zdejmij [subtractor:Tide]: | przytrzymaj go lub {key:remove_operator}",
-	"Remove the [subtractor:Tide]: | hold it": "Zdejmij [subtractor:Tide]: | przytrzymaj go"
+	"Remove the [subtractor:Tide]: | hold it": "Zdejmij [subtractor:Tide]: | przytrzymaj go",
+	"Settings can give more time.": "W ustawieniach możesz dostać więcej czasu."
 }

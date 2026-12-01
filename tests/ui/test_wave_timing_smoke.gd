@@ -31,6 +31,13 @@ extends SceneTree
 ## hook), the line under them inside Pulse, its look from
 ## LookLevel.pulse_line(), and in high contrast a 2 px line.control outline
 ## round the track; at font scale 2.0 everything drawn stays inside Pulse.
+## Part 3 also plays level 1 as shipped (60 s, spec 15.36, Task 29): the
+## countdown on Pulse, the pulse at 0:00, the Settings sentence in the wave
+## start announcement on the first countdown of a save only (SaveManager
+## "timer/explained"), and Off (Pulse shows its word only, HudReveal hides
+## the countdown, nothing fires). Then level 5 with the countdown reaching
+## 0:00 mid-drag, mid-hold and with a context button focused: one pulse,
+## the operator on its old cell or its drop cell, no refusal in the log.
 ## Part 4, the shell: the "Auto-pulse timer" setting round trip through a
 ## scratch settings file and the settings screen, and the result screen's
 ## time rows (WaveTimes), also through Main (game -> Settings -> game ->
@@ -199,6 +206,8 @@ func _run() -> void:
 	await _test_last_moment_and_early_pulse()
 	await _test_holds()
 	await _test_timer_settings()
+	await _test_level_one_countdown()
+	await _test_auto_pulse_mid_drag()
 	await _test_reduced_motion()
 	await _test_timed_level_looks()
 	await _test_setting_round_trip()
@@ -420,8 +429,8 @@ func _test_timing_metric() -> void:
 	board.call("close_dialog")
 	pacer.step(3.0)
 	face.refresh()
-	_check(face.revealed and is_equal_approx(pacer.clock.plan_elapsed, 3.0) and face.time_line_text().is_empty() and face.track_rect() == Rect2(),
-		"planning time counts (%.1f s); with the timer Off Pulse shows no time and no line ('%s')" % [pacer.clock.plan_elapsed, face.time_line_text()])
+	_check(not face.revealed and is_equal_approx(pacer.clock.plan_elapsed, 3.0) and face.time_line_text().is_empty() and face.track_rect() == Rect2(),
+		"planning time counts (%.1f s); with the timer Off the countdown is not revealed and Pulse shows no time and no line ('%s')" % [pacer.clock.plan_elapsed, face.time_line_text()])
 	_check(indicator.accessibility_name.contains("Planning time 3 seconds"), "the indicator says the planning time ('%s')" % indicator.accessibility_name)
 	board.call("show_hint")
 	pacer.step(7.0)
@@ -460,7 +469,7 @@ func _test_timing_metric() -> void:
 	_check(again.clock.records.size() == 1 and again.clock.wave == 1 and absf(again.clock.plan_elapsed - 2.0) < 0.25,
 		"the resumed board continues the clock (wave %d, plan %.1f, %d record)" % [again.clock.wave + 1, again.clock.plan_elapsed, again.clock.records.size()])
 	_check(_indicator_of(resumed).title_text() == "Wave 2 of %d" % _session_of(resumed).turns_total, "the resumed indicator is on wave 2")
-	_check(_face_of(resumed).revealed, "the resumed level reveals its countdown on Pulse")
+	_check(not _face_of(resumed).revealed, "with the timer Off the resumed level does not reveal its countdown (spec 15.36)")
 	await _free(resumed)
 	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_STANDARD)
 	_check_no_errors("in the timing metric tests")
@@ -675,6 +684,162 @@ func _test_timer_settings() -> void:
 	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_STANDARD)
 	await _free(board)
 	_check_no_errors("in the timer setting tests")
+
+
+## Level 1 as shipped (spec 15.36, Task 29): every level counts down, the
+## first countdown of a save says Settings can help, Off takes it away.
+func _test_level_one_countdown() -> void:
+	_section("level 1 counts down on Pulse; the first countdown names Settings")
+	const SETTINGS_LINE: String = "Settings can give more time."
+	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_STANDARD)
+	_saves.call("reset_progress")
+	_check(not bool(_saves.call("timer_explained")), "a fresh save has not heard about the timer")
+	var board: Control = await _make_board({"level_number": 1})
+	var pacer: WavePacer = _ready_to_plan(board)
+	var face: PulseFace = _face_of(board)
+	var level: LevelData = _level_of(board)
+	_check(level.auto_pulse_seconds == 60 and pacer.clock.is_auto() and is_equal_approx(pacer.clock.limit, 60.0),
+		"level 1 has a 60 s countdown (%d s, limit %.0f)" % [level.auto_pulse_seconds, pacer.clock.limit])
+	face.refresh()
+	_check(face.revealed and face.has_time() and face.time_line_text() == "1:00", "Pulse shows the countdown on level 1 ('%s')" % face.time_line_text())
+	# Place the stored solution first, so the pulse at 0:00 is a real one.
+	board.call("play_solution_step")
+	_announced.clear()
+	pacer.step(0.5)
+	var start: String = ""
+	for line: String in _announced:
+		if line.contains("Auto-pulse in"):
+			start = line
+	_check(start.contains("Auto-pulse in 1 minute") or start.contains("Auto-pulse in 60 seconds"),
+		"the countdown's start is announced ('%s')" % start)
+	_check(start.ends_with(SETTINGS_LINE) and start.count(SETTINGS_LINE) == 1,
+		"the first countdown of a save adds the Settings sentence once ('%s')" % start)
+	_check(bool(_saves.call("timer_explained")), "the save remembers it")
+	pacer.step(29.5)
+	face.refresh()
+	_check(face.time_line_text() == "0:30", "Pulse counts down: '%s' after 30 s" % face.time_line_text())
+	var pulses_before: int = _pulses
+	pacer.step(30.5)
+	_check(pacer.fired_count == 1 and _pulses == pulses_before + 1, "at 0:00 the pulse fires once (%d)" % pacer.fired_count)
+	board.call("skip_replay")
+	await _free(board)
+	# The second countdown says no more than before.
+	board = await _make_board({"level_number": 1})
+	pacer = _ready_to_plan(board)
+	_announced.clear()
+	pacer.step(0.5)
+	var second: String = ""
+	for line: String in _announced:
+		if line.contains("Auto-pulse in"):
+			second = line
+	_check(not second.is_empty() and not second.contains(SETTINGS_LINE),
+		"the second countdown has no Settings sentence ('%s')" % second)
+	await _free(board)
+	# Off: Pulse shows its word only, and nothing ever fires.
+	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_OFF)
+	_saves.call("reset_progress")
+	board = await _make_board({"level_number": 1})
+	pacer = _ready_to_plan(board)
+	face = _face_of(board)
+	face.refresh()
+	_check(not face.revealed and not face.has_time() and face.time_line_text().is_empty() and HudIcons.word_of(face.button) == "Pulse",
+		"Off: no countdown on Pulse, its word only ('%s' / '%s')" % [HudIcons.word_of(face.button), face.time_line_text()])
+	_announced.clear()
+	pacer.step(1000.0)
+	_check(pacer.fired_count == 0 and not bool(board.call("is_replaying")), "Off: nothing fires")
+	_check(not "".join(_announced).contains(SETTINGS_LINE) and not bool(_saves.call("timer_explained")),
+		"Off: no countdown, so no Settings sentence, and the save still waits for the first one")
+	# Back on during the level: the countdown returns on Pulse.
+	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_STANDARD)
+	await _frames(1)
+	face.refresh()
+	_check(face.revealed and face.has_time(), "a live change back to Standard shows the countdown again")
+	await _free(board)
+	_check_no_errors("in the level 1 countdown tests")
+
+
+func _refusals(board: Control) -> int:
+	var log: RefCounted = board.call("get_action_log")
+	var count: int = 0
+	for event: Dictionary in log.call("events"):
+		if String(event.get("kind", event.get("k", ""))) == "refuse":
+			count += 1
+	return count
+
+
+## Review Focus 5: the countdown reaches 0:00 while the player's hand is on
+## the board (a drag, a hold to remove, a focused context button). The pulse
+## fires once, the operator ends on its old cell or its drop cell, and the
+## action log records no refusal.
+func _test_auto_pulse_mid_drag() -> void:
+	_section("the auto-pulse while the hand is on the board (level 5)")
+	for case_name: String in ["drag", "hold", "context"]:
+		var board: Control = await _make_board({"level_number": 5})
+		var pacer: WavePacer = _inject_auto(board, AUTO_SECONDS)
+		board.set_process(false)
+		var session: GameSession = _session_of(board)
+		var from: Vector2i = Vector2i(-1, -1)
+		var to: Vector2i = Vector2i(-1, -1)
+		for y: int in session.grid.size.y:
+			for x: int in session.grid.size.x:
+				var pos: Vector2i = Vector2i(x, y)
+				if not session.grid.is_free(pos):
+					continue
+				if from == Vector2i(-1, -1):
+					from = pos
+				elif to == Vector2i(-1, -1) and absi(pos.x - from.x) + absi(pos.y - from.y) > 1:
+					to = pos
+		var armed: int = int(board.call("get_armed_operator"))
+		var placed: bool = armed >= 0 and bool(board.call("place_operator_at", from))
+		_check(placed and session.get_operator(from) != null and to != Vector2i(-1, -1),
+			"%s: an operator on %s, a free cell %s" % [case_name, from, to])
+		if not placed:
+			await _free(board)
+			continue
+		var from_px: Vector2 = (board.call("_cell_rect", from) as Rect2).get_center()
+		var to_px: Vector2 = (board.call("_cell_rect", to) as Rect2).get_center()
+		var refusals: int = _refusals(board)
+		var pulses_before: int = _pulses
+		match case_name:
+			"drag":
+				board.call("_pointer_press", from_px)
+				board.call("_pointer_move", from_px.lerp(to_px, 0.5))
+				board.call("_pointer_move", to_px)
+				_check(bool(board.get("_dragging")), "drag: the operator is being dragged")
+			"hold":
+				board.call("_pointer_press", from_px)
+				board.call("_process", 0.45)
+				_check(float(board.call("hold_ring_progress")) > 0.0, "hold: the hold ring is filling")
+			"context":
+				var hud: Node = board.find_child("HUD", true, false)
+				var remove: Button = hud.get("remove_button")
+				board.call("_refresh_context")
+				await _frames(1)
+				if remove.is_visible_in_tree():
+					remove.grab_focus()
+				_check(remove.has_focus(), "context: Remove beside the operator has the focus")
+		pacer.step(float(AUTO_SECONDS) + 0.5)
+		_check(pacer.fired_count == 1 and _pulses == pulses_before + 1 and bool(board.call("is_replaying")),
+			"%s: at 0:00 the pulse fires once (%d)" % [case_name, _pulses - pulses_before])
+		# The hand lets go after the pulse.
+		match case_name:
+			"drag":
+				board.call("_pointer_move", to_px + Vector2(1.0, 0.0))
+				board.call("_pointer_release", to_px, false)
+			"hold":
+				board.call("_process", 0.2)
+				board.call("_pointer_release", from_px, false)
+		pacer.step(1.0)
+		board.call("skip_replay")
+		pacer.step(1.0)
+		var on_old: bool = session.get_operator(from) != null
+		var on_drop: bool = session.get_operator(to) != null
+		_check(on_old != on_drop, "%s: the operator ends on its old cell or its drop cell (old %s, drop %s)" % [case_name, on_old, on_drop])
+		_check(pacer.fired_count == 1 and _pulses == pulses_before + 1, "%s: still one pulse" % case_name)
+		_check(_refusals(board) == refusals, "%s: the action log has no refusal (%d -> %d)" % [case_name, refusals, _refusals(board)])
+		board.set_process(true)
+		await _free(board)
+	_check_no_errors("with the auto-pulse while the hand is on the board")
 
 
 func _test_reduced_motion() -> void:

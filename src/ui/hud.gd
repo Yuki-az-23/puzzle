@@ -112,11 +112,12 @@ extends Control
 ##   swap sides (BoardLayout.mirrored()); the grid stays left to right.
 ##
 ## REVEAL (simpler start, src/systems/hud_reveal.gd): the board calls
-## apply_reveal(HudReveal.shown_controls(level, show_all)) with the ids
+## apply_reveal(HudReveal.shown_controls(level, show_all, timer_off)) with the ids
 ## (node names) of the controls this level shows; every other managed
 ## control is hidden (Rotate and the par chip from level 2, the score from 3,
 ## Remove and the rewind buttons from 5; the countdown on Pulse
-## (the id &"PulseTimer", pulse_face.revealed) only on auto-pulse levels;
+## (the id &"PulseTimer", pulse_face.revealed) on every level unless the
+## player's timer setting is Off;
 ## the gauge and the combo goals by the level's data).
 ## The tray hides the tiles of types the level does not offer itself
 ## (OperatorTray SHOWN TILES). Hidden controls take no room (the lines are

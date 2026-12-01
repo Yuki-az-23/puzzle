@@ -76,14 +76,32 @@ func test_show_all() -> void:
 	assert_false(HudReveal.shown(&"SubtractorButton", level, true), "the tiles stay data-driven")
 
 
-## Every shipped level has a countdown (spec 15.36, Task 28); the timer
-## still follows the level's data: a level with no auto_pulse hides it.
-func test_timer_only_on_auto_pulse_levels() -> void:
+## Every shipped level has a countdown (spec 15.36, Tasks 28-29): shown on
+## every level unless the player's timer setting is Off (`timer_off`), which
+## hides it on every level, also with "Show all controls". A level with no
+## auto_pulse data has no countdown to show.
+func test_timer_on_every_level_unless_off() -> void:
 	for n: int in range(1, LAST_LEVEL + 1):
 		var level: LevelData = _level(n)
 		assert_true(HudReveal.shown(&"PulseTimer", level), "level %d" % n)
+		assert_true(HudReveal.shown(&"PulseTimer", level, false, false), "level %d with the timer on" % n)
+		assert_false(HudReveal.shown(&"PulseTimer", level, false, true), "level %d with the timer Off" % n)
+		assert_false(HudReveal.shown(&"PulseTimer", level, true, true), "level %d: show_all does not show an Off timer" % n)
+		assert_true(HudReveal.shown_controls(level).has(&"PulseTimer"), "level %d in the list" % n)
+		assert_false(HudReveal.shown_controls(level, false, true).has(&"PulseTimer"), "level %d not in the list when Off" % n)
+		assert_false(HudReveal.shown_controls(level, true, true).has(&"PulseTimer"), "level %d not in the show_all list when Off" % n)
 		level.auto_pulse_seconds = 0
 		assert_false(HudReveal.shown(&"PulseTimer", level), "level %d with no auto_pulse" % n)
+
+
+## timer_off changes only the countdown.
+func test_timer_off_touches_only_the_countdown() -> void:
+	for n: int in [1, 5, 13, 25]:
+		var level: LevelData = _level(n)
+		var on: Array[StringName] = HudReveal.shown_controls(level)
+		var off: Array[StringName] = HudReveal.shown_controls(level, false, true)
+		on.erase(&"PulseTimer")
+		assert_eq(off, on, "level %d: Off hides the countdown only" % n)
 
 
 func test_data_rows_follow_the_level() -> void:
