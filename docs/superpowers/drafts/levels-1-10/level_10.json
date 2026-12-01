@@ -4,214 +4,67 @@
   "name": "Balance Act",
   "world": 2,
   "intro": "Frequency has no Observer here; past 9, split the streams.",
-  "hint": "Merge both Amplitude streams in one Kin; the Tide on the Observer's column refines them and shatters Frequency. In wave 3 they would pass 9: step the Kin back one cell and give the other stream its own Kin.",
+  "hint": "The Tide shatters Frequency before the Observer. In wave 3 dense Amplitude climbs that column: clear it, or the gauge sinks to Basis. Give each stream its own Kin and let the Tide halve both where they meet.",
   "tutorial": [
     {
       "caption": "At most 9: | the rest is [bad:destroyed]",
       "demo": {
-        "grid_size": [
-          5,
-          3
-        ],
+        "grid_size": [5, 3],
         "sources": [
-          {
-            "position": [
-              0,
-              0
-            ],
-            "type": "red",
-            "direction": "right",
-            "wave": [
-              6
-            ]
-          },
-          {
-            "position": [
-              4,
-              0
-            ],
-            "type": "red",
-            "direction": "left",
-            "wave": [
-              6
-            ]
-          }
+          {"position": [0, 0], "type": "red", "direction": "right", "wave": [6]},
+          {"position": [4, 0], "type": "red", "direction": "left", "wave": [6]}
         ],
-        "collection_zones": [
-          {
-            "position": [
-              2,
-              2
-            ],
-            "accepts": [
-              "red"
-            ],
-            "required": 9
-          }
-        ],
-        "operators": [
-          {
-            "type": "adder",
-            "pos": [
-              2,
-              0
-            ],
-            "dir": "down"
-          }
-        ]
+        "collection_zones": [{"position": [2, 2], "accepts": ["red"], "required": 9}],
+        "operators": [{"type": "adder", "pos": [2, 0], "dir": "down"}]
       }
     },
     {
       "caption": "Give each stream | its own [adder:Kin]",
       "demo": {
-        "grid_size": [
-          5,
-          3
-        ],
+        "grid_size": [5, 3],
         "sources": [
-          {
-            "position": [
-              0,
-              0
-            ],
-            "type": "red",
-            "direction": "right",
-            "wave": [
-              6
-            ]
-          },
-          {
-            "position": [
-              4,
-              0
-            ],
-            "type": "red",
-            "direction": "left",
-            "wave": [
-              6
-            ]
-          }
+          {"position": [0, 0], "type": "red", "direction": "right", "wave": [6]},
+          {"position": [4, 0], "type": "red", "direction": "left", "wave": [6]}
         ],
         "collection_zones": [
-          {
-            "position": [
-              1,
-              2
-            ],
-            "accepts": [
-              "red"
-            ],
-            "required": 6
-          },
-          {
-            "position": [
-              3,
-              2
-            ],
-            "accepts": [
-              "red"
-            ],
-            "required": 6
-          }
+          {"position": [1, 2], "accepts": ["red"], "required": 6},
+          {"position": [3, 2], "accepts": ["red"], "required": 6}
         ],
         "operators": [
-          {
-            "type": "adder",
-            "pos": [
-              1,
-              0
-            ],
-            "dir": "down"
-          },
-          {
-            "type": "adder",
-            "pos": [
-              3,
-              0
-            ],
-            "dir": "down"
-          }
+          {"type": "adder", "pos": [1, 0], "dir": "down"},
+          {"type": "adder", "pos": [3, 0], "dir": "down"}
         ]
+      }
+    },
+    {
+      "caption": "The [subtractor:Tide] cools: | too cold is [bad:Basis]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
+        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
+        "entropy": {"start": 33}
       }
     },
     {
       "caption": "[blue:Any other type] | is [bad:lost]",
       "demo": {
-        "grid_size": [
-          5,
-          3
-        ],
-        "sources": [
-          {
-            "position": [
-              0,
-              1
-            ],
-            "type": "blue",
-            "direction": "right"
-          }
-        ],
-        "collection_zones": [
-          {
-            "position": [
-              4,
-              1
-            ],
-            "accepts": [
-              "red"
-            ]
-          }
-        ]
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "blue", "direction": "right"}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}]
       }
     },
     {
       "caption": "The [subtractor:Tide] | [bad:shatters] small particles",
       "demo": {
-        "grid_size": [
-          5,
-          3
-        ],
-        "sources": [
-          {
-            "position": [
-              0,
-              1
-            ],
-            "type": "blue",
-            "direction": "right",
-            "wave": [
-              2
-            ]
-          }
-        ],
-        "collection_zones": [
-          {
-            "position": [
-              4,
-              1
-            ],
-            "accepts": [
-              "red"
-            ]
-          }
-        ],
-        "operators": [
-          {
-            "type": "subtractor",
-            "pos": [
-              2,
-              1
-            ],
-            "dir": "right"
-          }
-        ]
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "wave": [2]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}],
+        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}]
       }
     }
   ],
-  "grid_size": [
-    6,
-    6
-  ],
+  "grid_size": [6, 6],
   "operators_available": {
     "adder": 2,
     "subtractor": 1,
@@ -219,133 +72,49 @@
     "divider": 0
   },
   "sources": [
-    {
-      "position": [
-        0,
-        3
-      ],
-      "type": "red",
-      "direction": "right",
-      "density": 1,
-      "wave": [
-        2,
-        2,
-        5
-      ]
-    },
-    {
-      "position": [
-        2,
-        5
-      ],
-      "type": "red",
-      "direction": "up",
-      "density": 1,
-      "wave": [
-        2,
-        2,
-        6
-      ]
-    },
-    {
-      "position": [
-        5,
-        5
-      ],
-      "type": "blue",
-      "direction": "up",
-      "density": 1,
-      "wave": [
-        1,
-        2,
-        2
-      ]
-    }
+    {"position": [0, 3], "type": "red", "direction": "right", "density": 1, "wave": [2, 2, 5]},
+    {"position": [2, 5], "type": "red", "direction": "up", "density": 1, "wave": [2, 2, 6]},
+    {"position": [5, 5], "type": "blue", "direction": "up", "density": 1, "wave": [1, 3, 0]},
+    {"position": [5, 4], "type": "red", "direction": "up", "density": 6, "wave": [0, 0, 4]}
   ],
   "collection_zones": [
-    {
-      "position": [
-        5,
-        0
-      ],
-      "accepts": [
-        "red"
-      ],
-      "required": 14
-    }
+    {"position": [5, 0], "accepts": ["red"], "required": 34}
   ],
   "obstacles": [],
   "entropy": {
-    "equilibrium_min": 40,
-    "equilibrium_max": 68,
-    "overload_threshold": 74,
-    "stagnation_threshold": 32,
+    "equilibrium_min": 44,
+    "equilibrium_max": 66,
+    "overload_threshold": 70,
+    "stagnation_threshold": 40,
     "start": 50
   },
   "turns": 3,
   "stars": {
-    "1_star": 490,
-    "2_star": 820,
-    "3_star": 1190
+    "1_star": 710,
+    "2_star": 1190,
+    "3_star": 1730
   },
   "_design": {
-    "shape": "Rebuild: the junction taken apart in wave 3; one stream keeps the Tide road, the other gets a new road along the top row",
-    "idea": "Boss practice (spec 15.38, Part E row 10): the cap of 9, a type with no Observer, and a gauge with both ends on one board; the wave-1 layout holds for two waves and must be rebuilt once.",
-    "board": "6x6, no Barrier, one Observer [5,0] taking Amplitude, asking for 14. Amplitude Emitter A [0,3] sends right along row 3 (2, 2, 5), Amplitude Emitter B [2,5] up column 2 (2, 2, 6); both reach [2,3] at step 2. Frequency Emitter J [5,5] sends single particles up column 5 (1, 2, 2) straight at the Observer, which does not take them. Wave-1 layout: Kin [2,3] right merges both streams, Tide [5,3] up refines the merged particle (Perfect Loop) and shatters the Frequency singles that reach it first. Wave 3: 5 + 6 = 11 would pass 9, so the Kin steps back to [1,3] (A alone, 5, collapsed to 3 by the Tide) and a second Kin [2,0] right takes B's 6 along the top row into the Observer. Stock 2 Kins + 1 Tide. Zone 40-68, Overlord 74, Basis 32, start 50.",
-    "trap": "The wave-1 layout kept: in wave 3 the junction Kin merges 11 into 9 (2 destroyed) and the Tide collapses it to 5; the Observer gets 13 of 14. Kins alone (no Tide): Frequency is lost into the Observer and nothing is refined, chaos 59, 69, 78: Overlord.",
-    "trap_trace": "verify_levels --trace-file, the wave-1 layout kept: 'operate [+]@[2,3]> merge in: #1,...,#11 out: #14 red d9 Dense', 'operate [-]@[5,3]^ collapse in: #14 out: #14 red d5 Refined', 'chaos 54 -> 59, total score 1130, outcome: incomplete' (2026-12-01).",
-    "trace": "Waves 1 and 2: merge 4, refine (d4 Refined), Perfect Loop x2, Frequency shattered: 390 each (chaos 52, 54). Wave 3: A's 5 merged at [1,3] and collapsed to 3, B's 6 merged at [2,0] and delivered, Frequency shattered: 450 (59). Total 1230.",
-    "score": "Solution 1230. The one-move line with both Kins on row 3 from wave 1 and [2,3] moved to [2,0] in wave 3 also gives 1230. Kin [2,0], Tide [5,2], Kin [2,3] up, then [2,3] to [5,3]: 980 = 2 stars. Stars 490 / 820 / 1190; 3_star 1190 > 1230 - 50.",
-    "slack": "level_slack --file (2026-12-01): ends 19 above the zone minimum and 9 below its maximum, 15 from Overlord, 20 from Basis (ok); 6000 sampled + 3000 searched + 585 near-stored static layouts of about 1.0 million: 0 win (best 98% of a win); 5156 one-move lines: 118 win, best 1230, lowest 640. Stars 40% / 67% / 97% of best 1230."
+    "shape": "Rebuild all: in wave 3 every piece changes place; the junction Kin steps on and turns up, the Tide leaves the Observer's column for the cell where both roads meet on row 0, and a new Kin gives the other stream its own road",
+    "idea": "Boss practice (spec 15.38, Part E row 10): the cap of 9, a type with no Observer, and both ends of the gauge on one board. The wave-1 layout holds for two waves; in wave 3 keeping it sinks the gauge to Basis and overflows the junction, and taking the Tide away from Frequency in waves 1-2 overloads it.",
+    "board": "6x6, no Barrier, one Observer [5,0] taking Amplitude, asking for 34. Amplitude Emitter A [0,3] sends singles right along row 3 (2, 2, 5), Amplitude Emitter B [2,5] up column 2 (2, 2, 6); both reach [2,3] at step 2. Frequency Emitter J [5,5] sends singles up column 5 (1, 3, then silent) straight at the Observer, which does not take them. Dense Amplitude Emitter D [5,4] (density 6) wakes in wave 3 with 4 particles up the same column. Waves 1-2: Kin [2,3] right merges A and B, Tide [5,3] up refines the merged particle (Perfect Loop) and shatters J's singles. Wave 3: the column must be clear for D, and 5 + 6 = 11 would pass 9, so each stream gets its own Kin (A: [3,3] up; B: [2,0] right) and the Tide at [3,0] facing right, where both roads meet at step 6, halves both (a Tide never merges). Stock 2 Kins + 1 Tide, all used. Zone 44-66, Overlord 70, Basis 40, start 50.",
+    "trap": "Basis end: the wave-1 layout kept into wave 3: the Tide collapses D's four density-6 particles and the junction overflows (11 into 9, 2 destroyed): chaos 54 -> 39, stasis. Overlord end: Kins alone (a Kin [5,3] up instead of the Tide): Frequency is rejected by the Observer and nothing is refined: chaos 59, 70, overload in wave 2. Half rebuilds lose too: the streams split but the Tide kept on the column (A's merged particle leaves the board at [3,-1], 26 of 34, incomplete); the Tide taken off the column but the junction kept (11 into 9, chaos 69 above the zone, incomplete).",
+    "trap_trace": "verify_levels --trace-file (2026-12-01). Wave-1 layout kept: 'operate [-]@[5,3]^ collapse in: #12,#13,#14,#15', 'operate [+]@[2,3]> merge in: #1,...,#11 out: #16 red d9 Dense', 'chaos 54 -> 39, total score 1850, outcome: stasis'. Kins alone: 'operate [+]@[5,3]^ merge in: #5,#6,#7 out: #9 blue d3 Dense', 'lost #9 @[5,0] (rejected)', 'chaos 59 -> 70, total score 80, outcome: overload'. Split, Tide kept: 'lost #16 @[3,-1] (exit)', 'chaos 54 -> 49, total score 1200, outcome: incomplete'. Tide off, junction kept: 'chaos 54 -> 69, total score 1110, outcome: incomplete'.",
+    "trace": "Waves 1 and 2: merge 4, refine (d4 Refined), Perfect Loop, Frequency shattered: 390 each (chaos 52, 54). Wave 3: D's four density-6 particles climb the clear column (24), A's 5 merged at [3,3], B's 6 merged at [2,0], both collapsed to refined 3 at [3,0] (Perfect Loop): 990 (chaos 57; it peaks at 99 during the pulse, as level 9 does). Total 1770, delivered 38 of 34.",
+    "score": "Solution 1770. The same rebuild one column to the left (Kin [1,3] up, Tide [1,0] right, Kin [2,0] right: A's collapsed 3 joins B's 6 in B's Kin, exactly 9) gives 1790 at chaos 63, the best known line, also 3 stars; it is not stored because it ends 3 below the zone top. Best one-move line (Tide [2,0], Kins [5,2] and [2,3], the Kin [5,2] removed in wave 3) 1660 = 2 stars. Stars 710 / 1190 / 1730; 3_star 1730 > 1770 - 50 (the par rule beats the 88-92% aim).",
+    "slack": "level_slack --file (2026-12-01): ends 13 above the zone minimum and 9 below its maximum, 13 from Overlord, 12 from Basis (ok); 6000 sampled + 3000 searched + 685 near-stored static layouts of about 0.9 million: 0 win (best 92% of a win); 5145 one-move lines: 75 win, best 1660, lowest 640 (stars 29/46/0). Stars 40% / 67% / 98% of the stored 1770 (40% / 66% / 97% of the best known 1790)."
   },
   "solution": [
-    {
-      "turn": 0,
-      "actions": [
-        {
-          "op": "place",
-          "type": "adder",
-          "pos": [
-            2,
-            3
-          ],
-          "dir": "right"
-        },
-        {
-          "op": "place",
-          "type": "subtractor",
-          "pos": [
-            5,
-            3
-          ],
-          "dir": "up"
-        }
-      ]
-    },
-    {
-      "turn": 2,
-      "actions": [
-        {
-          "op": "move",
-          "from": [
-            2,
-            3
-          ],
-          "to": [
-            1,
-            3
-          ]
-        },
-        {
-          "op": "place",
-          "type": "adder",
-          "pos": [
-            2,
-            0
-          ],
-          "dir": "right"
-        }
-      ]
-    }
+    {"turn": 0, "actions": [
+      {"op": "place", "type": "adder", "pos": [2, 3], "dir": "right"},
+      {"op": "place", "type": "subtractor", "pos": [5, 3], "dir": "up"}
+    ]},
+    {"turn": 2, "actions": [
+      {"op": "move", "from": [2, 3], "to": [3, 3]},
+      {"op": "rotate", "pos": [3, 3], "dir": "up"},
+      {"op": "move", "from": [5, 3], "to": [3, 0]},
+      {"op": "rotate", "pos": [3, 0], "dir": "right"},
+      {"op": "place", "type": "adder", "pos": [2, 0], "dir": "right"}
+    ]}
   ]
 }

@@ -10,81 +10,20 @@
     {
       "caption": "The [subtractor:Tide] cools: | too cold is [bad:Basis]",
       "demo": {
-        "grid_size": [
-          5,
-          3
-        ],
-        "sources": [
-          {
-            "position": [
-              0,
-              1
-            ],
-            "type": "red",
-            "direction": "right",
-            "density": 6
-          }
-        ],
-        "collection_zones": [
-          {
-            "position": [
-              4,
-              1
-            ],
-            "accepts": [
-              "red"
-            ],
-            "required": 3
-          }
-        ],
-        "operators": [
-          {
-            "type": "subtractor",
-            "pos": [
-              2,
-              1
-            ],
-            "dir": "right"
-          }
-        ],
-        "entropy": {
-          "start": 33
-        }
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
+        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
+        "entropy": {"start": 33}
       }
     },
     {
       "caption": "Every particle in | pushes [chaos:chaos] up",
       "demo": {
-        "grid_size": [
-          5,
-          3
-        ],
-        "sources": [
-          {
-            "position": [
-              0,
-              1
-            ],
-            "type": "red",
-            "direction": "right",
-            "density": 6
-          }
-        ],
-        "collection_zones": [
-          {
-            "position": [
-              4,
-              1
-            ],
-            "accepts": [
-              "red"
-            ],
-            "required": 3
-          }
-        ],
-        "entropy": {
-          "start": 33
-        }
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
+        "entropy": {"start": 33}
       }
     },
     {
@@ -92,10 +31,7 @@
       "point": "gauge"
     }
   ],
-  "grid_size": [
-    5,
-    5
-  ],
+  "grid_size": [5, 5],
   "operators_available": {
     "adder": 0,
     "subtractor": 1,
@@ -103,60 +39,12 @@
     "divider": 0
   },
   "sources": [
-    {
-      "position": [
-        0,
-        2
-      ],
-      "type": "red",
-      "direction": "right",
-      "density": 6,
-      "wave": [
-        5,
-        2,
-        3
-      ]
-    },
-    {
-      "position": [
-        4,
-        4
-      ],
-      "type": "red",
-      "direction": "up",
-      "density": 1,
-      "wave": [
-        9,
-        2,
-        5
-      ]
-    },
-    {
-      "position": [
-        4,
-        0
-      ],
-      "type": "red",
-      "direction": "down",
-      "density": 1,
-      "wave": [
-        0,
-        2,
-        2
-      ]
-    }
+    {"position": [0, 2], "type": "red", "direction": "right", "density": 6, "wave": [5, 2, 3]},
+    {"position": [4, 4], "type": "red", "direction": "up", "density": 1, "wave": [9, 2, 5]},
+    {"position": [4, 0], "type": "red", "direction": "down", "density": 1, "wave": [0, 2, 2]}
   ],
   "collection_zones": [
-    {
-      "position": [
-        4,
-        2
-      ],
-      "accepts": [
-        "red"
-      ],
-      "required": 40
-    }
+    {"position": [4, 2], "accepts": ["red"], "required": 40}
   ],
   "obstacles": [],
   "entropy": {
@@ -183,31 +71,7 @@
     "slack": "level_slack --file (2026-12-01): ends 18 above the zone minimum and 2 below its maximum (TOO TIGHT by the F3 rule of 8, which the near-miss bonus needs: the bonus is the level's lesson); 12 from Overlord and from Basis (ok). All 84 static layouts: 0 win; 592 one-move lines: 93 win, best 1500 (the stored line with the Tide one cell earlier). Stars 39% / 69% / 97% of best 1500. A first draft with a Kin in stock let a Kin-Tide Perfect Loop on V's column reach 1880, so the Kin was taken out."
   },
   "solution": [
-    {
-      "turn": 0,
-      "actions": [
-        {
-          "op": "place",
-          "type": "subtractor",
-          "pos": [
-            2,
-            2
-          ],
-          "dir": "right"
-        }
-      ]
-    },
-    {
-      "turn": 1,
-      "actions": [
-        {
-          "op": "remove",
-          "pos": [
-            2,
-            2
-          ]
-        }
-      ]
-    }
+    {"turn": 0, "actions": [{"op": "place", "type": "subtractor", "pos": [2, 2], "dir": "right"}]},
+    {"turn": 1, "actions": [{"op": "remove", "pos": [2, 2]}]}
   ]
 }

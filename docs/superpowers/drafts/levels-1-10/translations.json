@@ -162,7 +162,7 @@
   },
   "The Tide cools the first burst. Then take it away, or the gauge sinks to Basis. End the last wave just inside the top edge for the near-miss bonus.": {
     "nl": "De Tide koelt de eerste golf af. Haal hem dan weg, anders zakt de meter naar Basis. Eindig de laatste golf net binnen de bovenrand voor de randbonus.",
-    "he": "ה־Tide מקרר את הפרץ הראשון. אחר כך הסירו אותו, אחרת המד שוקע ל־Basis. סיימו את הגל האחרון ממש בתוך הקצה העליון לבונוס הקצה.",
+    "he": "ה־Tide מקרר את הפרץ הראשון. אחר כך הסירו אותו, אחרת המד שוקע ל־Basis. סיימו את הגל האחרון ממש בתוך הקצה העליון כדי לקבל בונוס קצה.",
     "ru": "Tide охлаждает первый всплеск. Потом уберите его, иначе шкала опустится до Basis. Закончите последнюю волну у самого верхнего края — получите бонус «на грани».",
     "pl": "Tide chłodzi pierwszy wybuch. Potem go zabierz, bo wskaźnik opadnie do Basis. Zakończ ostatnią falę tuż pod górną krawędzią, a dostaniesz premię „o włos”.",
     "uk": "Tide охолоджує перший сплеск. Потім приберіть його, інакше шкала опуститься до Basis. Завершіть останню хвилю біля самого верхнього краю — отримайте бонус «на межі».",
@@ -176,12 +176,12 @@
     "uk": "Frequency тут не має Observer; понад 9 — розділіть потоки.",
     "rm": "Frequency n'ha nagin Observer qua; sur 9, separai ils flums."
   },
-  "Merge both Amplitude streams in one Kin; the Tide on the Observer's column refines them and shatters Frequency. In wave 3 they would pass 9: step the Kin back one cell and give the other stream its own Kin.": {
-    "nl": "Voeg beide Amplitude-stromen samen in één Kin; de Tide in de kolom van de Observer verfijnt ze en verbrijzelt Frequency. In golf 3 zouden ze boven 9 komen: zet de Kin één vakje terug en geef de andere stroom een eigen Kin.",
-    "he": "מזגו את שני זרמי ה־Amplitude ב־Kin אחד; ה־Tide בעמודה של ה־Observer מזקק אותם ומנפץ את Frequency. בגל 3 הם יעברו את 9: הזיזו את ה־Kin משבצת אחת אחורה ותנו לזרם השני Kin משלו.",
-    "ru": "Слейте оба потока Amplitude в одном Kin; Tide в столбце Observer очищает их и раскалывает Frequency. В волне 3 они превысили бы 9: сдвиньте Kin на клетку назад и дайте другому потоку свой Kin.",
-    "pl": "Scal oba strumienie Amplitude w jednym Kinie; Tide w kolumnie Observera oczyszcza je i rozbija Frequency. W fali 3 przekroczyłyby 9: cofnij Kin o jedno pole i daj drugiemu strumieniowi własny Kin.",
-    "uk": "Злийте обидва потоки Amplitude в одному Kin; Tide у стовпці Observer очищає їх і розколює Frequency. У хвилі 3 вони перевищили б 9: посуньте Kin на клітинку назад і дайте іншому потоку власний Kin.",
-    "rm": "Unì omadus flums d'Amplitude en in Kin; il Tide en la colonna da l'Observer als raffinescha e sfratga Frequency. En l'unda 3 surpassassan els 9: spustai il Kin ina chaschetta enavos e dai a l'auter flum ses agen Kin."
+  "The Tide shatters Frequency before the Observer. In wave 3 dense Amplitude climbs that column: clear it, or the gauge sinks to Basis. Give each stream its own Kin and let the Tide halve both where they meet.": {
+    "nl": "De Tide verbrijzelt Frequency vóór de Observer. In golf 3 klimt dichte Amplitude door die kolom: maak hem vrij, anders zakt de meter naar Basis. Geef elke stroom een eigen Kin en laat de Tide ze allebei halveren waar ze samenkomen.",
+    "he": "ה־Tide מנפץ את Frequency לפני ה־Observer. בגל 3 Amplitude צפוף עולה בעמודה הזאת: פנו אותה, אחרת המד שוקע ל־Basis. תנו לכל זרם Kin משלו ותנו ל־Tide לחצות את שניהם במקום שבו הם נפגשים.",
+    "ru": "Tide раскалывает Frequency перед Observer. В волне 3 плотная Amplitude поднимается по этому столбцу: освободите его, иначе шкала опустится до Basis. Дайте каждому потоку свой Kin, и пусть Tide вдвое уменьшит оба там, где они встречаются.",
+    "pl": "Tide rozbija Frequency przed Observerem. W fali 3 gęsta Amplitude wspina się tą kolumną: oczyść ją, bo wskaźnik opadnie do Basis. Daj każdemu strumieniowi własny Kin i niech Tide zmniejszy oba o połowę tam, gdzie się spotykają.",
+    "uk": "Tide розколює Frequency перед Observer. У хвилі 3 щільна Amplitude підіймається цим стовпцем: звільніть його, інакше шкала опуститься до Basis. Дайте кожному потоку власний Kin, і нехай Tide удвічі зменшить обидва там, де вони зустрічаються.",
+    "rm": "Il Tide sfratga Frequency avant l'Observer. En l'unda 3 sa auza Amplitude spessa tras quella colonna: liberai ella, uschiglio croda l'indicatur fin a Basis. Dai a mintga flum ses agen Kin e laschai che il Tide dimezzia omadus là nua ch'els s'entaupan."
   }
 }
