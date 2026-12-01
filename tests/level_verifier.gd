@@ -21,9 +21,9 @@ extends RefCounted
 ##      must NOT reach 3 stars, unless the level sets "allow_static": true;
 ##   7. PAR (spec 15.38, never a failure): a level that shows the par chip
 ##      (from level 2) has its 3_star above the solution's score - 50
-##      (par_star_warning()). A warning on levels 1-PAR_WARN_LAST (the
-##      rebuilt ones); on later levels, whose stars this plan does not
-##      change, a note that lists the gap.
+##      (par_star_warning()). A warning on every level that shows par
+##      (2-25; owner, 2026-12-01: stars fit par everywhere, so a full run
+##      prints none).
 ## Things that look wrong but do not fail the level are in report["warnings"].
 ## Plain information is in report["notes"] ("note: ..."; never a failure, never
 ## a warning, no exit code): a waiting collector (spec 15.29) that never holds
@@ -83,8 +83,6 @@ const VERDICT_FLAT: StringName = &"flat"
 ## PAR (spec 15.38): a level with the par chip keeps 3_star above the
 ## solution's score minus this.
 const PAR_STAR_MARGIN: int = 50
-## PAR: the last level whose gap is a warning; after it the gap is a note.
-const PAR_WARN_LAST: int = 10
 ## Chaos differences smaller than this count as equal.
 const CHAOS_EPSILON: float = 0.001
 
@@ -188,13 +186,10 @@ static func verify_level(level: LevelData, expected_number: int = 0) -> Dictiona
 		])
 
 	# 7. Par (spec 15.38): a level that shows the par chip keeps its 3_star
-	# above the solution's score - 50.
+	# above the solution's score - 50; a warning on every level with par.
 	var par_warning: String = par_star_warning(level, run_score)
 	if not par_warning.is_empty():
-		if level.number <= PAR_WARN_LAST:
-			warnings.append(par_warning)
-		else:
-			notes.append(par_warning)
+		warnings.append(par_warning)
 
 	# 6. Escalation (spec 15.12).
 	_check_escalation(level, run, report)

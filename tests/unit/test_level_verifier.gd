@@ -369,9 +369,12 @@ func test_par_three_star_warning() -> void:
 	var level_one: Dictionary = _verify({"stars": {"1_star": 0, "2_star": 50, "3_star": 60}})
 	for warning: String in level_one["warnings"]:
 		assert_false(warning.contains("3_star"), "no par chip, no par warning: %s" % warning)
-	# After level 10 (PAR_WARN_LAST) the same gap is a note, not a warning.
-	var late: Dictionary = LevelVerifier.verify_level(LevelData.from_dict(_level({
-		"number": 11, "stars": {"1_star": 0, "2_star": 50, "3_star": 60}})), 11)
-	for warning: String in late["warnings"]:
-		assert_false(warning.contains("3_star"), "a note after level 10: %s" % warning)
-	assert_any_contains(late["notes"], "3_star 60 is not above the solution's score 110 - 50")
+	# Owner, 2026-12-01: stars fit par on levels 2-25, so the gap is a
+	# warning on the later levels too, never a note.
+	for number: int in [11, 25]:
+		var late: Dictionary = LevelVerifier.verify_level(LevelData.from_dict(_level({
+			"number": number, "stars": {"1_star": 0, "2_star": 50, "3_star": 60}})), number)
+		assert_eq(late["problems"], PackedStringArray())
+		assert_any_contains(late["warnings"], "3_star 60 is not above the solution's score 110 - 50")
+		for note: String in late["notes"]:
+			assert_false(note.contains("3_star"), "level %d: a warning, not a note: %s" % [number, note])

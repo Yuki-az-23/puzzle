@@ -1167,6 +1167,17 @@ stars and matching par come together; `verify_levels.gd` checks it (a warning
 on levels 2-10, the levels that show par and were rebuilt, a note on
 11-25; see 15.38).
 
+**Amendment (2026-12-01, owner: "do the patch to the stars to fit the
+score"): stars fit par on levels 2-25.** Levels 11-25 keep their boards and
+solutions, but their `3_star` is raised where it sat at or under the stored
+solution's score less 50 (14 levels: 11-16 and 18-25; level 17 already fit):
+it is now the stored solution's score rounded down to 10. `1_star` and
+`2_star` are unchanged (no `2_star` reached the new `3_star`). The
+verifier's par check is a warning on every level that shows par (2-25), the
+note on 11-25 is gone, and a full `verify_levels.gd` run prints no par
+warning. Where the text above says "a note on 11-25" or "whose stars this
+programme does not change", this amendment replaces it. Build 0.36.1.
+
 ### 15.39 Words of relief
 
 An addition (2026-11-30, Part F). Amends 15.11 and 15.16.
