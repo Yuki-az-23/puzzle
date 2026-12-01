@@ -21,6 +21,11 @@ extends Control
 ##   rewinds_used: int     rewinds of this attempt (spec 15.19); optional.
 ##                         Above 0 the Breakdown gets the row "Rewinds used"
 ##                         with the number. It never changes score or stars.
+##   par: Dictionary       {"used": int, "best": int} (spec 15.38); optional,
+##                         given only where the board shows the par chip.
+##                         With it, Summary opens with "You used 3; best is
+##                         2." ("Par", ParCount.result_text()). Display only:
+##                         never a cell, place or direction of the solution.
 ##   attempt_record: Dictionary   GameSession.get_attempt_record(); optional.
 ##                         "Retry with notes on the board" hands it to the board
 ##                         with the markers, so a language change there can
@@ -59,7 +64,8 @@ extends Control
 ##     sunken page ("TabPanel"), each page its own scroll region:
 ##       "Summary" (SummaryScroll / SummaryBody): "Nothing to note." on a 3-star
 ##         win, the ending text after the last level or the note that the
-##         next level is locked, "Breakdown" and "Time".
+##         next level is locked, the par line ("Par", with the "par"
+##         param), "Breakdown" and "Time".
 ##       "What happened" (Scroll / WhatWentWrong), only when there is
 ##         something to show: the mistakes of an analysis and the pattern you
 ##         missed, or, on a failure without an analysis, the generic "What
@@ -311,6 +317,7 @@ const KeyHints := preload("res://src/ui/key_hints.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const AriaSupport := preload("res://src/ui/aria_support.gd")
+const ParCount := preload("res://src/systems/par_count.gd")
 
 ## Tab ids, in tab-bar order, and their titles.
 const TAB_SUMMARY: StringName = &"summary"
@@ -395,6 +402,8 @@ var timing: Dictionary = {}
 var rewinds_used: int = 0
 ## The attempt record from setup() ({} without one).
 var attempt_record: Dictionary = {}
+## The "par" param (spec 15.38): {"used", "best"}, {} without one.
+var par: Dictionary = {}
 
 var _next_level: int = 0
 ## The params setup() was given, without "tab" (reload_params()).
@@ -530,6 +539,10 @@ func setup(params: Dictionary) -> void:
 	rewinds_used = maxi(0, int(_number(params, "rewinds_used", 0.0)))
 	var record: Variant = params.get("attempt_record", {})
 	attempt_record = (record as Dictionary).duplicate(true) if record is Dictionary else {}
+	par = {}
+	var given_par: Variant = params.get("par", {})
+	if given_par is Dictionary and (given_par as Dictionary).has("used") and (given_par as Dictionary).has("best"):
+		par = {"used": maxi(0, int(_number(given_par, "used", 0.0))), "best": maxi(0, int(_number(given_par, "best", 0.0)))}
 
 
 func _ready() -> void:
@@ -957,6 +970,7 @@ func _build() -> void:
 	else:
 		failure = explain_failure(outcome, summary, _limits())
 		_build_failure(mistakes_body, failure)
+	_build_par(summary_body)
 	_build_breakdown(summary_body)
 	_build_timing(summary_body)
 	if _portrait:
@@ -2019,6 +2033,16 @@ static func clean_analysis(value: Variant) -> Dictionary:
 					kept.append(entry)
 		clean[key] = kept
 	return clean
+
+
+## The par line (spec 15.38): "You used 3; best is 2." Skipped without the
+## "par" param.
+func _build_par(body: VBoxContainer) -> void:
+	if par.is_empty():
+		return
+	var line: Label = _wrapped(ParCount.result_text(int(par["used"]), int(par["best"])), UiStyle.LABEL_BODY)
+	line.name = "Par"
+	body.add_child(line)
 
 
 ## Numbers from the summary, as two columns (labels, mono values). Skipped

@@ -1033,6 +1033,14 @@
 	"Back to the level select screen.": "Wraca do ekranu wyboru poziomu.",
 	"Level": "Poziom",
 	"Operators": "Operatory",
+	"%s %d · best %d": "%s %d · najlepiej %d",
+	"%d · best %d": "%d · najlepiej %d",
+	"%d operators used; the best solution uses %d.": [
+		"Użyto %d operatora; najlepsze rozwiązanie używa %d.",
+		"Użyto %d operatorów; najlepsze rozwiązanie używa %d.",
+		"Użyto %d operatorów; najlepsze rozwiązanie używa %d."
+	],
+	"You used %d; best is %d.": "Użyto: %d; najlepsze rozwiązanie: %d.",
 	"Opens the accessibility settings.": "Otwiera ustawienia dostępności.",
 	"%s, key %s": "%s, klawisz %s",
 	"Opens the list of languages.": "Otwiera listę języków.",

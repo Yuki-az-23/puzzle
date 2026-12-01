@@ -1004,6 +1004,13 @@
 	"Back to the level select screen.": "חזרה למסך בחירת השלב.",
 	"Level": "שלב",
 	"Operators": "אופרטורים",
+	"%s %d · best %d": "%s %d · הטוב ביותר %d",
+	"%d · best %d": "%d · הטוב ביותר %d",
+	"%d operators used; the best solution uses %d.": [
+		"%d אופרטור בשימוש; הפתרון הטוב ביותר משתמש ב־%d.",
+		"%d אופרטורים בשימוש; הפתרון הטוב ביותר משתמש ב־%d."
+	],
+	"You used %d; best is %d.": "השתמשת ב־%d; הטוב ביותר: %d.",
 	"Opens the accessibility settings.": "פותח את הגדרות הנגישות.",
 	"%s, key %s": "%s, מקש %s",
 	"Opens the list of languages.": "פותח את רשימת השפות.",

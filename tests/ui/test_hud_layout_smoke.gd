@@ -136,6 +136,16 @@ const GONE: Array[String] = ["Panel", "ControlPanel", "InfoStrip", "StripFlow", 
 ## list either way (_check_fallbacks()). Font 2.0 on a phone held sideways
 ## refuses the wings in every case (wings_refused): two 372 px wings leave
 ## no 256 px column for the board.
+## PAR CHIP (spec 15.38, ruling Task 24): the chip gives way inside the
+## count line (full, "2 · best 1", "2/1", at the end or after an earlier
+## part) and takes a count line of its own only where the other parts fill
+## one whole line: "size levels reason", recorded like LAYOUT_FALLBACKS
+## and checked both ways (_check_par_lines()). None on a phone at font 1.0.
+const PAR_CHIP_LINES: PackedStringArray = [
+	"673x841 5,11 upright tablet: wave readout, score and Observers fill the one count line within 30 px; no give-way step follows",
+	"768x1024 13,25 upright tablet: wave readout, score and Observers fill the one count line within 10 px; no give-way step follows",
+	"1366x1024@2.0 13,25 font 2.0 stacked: the count line is one full line at font 2.0 (13 then takes help_one_line, LAYOUT_FALLBACKS)",
+]
 const LAYOUT_FALLBACKS: PackedStringArray = [
 	"320x460 1,5,9,11,13,18,23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
 	"320x460 1,5,9,11,13,18,23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
@@ -422,7 +432,7 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"1280x720@2.0 13,18,23,25 combo_icons font 2.0 wings: the left wing is still too tall; the combo goals show their icons",
 	"1280x720@2.0 13,18,23,25 wing_scroll font 2.0 wings: a wing is taller than the view even when tight; it scrolls",
 	"1366x1024@2.0 11,13,23,25 level_line_in_corners font 2.0 stacked: the level line joins the corner row before the board shrinks",
-	"1366x1024@2.0 23,25 help_one_line font 2.0 stacked: the help sentence keeps one line before the board shrinks",
+	"1366x1024@2.0 13,23,25 help_one_line font 2.0 stacked: the help sentence keeps one line before the board shrinks (13: the count line is full at font 2.0, so the par chip's \"2/1\" takes a second count line)",
 	"1366x1024@2.0 23,25 cell_to_floor font 2.0 stacked under 44: the wings are refused (WINGS_MIDDLE_MIN) or give no larger cell",
 	"320x460@2.0/he 11,13,18,23,25 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
 	"320x460@2.0/he 11,13,18,23,25 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
@@ -500,6 +510,9 @@ var _real_settings_path: String = ""
 var _taken: Dictionary = {}
 ## Whether _record_steps() records now (font 1.0, English, key hints).
 var _recording: bool = false
+## PAR CHIP: "size level" for every measured plan where the par chip took
+## a count line of its own (Hud.par_chip_adds_line()).
+var _par_lines: Dictionary = {}
 
 
 func _initialize() -> void:
@@ -575,6 +588,7 @@ func _run() -> void:
 	_settings.call("set_font_scale", 1.0)
 	_recording = false
 	_check_fallbacks()
+	_check_par_lines()
 
 	# Font scale 2.0.
 	_settings.call("set_font_scale", 2.0)
@@ -886,6 +900,8 @@ func _check_clean(board: Control, label: String, n: int, window: Vector2) -> voi
 	var fs: float = ThemePalette.font_scale()
 	var paged: bool = steps.has(&"page_scroll")
 	_record_steps(window, n, steps, StringName(plan.get(&"arrangement", &"")))
+	if _recording and bool(hud.call("par_chip_adds_line")):
+		_par_lines["%s %d" % [_fallback_size(window), n]] = true
 	# No side panel and no strip.
 	var gone: PackedStringArray = PackedStringArray()
 	for node_name: String in GONE:
@@ -1148,6 +1164,30 @@ func _check_fallbacks() -> void:
 		print("  TAKEN, NOT LISTED: %s (%s)" % [key, _taken[key]])
 	_check(extra.is_empty() and unused.is_empty(),
 		"the give-way steps taken equal LAYOUT_FALLBACKS (taken, not listed: %s; listed, not taken: %s)" % [str(extra), str(unused)])
+
+
+## PAR CHIP: the plans where the chip took a count line of its own equal
+## PAR_CHIP_LINES exactly.
+func _check_par_lines() -> void:
+	var listed: Dictionary = {}
+	for line: String in PAR_CHIP_LINES:
+		var words: PackedStringArray = line.split(" ", false)
+		_check(words.size() >= 3, "PAR_CHIP_LINES '%s' has a size, a level and a reason" % line)
+		if words.size() >= 2:
+			for level: String in words[1].split(",", false):
+				listed["%s %s" % [words[0], level]] = true
+	var extra: PackedStringArray = PackedStringArray()
+	for key: String in _par_lines:
+		if not listed.has(key):
+			extra.append(key)
+	var unused: PackedStringArray = PackedStringArray()
+	for key: String in listed:
+		if not _par_lines.has(key):
+			unused.append(key)
+	extra.sort()
+	unused.sort()
+	_check(extra.is_empty() and unused.is_empty(),
+		"the par chip's own count lines equal PAR_CHIP_LINES (taken, not listed: %s; listed, not taken: %s)" % [str(extra), str(unused)])
 
 
 ## Touch phones (spec 15.23): level `n` with key hints hidden has no key
@@ -1892,7 +1932,7 @@ func _test_tab_walk(n: int, frame: Vector2, notes: bool) -> void:
 func _expected_tab_walk(board: Control) -> Array[Control]:
 	var hud: Control = _any_hud(board)
 	var list: Array[Control] = []
-	for id: String in ["menu_button", "wave_indicator", "score_display", "observers_readout", "combo_goals", "entropy_gauge"]:
+	for id: String in ["menu_button", "wave_indicator", "score_display", "observers_readout", "combo_goals", "par_chip", "entropy_gauge"]:
 		list.append(hud.get(id) as Control)
 	var cells: Dictionary = board.get("_cells") as Dictionary
 	list.append(cells.get(board.get("_cursor")) as Control)

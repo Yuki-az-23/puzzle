@@ -17,7 +17,15 @@ extends Control
 ##                  wave, spec 15.14), the score with its last gain and the
 ##                  three stars with their targets written under them
 ##                  (ScoreDisplay), the Observers readout ("◎ 1/2",
-##                  ObserversReadout, OBSERVERS below)
+##                  ObserversReadout, OBSERVERS below) and, from level 2,
+##                  the par chip ("Kin 2 · best 1", ParChip,
+##                  src/ui/par_chip.gd, spec 15.38; display only, the board
+##                  sets its counts with par_chip.set_par()). The chip
+##                  adds no line where the other parts leave room: at the
+##                  end or after an earlier part, full, then "2 · best 1",
+##                  then "2/1"; only where they fill one whole line does
+##                  "2/1" take a line of its own (_fit_par_chip(),
+##                  par_chip_adds_line(), ParChip GIVE-WAY)
 ##   ComboLine      (an HFlowContainer) the combo row: the required combos
 ##                  (ComboGoals, "Needs: Full Spectrum ○"). The wave per
 ##                  source is not drawn: the Emitters' plates show the
@@ -105,7 +113,7 @@ extends Control
 ## REVEAL (simpler start, src/systems/hud_reveal.gd): the board calls
 ## apply_reveal(HudReveal.shown_controls(level, show_all)) with the ids
 ## (node names) of the controls this level shows; every other managed
-## control is hidden (Rotate from level 2, the score from 3,
+## control is hidden (Rotate and the par chip from level 2, the score from 3,
 ## Remove and the rewind buttons from 5; the countdown on Pulse
 ## (the id &"PulseTimer", pulse_face.revealed) only on auto-pulse levels;
 ## the gauge and the combo goals by the level's data).
@@ -118,7 +126,7 @@ extends Control
 ## still work; the board decides them as before.
 ##
 ## TAB ORDER (spec 15.34 draft): Levels -> wave -> score -> Observers ->
-## combo goals -> gauge (info_chain()) -> the board's stops (the cursor
+## combo goals -> par -> gauge (info_chain()) -> the board's stops (the cursor
 ## cell, Turn and Remove, the hint chip; GameBoard._link_tab_order()) ->
 ## the tray's tiles -> Rewind -> To wave 1 -> Hint -> Tutorial -> Restart
 ## -> Notes -> Pulse -> the flag -> Settings (control_chain()) -> Levels.
@@ -324,6 +332,7 @@ const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
 const PulseFace := preload("res://src/ui/pulse_face.gd")
 const ComboGoals := preload("res://src/ui/combo_goals.gd")
 const ObserversReadout := preload("res://src/ui/observers_readout.gd")
+const ParChip := preload("res://src/ui/par_chip.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const BoardLayout := preload("res://src/ui/board_layout.gd")
 const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
@@ -402,6 +411,10 @@ var wave_indicator: WaveIndicator = null
 var combo_goals: ComboGoals = null
 ## "◎ 1/2" in the count line (OBSERVERS in the header).
 var observers_readout: ObserversReadout = null
+## The par chip on the count line (spec 15.38; HudReveal from level 2).
+var par_chip: ParChip = null
+## GIVE-WAY: the last _fit_par_chip() gave the chip a line of its own.
+var _par_chip_adds_line: bool = false
 ## Planning time / auto-pulse countdown above the Pulse button (spec 15.14).
 ## The wave countdown drawn on Pulse (PULSE FACE); WavePacer drives it.
 var pulse_face: PulseFace = null
@@ -623,6 +636,7 @@ func set_level_title(number: int, level_name: String, world_name: String = "") -
 	_fit_level_title()
 	# OBSERVERS: a new level reserves the readout's width again.
 	observers_readout.reset_reserve()
+	par_chip.reset_reserve()
 	# The cell floor follows the level (BoardLayout.cell_floor()).
 	_queue_relayout()
 
@@ -989,7 +1003,7 @@ func apply_reveal(shown: Array[StringName]) -> void:
 			hidden[id] = true
 	_reveal_hidden = hidden
 	for control: Control in [pulse_button, hint_button, restart_button, menu_button, settings_button,
-			wave_indicator, rotate_button, score_display, remove_button, rewind_control]:
+			wave_indicator, rotate_button, score_display, remove_button, rewind_control, par_chip]:
 		control.visible = revealed(StringName(control.name))
 	pulse_face.revealed = revealed(&"PulseTimer")
 	pulse_face.refresh()
@@ -1071,10 +1085,10 @@ static func _focus_stops(controls: Array[Control]) -> Array[Control]:
 
 ## TAB ORDER: the stops before the board, top of the screen first: Levels,
 ## the wave readout, the score, the Observers readout, the combo goals, the
-## gauge. Only the shown ones.
+## par chip, the gauge. Only the shown ones.
 func info_chain() -> Array[Control]:
 	return _focus_stops([menu_button, wave_indicator, score_display, observers_readout,
-			combo_goals, entropy_gauge] as Array[Control])
+			combo_goals, par_chip, entropy_gauge] as Array[Control])
 
 
 ## TAB ORDER: the stops after the board (and its Turn / Remove pair and the
@@ -1149,6 +1163,7 @@ func apply_theme() -> void:
 	pulse_face.apply_theme()
 	rewind_control.apply_theme()
 	observers_readout.apply_theme()
+	par_chip.apply_theme()
 	_refresh_key_line()
 	_apply_compact(_compact, true)
 	_layout_panel()
@@ -1202,6 +1217,9 @@ func _build() -> void:
 	observers_readout = ObserversReadout.new()
 	observers_readout.name = "ObserversReadout"
 	_count_line.add_child(observers_readout)
+	par_chip = ParChip.new()
+	par_chip.name = "ParChip"
+	_count_line.add_child(par_chip)
 
 	# The combo row: the required combos.
 	_combo_line = _header_flow("ComboLine")
@@ -1569,6 +1587,74 @@ static func _edge_for(form: StringName) -> int:
 	return BoardLayout.EDGE
 
 
+## The count line's parts, in order (CountLine in the header).
+func _count_parts() -> Array[Control]:
+	return [wave_indicator, score_display, observers_readout, par_chip] as Array[Control]
+
+
+## The par chip's GIVE-WAY (ParChip): with `widths` / `heights` the count
+## line's other shown parts (`others`, in order), puts the chip where it
+## keeps the line count those parts take alone, so the chip never adds a
+## line: the longest form first (full, then "2 · best 1", then "2/1"), at
+## the end of the line first, then after an earlier part (never before the
+## wave readout); the child order of CountLine follows. When no place
+## keeps the line count (the other parts fill one whole line), "2/1" at the
+## end, on a line of its own (par_chip_adds_line()). Appends the chip's
+## size where it goes.
+func _fit_par_chip(others: Array[Control], widths: Array[float], heights: Array[float], max_w: float, gap: float) -> void:
+	var alone: int = _line_count(widths, max_w, gap)
+	var chosen_form: int = ParChip.FORM_SHORT
+	var chosen_at: int = widths.size()
+	var found: bool = false
+	for form: int in ParChip.FORMS:
+		var chip_w: float = minf(ceilf(par_chip.width_for(form)), max_w)
+		var at: int = widths.size()
+		while at >= mini(1, widths.size()):
+			var trial: Array[float] = widths.duplicate()
+			trial.insert(at, chip_w)
+			if _line_count(trial, max_w, gap) <= maxi(1, alone):
+				chosen_form = form
+				chosen_at = at
+				found = true
+				break
+			at -= 1
+		if found:
+			break
+	_par_chip_adds_line = not found and par_chip.width_for(ParChip.FORM_SHORT) > 0.0
+	par_chip.set_form(chosen_form)
+	var want: Vector2 = par_chip.strip_size(max_w)
+	if want.x <= 0.0 or want.y <= 0.0:
+		return
+	want.x = minf(ceilf(want.x), max_w)
+	if not is_equal_approx(par_chip.custom_minimum_size.x, want.x):
+		par_chip.custom_minimum_size.x = want.x
+	widths.insert(chosen_at, want.x)
+	heights.insert(chosen_at, want.y)
+	# CountLine's child order: the chip right after the part before it.
+	if par_chip.get_parent() == _count_line:
+		var to: int = 0
+		if chosen_at > 0 and chosen_at - 1 < others.size():
+			var before: Control = others[chosen_at - 1]
+			to = before.get_index() if par_chip.get_index() < before.get_index() else before.get_index() + 1
+		if par_chip.get_index() != to:
+			_count_line.move_child(par_chip, to)
+
+
+## GIVE-WAY: true when the last fit of the count line found no place for
+## the chip in the other parts' lines, so "2/1" took a line of its own
+## (tests: test_hud_layout_smoke PAR_CHIP_LINES).
+func par_chip_adds_line() -> bool:
+	return _par_chip_adds_line and par_chip.visible
+
+
+## The number of lines flow_lines() makes of `widths`.
+static func _line_count(widths: Array[float], max_w: float, gap: float) -> int:
+	if widths.is_empty():
+		return 0
+	var lines: Array[int] = flow_lines(widths, max_w, gap)
+	return lines[lines.size() - 1] + 1
+
+
 ## BoardLayout's px rule (its _px()): `base` scaled by the font scale,
 ## at least 8.
 static func _bpx(base: int, font_scale: float) -> float:
@@ -1584,7 +1670,7 @@ func _measure_parts(view: Vector2, form: StringName, fs: float) -> Dictionary:
 	if language_picker.visible:
 		parts[&"corners"] = language_picker.get_combined_minimum_size()
 	parts[&"level_line"] = _level_line_size()
-	parts[&"count_line"] = _line_size([wave_indicator, score_display, observers_readout] as Array[Control], inner, float(HEADER_GAP))
+	parts[&"count_line"] = _line_size(_count_parts(), inner, float(HEADER_GAP))
 	parts[&"combo_line"] = _line_size([combo_goals] as Array[Control], inner, float(HEADER_GAP))
 	var line: float = _status_line_height()
 	var help_w: float = minf(inner, ceilf(_bpx(HELP_MAX_W, fs)))
@@ -1622,7 +1708,7 @@ func _measure_parts(view: Vector2, form: StringName, fs: float) -> Dictionary:
 		# sideways form only).
 		if form == UiStyle.FORM_SIDEWAYS and operator_tray.visible and (sizes[operator_tray] as Vector2).x > room + 0.5:
 			parts[&"row_alone"] = _line_size(row, inner, float(ROW_GAP), float(SEPARATION), sizes)
-		parts[&"count_line"] = _line_size([wave_indicator, score_display, observers_readout] as Array[Control], inner, float(HEADER_GAP))
+		parts[&"count_line"] = _line_size(_count_parts(), inner, float(HEADER_GAP))
 		parts[&"combo_line"] = _line_size([combo_goals] as Array[Control], inner, float(HEADER_GAP))
 	if _key_line_wanted:
 		parts[&"key_line"] = _key_line_size(inner)
@@ -1666,8 +1752,14 @@ func _key_line_size(inner: float) -> Vector2:
 func _line_size(controls: Array[Control], max_w: float, gap: float, v_gap: float = 4.0, sizes: Dictionary = {}) -> Vector2:
 	var widths: Array[float] = []
 	var heights: Array[float] = []
+	var chip: bool = false
+	var measured: Array[Control] = []
 	for part: Control in controls:
 		if part == null or not part.visible:
+			continue
+		if part == par_chip:
+			# Placed last, in the room the others leave (_fit_par_chip()).
+			chip = true
 			continue
 		if sizes.has(part):
 			# A size given for the arrangement measured (the tray's lines).
@@ -1675,6 +1767,7 @@ func _line_size(controls: Array[Control], max_w: float, gap: float, v_gap: float
 			if given.x > 0.0 and given.y > 0.0:
 				widths.append(ceilf(minf(given.x, max_w)))
 				heights.append(ceilf(given.y))
+				measured.append(part)
 			continue
 		var want: Vector2 = Vector2.ZERO
 		if part.has_method(&"strip_size"):
@@ -1695,6 +1788,9 @@ func _line_size(controls: Array[Control], max_w: float, gap: float, v_gap: float
 		# it is not taken here: a stale height flipped the board into a
 		# page scroll while that page was being built.
 		heights.append(want.y if part.has_method(&"strip_size") else maxf(want.y, least.y))
+		measured.append(part)
+	if chip:
+		_fit_par_chip(measured, widths, heights, max_w, gap)
 	if widths.is_empty():
 		return Vector2.ZERO
 	var lines: Array[int] = flow_lines(widths, max_w, gap)
@@ -1780,7 +1876,7 @@ func _measure_wings(parts: Dictionary, fs: float) -> void:
 	var items: Array = []
 	items.append([&"levels", Vector2(round_px, round_px)])
 	items.append([&"level_line", Vector2(left_w, _level_line_size().y)])
-	items.append([&"count_line", _line_size([wave_indicator, score_display, observers_readout] as Array[Control], left_w, float(HEADER_GAP))])
+	items.append([&"count_line", _line_size(_count_parts(), left_w, float(HEADER_GAP))])
 	# The combo goals' icons form (combo_icons): the marks only, one line.
 	var was_icons: bool = combo_goals.icons_only
 	combo_goals.icons_only = false
@@ -1813,7 +1909,7 @@ func _apply_wings(plan: Dictionary, fs: float) -> void:
 	var steps: Array = plan.get(&"steps", []) as Array
 	var left: Rect2 = rects.get(&"wing_left", Rect2())
 	combo_goals.icons_only = steps.has(&"combo_icons")
-	_line_size([wave_indicator, score_display, observers_readout] as Array[Control], left.size.x, float(HEADER_GAP))
+	_line_size(_count_parts(), left.size.x, float(HEADER_GAP))
 	_line_size([combo_goals] as Array[Control], left.size.x, float(HEADER_GAP))
 	_put(menu_button, parts.get(&"levels"))
 	_put(settings_button, parts.get(&"settings"))

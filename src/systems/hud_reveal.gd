@@ -13,6 +13,9 @@ extends RefCounted
 ##   PulseButton, HintButton, TutorialButton, RestartButton, MenuButton,
 ##   SettingsButton, WaveIndicator        always (ALWAYS)
 ##   RotateButton                          from level 2
+##   ParChip                               from level 2: the par chip on
+##                                         the count line ("Kin 2 · best 1",
+##                                         spec 15.38, src/ui/par_chip.gd)
 ##   ScoreDisplay                          from level 3
 ##   RemoveButton, RewindControl           from level 5 (BY_LEVEL)
 ##   AdderButton, SubtractorButton, MultiplierButton, DividerButton
@@ -51,6 +54,7 @@ const ALWAYS: Array[StringName] = [
 ## Shown from the level number given on.
 const BY_LEVEL: Dictionary[StringName, int] = {
 	&"RotateButton": 2,
+	&"ParChip": 2,
 	&"ScoreDisplay": 3,
 	&"RemoveButton": 5,
 	&"RewindControl": 5,
@@ -69,7 +73,7 @@ const DATA_IDS: Array[StringName] = [&"EntropyGauge", &"ComboGoals", &"PulseTime
 const CONTROL_IDS: Array[StringName] = [
 	&"PulseButton", &"HintButton", &"TutorialButton", &"RestartButton",
 	&"MenuButton", &"SettingsButton", &"WaveIndicator",
-	&"RotateButton", &"ScoreDisplay", &"RemoveButton", &"RewindControl",
+	&"RotateButton", &"ParChip", &"ScoreDisplay", &"RemoveButton", &"RewindControl",
 	&"AdderButton", &"SubtractorButton", &"MultiplierButton", &"DividerButton",
 	&"EntropyGauge", &"ComboGoals", &"PulseTimer",
 ]

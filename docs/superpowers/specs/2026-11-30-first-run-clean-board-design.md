@@ -1132,6 +1132,31 @@ score above the solution's score less 50 (amends 15.5). Level 1 stays 3x3
 at the 104 px cell cap. A save from before these levels keeps its stars and
 progress; the tutorial flags of levels 1-10 are reset once.
 
+Par is display only: no rule, score, star, sound, action-log event or play
+data field reads it. The chip ("Kin 2 · best 1"; the level's one operator
+type by its display name, "Operators" on a level that offers two or more)
+sits in the count line where the other parts leave room (at the end, or
+after an earlier part): where there is too little it drops the name ("2 ·
+best 1"), then the words ("2/1"); only where the other parts fill one whole
+line does "2/1" take a line of its own (upright tablets and font 2.0; never
+a phone at font 1.0). Its accessible name and tooltip are always the whole sentence
+("2 operators used; the best solution uses 1."), and it is a Tab stop after
+the combo goals. "Used" is the peak so far: the finished waves' peaks and the
+most on the board in the wave being planned; a move or a turn costs nothing,
+an operator placed and removed still counts, and a rewind gives back the
+count of the wave it returns to. The result screen's Summary adds "You used
+2; best is 2." and never names a cell, place or direction of the solution.
+`verify_levels.gd` warns when a level 2-10 sets its 3-star score at or under
+the solution's score less 50; on levels 11-25, whose stars this programme
+does not change, it prints the same gap as a note (raising them is the
+owner's call).
+
+**Amendment (2026-11-30) to 15.5:** the scoring formula and the star
+thresholds' meaning are unchanged. A level that shows par (from level 2)
+should set `3_star` above the stored solution's score less 50, so that three
+stars and matching par come together; `verify_levels.gd` checks it (a warning
+on levels 1-10, a note on 11-25; see 15.38).
+
 ### 15.39 Words of relief
 
 An addition (2026-11-30, Part F). Amends 15.11 and 15.16.

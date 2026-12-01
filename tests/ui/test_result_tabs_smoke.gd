@@ -219,6 +219,7 @@ func _run() -> void:
 	await _test_entry_mode()
 	await _test_failure_without_analysis()
 	await _test_three_star_win()
+	await _test_par_line()
 	await _test_pattern_without_operators()
 	await _test_other_pattern_kinds()
 	await _test_large_font_and_contrast()
@@ -238,6 +239,7 @@ func _run() -> void:
 	await _test_entry_mode()
 	await _test_failure_without_analysis()
 	await _test_three_star_win()
+	await _test_par_line()
 	await _test_pattern_without_operators()
 	await _test_other_pattern_kinds()
 	await _test_large_font_and_contrast()
@@ -1563,6 +1565,36 @@ func _test_three_star_win() -> void:
 	await _ctrl_tab()
 	_check(screen.call(&"current_tab") == &"summary" and _focus_name() == primary_name, "Ctrl+Tab does nothing with one tab (focus %s)" % _focus_name())
 	_check_fits("on a 3-star win")
+
+
+## The par line (spec 15.38): level 2 played on the real board with its
+## stored solution, a 3-star win, opened with the board's own result params.
+## Summary says "You used 2; best is 2." and nothing of the solution's cells.
+func _test_par_line() -> void:
+	_section("par line on level 2")
+	await _navigate(&"game", {"level_number": 2})
+	var board: Control = _screen()
+	if board == null or not board.has_method(&"play_solution_step"):
+		_check(false, "the board of level 2 is shown")
+		return
+	var session: GameSession = _events.get("current_session") as GameSession
+	var guard: int = 0
+	while session != null and not session.is_finished and guard < 20:
+		board.call("play_solution_step")
+		board.call("start_pulse")
+		board.call("skip_replay")
+		session = _events.get("current_session") as GameSession
+		guard += 1
+	_check(session != null and session.is_finished and session.stars == 3, "level 2's stored solution is a 3-star win")
+	var params: Dictionary = board.call("_level_complete_params")
+	_check(params.get("par", {}) == {"used": 2, "best": 2}, "the board sends par {used: 2, best: 2} (%s)" % str(params.get("par", {})))
+	await _navigate(&"level_complete", params)
+	var line: Label = _find("Par") as Label
+	_check(line != null and line.is_visible_in_tree() and line.text == "You used 2; best is 2.",
+		"Summary says 'You used 2; best is 2.' (%s)" % (line.text if line != null else "<none>"))
+	var summary: Node = _find("SummaryBody")
+	_check(summary != null and line != null and summary.is_ancestor_of(line), "the par line is on the Summary page")
+	_check_fits("with the par line")
 
 
 ## The pattern block of a pattern without operators: no PatternStrip, the

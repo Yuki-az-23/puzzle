@@ -465,6 +465,9 @@ func _state(board: Control) -> Dictionary:
 		"selected": board.call("get_selected_cell"),
 		"score": session.score,
 		"stars": session.stars,
+		# The par chip (spec 15.38): the count it shows is the wave's own.
+		"par used": int(board.call("par_used")),
+		"par chip": int((hud.get("par_chip") as Control).call("used")),
 		"chaos": session.chaos,
 		"stock": stock,
 		"layout": layout,
@@ -602,6 +605,7 @@ func _test_exact_state(n: int) -> void:
 	board.call("play_solution_step")
 	_stamina.set_stamina(2)
 	_announced.clear()
+	var par_before: int = int(board.call("par_used"))
 	_check(bool(board.call("rewind", true)), "rewind(true) while planning wave 3")
 	session = _session_of(board)
 	var log_first: Array = _log_events(board)
@@ -613,6 +617,11 @@ func _test_exact_state(n: int) -> void:
 	_check(session.score == 0 and session.turn_index == 0 and session.turn_records.is_empty() and not session.operators_placed().is_empty(),
 		"wave 1 is planned again with the operators it was fired with (not a restart)")
 	_check(_stamina.stamina == 0, "back to wave 1 costs 2 stamina (%d left)" % _stamina.stamina)
+	if n == LEVEL_ENTROPY:
+		var chip: Control = _hud_of(board).get("par_chip") as Control
+		_check(chip != null and chip.visible and int(chip.call("used")) == int(planned[0]["par chip"]) and int(chip.call("used")) == int(board.call("par_used")),
+			"level %d: back to wave 1, the par chip counts wave 1's operators again (%d, wave 1 showed %d)" % [n, int(chip.call("used")) if chip != null else -1, int(planned[0]["par chip"])])
+		_check(par_before > int(planned[0]["par chip"]), "level %d: wave 3 had raised the count first (%d)" % [n, par_before])
 	_check(_said("Rewound to wave 1 of %d. Stamina 0 of 3." % session.turns_total), "it is announced (%s)" % _last_announcement())
 	_check(not bool(board.call("can_rewind", false)) and board.call("rewind_refusal", false) == RewindStamina.REASON_FIRST_WAVE,
 		"on wave 1 there is nothing to rewind to")

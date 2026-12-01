@@ -18,7 +18,12 @@ extends RefCounted
 ##      happens (tutorial_problems());
 ##   6. ESCALATION (spec 15.12): keeping the stored solution's round-1
 ##      arrangement unchanged for every round (static play, play_static())
-##      must NOT reach 3 stars, unless the level sets "allow_static": true.
+##      must NOT reach 3 stars, unless the level sets "allow_static": true;
+##   7. PAR (spec 15.38, never a failure): a level that shows the par chip
+##      (from level 2) has its 3_star above the solution's score - 50
+##      (par_star_warning()). A warning on levels 1-PAR_WARN_LAST (the
+##      rebuilt ones); on later levels, whose stars this plan does not
+##      change, a note that lists the gap.
 ## Things that look wrong but do not fail the level are in report["warnings"].
 ## Plain information is in report["notes"] ("note: ..."; never a failure, never
 ## a warning, no exit code): a waiting collector (spec 15.29) that never holds
@@ -60,6 +65,8 @@ const TutorialDemo := preload("res://src/systems/tutorial_demo.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const TurnResult := preload("res://src/systems/turn_result.gd")
 const OperatorBase := preload("res://src/operators/operator_base.gd")
+const HudReveal := preload("res://src/systems/hud_reveal.gd")
+const ParCount := preload("res://src/systems/par_count.gd")
 
 ## Spec 15.6: levels 1-6 have "entropy": null.
 const LAST_LEVEL_WITHOUT_ENTROPY: int = 6
@@ -73,6 +80,11 @@ const VERDICT_MORE: StringName = &"more"
 const VERDICT_SHIFTED: StringName = &"shifted"
 const VERDICT_TIGHTER: StringName = &"tighter"
 const VERDICT_FLAT: StringName = &"flat"
+## PAR (spec 15.38): a level with the par chip keeps 3_star above the
+## solution's score minus this.
+const PAR_STAR_MARGIN: int = 50
+## PAR: the last level whose gap is a warning; after it the gap is a note.
+const PAR_WARN_LAST: int = 10
 ## Chaos differences smaller than this count as equal.
 const CHAOS_EPSILON: float = 0.001
 
@@ -175,9 +187,32 @@ static func verify_level(level: LevelData, expected_number: int = 0) -> Dictiona
 			run_score, level.star_3, str(run["turn_scores"]),
 		])
 
+	# 7. Par (spec 15.38): a level that shows the par chip keeps its 3_star
+	# above the solution's score - 50.
+	var par_warning: String = par_star_warning(level, run_score)
+	if not par_warning.is_empty():
+		if level.number <= PAR_WARN_LAST:
+			warnings.append(par_warning)
+		else:
+			notes.append(par_warning)
+
 	# 6. Escalation (spec 15.12).
 	_check_escalation(level, run, report)
 	return report
+
+
+## PAR (spec 15.38): the warning for a level that shows the par chip
+## (HudReveal, from level 2) and whose 3_star is at or under the solution's
+## score - PAR_STAR_MARGIN, because then par and the stars could disagree
+## ("" when there is nothing to say).
+static func par_star_warning(level: LevelData, solution_score: int) -> String:
+	if level == null or not HudReveal.shown(&"ParChip", level):
+		return ""
+	if level.star_3 > solution_score - PAR_STAR_MARGIN:
+		return ""
+	return "3_star %d is not above the solution's score %d - %d: par (best %d) and the stars could disagree; raise 3_star (spec 15.38)" % [
+		level.star_3, solution_score, PAR_STAR_MARGIN, ParCount.of_solution(level),
+	]
 
 
 ## The escalation part of verify_level(): fills the escalation keys of

@@ -351,3 +351,27 @@ func test_trace_of_an_invalid_level() -> void:
 	var lines: PackedStringArray = LevelVerifier.trace_lines(LevelData.from_dict({"number": 3, "name": "Broken"}))
 	assert_true(lines.has("--- trace of level 03 \"Broken\" ---"))
 	assert_true(lines.has("  (the level is invalid; nothing to trace)"))
+
+
+## Spec 15.38 (par chip): a level that shows par keeps its 3_star above
+## the solution's score - 50, or par and the stars could disagree. A
+## warning, never a problem.
+func test_par_three_star_warning() -> void:
+	var at_limit: Dictionary = LevelVerifier.verify_level(LevelData.from_dict(_level({
+		"number": 2, "stars": {"1_star": 0, "2_star": 50, "3_star": 60}})), 2)
+	assert_eq(at_limit["problems"], PackedStringArray())
+	assert_any_contains(at_limit["warnings"], "3_star 60 is not above the solution's score 110 - 50")
+	var above: Dictionary = LevelVerifier.verify_level(LevelData.from_dict(_level({
+		"number": 2, "stars": {"1_star": 0, "2_star": 50, "3_star": 61}})), 2)
+	for warning: String in above["warnings"]:
+		assert_false(warning.contains("3_star"), "no par warning at solution - 49: %s" % warning)
+	# Level 1 shows no par chip: no warning.
+	var level_one: Dictionary = _verify({"stars": {"1_star": 0, "2_star": 50, "3_star": 60}})
+	for warning: String in level_one["warnings"]:
+		assert_false(warning.contains("3_star"), "no par chip, no par warning: %s" % warning)
+	# After level 10 (PAR_WARN_LAST) the same gap is a note, not a warning.
+	var late: Dictionary = LevelVerifier.verify_level(LevelData.from_dict(_level({
+		"number": 11, "stars": {"1_star": 0, "2_star": 50, "3_star": 60}})), 11)
+	for warning: String in late["warnings"]:
+		assert_false(warning.contains("3_star"), "a note after level 10: %s" % warning)
+	assert_any_contains(late["notes"], "3_star 60 is not above the solution's score 110 - 50")

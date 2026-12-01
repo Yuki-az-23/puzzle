@@ -36,7 +36,7 @@ func test_number_rows_are_monotone() -> void:
 
 func test_new_on_gives_the_table() -> void:
 	assert_eq(HudReveal.new_on(1), [] as Array[StringName], "level 1 adds nothing to the always row")
-	assert_eq(HudReveal.new_on(2), [&"RotateButton"] as Array[StringName])
+	assert_eq(HudReveal.new_on(2), [&"RotateButton", &"ParChip"] as Array[StringName])
 	assert_eq(HudReveal.new_on(3), [&"ScoreDisplay"] as Array[StringName])
 	assert_eq(HudReveal.new_on(4), [] as Array[StringName], "the wave chips are gone (spec 15.34): level 4 adds nothing")
 	assert_false(HudReveal.CONTROL_IDS.has(&"WavePreview"), "WavePreview is not a control any more")
@@ -93,3 +93,12 @@ func test_every_list_is_known_ids() -> void:
 	for n: int in [1, 7, 13, 25]:
 		for id: StringName in HudReveal.shown_controls(_level(n), true):
 			assert_true(HudReveal.CONTROL_IDS.has(id), "%s is a known id" % id)
+
+
+func test_par_chip_from_level_two() -> void:
+	assert_true(HudReveal.CONTROL_IDS.has(&"ParChip"), "the par chip is a revealed control")
+	assert_false(HudReveal.shown(&"ParChip", _level(1)), "no par chip on level 1")
+	assert_true(HudReveal.shown(&"ParChip", _level(1), true), "Show all controls shows it on level 1")
+	for n: int in range(2, LAST_LEVEL + 1):
+		assert_true(HudReveal.shown(&"ParChip", _level(n)), "par chip on level %d" % n)
+	assert_true(HudReveal.new_on(2).has(&"ParChip"))

@@ -539,6 +539,7 @@ const PlayReport := preload("res://src/systems/play_report.gd")
 const SettingsScript := preload("res://src/autoload/settings_manager.gd")
 const TutorialPolicy := preload("res://src/systems/tutorial_policy.gd")
 const HudReveal := preload("res://src/systems/hud_reveal.gd")
+const ParCount := preload("res://src/systems/par_count.gd")
 const GRID_CELL_SCENE: PackedScene = preload("res://src/grid/grid_cell.tscn")
 const HUD_SCENE: PackedScene = preload("res://src/ui/hud.tscn")
 
@@ -796,6 +797,11 @@ var _particle_cells: Dictionary[Vector2i, bool] = {}
 var _turn_collect_cells: Dictionary[Vector2i, bool] = {}
 ## Operator layout at each resolved pulse (for get_resume_state()).
 var _history: Array = []
+## PAR (spec 15.38): one entry per `_history` entry, the most operators on
+## the board at once while that wave was planned (ParCount).
+var _par_peaks: Array[int] = []
+## PAR: the most operators on the board at once in the wave being planned.
+var _par_wave_peak: int = 0
 
 # End of level.
 var _ending: bool = false
@@ -1320,6 +1326,7 @@ func start_pulse() -> bool:
 		session.begin_plan()
 	_history.append(_layout_snapshot())
 	_rewind_marks.append(_hint_mark())
+	_par_peaks.append(maxi(_par_wave_peak, _operators_now()))
 	_shown_delivered = _delivered_now()
 	_shown_waiting = _waiting_now()
 	var turn: int = session.turn_index
@@ -1331,7 +1338,10 @@ func start_pulse() -> bool:
 	if result == null:
 		_history.pop_back()
 		_rewind_marks.pop_back()
+		_par_peaks.pop_back()
 		return false
+	# PAR: the next wave starts with the operators that stay on the board.
+	_par_wave_peak = _operators_now()
 	# Stamina comes back for a wave further than any of this level before in
 	# this launch (spec 15.19); it is said with the wave's result.
 	if _stamina.note_wave_resolved(session.turn_index):
@@ -1914,6 +1924,9 @@ func get_resume_state() -> Dictionary:
 	# rewind after Settings still puts it back (spec 15.19).
 	state["rewind_marks"] = _rewind_marks.duplicate(true)
 	state["hint_mark"] = _hint_mark()
+	# PAR (spec 15.38): the wave peaks, so the chip keeps its count.
+	state["par_peaks"] = _par_peaks.duplicate()
+	state["par_wave_peak"] = _par_wave_peak
 	state["tutorial_step"] = _tutorial.step_index() if is_tutorial_open() and _tutorial != null else -1
 	state["cue"] = _cue_shown
 	state["upright_said"] = _upright_said
@@ -2007,6 +2020,9 @@ func rewind(to_first: bool = false) -> bool:
 		events.current_session = session
 	_history.resize(target)
 	_rewind_marks.resize(target)
+	# PAR: the chip goes back to the count of the wave rewound to.
+	_par_wave_peak = maxi(_par_peaks[target] if target < _par_peaks.size() else 0, _operators_now())
+	_par_peaks.resize(target)
 	_hint_turn = int(mark.get("hint_turn", -1))
 	_hint_max_tier = int(mark.get("hint_max_tier", HintPlanner.TIER_NONE))
 	_stamina_note = ""
@@ -3020,6 +3036,8 @@ func _stop_everything() -> void:
 	_hover = NO_CELL
 	_history.clear()
 	_rewind_marks.clear()
+	_par_peaks.clear()
+	_par_wave_peak = 0
 	_stamina_note = ""
 	_rewind_key_down = false
 	_shown_points = 0
@@ -3232,6 +3250,8 @@ func _restore(resume: Dictionary) -> bool:
 	var layouts: Array = turns
 	var marks: Variant = resume.get("rewind_marks", [])
 	var mark_list: Array = marks if marks is Array else []
+	var peaks: Variant = resume.get("par_peaks", [])
+	var peak_list: Array = peaks if peaks is Array else []
 	for layout: Variant in layouts:
 		if not (layout is Array) or session.is_finished:
 			break
@@ -3241,16 +3261,22 @@ func _restore(resume: Dictionary) -> bool:
 		_history.append(_layout_snapshot())
 		var at: int = _rewind_marks.size()
 		_rewind_marks.append(_clean_mark(mark_list[at] if at < mark_list.size() else null))
+		var saved_peak: Variant = peak_list[at] if at < peak_list.size() else 0
+		_par_peaks.append(maxi(int(saved_peak) if saved_peak is int or saved_peak is float else 0, _operators_now()))
 		session.resolve_pulse()
 	if session.is_finished:
 		# A finished level cannot be continued: start it again instead.
 		session = GameSession.create(level)
 		_history.clear()
 		_rewind_marks.clear()
+		_par_peaks.clear()
+		_par_wave_peak = 0
 		return false
 	session.begin_plan()
 	var now: Array = current
 	_apply_layout(now)
+	var saved_wave_peak: Variant = resume.get("par_wave_peak", 0)
+	_par_wave_peak = maxi(int(saved_wave_peak) if saved_wave_peak is int or saved_wave_peak is float else 0, _operators_now())
 	# The hint state of the wave being planned (spec 15.19: a rewind after
 	# Settings puts back what was recorded before it).
 	if resume.has("hint_mark"):
@@ -3392,6 +3418,9 @@ func _on_operators_changed() -> void:
 	# any route (a removal does not light it again).
 	if session.grid.operator_count() > 0:
 		_guide_spent = true
+	# PAR: an operator placed and removed later still counts (ParCount).
+	_par_wave_peak = maxi(_par_wave_peak, _operators_now())
+	_refresh_par()
 	_sync_operator_views(true)
 	# A Tide's ghost still falling must not draw a sign the grid no longer has.
 	if _particle_layer != null:
@@ -3578,6 +3607,28 @@ func _show_all_controls() -> bool:
 	return node != null and bool(node.get("show_all_controls"))
 
 
+## PAR (spec 15.38): the number of operators on the board now.
+func _operators_now() -> int:
+	return session.grid.operator_count() if session != null else 0
+
+
+## PAR: the count the chip shows now (ParCount.used_so_far()).
+func par_used() -> int:
+	return ParCount.used_so_far(_par_peaks, maxi(_par_wave_peak, _operators_now()))
+
+
+## PAR: the stored solution's count (ParCount.of_solution()).
+func par_best() -> int:
+	return ParCount.of_solution(level)
+
+
+## PAR: writes the HUD's par chip again (HudReveal shows it from level 2).
+func _refresh_par() -> void:
+	if _hud == null or _hud.par_chip == null or level == null:
+		return
+	_hud.par_chip.set_par(ParCount.label_for(level), par_used(), par_best(), level.total_stock())
+
+
 ## Everything in the HUD from the session's current state.
 func _refresh_hud() -> void:
 	var world_name: String = ""
@@ -3597,6 +3648,7 @@ func _refresh_hud() -> void:
 	_refresh_turn_info()
 	_refresh_zones(_delivered_now())
 	_refresh_stock()
+	_refresh_par()
 	# The controls this level introduces (HudReveal; every one with the
 	# "Show all controls" setting). After the stock, which hides the tiles the
 	# level does not offer, so the HUD lays out once with both.
@@ -5558,7 +5610,7 @@ func _level_complete_params() -> Dictionary:
 	var saves: SaveScript = _saves()
 	if saves != null:
 		best = saves.get_best_score(level_number)
-	return {
+	var params: Dictionary = {
 		"level_number": level_number,
 		"outcome": session.outcome,
 		"score": session.score,
@@ -5575,6 +5627,10 @@ func _level_complete_params() -> Dictionary:
 		# when the language changes (spec 15.22).
 		"attempt_record": session.get_attempt_record(),
 	}
+	# PAR (spec 15.38): only where the chip shows (HudReveal from level 2).
+	if HudReveal.shown(&"ParChip", level, _show_all_controls()):
+		params["par"] = {"used": par_used(), "best": par_best()}
+	return params
 
 
 # ----------------------------------------------------------------------------

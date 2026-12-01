@@ -1011,6 +1011,13 @@
 	"Back to the level select screen.": "Terug naar de levelkeuze.",
 	"Level": "Level",
 	"Operators": "Operators",
+	"%s %d · best %d": "%s %d · beste %d",
+	"%d · best %d": "%d · beste %d",
+	"%d operators used; the best solution uses %d.": [
+		"%d operator gebruikt; de beste oplossing gebruikt %d.",
+		"%d operators gebruikt; de beste oplossing gebruikt %d."
+	],
+	"You used %d; best is %d.": "Je gebruikte %d; de beste is %d.",
 	"Opens the accessibility settings.": "Opent de toegankelijkheidsinstellingen.",
 	"%s, key %s": "%s, toets %s",
 	"Opens the list of languages.": "Opent de lijst met talen.",

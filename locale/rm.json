@@ -1026,6 +1026,13 @@
 	"Back to the level select screen.": "Enavos a la tscherna dals nivels.",
 	"Level": "Nivel",
 	"Operators": "Operaturs",
+	"%s %d · best %d": "%s %d · il meglier %d",
+	"%d · best %d": "%d · il meglier %d",
+	"%d operators used; the best solution uses %d.": [
+		"%d operatur duvrà; la meglra soluziun dovra %d.",
+		"%d operaturs duvrads; la meglra soluziun dovra %d."
+	],
+	"You used %d; best is %d.": "Ti has duvrà %d; il meglier è %d.",
 	"Opens the accessibility settings.": "Avra las opziuns d'accessibilitad.",
 	"%s, key %s": "%s, tasta %s",
 	"Opens the list of languages.": "Avra la glista da las linguas.",
