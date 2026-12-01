@@ -699,6 +699,30 @@ func _test_hud_picker() -> void:
 		"Levels is right of the grid in right to left")
 	_check(settings_button != null and grid != null and settings_button.get_global_rect().end.x < grid_rect.position.x,
 		"Settings is left of the grid in right to left")
+	var view: Vector2 = reloaded.get_viewport_rect().size
+	_check(levels != null and levels.get_global_rect().end.x > view.x - 40.0 and levels.get_global_rect().position.y < 40.0,
+		"Levels is in the top right corner in right to left (%s in %s)" % [levels.get_global_rect() if levels != null else Rect2(), view])
+	# The control row (spec 15.34 draft): mirrored, so Hint (first in the
+	# row's order) is drawn right of the Tutorial pill, and the arrows move
+	# to the control drawn on their side.
+	var hint: Control = new_hud.get("hint_button") as Control if new_hud != null else null
+	var tutorial: Control = new_hud.get("tutorial_button") as Control if new_hud != null else null
+	if _check(hint != null and tutorial != null and hint.is_visible_in_tree() and tutorial.is_visible_in_tree(), "the control row shows Hint and Tutorial"):
+		_check(hint.get_global_rect().position.x > tutorial.get_global_rect().position.x, "control row: Hint is drawn right of Tutorial in right to left")
+		await _check_arrow(tutorial, &"ui_right", hint, "control row: Right from Tutorial moves to Hint, drawn on its right")
+		await _check_arrow(hint, &"ui_left", tutorial, "control row: Left from Hint moves to Tutorial, drawn on its left")
+	# The tray's inside stays left to right: its tiles in type order from
+	# the left, and Right moves to the next type.
+	var tiles: Array[Control] = []
+	if tray != null:
+		for op_type: int in 4:
+			var tile: Control = tray.call(&"button_for", op_type) as Control
+			if tile != null and tile.is_visible_in_tree():
+				tiles.append(tile)
+	if _check(tiles.size() >= 2, "the tray shows two tiles or more (%d)" % tiles.size()):
+		_check(tiles[0].get_global_rect().position.x < tiles[1].get_global_rect().position.x, "tray: the first type is drawn left of the second in right to left")
+		await _check_arrow(tiles[0], &"ui_right", tiles[1], "tray: Right from the first tile moves to the second, drawn on its right")
+	_check(grid != null and not grid.is_layout_rtl(), "the grid stays left to right")
 
 
 # ----------------------------------------------------------------------------

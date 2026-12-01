@@ -1283,7 +1283,14 @@ func _test_keyboard_input() -> void:
 		_check(focus == _grid_cell(board, cell), "Shift+Tab returns to the grid cursor")
 		_key(KEY_TAB, true)
 		focus = root.gui_get_focus_owner()
-		_check(focus != null and focus == hud.call("info_last_focus") and focus.accessibility_name.begins_with("Observers:"), "Shift+Tab from the grid reaches the Observers readout ('%s')" % (focus.accessibility_name if focus != null else ""))
+		# TAB ORDER (spec 15.34 draft): the last stop before the board is
+		# the gauge, else the combo goals, else the Observers readout.
+		var before_board: Control = null
+		for id: String in ["observers_readout", "combo_goals", "entropy_gauge"]:
+			var stop: Control = hud.get(id) as Control
+			if stop != null and stop.is_visible_in_tree():
+				before_board = stop
+		_check(focus != null and focus == hud.call("info_last_focus") and focus == before_board, "Shift+Tab from the grid reaches the last readout before the board, %s ('%s')" % [str(before_board.name) if before_board != null else "none", focus.accessibility_name if focus != null else ""])
 		_grid_cell(board, cell).grab_focus()
 	else:
 		print("  skip  level %d has no operator stock or no free cell" % _detail)
@@ -1646,7 +1653,9 @@ func _test_mistake_markers() -> void:
 	var toggle: Button = hud.get("mistakes_button")
 	var shown: Array = board.call("get_mistake_markers")
 	_check(board.call("mistakes_shown") and not shown.is_empty(), "the board marks the cells of turn 1 (%d markers)" % shown.size())
-	_check(toggle != null and toggle.visible and toggle.button_pressed and toggle.text == "Hide notes", "the HUD offers 'Hide notes'")
+	_check(toggle != null and toggle.visible and toggle.button_pressed and toggle.tooltip_text.begins_with("Hide notes") and toggle.accessibility_name == "Notes: shown", "the HUD offers 'Hide notes' (name 'Notes: shown')")
+	_check(toggle != null and HudIcons.icon_of(toggle) == &"notes" and toggle.text.is_empty() and toggle.size.x >= 44.0 and toggle.size.y >= 44.0,
+		"the Notes toggle is a 44 px round icon with no word (%s)" % (str(toggle.size) if toggle != null else "none"))
 	var marker: Dictionary = shown[0]
 	var cells: Array = marker["cells"]
 	var pos: Vector2i = cells[0]
@@ -1665,7 +1674,7 @@ func _test_mistake_markers() -> void:
 	toggle.button_pressed = false
 	await _frames(1)
 	_check(not board.call("mistakes_shown") and (board.call("get_mistake_markers") as Array).is_empty(), "the toggle hides the markers")
-	_check(toggle.text == "Show notes" and _last_announcement == "Notes hidden.", "and says so")
+	_check(toggle.tooltip_text.begins_with("Show notes") and toggle.accessibility_name == "Notes: hidden" and _last_announcement == "Notes hidden.", "and says so")
 	_check(not str(cell.accessibility_description).contains(note), "the description drops the note while hidden")
 	toggle.button_pressed = true
 	await _frames(1)

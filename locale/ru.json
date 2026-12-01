@@ -1561,7 +1561,6 @@
 	"Notes: shown": "Заметки: показаны",
 	"Notes: hidden": "Заметки: скрыты",
 	"Shows or hides the notes from your last try on the cells.": "Показывает или скрывает в клетках заметки о прошлой попытке.",
-	"Notes": "Заметки",
 	"Needs: %s": "Нужно: %s",
 	"%s waits": "%s ждёт",
 	"%s: %d of %d satisfied.": "%s: довольны %d из %d."

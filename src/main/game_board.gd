@@ -361,7 +361,7 @@ extends Control
 ##   else leading, else above; never over an operator) wherever the edit
 ##   state changes (with Hud.set_edit_enabled()), after a layout and when the
 ##   focus leaves the cell or the buttons. Tab runs cell -> Turn -> Remove ->
-##   the next control (_link_context_tab()); a button that loses its target
+##   the next stop (_link_tab_order(), TAB ORDER); a button that loses its target
 ##   while it has the focus gives the focus back to the cursor cell.
 ##
 ## THE STREAM (the wave, written where it will run)
@@ -730,8 +730,6 @@ var _press_pos: Vector2 = Vector2.ZERO
 var _press_cell: Vector2i = NO_CELL
 var _press_time: float = 0.0
 var _dragging: bool = false
-## CONTEXT BUTTONS: the cell whose Tab link points at the buttons (NO_CELL).
-var _context_linked: Vector2i = NO_CELL
 var _long_press_done: bool = false
 var _pointer_is_touch: bool = false
 ## The index of the finger that owns the current touch gesture, -1 for none.
@@ -1068,10 +1066,9 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	_hud.set_mistakes_available(not _mistakes.is_empty(), _show_mistakes)
 	_hud.set_tutorial_available(has_tutorial_content())
 	_refresh_hint_note()
+	# TAB ORDER: the whole chain, now that the stock, the reveal, Notes and
+	# the Tutorial pill are set (the grid was built before them).
 	_link_tab_order()
-	# The grid's Tab goes to the first shown tray tile, which the stock just
-	# set (the grid was built before it).
-	_link_hint_tab()
 	_mark_preview_dirty()
 	# Before the cell texts, so they say "Press Enter to place" for it.
 	_arm_silently()
@@ -2373,7 +2370,8 @@ func _build_grid() -> void:
 			_grid.add_child(cell)
 			_cells[pos] = cell
 	_grid.queue_redraw()
-	# Arrow keys walk the grid and stay inside it; Tab leaves it.
+	# Arrow keys walk the grid and stay inside it; Tab leaves it (forward to
+	# the first stop after the board, backward to the last before it).
 	var first: Control = _hud.first_focus()
 	var info_last: Control = _hud.info_last_focus()
 	for pos: Vector2i in _cells:
@@ -2429,35 +2427,57 @@ func _neighbor_path(cell: GridCell, target: Vector2i) -> NodePath:
 	return cell.get_path_to(other)
 
 
-## Tab order: grid -> tray -> buttons -> score / gauge / wave readout ->
-## Observers readout / combos -> grid. The grid end of the chain is the
-## cursor cell, linked both ways: Hud.info_last_focus() may change with the
-## reveal and the level's combos after the grid was built (_build_grid()).
-## The HUD moved the tray between the arrangements (Hud WINGS): the Tab
-## links to and from its tiles are made again.
+## TAB ORDER (spec 15.34 draft): Levels -> wave readout -> score ->
+## Observers readout -> combo goals -> gauge (Hud.info_chain()) -> the board
+## (the cursor cell) -> Turn -> Remove (while shown) -> the hint chip's
+## buttons (while shown) -> tray -> Rewind -> To wave 1 -> Hint -> Tutorial
+## -> Restart -> Notes -> Pulse -> flag -> Settings (Hud.control_chain())
+## -> Levels. Only shown stops; linked both ways, again whenever a part of
+## it shows or hides (the HUD's focus_order_changed, the context pair, the
+## chip). Every other cell links like the cursor cell, so Tab from any
+## cell leaves the board forward and Shift+Tab backward.
 func _on_hud_focus_order_changed() -> void:
 	if _hud == null or _cells.is_empty():
 		return
 	_link_tab_order()
-	_link_hint_tab()
+
+
+## TAB ORDER: the whole chain as it is now (above); empty before the grid.
+func tab_chain() -> Array[Control]:
+	var chain: Array[Control] = []
+	var cell: GridCell = _cells.get(_cursor)
+	if _hud == null or cell == null or not cell.is_inside_tree():
+		return chain
+	chain.append_array(_hud.info_chain())
+	chain.append(cell)
+	if _hud.context_buttons != null and _hud.context_buttons.is_visible_in_tree():
+		for button: Button in _hud.context_buttons.shown_buttons():
+			chain.append(button)
+	if _hint != null:
+		for button: Button in _hint.focus_buttons():
+			if button.is_visible_in_tree():
+				chain.append(button)
+	chain.append_array(_hud.control_chain())
+	return chain
 
 
 func _link_tab_order() -> void:
-	var cell: GridCell = _cells.get(_cursor)
-	if cell == null or not cell.is_inside_tree():
+	var chain: Array[Control] = tab_chain()
+	if chain.size() < 2:
 		return
-	var first: Control = _hud.first_focus()
-	var last: Control = _hud.last_focus()
-	var info_first: Control = _hud.info_first_focus()
-	var info_last: Control = _hud.info_last_focus()
-	if first == null or last == null or info_first == null or info_last == null:
-		return
-	first.focus_previous = first.get_path_to(cell)
-	last.focus_next = last.get_path_to(info_first)
-	info_first.focus_previous = info_first.get_path_to(last)
-	info_last.focus_next = info_last.get_path_to(cell)
-	cell.focus_previous = cell.get_path_to(info_last)
-	_link_context_tab()
+	var count: int = chain.size()
+	var cell_at: int = chain.find(_cells.get(_cursor))
+	for index: int in count:
+		var control: Control = chain[index]
+		control.focus_next = control.get_path_to(chain[(index + 1) % count])
+		control.focus_previous = control.get_path_to(chain[(index - 1 + count) % count])
+	var after: Control = chain[(cell_at + 1) % count]
+	var before: Control = chain[(cell_at - 1 + count) % count]
+	for pos: Vector2i in _cells:
+		var other: GridCell = _cells[pos]
+		if other.is_inside_tree():
+			other.focus_next = other.get_path_to(after)
+			other.focus_previous = other.get_path_to(before)
 
 
 func _default_cursor() -> Vector2i:
@@ -3708,40 +3728,12 @@ func _refresh_context() -> void:
 
 
 ## CONTEXT BUTTONS (header): Tab runs cursor cell -> Turn -> Remove -> the
-## next control (the hint chip's first button, else the HUD's first) while
-## the buttons show; cell -> next control while they are hidden.
+## next stop while the buttons show; cell -> next stop while they are hidden
+## (the whole chain: _link_tab_order()).
 func _link_context_tab() -> void:
 	if _hud == null or _hud.context_buttons == null or _cells.is_empty():
 		return
-	var first: Control = _hud.first_focus()
-	if first == null:
-		return
-	var chip: Array[Button] = [] if _hint == null else _hint.focus_buttons()
-	var after: Control = first if chip.is_empty() else chip[0]
-	if not after.is_inside_tree():
-		return
-	var old: GridCell = _cells.get(_context_linked)
-	if old != null and old.is_inside_tree():
-		old.focus_next = old.get_path_to(after)
-	_context_linked = NO_CELL
-	var cell: GridCell = _cells.get(_cursor)
-	if cell == null or not cell.is_inside_tree():
-		return
-	var shown: Array[Button] = []
-	if _hud.context_buttons.is_visible_in_tree():
-		shown = _hud.context_buttons.shown_buttons()
-	if shown.is_empty():
-		cell.focus_next = cell.get_path_to(after)
-		after.focus_previous = after.get_path_to(cell)
-		return
-	_context_linked = _cursor
-	cell.focus_next = cell.get_path_to(shown[0])
-	for index: int in shown.size():
-		var button: Button = shown[index]
-		var before: Control = cell if index == 0 else shown[index - 1]
-		button.focus_previous = button.get_path_to(before)
-		button.focus_next = button.get_path_to(after if index == shown.size() - 1 else shown[index + 1])
-	after.focus_previous = after.get_path_to(shown[shown.size() - 1])
+	_link_tab_order()
 
 
 func _on_hud_focus_entered() -> void:
@@ -5951,36 +5943,13 @@ func _refresh_hint_note() -> void:
 		_hint.refresh_keys()
 
 
-## While the hint chip is shown, Tab goes grid -> chip buttons -> HUD;
-## otherwise grid -> HUD (as _build_grid() links it).
+## While the hint chip is shown, Tab goes grid (and Turn / Remove) -> chip
+## buttons -> tray; otherwise grid -> tray (the whole chain:
+## _link_tab_order()).
 func _link_hint_tab() -> void:
 	if _hud == null or _cells.is_empty():
 		return
-	var first: Control = _hud.first_focus()
-	if first == null:
-		return
-	var buttons: Array[Button] = [] if _hint == null else _hint.focus_buttons()
-	var after: Control = first if buttons.is_empty() else buttons[0]
-	for pos: Vector2i in _cells:
-		var cell: GridCell = _cells[pos]
-		if cell.is_inside_tree() and after.is_inside_tree():
-			cell.focus_next = cell.get_path_to(after)
-	var cursor_cell: GridCell = _cells.get(_cursor)
-	for index: int in buttons.size():
-		var button: Button = buttons[index]
-		if not button.is_inside_tree():
-			continue
-		if index == 0:
-			if cursor_cell != null:
-				button.focus_previous = button.get_path_to(cursor_cell)
-		else:
-			button.focus_previous = button.get_path_to(buttons[index - 1])
-		if index == buttons.size() - 1:
-			button.focus_next = button.get_path_to(first)
-		else:
-			button.focus_next = button.get_path_to(buttons[index + 1])
-	_context_linked = NO_CELL
-	_link_context_tab()
+	_link_tab_order()
 
 
 func _on_hint_hide_pressed() -> void:

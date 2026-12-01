@@ -23,10 +23,17 @@ func test_every_id_draws_inside_its_rect() -> void:
 					assert_true(rect.grow(0.01).has_point(point), "%s: %s inside %s" % [id, str(point), str(rect)])
 
 
-func test_ids_are_the_thirteen_of_the_brief() -> void:
-	assert_eq(HudIcons.IDS.size(), 13)
-	for id: StringName in [&"menu", &"restart", &"settings", &"hint", &"tutorial", &"rewind", &"to_first", &"rotate", &"remove", &"skip", &"play", &"levels", &"quit"]:
+func test_ids_are_the_fourteen() -> void:
+	# The thirteen of the simpler start's brief and the board's Notes toggle
+	# (spec 15.34 draft, design B.3).
+	assert_eq(HudIcons.IDS.size(), 14)
+	for id: StringName in [&"menu", &"restart", &"settings", &"hint", &"tutorial", &"rewind", &"to_first", &"rotate", &"remove", &"skip", &"play", &"levels", &"quit", &"notes"]:
 		assert_true(HudIcons.IDS.has(id), "%s is an id" % id)
+
+
+func test_notes_has_strokes() -> void:
+	var lines: Array[PackedVector2Array] = HudIcons.strokes(&"notes", Rect2(0.0, 0.0, 40.0, 40.0))
+	assert_true(lines.size() >= 2, "notes draws a page and its lines (%d polylines)" % lines.size())
 
 
 func test_unknown_id_gives_nothing() -> void:

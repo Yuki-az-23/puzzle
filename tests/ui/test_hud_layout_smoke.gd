@@ -7,6 +7,7 @@ extends SceneTree
 ##
 ## Run:
 ##   $GODOT --headless --path . --script res://tests/ui/test_hud_layout_smoke.gd
+##   ... -- --tab     the Tab walk alone
 ##
 ## Passes:
 ##  - CLEAN BOARD (_test_clean_board()): levels CLEAN_LEVELS at CLEAN_SIZES
@@ -29,7 +30,12 @@ extends SceneTree
 ##    same _check_clean() rules.
 ##  - Every tutorial step fits 960x540 and both phones at font scale 1.0 and
 ##    2.0; the dialog and the HUD language popup upright.
-##  - Waiting Observers (spec 15.29), REVEAL (HudReveal) and the Tab walk.
+##  - Waiting Observers (spec 15.29) and REVEAL (HudReveal).
+##  - TAB ORDER (_test_tab_walk()): levels 1, 5 and 19 (and 5 with the
+##    Notes toggle) at 1280x720 and 390x664, in English and Hebrew: Tab from
+##    Levels visits exactly the expected stops and returns to Levels,
+##    Shift+Tab walks them backwards, every focused control is on screen
+##    and every readout on the walk has a description.
 ##  - WINGS (design B.2, _test_wings()): levels 23 and 25 at 960x540 and
 ##    1024x600 take the wings (Hud.arrangement()) with cells of at least 44;
 ##    every wing part lies in its wing and none over the board; the tray
@@ -58,6 +64,10 @@ const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const HudReveal := preload("res://src/systems/hud_reveal.gd")
 const BoardLayout := preload("res://src/ui/board_layout.gd")
 const ObserversReadout := preload("res://src/ui/observers_readout.gd")
+## TAB ORDER: the levels of the exact Tab walk (one with neither score nor
+## Remove, one with every control of the first levels, one with waiting
+## Observers and a gauge).
+const TAB_WALK_LEVELS: Array[int] = [1, 5, 19]
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_hud_layout_save.cfg"
@@ -230,6 +240,11 @@ func _run() -> void:
 	var count: int = _levels.call("get_level_count")
 	_check(count == 25, "25 levels (%d)" % count)
 
+	# `-- --tab` runs the Tab walk alone (TAB ORDER).
+	if OS.get_cmdline_user_args().has("--tab"):
+		await _tab_walks()
+		_finish()
+		return
 	# CLEAN BOARD: the levels at every size, every level at two sizes.
 	_recording = true
 	var done: Dictionary = {}
@@ -289,8 +304,8 @@ func _run() -> void:
 	for frame: Vector2 in REVEAL_FRAMES:
 		for n: int in REVEAL_LEVELS:
 			await _test_reveal(n, frame)
-	for frame: Vector2 in [Vector2(1280.0, 720.0), Vector2(390.0, 664.0)]:
-		await _test_focus_walk(1, frame)
+	# TAB ORDER (spec 15.34 draft, Review Focus 2): the exact walk.
+	await _tab_walks()
 	# WINGS (design B.2): big grids on short windows.
 	for code: StringName in [I18n.ENGLISH, &"he"]:
 		_settings.call("set_language", code)
@@ -1342,47 +1357,101 @@ func _test_reveal(n: int, frame: Vector2) -> void:
 		await _free_board(board)
 
 
-## Review Focus 2: 40 Tab presses and 40 Shift+Tab presses on level `n` at
-## `frame`; after each the focus owner is visible (never a hidden control).
-func _test_focus_walk(n: int, frame: Vector2) -> void:
+## TAB ORDER: every Tab walk (_test_tab_walk()), English then Hebrew.
+func _tab_walks() -> void:
+	for code: StringName in [I18n.ENGLISH, &"he"]:
+		_settings.call("set_language", code)
+		for frame: Vector2 in [Vector2(1280.0, 720.0), Vector2(390.0, 664.0)]:
+			for n: int in TAB_WALK_LEVELS:
+				await _test_tab_walk(n, frame, false)
+			await _test_tab_walk(5, frame, true)
+	_settings.call("set_language", I18n.ENGLISH)
+
+
+## TAB ORDER (Review Focus 2): on level `n` at `frame` (with the Notes
+## toggle when `notes`), Tab from Levels visits exactly the expected stops
+## (_expected_tab_walk(), built from the HUD's fields, not from its chain)
+## and comes back to Levels; Shift+Tab walks them backwards. Every focused
+## control is on screen, and each readout on the walk has an accessible
+## description.
+func _test_tab_walk(n: int, frame: Vector2, notes: bool) -> void:
 	var upright: bool = frame.y > frame.x
-	var at: String = "%dx%d" % [roundi(frame.x), roundi(frame.y)]
-	_section("reveal: Tab walk on level %d at %s" % [n, at])
+	var at: String = "%dx%d %s%s" % [roundi(frame.x), roundi(frame.y), I18n.language(), " notes" if notes else ""]
+	_section("Tab walk on level %d at %s" % [n, at])
+	var board: Control = null
 	if upright:
-		UiStyle.set_form(UiStyle.FORM_UPRIGHT)
-	var board: Control = await _make_board(n, frame)
-	await _frames(2)
-	if upright:
-		var hud: Control = _any_hud(board)
-		var info_first: Control = hud.call("info_first_focus") as Control
-		_check(info_first == hud.get("wave_indicator") and info_first.is_visible_in_tree(),
-			"upright level %d %s: the header's first focus is the wave readout, on screen (%s)" % [n, at, str(info_first.name) if info_first != null else "none"])
-	var start: Control = root.gui_get_focus_owner()
-	if start == null:
-		(_any_hud(board).call("first_focus") as Control).grab_focus()
-		await _frames(1)
+		board = await _make_portrait_board(n, frame)
+	else:
+		board = await _make_board(n, frame)
+	var hud: Control = _any_hud(board)
+	if notes:
+		hud.call("set_mistakes_available", true, true)
+	await _frames(3)
+	var expected: Array[Control] = _expected_tab_walk(board)
+	var names: PackedStringArray = PackedStringArray()
+	for control: Control in expected:
+		names.append(str(control.name))
+	(hud.get("menu_button") as Control).grab_focus()
+	await _frames(1)
 	for shift: bool in [false, true]:
-		var hidden: PackedStringArray = PackedStringArray()
-		var lost: int = 0
-		var seen: Dictionary = {}
-		for i: int in 40:
+		var walked: PackedStringArray = PackedStringArray()
+		var wrong: PackedStringArray = PackedStringArray()
+		var count: int = expected.size()
+		for i: int in count:
 			_tab(shift)
 			await _frames(1)
 			var owner: Control = root.gui_get_focus_owner()
-			if owner == null:
-				lost += 1
+			var want: Control = expected[count - 1 - i] if shift else expected[(i + 1) % count]
+			walked.append(str(owner.name) if owner != null else "<none>")
+			if owner != want:
+				wrong.append("%d: %s, not %s" % [i + 1, walked[walked.size() - 1], str(want.name)])
 			elif not owner.is_visible_in_tree():
-				hidden.append(str(owner.name))
-			else:
-				seen[str(owner.name)] = true
-		_check(hidden.is_empty() and lost == 0 and seen.size() >= 3,
-			"Tab walk level %d %s%s: the focus is on a visible control after every press and moves (at least 3 controls; hidden %s, lost %d; visited %s)"
-			% [n, at, " (Shift)" if shift else "", str(hidden), lost, ", ".join(PackedStringArray(seen.keys()))])
+				wrong.append("%d: %s hidden" % [i + 1, str(owner.name)])
+		_check(wrong.is_empty(), "Tab walk level %d %s%s: exactly %s and back to Levels (walked %s; %s)"
+			% [n, at, " (Shift)" if shift else "", ", ".join(names), ", ".join(walked), str(wrong)])
+	var silent: PackedStringArray = PackedStringArray()
+	for id: String in ["wave_indicator", "score_display", "observers_readout", "combo_goals", "entropy_gauge"]:
+		var readout: Control = hud.get(id) as Control
+		if expected.has(readout) and readout.accessibility_description.strip_edges().is_empty():
+			silent.append(id)
+	_check(silent.is_empty(), "Tab walk level %d %s: every readout on the walk has a description (missing %s)" % [n, at, str(silent)])
 	_check_no_errors("in the Tab walk, level %d at %s" % [n, at])
 	if upright:
 		await _free_portrait_board(board)
 	else:
 		await _free_board(board)
+
+
+## TAB ORDER: the stops of the board screen in the order of spec 15.34's
+## draft: Levels, wave, score, Observers, combo goals, gauge, the board's
+## cursor cell, Turn, Remove, the tray's tiles, Rewind, To wave 1, Hint,
+## Tutorial, Restart, Notes, Pulse, the flag, Settings; the shown ones only.
+func _expected_tab_walk(board: Control) -> Array[Control]:
+	var hud: Control = _any_hud(board)
+	var list: Array[Control] = []
+	for id: String in ["menu_button", "wave_indicator", "score_display", "observers_readout", "combo_goals", "entropy_gauge"]:
+		list.append(hud.get(id) as Control)
+	var cells: Dictionary = board.get("_cells") as Dictionary
+	list.append(cells.get(board.get("_cursor")) as Control)
+	var pair: Control = hud.get("context_buttons") as Control
+	if pair != null and pair.is_visible_in_tree():
+		for button: Button in pair.call("shown_buttons"):
+			list.append(button)
+	var tray: Control = hud.get("operator_tray") as Control
+	for op_type: int in GameTypes.OP_TYPE_COUNT:
+		list.append(tray.call("button_for", op_type) as Control)
+	var rewind: Control = hud.get("rewind_control") as Control
+	list.append(rewind.get("rewind_button") as Control)
+	list.append(rewind.get("first_button") as Control)
+	for id: String in ["hint_button", "tutorial_button", "restart_button", "mistakes_button", "pulse_button"]:
+		list.append(hud.get(id) as Control)
+	list.append((hud.get("language_picker") as Control).call("opener") as Control)
+	list.append(hud.get("settings_button") as Control)
+	var shown: Array[Control] = []
+	for control: Control in list:
+		if control != null and control.is_visible_in_tree() and control.focus_mode != Control.FOCUS_NONE:
+			shown.append(control)
+	return shown
 
 
 func _tab(shift: bool) -> void:

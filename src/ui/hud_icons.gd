@@ -15,7 +15,10 @@ extends RefCounted
 ##            rewind (an arrow turning back), to_first (a bar and a triangle
 ##            pointing back), rotate (an arrow round a dot), remove (a cross),
 ##            skip (a triangle pointing forward and a bar), play (a
-##            triangle), levels (a 2 x 2 grid), quit (a door with an arrow).
+##            triangle), levels (a 2 x 2 grid), quit (a door with an arrow),
+##            notes (a page with a folded corner and three written lines; the
+##            board's Notes toggle, spec 15.34 draft; it means no time, and
+##            like every icon it is never mirrored).
 ## strokes()  the pure picture: polylines inside the largest square centred
 ##            in `rect`, from the rect alone. It ignores layout direction on
 ##            purpose: arrows that mean time (play, skip, rewind, to_first)
@@ -50,7 +53,7 @@ extends RefCounted
 const UiStyle := preload("res://src/ui/ui_style.gd")
 
 ## The ids, in the order of the brief.
-const IDS: Array[StringName] = [&"menu", &"restart", &"settings", &"hint", &"tutorial", &"rewind", &"to_first", &"rotate", &"remove", &"skip", &"play", &"levels", &"quit"]
+const IDS: Array[StringName] = [&"menu", &"restart", &"settings", &"hint", &"tutorial", &"rewind", &"to_first", &"rotate", &"remove", &"skip", &"play", &"levels", &"quit", &"notes"]
 ## The meta that marks an icon button (it holds the button's Painter).
 const META: StringName = &"hud_icon"
 ## The part of an icon button's smaller side the icon takes.
@@ -224,6 +227,11 @@ static func _unit_strokes(id: StringName) -> Array[PackedVector2Array]:
 			for row: float in [0.15, 0.55]:
 				for column: float in [0.15, 0.55]:
 					out.append(PackedVector2Array([Vector2(column, row), Vector2(column + 0.3, row), Vector2(column + 0.3, row + 0.3), Vector2(column, row + 0.3), Vector2(column, row)]))
+		&"notes":
+			# A page whose top right corner is folded, and three written lines.
+			out.append(PackedVector2Array([Vector2(0.62, 0.14), Vector2(0.22, 0.14), Vector2(0.22, 0.86), Vector2(0.78, 0.86), Vector2(0.78, 0.3), Vector2(0.62, 0.14), Vector2(0.62, 0.3), Vector2(0.78, 0.3)]))
+			for y: float in [0.46, 0.6, 0.74]:
+				out.append(PackedVector2Array([Vector2(0.33, y), Vector2(0.67 if y < 0.7 else 0.55, y)]))
 		&"quit":
 			out.append(PackedVector2Array([Vector2(0.55, 0.32), Vector2(0.55, 0.18), Vector2(0.18, 0.18), Vector2(0.18, 0.82), Vector2(0.55, 0.82), Vector2(0.55, 0.68)]))
 			out.append(PackedVector2Array([Vector2(0.4, 0.5), Vector2(0.88, 0.5)]))

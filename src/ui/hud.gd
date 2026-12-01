@@ -32,8 +32,10 @@ extends Control
 ##                  screen readers; on the web src/ui/aria_support.gd puts
 ##                  "Operators: " before the first tray button's
 ##                  description), the rewind buttons (RewindControl, spec
-##                  15.19), Hint, Tutorial, Restart and the
-##                  "Hide notes" / "Show notes" toggle (MistakesButton, only
+##                  15.19), Hint, Tutorial, Restart and the Notes toggle
+##                  (MistakesButton, a 44 px round icon, the notes icon,
+##                  named "Notes: shown" / "Notes: hidden", its tooltip
+##                  "Hide notes" / "Show notes" over what it does; only
 ##                  while the board marks the mistakes of the last attempt,
 ##                  spec 15.11, set_mistakes_available(); it emits
 ##                  mistakes_toggled), in one HFlowContainer: "ControlRow"
@@ -97,10 +99,23 @@ extends Control
 ## The tray hides the tiles of types the level does not offer itself
 ## (OperatorTray SHOWN TILES). Hidden controls take no room (the lines are
 ## measured without them), and the Tutorial pill shows only while it is
-## both revealed and available (_tutorial_shown()). first_focus() and
-## info_first_focus() give the first shown control, so Tab never lands on a
-## hidden one. Before the first apply_reveal() everything is shown. The
-## keys of a hidden control still work; the board decides them as before.
+## both revealed and available (_tutorial_shown()). The Tab chains below
+## hold only shown controls, so Tab never lands on a hidden one. Before the
+## first apply_reveal() everything is shown. The keys of a hidden control
+## still work; the board decides them as before.
+##
+## TAB ORDER (spec 15.34 draft): Levels -> wave -> score -> Observers ->
+## combo goals -> gauge (info_chain()) -> the board's stops (the cursor
+## cell, Turn and Remove, the hint chip; GameBoard._link_tab_order()) ->
+## the tray's tiles -> Rewind -> To wave 1 -> Hint -> Tutorial -> Restart
+## -> Notes -> Pulse -> the flag -> Settings (control_chain()) -> Levels.
+## Only shown stops; the same order in right to left. When the shown stops
+## change (a layout, the reveal, Notes or the Tutorial pill coming or going)
+## _note_focus_order() emits focus_order_changed (deferred) and the board
+## links the chain again. Arrow keys inside the control row are left to
+## Godot's geometric search, which follows the drawn places, so Right moves
+## to the control drawn on the right in Hebrew too (the tray's inside stays
+## left to right).
 ##
 ##     const Hud := preload("res://src/ui/hud.gd")
 ##
@@ -203,10 +218,10 @@ extends Control
 ##   tutorial stage keep the Synth Console look for now (spec section 8).
 ##
 ## ICON BUTTONS (src/ui/hud_icons.gd, HudIcons): Levels, Restart, Settings,
-## Hint, Tutorial, Rotate and Remove are round 44 px icon buttons
-## (UiStyle.BUTTON_ICON) with no word and no keycap on them; Pulse is the
-## play triangle with "Pulse" (the skip sign with "Skip" in the replay;
-## PULSE WORD), and the mistakes toggle keeps its word. Each keeps its
+## Hint, Tutorial, Rotate, Remove and the Notes toggle are round 44 px icon
+## buttons (UiStyle.BUTTON_ICON) with no word and no keycap on them; Pulse is
+## the play triangle with "Pulse" (the skip sign with "Skip" in the replay;
+## PULSE WORD). Each keeps its
 ## name as its accessible name, and its tooltip names it, says what it
 ## does and draws the keys as keycaps ("Rotate: Turns the selected
 ## operator. Shortcut: R"); the accessible descriptions say the keys in
@@ -277,8 +292,9 @@ signal mistakes_toggled(shown: bool)
 ## Portrait form only: board_area() changed (a resize, the grid size, a row
 ## that wraps differently). The board lays the grid out again.
 signal board_area_changed()
-## The tray changed parents (WINGS in the header): the Tab links the board
-## made to and from its tiles are stale, and the board makes them again.
+## The shown Tab stops changed, or the tray changed parents (TAB ORDER and
+## WINGS in the header): the board's Tab links are stale, and it makes them
+## again.
 signal focus_order_changed()
 
 const GameTypes := preload("res://src/systems/game_types.gd")
@@ -467,6 +483,8 @@ var _plan: Dictionary = {}
 var _plan_for: Vector2 = Vector2(-1.0, -1.0)
 var _page_need: float = 0.0
 var _relayout_queued: bool = false
+## TAB ORDER: the instance ids of the stops at the last _note_focus_order().
+var _focus_key: Array[int] = []
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	theme = UiStyle.theme()
@@ -907,11 +925,14 @@ func mistakes_shown() -> bool:
 
 
 func _refresh_mistakes_button() -> void:
+	# A round icon (ICON BUTTONS): no word on it. The state is the pressed
+	# pill's heavier edge and the name; the tooltip says what a press does
+	# ("Hide notes") over what the toggle is for.
 	var shown: bool = mistakes_button.button_pressed
-	mistakes_button.text = I18n.t("Hide notes") if shown else I18n.t("Show notes")
 	mistakes_button.accessibility_name = I18n.t("Notes: shown") if shown else I18n.t("Notes: hidden")
 	mistakes_button.accessibility_description = I18n.t("Shows or hides the notes from your last try on the cells.")
-	mistakes_button.tooltip_text = mistakes_button.accessibility_description
+	var action: String = I18n.t("Hide notes") if shown else I18n.t("Show notes")
+	mistakes_button.tooltip_text = "%s\n%s" % [action, mistakes_button.accessibility_description]
 
 
 func _on_mistakes_toggled(shown: bool) -> void:
@@ -936,7 +957,6 @@ func apply_reveal(shown: Array[StringName]) -> void:
 	for id: StringName in HudReveal.CONTROL_IDS:
 		if not shown.has(id):
 			hidden[id] = true
-	var changed: bool = hidden != _reveal_hidden
 	_reveal_hidden = hidden
 	for control: Control in [pulse_button, hint_button, restart_button, menu_button, settings_button,
 			wave_indicator, rotate_button, score_display, remove_button, rewind_control]:
@@ -950,14 +970,9 @@ func apply_reveal(shown: Array[StringName]) -> void:
 		combo_goals.visible = false
 	if tutorial_button != null:
 		tutorial_button.visible = _tutorial_shown()
-	if changed:
-		# The first and last info controls may be others now: the board
-		# links them again (GameBoard._link_tab_order()).
-		for control: Control in [score_display, combo_goals, entropy_gauge, wave_indicator]:
-			control.focus_previous = NodePath()
-		_unlink_info_last()
 	_refresh_key_line()
 	_layout_panel()
+	_note_focus_order()
 
 
 ## KEY LINE: the text of the line for the controls shown now ("" when
@@ -1011,63 +1026,82 @@ func _tutorial_shown() -> bool:
 	return _tutorial_available and revealed(&"TutorialButton")
 
 
-## The visible controls of `controls`, in order.
-static func _shown_only(controls: Array[Control]) -> Array[Control]:
+## TAB ORDER: the stops of `controls` that can take the focus now (shown
+## on screen, focus_mode not none), in order.
+static func _focus_stops(controls: Array[Control]) -> Array[Control]:
 	var result: Array[Control] = []
 	for control: Control in controls:
-		if control != null and control.visible:
+		if control == null or not is_instance_valid(control) or control.focus_mode == Control.FOCUS_NONE:
+			continue
+		var shown: bool = control.is_visible_in_tree() if control.is_inside_tree() else control.visible
+		if shown:
 			result.append(control)
 	return result
 
 
-## First control of the Tab order after the grid: the first shown tray tile
-## (REVEAL; Pulse when the tray shows none, a level that failed to load).
+## TAB ORDER: the stops before the board, top of the screen first: Levels,
+## the wave readout, the score, the Observers readout, the combo goals, the
+## gauge. Only the shown ones.
+func info_chain() -> Array[Control]:
+	return _focus_stops([menu_button, wave_indicator, score_display, observers_readout,
+			combo_goals, entropy_gauge] as Array[Control])
+
+
+## TAB ORDER: the stops after the board (and its Turn / Remove pair and the
+## hint chip, which the board puts between): the tray's tiles in type order,
+## Rewind, To wave 1, Hint, Tutorial, Restart, Notes, Pulse, the flag,
+## Settings. Only the shown ones.
+func control_chain() -> Array[Control]:
+	var list: Array[Control] = []
+	if operator_tray != null:
+		for op_type: int in GameTypes.OP_TYPE_COUNT:
+			list.append(operator_tray.button_for(op_type))
+	if rewind_control != null:
+		list.append(rewind_control.rewind_button)
+		list.append(rewind_control.first_button)
+	list.append_array([hint_button, tutorial_button, restart_button, mistakes_button, pulse_button] as Array[Control])
+	if language_picker != null:
+		list.append(language_picker.opener())
+	list.append(settings_button)
+	return _focus_stops(list)
+
+
+## First stop after the board's own stops: the first of control_chain()
+## (Pulse when nothing else shows).
 func first_focus() -> Control:
-	var tile: Button = operator_tray.first_shown()
-	return tile if tile != null else pulse_button
+	var chain: Array[Control] = control_chain()
+	return chain[0] if not chain.is_empty() else pulse_button
 
 
-## Last button of the Tab order (the Settings button).
+## Last stop of the Tab order (Settings); Tab from it goes to Levels.
 func last_focus() -> Control:
 	return settings_button
 
 
-## First read-only info control (the score; the first shown one of the
-## score, the combo goals, the gauge and the wave readout while the reveal
-## hides the score). The board links it after the Settings button, so Tab
-## goes grid -> tray -> buttons -> info -> grid.
+## First stop of the Tab order (Levels).
 func info_first_focus() -> Control:
-	if _portrait:
-		return wave_indicator
-	for control: Control in [score_display, combo_goals, entropy_gauge]:
-		if control.visible:
-			return control
-	return wave_indicator
+	var chain: Array[Control] = info_chain()
+	return chain[0] if not chain.is_empty() else menu_button
 
 
-## Last read-only info control: the header reads top to bottom, the count
-## line (wave readout, score, Observers readout; the timer takes no focus),
-## then the combo row (the combos), so it is the last of those that
-## is shown (the Observers readout when the combo row shows nothing).
+## Last stop before the board: the last shown of info_chain() (the gauge
+## on a level with chaos, else the combo goals, else the Observers readout).
 func info_last_focus() -> Control:
-	for control: Control in _info_tail():
-		if control != null and control.visible:
-			return control
-	return observers_readout
+	var chain: Array[Control] = info_chain()
+	return chain[chain.size() - 1] if not chain.is_empty() else menu_button
 
 
-## The info controls that can end the Tab order, last first.
-func _info_tail() -> Array[Control]:
-	return [combo_goals, observers_readout, score_display, wave_indicator] as Array[Control]
-
-
-## Forgets the Tab links out of the info controls that can end the order,
-## so a control that is no longer last does not jump back to the grid (the
-## board links the new last one again).
-func _unlink_info_last() -> void:
-	for control: Control in _info_tail():
-		if control != null:
-			control.focus_next = NodePath()
+## TAB ORDER: emits focus_order_changed (deferred) when the shown stops are
+## other than at the last call, so the board links the chain again (its
+## links are paths, and a hidden stop would break the walk).
+func _note_focus_order() -> void:
+	var key: Array[int] = []
+	for control: Control in info_chain() + control_chain():
+		key.append(control.get_instance_id())
+	if key == _focus_key:
+		return
+	_focus_key = key
+	focus_order_changed.emit.call_deferred()
 
 
 ## Re-reads font scale, contrast and colours for the whole HUD.
@@ -1221,8 +1255,9 @@ func _build() -> void:
 	restart_button.name = "RestartButton"
 	HudIcons.attach(restart_button, &"restart")
 	restart_button.pressed.connect(_emit_pressed.bind(&"restart_pressed"))
-	mistakes_button = _rail_button(I18n.t("Hide notes"), I18n.t("Notes"), "")
+	mistakes_button = _rail_button("", I18n.t("Notes: shown"), "")
 	mistakes_button.name = "MistakesButton"
+	HudIcons.attach(mistakes_button, &"notes")
 	mistakes_button.toggle_mode = true
 	mistakes_button.button_pressed = true
 	mistakes_button.visible = false
@@ -1488,6 +1523,7 @@ func _relayout(notify: bool = true) -> void:
 		need += _bpx(BoardLayout.EDGE_UPRIGHT if form == UiStyle.FORM_UPRIGHT else BoardLayout.EDGE, fs)
 	_page_need = ceilf(need)
 	_laying_out = false
+	_note_focus_order()
 	if not area.is_equal_approx(_board_area):
 		_board_area = area
 		if notify:
