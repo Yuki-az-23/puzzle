@@ -204,6 +204,11 @@ var _buttons: HFlowContainer = null
 var _dim: Control = null
 var _panel: PanelContainer = null
 var _title: Label = null
+## The header's two forms (_fit_title()): "Level 5: At Most Nine", and the
+## level number alone for a header too narrow for the whole line (a phone
+## upright at a large font scale), so the title is never cut with "...".
+var _title_full: String = ""
+var _title_short: String = ""
 var _progress: StepProgress = null
 ## SIDEWAYS PHONES: the picture column (Sides/Picture), the words column
 ## (Sides/Words) and the foot row (Column/Foot) the pips move between
@@ -275,7 +280,9 @@ func open(level: LevelData, targets: Dictionary[StringName, Control] = {}, start
 	visible = true
 	set_process(true)
 	set_process_input(true)
-	_title.text = I18n.t("Level %d: %s") % [level.number, I18n.t_data(level.name)]
+	_title_full = I18n.t("Level %d: %s") % [level.number, I18n.t_data(level.name)]
+	_title_short = I18n.t("Level %d") % level.number
+	_fit_title()
 	_refresh_key_hints()
 	_layout_panel()
 	_show_step(clampi(start_step, 0, _tutorial.steps.size() - 1), true)
@@ -473,6 +480,7 @@ func _build() -> void:
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_title.clip_text = true
+	_title.resized.connect(_fit_title)
 	header.add_child(_title)
 
 	# SIDEWAYS PHONES (see the header): the picture beside the words.
@@ -604,6 +612,20 @@ func _apply_density(level: int) -> void:
 	_buttons.add_theme_constant_override(&"v_separation", 4 if compact else 8)
 	_next_button.custom_minimum_size = Vector2(
 		float(ThemePalette.MIN_TOUCH_TARGET) if level >= 3 else 150.0, float(ThemePalette.MIN_TOUCH_TARGET) if compact else 50.0)
+
+
+## The header shows the whole title when it fits its width, else the level
+## number alone ("Level 5"): the name is the HUD's level line too, and screen
+## readers hear the level's intro when the tutorial opens.
+func _fit_title() -> void:
+	if _title == null or _title_full.is_empty():
+		return
+	var font: Font = _title.get_theme_font(&"font")
+	var font_size: int = _title.get_theme_font_size(&"font_size")
+	var needed: float = font.get_string_size(_title_full, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
+	var text: String = _title_full if needed <= _title.size.x or _title.size.x <= 0.0 else _title_short
+	if _title.text != text:
+		_title.text = text
 
 
 ## Lays the panel out. On a compact window (UiStyle.is_compact) a panel that
