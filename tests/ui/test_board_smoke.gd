@@ -1040,10 +1040,21 @@ func _test_reduced_motion() -> void:
 	await _free_board(board)
 
 
+## The first level with at least `waves` waves (level 1 has one since spec
+## 15.38, so a pass that pulses and then plays on starts later).
+func _first_level_with_waves(waves: int) -> int:
+	for n: int in range(1, int(_levels.call("get_level_count")) + 1):
+		if _levels.call("has_level", n) and (_levels.call("load_level", n) as LevelData).turns >= waves:
+			return n
+	return _detail
+
+
 func _test_pointer_input() -> void:
+	# It pulses mid-pass and then places again, so it needs a second wave.
+	var level_n: int = _first_level_with_waves(2)
 	print("")
-	print("--- level %d: mouse and touch ---" % _detail)
-	var board: Control = _make_board({"level_number": _detail})
+	print("--- level %d: mouse and touch ---" % level_n)
+	var board: Control = _make_board({"level_number": level_n})
 	await _frames(3)
 	var session: GameSession = _session_of(board)
 	board.call("close_dialog")
@@ -1052,7 +1063,7 @@ func _test_pointer_input() -> void:
 	var op_type: int = _stocked_type(session)
 	var free: Array[Vector2i] = _free_cells(session, 3)
 	if op_type < 0 or free.size() < 3:
-		print("  skip  level %d has no operator stock or fewer than 3 free cells" % _detail)
+		print("  skip  level %d has no operator stock or fewer than 3 free cells" % level_n)
 		await _free_board(board)
 		return
 	var stock: int = session.stock_remaining(op_type)
@@ -1870,7 +1881,7 @@ func _test_contrast_eases(board: Control, label: String) -> void:
 
 ## The upright line (spec 15.35, C.3) on touch phones held sideways: a
 ## 12x12 board at 752x290 is under the plan's floor, so the line shows once
-## and the first action ends it; a 5x5 board at 750x340 keeps its floor and
+## and the first action ends it; level 1's board at 750x340 keeps its floor and
 ## shows no line; a desktop 900x400 window stays in the landscape form and
 ## never shows it.
 func _test_upright_line() -> void:
@@ -1921,7 +1932,7 @@ func _test_upright_line() -> void:
 	hud = board.get("_hud")
 	floor_px = float((hud.call("layout_plan") as Dictionary).get(&"floor", 0.0))
 	cell = float(board.get("_cell_size"))
-	_check(cell >= floor_px - 0.001, "750x340 level 1: the 5x5 cell (%.1f) keeps the floor (%.1f)" % [cell, floor_px])
+	_check(cell >= floor_px - 0.001, "750x340 level 1: the cell (%.1f) keeps the floor (%.1f)" % [cell, floor_px])
 	board.set("_cue_shown", false)
 	board.call("_maybe_upright_line")
 	_check(not bool(board.call("is_upright_line_shown")), "750x340 level 1: no upright line")
@@ -2070,7 +2081,7 @@ func _free_framed_board(board: Control) -> void:
 	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 
 
-## The grid's static glass (light-perf fix): on level 5 (it has Barriers)
+## The grid's static glass (light-perf fix): on level 2 (it has a Barrier)
 ## every cell leaves its ground and glass to the GridContainer, which draws
 ## them for the whole board as one GridGlass mesh, the same one GridGlass
 ## builds for that board; the mesh follows high contrast, is kept (drawn,
@@ -2078,8 +2089,8 @@ func _free_framed_board(board: Control) -> void:
 ## wireframe the grid is redrawn without it and each cell draws itself.
 func _test_grid_glass() -> void:
 	print("")
-	print("--- level 5: the grid's glass in one draw ---")
-	var board: Control = await _make_framed_board(5, Vector2(1280.0, 720.0), false)
+	print("--- level 2: the grid's glass in one draw ---")
+	var board: Control = await _make_framed_board(2, Vector2(1280.0, 720.0), false)
 	var cells: Dictionary = board.get("_cells")
 	var by_grid: int = 0
 	var walls: Dictionary = {}
@@ -2090,7 +2101,7 @@ func _test_grid_glass() -> void:
 		if cell.kind == GameTypes.CellKind.WALL:
 			walls[pos] = true
 	_check(not cells.is_empty() and by_grid == cells.size(), "every cell leaves its glass to the grid (%d of %d)" % [by_grid, cells.size()])
-	_check(not walls.is_empty(), "level 5 has Barriers (%d)" % walls.size())
+	_check(not walls.is_empty(), "level 2 has a Barrier (%d)" % walls.size())
 	var cell_px: float = float(board.get("_cell_size"))
 	var grid_size: Vector2i = board.get("_grid_size")
 	var mesh: Dictionary = board.call("grid_glass_mesh")
@@ -4219,9 +4230,10 @@ func _test_lost_particle_is_not_red() -> void:
 
 
 ## CAP LOSS (spec 15.5): level 5's second wave (of three, so the wave banner
-## shows) sends 6 and 8 red density to [3, 3] at the same moment. A Kin there merges 14 into 9: the preview
-## names the 5 destroyed before the pulse, the replay, the banner and the
-## announcement name it after, and the wave is not a perfect wave.
+## shows) sends 5 and 6 Amplitude to [1, 2] at the same moment (spec 15.38,
+## its trap). A Kin there merges 11 into 9: the preview names the 2 destroyed
+## before the pulse, the replay, the banner and the announcement name it
+## after, and the wave is not a perfect wave.
 func _test_cap_loss_is_shown() -> void:
 	print("")
 	print("--- density over 9: shown before and after the pulse ---")
@@ -4242,13 +4254,13 @@ func _test_cap_loss_is_shown() -> void:
 		_check(session.turn_index == 1 and not session.is_finished, "%s: the second wave is planned (turn %d)" % [mode, session.turn_index])
 		var empty: Dictionary = board.call("cap_marks")
 		_check(empty.is_empty(), "%s: no Kin, no cap mark (%s)" % [mode, str(empty)])
-		var at: Vector2i = Vector2i(3, 3)
-		_check(board.call("place_operator_at", at, GameTypes.OpType.ADDER, GameTypes.DIR_DOWN), "%s: a Kin goes where the two stacks meet" % mode)
+		var at: Vector2i = Vector2i(1, 2)
+		_check(board.call("place_operator_at", at, GameTypes.OpType.ADDER, GameTypes.DIR_RIGHT), "%s: a Kin goes where the two stacks meet" % mode)
 		await _frames(2)
 		var marks: Dictionary = board.call("cap_marks")
-		_check(marks.size() == 1 and int(marks.get(at, 0)) == 5, "%s: the preview marks 5 destroyed density on the Kin (%s)" % [mode, str(marks)])
+		_check(marks.size() == 1 and int(marks.get(at, 0)) == 2, "%s: the preview marks 2 destroyed density on the Kin (%s)" % [mode, str(marks)])
 		var described: String = (_grid_cell(board, at) as Control).accessibility_description
-		_check(described.contains("This pulse would destroy 5 density here: a particle holds at most 9."), "%s: the Kin's description says so (%s)" % [mode, described])
+		_check(described.contains("This pulse would destroy 2 density here: a particle holds at most 9."), "%s: the Kin's description says so (%s)" % [mode, described])
 		_announced.clear()
 		board.call("start_pulse")
 		var layer: Node = _layer(board, "ParticleLayer")
@@ -4258,28 +4270,28 @@ func _test_cap_loss_is_shown() -> void:
 			await process_frame
 			var texts: Array[Dictionary] = layer.call("effects_of", ParticleSpawner.EFFECT_TEXT)
 			for effect: Dictionary in texts:
-				if str(effect.get("text", "")) == "max 9: -5":
+				if str(effect.get("text", "")) == "max 9: -2":
 					word = effect
-		_check(not word.is_empty(), "%s: the replay writes 'max 9: -5' over the Kin" % mode)
+		_check(not word.is_empty(), "%s: the replay writes 'max 9: -2' over the Kin" % mode)
 		if not word.is_empty():
 			var warn: Color = UiStyle.color(&"status.warn")
 			var color: Color = word["color"]
 			_check(is_equal_approx(color.r, warn.r) and is_equal_approx(color.g, warn.g) and is_equal_approx(color.b, warn.b),
 				"%s: in the warn colour, not red (%s)" % [mode, color])
 		var cap_cells: Dictionary = board.get("_cells")
-		var cap_cell: Node = cap_cells.get(Vector2i(3, 3))
+		var cap_cell: Node = cap_cells.get(at)
 		_check(cap_cell != null, "%s: the Kin's cell exists" % mode)
 		if cap_cell != null:
 			_check(float(cap_cell.call("refused_level")) == 0.0, "%s: no red refused edge on the Kin's cell" % mode)
 		board.call("skip_replay", false)
 		await _frames(3)
 		var result: TurnResult = session.last_result
-		_check(result != null and result.capped_density == 5 and not result.perfect,
-			"%s: 5 density destroyed, not a perfect wave" % mode)
+		_check(result != null and result.capped_density == 2 and not result.perfect,
+			"%s: 2 density destroyed, not a perfect wave" % mode)
 		var banner: String = (board.get("_banner_label") as Label).text
-		_check(banner.contains("max 9: -5") and not banner.contains("PERFECT WAVE"), "%s: the banner names the loss (%s)" % [mode, banner])
+		_check(banner.contains("max 9: -2") and not banner.contains("PERFECT WAVE"), "%s: the banner names the loss (%s)" % [mode, banner])
 		var said: String = " ".join(_announced)
-		_check(said.contains("A particle holds at most 9 density, so 5 density is destroyed.") and not said.contains("Perfect wave."),
+		_check(said.contains("A particle holds at most 9 density, so 2 density is destroyed.") and not said.contains("Perfect wave."),
 			"%s: the announcement names the loss (%s)" % [mode, said])
 		await _free_board(board)
 	_set_setting("reduced_motion", &"reduced_motion", false)
@@ -4663,7 +4675,9 @@ func _test_guided_start() -> void:
 		"level 1: placing on another cell puts the glow out too")
 	_check_no_errors("in the guided start")
 	await _free_board(board)
-	# A rewind to wave 1 does not light the glow again (wave 1's operators return).
+	# A rewind to wave 1 does not light the glow again (wave 1's operators
+	# return). Level 1 has one wave (spec 15.38), so the first level with two
+	# is guided here for the pass, and unguided again after it.
 	_levels.set("rewind_stamina", RewindStamina.new())
 	for n: int in range(1, 6):
 		board = _make_board({"level_number": n})
@@ -4671,12 +4685,17 @@ func _test_guided_start() -> void:
 		if int(_session_of(board).turns_total) < 2:
 			await _free_board(board)
 			continue
+		var guided: LevelData = board.get("level")
+		var was_guided: bool = guided.guide
+		guided.guide = true
+		board.set("_guide_target", board.call("_find_guide_target"))
 		_check(board.call("guide_cell") != NO_CELL, "level %d: guided, the glow shows" % n)
 		_check(board.call("play_solution_step") and board.call("start_pulse"), "level %d: pulsed wave 1" % n)
 		board.call("skip_replay")
 		_check(board.call("rewind", true), "level %d: rewound to wave 1" % n)
 		await _frames(2)
 		_check(board.call("guide_cell") == NO_CELL, "level %d: no glow after a rewind to wave 1" % n)
+		guided.guide = was_guided
 		await _free_board(board)
 		break
 	# Without the guide (level 2's file has none) no glow.

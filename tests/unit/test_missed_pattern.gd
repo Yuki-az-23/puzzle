@@ -368,6 +368,23 @@ func _level(number: int) -> LevelData:
 	return LevelData.load_from_file("res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(number), number])
 
 
+## The board of level 2 before spec 15.38 (World 1 rebuilt): one Kin turns a
+## row down into a corner Observer that asks for 2 of 3 particles, so a Kin
+## placed a pulse late still wins below 3 stars. The shipped World 1 has no
+## such slack, so the fallback tests keep this board here.
+func _corner_board() -> LevelData:
+	return make_level({
+		"number": 2, "name": "Corner", "grid_size": [5, 5],
+		"operators_available": {"adder": 1, "subtractor": 0, "multiplier": 0, "divider": 0},
+		"sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 1, "wave": [1, 2]}],
+		"collection_zones": [{"position": [3, 4], "accepts": ["red"], "required": 2}],
+		"turns": 2,
+		"stars": {"1_star": 90, "2_star": 160, "3_star": 210},
+		"allow_static": true,
+		"solution": [{"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [3, 1], "dir": "down"}]}],
+	})
+
+
 ## The checks every found pattern must pass.
 func _assert_pattern(pattern: Dictionary, context: String) -> void:
 	assert_false(pattern.is_empty(), "%s: a pattern" % context)
@@ -779,12 +796,12 @@ func test_a_missed_near_miss_gets_its_pattern() -> void:
 # The kinds without operators (fallbacks)
 # ----------------------------------------------------------------------------
 
-## Level 2 with its one Kin placed a pulse late: the same operator chain
-## as the best known play, but turn 1 loses its particle, so it is not a
-## perfect turn. (No single dropped action of World 1 wins below 3 stars
-## with this pattern: a late action is the natural slip there.)
+## The corner board with its one Kin placed a pulse late: the same operator
+## chain as the best known play, but turn 1 loses its particle, so it is not
+## a perfect turn. (No late or dropped action of the shipped World 1 wins
+## below 3 stars: its Observers ask for every particle, spec 15.38.)
 func test_perfect_turn_when_the_chains_match() -> void:
-	var level: LevelData = _level(2)
+	var level: LevelData = _corner_board()
 	var session: GameSession = _late(level)
 	var context: String = "level %d" % level.number
 	assert_true(session.outcome == GameTypes.OUTCOME_WIN and session.stars < 3, "%s: a win below 3 stars" % context)
@@ -803,10 +820,11 @@ func test_perfect_turn_when_the_chains_match() -> void:
 	assert_eq(pattern.get("sequence"), [], "%s: no operators" % context)
 
 
-## Level 2 with its Kin a pulse late is 110 points behind the best known
-## play, all of it on turn 1: the "Points behind" row and the pattern agree.
+## The corner board with its Kin a pulse late is 110 points behind the best
+## known play, all of it on turn 1: the "Points behind" row and the pattern
+## agree.
 func test_pattern_points_agree_with_the_turn_gaps() -> void:
-	var level: LevelData = _level(2)
+	var level: LevelData = _corner_board()
 	var analysis: Dictionary = AttemptAnalysis.analyse_session(_late(level))
 	var gap_sum: int = 0
 	for gap: Dictionary in analysis["turn_gaps"]:
@@ -818,17 +836,17 @@ func test_pattern_points_agree_with_the_turn_gaps() -> void:
 
 
 ## A fallback whose advice is already a mistake row on the same tab points to
-## that row instead of repeating it (level 2 a pulse late and level 9 without
+## that row instead of repeating it (the corner board a pulse late and level 9 without
 ## its second third-turn action: perfect turn; level 9 without the first: an
 ## extra operator), and keeps its name and points.
 func test_a_fallback_does_not_repeat_a_mistake_row() -> void:
 	var cases: Array = [
-		[2, _late(_level(2)), MissedPattern.KIND_PERFECT],
+		[_corner_board(), _late(_corner_board()), MissedPattern.KIND_PERFECT],
 		[9, _spoilt(_level(9), 2, 1), MissedPattern.KIND_PERFECT],
 		[9, _spoilt(_level(9), 2, 0), MissedPattern.KIND_EFFICIENCY],
 	]
 	for case: Array in cases:
-		var level: LevelData = _level(int(case[0]))
+		var level: LevelData = case[0] if case[0] is LevelData else _level(int(case[0]))
 		var analysis: Dictionary = AttemptAnalysis.analyse_session(case[1])
 		var context: String = "level %d" % level.number
 		var pattern: Dictionary = analysis["pattern"]

@@ -6,7 +6,7 @@ extends "res://tests/test_base.gd"
 ## The new levels 1-10 (spec 15.38 draft) are checked once they land. Task 22
 ## flips WORLD_ONE_LANDED (levels 1-5), Task 23 flips NEW_LEVELS_LANDED
 ## (levels 1-10) and then drops the old cue list below.
-const WORLD_ONE_LANDED: bool = false
+const WORLD_ONE_LANDED: bool = true
 const NEW_LEVELS_LANDED: bool = false
 const NEW_LEVELS_LAST: int = 10
 ## Levels with a cue once the new levels land (21 leaves in Task 28).
