@@ -56,6 +56,7 @@
     "start": 22
   },
   "turns": 3,
+  "auto_pulse": {"plan_seconds": 50},
   "stars": {"1_star": 260, "2_star": 450, "3_star": 585},
   "_design": "Red enters row 2 from the left, blue from the right from turn 2 (wave red 2,2,3 blue 0,2,3); each meets the first operator on that row. Raw delivery gives only 7 red and 5 blue, so both collectors (11 red, 7 blue) need copies: the lesson. Per density 1 particle: raw +1 chaos 10 points, one Multiplier +3 chaos 20 points, two in a row +7 chaos 40 points. The obvious static board, one Multiplier per stream ([2,2] down, [5,2] up), wins on its own: 14 red, 10 blue, 490 points, 2 stars, chaos 22 -> 28 -> 40 -> 58; its variants with the Adder somewhere on a path win with 410-440 (1 star). Random boards almost never win (3 of 6000 sampled). Stored solution (best known, 650): turn 1 doubles red twice (* right, * down): 180, chaos 36; turn 2 rebuilds: blue doubled twice up column 5, red merged by the Adder down column 2: 200, chaos 52; turn 3 one Multiplier per stream and the Adder back in stock: 270, chaos 70, 10 inside the zone. The simpler line, turn 1 as stored then one move of a Multiplier to [5,2] facing up, scores 630 (3 stars). The turn-1 board kept all level sends blue into the red collector and overloads. Stars 260/450/585 (40/69/90% of 650).",
   "solution": [

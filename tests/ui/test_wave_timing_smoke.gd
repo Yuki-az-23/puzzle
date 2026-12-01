@@ -6,16 +6,16 @@ extends SceneTree
 ##
 ## Part 1, every level: the HUD has a WaveIndicator ("NEXT WAVE 1 of M", one
 ## pip per wave, "THIS WAVE" during the replay) which also speaks the
-## per-source wave, and the countdown on Pulse (PulseFace, shown on the timed
-## levels only; level 1 draws no stopwatch); playing the
+## per-source wave, and the countdown on Pulse (PulseFace, shown on every
+## level, since every level is timed, spec 15.36); playing the
 ## stored solution moves the indicator wave by wave, the turn banner and its
 ## announcement carry the wave's time, and the &"level_complete" navigation
 ## carries a "timing" summary with one record per wave.
 ## Part 2, the timing metric on level 1: planning and replay time, held while
 ## the hint, the tutorial or a test hold is up, the resume state, and the
 ## free of the pacer with the board.
-## Part 1 also checks that exactly levels 21-25 (World 5) count down to an
-## auto-pulse (spec 15.12).
+## Part 1 also checks that every level counts down to an auto-pulse (spec
+## 15.36, Task 28).
 ## Part 3, auto-pulse, injected into level 1's loaded LevelData with a short
 ## time (AUTO_SECONDS) so every mark is reached quickly: the Pulse face
 ## (spec 15.34 / 15.36 draft, Part D) keeps Pulse's width and accessible
@@ -61,9 +61,9 @@ const SCRATCH_SAVE: String = "user://test_wave_timing_save.cfg"
 const SCRATCH_SETTINGS: String = "user://test_wave_timing_settings.cfg"
 ## The Standard planning time injected for the auto-pulse tests.
 const AUTO_SECONDS: int = 20
-## REVEAL (simpler start, HudReveal): the wave timer is shown only on a level
-## with an auto-pulse (World 5), so the timer's own cases run on level 21,
-## the first of them; its stopwatch with the player's timer setting Off.
+## REVEAL (simpler start, HudReveal): the wave timer is shown on a level
+## with an auto-pulse (every level since spec 15.36); the timer's own cases
+## run on level 21; its stopwatch with the player's timer setting Off.
 const TIMED_LEVEL: int = 21
 
 
@@ -350,10 +350,11 @@ func _test_every_level() -> void:
 			and indicator.caption_text() == "Next wave" and indicator.accessibility_name.contains("Wave 1 of %d" % total),
 			"%s: heading '%s', the wave '%s' and the accessible text '%s'" % [label, indicator.caption_text(),
 				indicator.accessibility_description.left(50), indicator.accessibility_name.left(60)])
-		# Spec 15.12: World 5 (levels 21-25) is timed, the levels before it are
-		# not; the countdown shows on Pulse only on a timed level (REVEAL), and
-		# no stopwatch is drawn on the others.
-		var timed: bool = n >= 21
+		# Spec 15.36 (Task 28): every level is timed; the countdown shows on
+		# Pulse because the level has an auto-pulse (REVEAL), so every level
+		# counts down.
+		var timed: bool = true
+		_check(_level_of(board).has_auto_pulse(), "%s has a wave countdown (%d s)" % [label, _level_of(board).auto_pulse_seconds])
 		face.refresh()
 		_check(indicator.focus_mode == Control.FOCUS_ALL and face.revealed == timed and face.time_line_text().is_empty() != timed,
 			"%s: the indicator is focusable, the countdown on Pulse %s ('%s')" % [label, "shown" if timed else "not drawn", face.time_line_text()])

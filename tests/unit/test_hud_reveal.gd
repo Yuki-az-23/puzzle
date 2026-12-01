@@ -17,6 +17,7 @@ func test_level_one_exact() -> void:
 	var level: LevelData = _level(1)
 	var expected: Array[StringName] = HudReveal.ALWAYS.duplicate()
 	expected.append(&"AdderButton")
+	expected.append(&"PulseTimer") # every level has a countdown (spec 15.36, Task 28)
 	var shown: Array[StringName] = HudReveal.shown_controls(level)
 	expected.sort()
 	shown.sort()
@@ -69,14 +70,20 @@ func test_show_all() -> void:
 		assert_false(HudReveal.shown(id, level), "%s hidden on level 1" % id)
 		assert_true(HudReveal.shown(id, level, true), "%s shown with show_all" % id)
 		assert_true(HudReveal.shown_controls(level, true).has(id), "%s in the list with show_all" % id)
-	assert_false(HudReveal.shown(&"PulseTimer", level, true), "the timer stays data-driven")
+	var untimed: LevelData = _level(1)
+	untimed.auto_pulse_seconds = 0
+	assert_false(HudReveal.shown(&"PulseTimer", untimed, true), "the timer stays data-driven")
 	assert_false(HudReveal.shown(&"SubtractorButton", level, true), "the tiles stay data-driven")
 
 
+## Every shipped level has a countdown (spec 15.36, Task 28); the timer
+## still follows the level's data: a level with no auto_pulse hides it.
 func test_timer_only_on_auto_pulse_levels() -> void:
 	for n: int in range(1, LAST_LEVEL + 1):
 		var level: LevelData = _level(n)
-		assert_eq(HudReveal.shown(&"PulseTimer", level), n >= 21, "level %d" % n)
+		assert_true(HudReveal.shown(&"PulseTimer", level), "level %d" % n)
+		level.auto_pulse_seconds = 0
+		assert_false(HudReveal.shown(&"PulseTimer", level), "level %d with no auto_pulse" % n)
 
 
 func test_data_rows_follow_the_level() -> void:

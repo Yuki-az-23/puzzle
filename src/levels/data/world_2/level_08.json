@@ -65,6 +65,7 @@
     "start": 45
   },
   "turns": 3,
+  "auto_pulse": {"plan_seconds": 55},
   "required_combos": ["perfect_loop"],
   "stars": {
     "1_star": 450,

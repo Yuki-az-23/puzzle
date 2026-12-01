@@ -1228,6 +1228,13 @@ func _test_show_all(n: int, window: Vector2) -> void:
 	var shown: Array[StringName] = HudReveal.shown_controls(level, true)
 	var hidden: PackedStringArray = PackedStringArray()
 	for id: StringName in shown:
+		if id == &"PulseTimer":
+			# The countdown is drawn on Pulse (PulseFace), not a node of its own;
+			# level 1 is timed since spec 15.36 (Task 28).
+			var face: Object = hud.get(&"pulse_face") as Object
+			if face == null or not bool(face.get(&"revealed")):
+				hidden.append(String(id))
+			continue
 		var node: Control = hud.find_child(String(id), true, false) as Control
 		# CONTEXT_IDS: revealed by their own `visible` (on screen beside a
 		# selected operator only).

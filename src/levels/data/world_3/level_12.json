@@ -59,6 +59,7 @@
     "start": 50
   },
   "turns": 2,
+  "auto_pulse": {"plan_seconds": 50},
   "stars": {
     "1_star": 260,
     "2_star": 440,

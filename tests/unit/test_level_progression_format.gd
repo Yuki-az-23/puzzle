@@ -8,8 +8,8 @@ extends "res://tests/test_base.gd"
 const WORLD_ONE_LANDED: bool = true
 const NEW_LEVELS_LANDED: bool = true
 const NEW_LEVELS_LAST: int = 10
-## Levels with a cue (21 leaves in Task 28).
-const CUE_LEVELS: Array[int] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 14, 16, 17, 19, 21]
+## Levels with a cue (21 left in Task 28: every level has a countdown now).
+const CUE_LEVELS: Array[int] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 14, 16, 17, 19]
 
 
 func _level_path(n: int) -> String:
@@ -126,32 +126,30 @@ func test_guide() -> void:
 	assert_eq(bad.warnings.size(), 1, str(bad.warnings))
 
 
-## Spec 15.12: auto-pulse belongs to World 5 (and, at most, the end of
-## World 4), starts generous and tightens gently. The shipped levels: none
-## before level 20, every World 5 level timed, never longer than the level
-## before it, no step down of more than 30 s, and the finale still allows
-## two minutes per wave at the Standard setting.
+## Spec 15.36 (Part D of the first-run design, owner's table): every level
+## has a wave countdown. 60 s per wave on levels 1-5, 55 on 6-10, 50 on
+## 11-15, 45 on 16-20 at the Standard setting; level 1 is 60; within
+## Worlds 1-4 a level is never longer than the level before it. World 5 keeps
+## its 180, 165, 150, 135, 120 s until Task 30 sets 90, 85, 80, 70, 60.
 func test_shipped_levels_auto_pulse_schedule() -> void:
+	const BY_WORLD: Array[int] = [60, 55, 50, 45]
+	const WORLD_5: Array[int] = [180, 165, 150, 135, 120]
 	var previous: int = 0
 	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
 		var path: String = "res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(n), n]
 		var level: LevelData = LevelData.load_from_file(path)
 		assert_true(level.is_valid(), "level %d loads" % n)
+		assert_true(level.has_auto_pulse(), "level %d has a wave countdown" % n)
 		var seconds: int = level.auto_pulse_seconds
-		if n < 20:
-			assert_eq(seconds, 0, "level %d (before the end of World 4) has no auto-pulse" % n)
+		var world: int = GameTypes.world_of(n)
+		if world == 5:
+			assert_eq(seconds, WORLD_5[n - 21], "level %d (World 5)" % n)
 			continue
-		if GameTypes.world_of(n) < 5:
-			if seconds > 0:
-				assert_true(seconds >= 180, "level %d: an end-of-World-4 auto-pulse must be generous" % n)
-				previous = seconds
-			continue
-		assert_true(level.has_auto_pulse(), "level %d (World 5) has an auto-pulse" % n)
-		assert_true(seconds >= 120, "level %d: at least 120 s per wave, got %d" % [n, seconds])
-		if previous > 0:
+		assert_eq(seconds, BY_WORLD[world - 1], "level %d (World %d)" % [n, world])
+		if previous > 0 and GameTypes.world_of(n - 1) == world:
 			assert_true(seconds <= previous, "level %d: %d s is not longer than the level before (%d s)" % [n, seconds, previous])
-			assert_true(previous - seconds <= 30, "level %d: tightens gently (%d -> %d s)" % [n, previous, seconds])
 		previous = seconds
+	assert_eq(LevelData.load_from_file("res://src/levels/data/world_1/level_01.json").auto_pulse_seconds, 60, "level 1 is 60 s")
 
 
 ## Spec 15.29, section 9 and the owner's ruling of 2026-11-22: waiting
@@ -179,7 +177,8 @@ func test_waiting_levels() -> void:
 ## turning it, two streams in one Kin, an Observer's own type, Barriers and
 ## the cap of 9), 6 (Tide), 7 (the gauge's chaos end), 8 (the Perfect
 ## Loop), 9 (the gauge's order end), 11 (Echo), 16 (Prism), 17 (notes),
-## 14 (Resonance), 19 (waiting Observers), 21 (the auto-pulse timer). Level 19 keeps its
+## 14 (Resonance), 19 (waiting Observers). Level 21 has none since every
+## level got a countdown (spec 15.36). Level 19 keeps its
 ## waiting Observers and its six tutorial steps (step 5 is waiting_trail).
 func test_cue_levels() -> void:
 	var expected: Array[int] = CUE_LEVELS

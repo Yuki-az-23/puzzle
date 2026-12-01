@@ -41,6 +41,7 @@
   "obstacles": [],
   "entropy": null,
   "turns": 1,
+  "auto_pulse": {"plan_seconds": 60},
   "stars": {
     "1_star": 50,
     "2_star": 85,
