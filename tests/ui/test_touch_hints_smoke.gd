@@ -80,14 +80,16 @@ const SCRATCH_SETTINGS: String = "user://test_touch_hints_settings.cfg"
 const WATCHDOG_SEC: float = 120.0
 const ESSENTIAL: Array[String] = [
 	"LevelLabel", "ScoreDisplay", "WaveIndicator", "WavePreview", "ObserversReadout", "Status",
-	"OperatorTray", "RotateButton", "HintButton", "TutorialButton", "PulseTimer", "PulseButton",
+	"OperatorTray", "HintButton", "TutorialButton", "PulseTimer", "PulseButton",
 	"RewindButton", "RewindFirstButton",
 ]
 ## ESSENTIAL nodes the level's HudReveal decides (simpler start): the rest
-## are always shown.
+## are always shown. RotateButton is not here: it stands beside an operator
+## only while one is selected (CONTEXT BUTTONS, spec 15.34 draft), which
+## _test_touch_help() checks on touch.
 const REVEAL_OF: Dictionary = {
 	"ScoreDisplay": &"ScoreDisplay", "WavePreview": &"WavePreview", "PulseTimer": &"PulseTimer",
-	"RewindButton": &"RewindControl", "RewindFirstButton": &"RewindControl", "RotateButton": &"RotateButton",
+	"RewindButton": &"RewindControl", "RewindFirstButton": &"RewindControl",
 }
 
 
@@ -437,6 +439,19 @@ func _test_touch_help(board: Control, hud: Control, where: String) -> void:
 	# Placing selects it (the placement message shows first; the plan
 	# status follows): the touch line, no key; spoken with the keys.
 	_check(board.get("_selected") == cell, "%s: placing selects the operator" % where)
+	# CONTEXT BUTTONS (spec 15.34 draft): on touch too, Turn stands beside the
+	# selected operator (level 2 reveals Turn, not Remove), 44 px, on screen,
+	# with no keycap and no key in its tooltip.
+	await _frames(2)
+	var context: Control = hud.get("context_buttons")
+	var turn: Button = hud.get("rotate_button")
+	var turn_rect: Rect2 = turn.get_global_rect() if turn != null else Rect2()
+	_check(context != null and context.is_visible_in_tree() and turn.is_visible_in_tree() and not (hud.get("remove_button") as Control).visible,
+		"%s: Turn shows beside the selected operator on touch (Remove not revealed)" % where)
+	_check(turn_rect.size.x >= 43.5 and turn_rect.size.y >= 43.5 and root.get_visible_rect().grow(0.5).encloses(turn_rect),
+		"%s: Turn is at least 44 px and on screen (%s)" % [where, turn_rect])
+	_check(turn != null and turn.icon == null and turn.tooltip_text.find("Shortcut") < 0,
+		"%s: Turn shows no key on touch ('%s')" % [where, turn.tooltip_text if turn != null else ""])
 	board.call("_set_plan_status")
 	await _frames(2)
 	var display: String = (session.call("get_operator", cell) as RefCounted).call("get_display_name")

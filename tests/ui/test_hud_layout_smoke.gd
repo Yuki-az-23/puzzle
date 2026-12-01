@@ -225,7 +225,6 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"360x560 5 level_line_in_corners header lines until Tasks 10 and 16",
 	"360x560 5 help_one_line header lines until Tasks 10 and 16",
 	"360x560 5 cell_to_floor header lines until Tasks 10 and 16",
-	"360x560 5 page_scroll header lines until Tasks 10 and 16",
 	"360x560 9 level_line_in_corners header lines until Tasks 10 and 16",
 	"360x560 9 help_one_line header lines until Tasks 10 and 16",
 	"360x560 9 cell_to_floor header lines until Tasks 10 and 16",
@@ -266,6 +265,9 @@ const WAITING_UNFED: Dictionary = {
 }
 ## The reveal pass (HudReveal): the levels and frames it measures.
 const REVEAL_LEVELS: Array[int] = [1, 2, 5, 21]
+## CONTEXT BUTTONS (spec 15.34 draft): revealed ids that stand beside a
+## selected operator, on screen only while it is selected.
+const CONTEXT_IDS: Array[StringName] = [&"RotateButton", &"RemoveButton"]
 const REVEAL_FRAMES: Array[Vector2] = [
 	Vector2(1280.0, 720.0), Vector2(960.0, 540.0), Vector2(390.0, 664.0), Vector2(360.0, 560.0),
 ]
@@ -815,7 +817,9 @@ func _test_show_all(n: int, window: Vector2) -> void:
 	var hidden: PackedStringArray = PackedStringArray()
 	for id: StringName in shown:
 		var node: Control = hud.find_child(String(id), true, false) as Control
-		if node == null or not node.is_visible_in_tree():
+		# CONTEXT_IDS: revealed by their own `visible` (on screen beside a
+		# selected operator only).
+		if node == null or not (node.visible if CONTEXT_IDS.has(id) else node.is_visible_in_tree()):
 			if id != &"TutorialButton" and id != &"ComboGoals":
 				hidden.append(String(id))
 	_check(hidden.is_empty(), "%s: every control HudReveal shows is visible %s" % [where, str(hidden)])
@@ -865,6 +869,9 @@ func _test_replay_fit(n: int, code: StringName) -> void:
 
 ## REVEAL: every id of HudReveal.CONTROL_IDS the level does not show is not
 ## on screen (the tiles by their tray, the rest anywhere in the HUD).
+## The context buttons (CONTEXT_IDS) are on screen only beside a selected
+## operator (test_board_smoke _test_context_buttons()), so their reveal is
+## their own `visible`.
 func _check_hidden(board: Control, label: String, level: LevelData) -> void:
 	var hud: Control = _any_hud(board)
 	var shown: Array[StringName] = HudReveal.shown_controls(level, false)
@@ -873,7 +880,7 @@ func _check_hidden(board: Control, label: String, level: LevelData) -> void:
 		var node: Control = hud.find_child(String(id), true, false) as Control
 		if node == null:
 			wrong.append("%s missing" % id)
-		elif node.is_visible_in_tree() != shown.has(id):
+		elif (node.visible if CONTEXT_IDS.has(id) else node.is_visible_in_tree()) != shown.has(id):
 			# The Tutorial pill is also hidden on a level with no tutorial,
 			# and ComboGoals while it has no goals: shown ids may be hidden.
 			if not shown.has(id) or not (id == &"TutorialButton" or id == &"ComboGoals"):
@@ -1330,7 +1337,7 @@ func _test_reveal(n: int, frame: Vector2) -> void:
 		var node: Control = hud.find_child(String(id), true, false) as Control
 		if node == null:
 			wrong.append("%s missing" % id)
-		elif node.is_visible_in_tree() != shown.has(id):
+		elif (node.visible if CONTEXT_IDS.has(id) else node.is_visible_in_tree()) != shown.has(id):
 			wrong.append("%s %s" % [id, "hidden" if shown.has(id) else "shown"])
 	_check(wrong.is_empty(), "reveal level %d %s: visible exactly %s %s" % [n, at, str(shown), str(wrong)])
 	var label: String = "reveal level %d %s" % [n, at]

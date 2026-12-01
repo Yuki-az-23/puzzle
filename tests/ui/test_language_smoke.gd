@@ -1031,8 +1031,11 @@ func _check_reveal_two(when: String) -> void:
 	board.call(&"close_dialog")
 	var rotate: Control = board.find_child("RotateButton", true, false) as Control
 	var remove: Control = board.find_child("RemoveButton", true, false) as Control
-	_check(rotate != null and rotate.is_visible_in_tree(), "level 2 shows Rotate %s" % when)
-	_check(remove != null and not remove.is_visible_in_tree(), "level 2 hides Remove %s" % when)
+	# CONTEXT BUTTONS: Rotate stands beside an operator only while it has a
+	# target, so the reveal is its own `visible` (test_board_smoke
+	# _test_context_buttons() checks it on screen).
+	_check(rotate != null and rotate.visible, "level 2 reveals Rotate %s" % when)
+	_check(remove != null and not remove.visible, "level 2 hides Remove %s" % when)
 
 
 ## The board's action log (spec 15.28): its events, and their kinds.

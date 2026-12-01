@@ -32,7 +32,7 @@ extends Control
 ##                  screen readers; on the web src/ui/aria_support.gd puts
 ##                  "Operators: " before the first tray button's
 ##                  description), the rewind buttons (RewindControl, spec
-##                  15.19), Rotate, Remove, Hint, Tutorial, Restart and the
+##                  15.19), Hint, Tutorial, Restart and the
 ##                  "Hide notes" / "Show notes" toggle (MistakesButton, only
 ##                  while the board marks the mistakes of the last attempt,
 ##                  spec 15.11, set_mistakes_available(); it emits
@@ -42,6 +42,8 @@ extends Control
 ##   PulseButton    the one filled pill: sideways at the control row's end,
 ##                  upright in the bottom trailing corner
 ##   KeyLine        the keys of the shown controls (KEY LINE)
+##   ContextButtons Rotate ("Turn") and Remove beside the operator they act
+##                  on (CONTEXT BUTTONS), not in any row
 ## The board's WavePacer drives WaveIndicator and PulseTimer. There is no
 ## separate turn counter: a turn is a wave.
 ##
@@ -207,6 +209,18 @@ extends Control
 ## the cell draws no marks), the readout shows the wait chip "O2 waits ◔◔"
 ## instead (_relayout()). It is the tutorial's `collectors` target.
 ## zone_waiting_marks(index) gives the marks it holds (for tests).
+##
+## CONTEXT BUTTONS (spec 15.34 draft, design B.3; src/ui/context_buttons.gd):
+## `context_buttons` holds `rotate_button` ("RotateButton") and
+## `remove_button` ("RemoveButton"), two round 44 px icon buttons that stand
+## beside the operator the board acts on, on every form (touch too). The
+## HUD names them, writes their tooltips and descriptions with their keys
+## and sets each one's `visible` from the reveal (Rotate from level 2,
+## Remove from level 5); the board shows the pair with show_context() while
+## it has a target (GameBoard.context_target()) and hides it with
+## hide_context(). Leaving planning (set_mode()) hides them; a reveal or a
+## theme change places them again (ContextButtons.refit()). They emit
+## rotate_pressed and remove_pressed as the row buttons did.
 
 signal pulse_pressed()
 signal hint_pressed()
@@ -267,6 +281,7 @@ const KEY_LINE_TEMPLATES: Array[String] = [
 	"{key:rewind_wave} rewind", "{key:show_hint} hint", "{key:open_tutorial} tutorial", "{key:start_pulse} pulse",
 ]
 const HudIcons := preload("res://src/ui/hud_icons.gd")
+const ContextButtons := preload("res://src/ui/context_buttons.gd")
 
 ## Plan phase: everything enabled, the main button says "Pulse".
 const MODE_PLAN: StringName = &"plan"
@@ -287,7 +302,7 @@ const SEPARATION: int = 6
 const PULSE_WORD_MIN_WIDTH: float = 400.0
 ## Most segments of a collector's LED meter.
 const METER_MAX_SEGMENTS: int = 16
-## Gap between the buttons of the edit row and of the button row.
+## Gap between the buttons of the button row.
 const ROW_GAP: int = 8
 ## Redraws of the Pulse button's halo per second (it breathes slowly).
 const GLOW_FPS: float = 20.0
@@ -330,6 +345,8 @@ var menu_button: Button = null
 var settings_button: Button = null
 ## The language button right of the level title and the score (spec 15.22).
 var language_picker: LanguagePicker = null
+## CONTEXT BUTTONS: the pair beside the operator, and its two buttons.
+var context_buttons: ContextButtons = null
 var rotate_button: Button = null
 var remove_button: Button = null
 ## Shows / hides the mistake markers; hidden when the board has none.
@@ -664,6 +681,7 @@ func set_mode(mode: StringName) -> void:
 	refresh_key_hints()
 	if not plan:
 		set_edit_enabled(false)
+		hide_context()
 	set_process(plan and not UiStyle.reduced_motion() and not UiStyle.high_contrast())
 	if pulse_button != null:
 		pulse_button.queue_redraw()
@@ -797,6 +815,28 @@ func set_edit_enabled(enabled: bool) -> void:
 	remove_button.disabled = not allow
 
 
+## CONTEXT BUTTONS: shows Turn and Remove beside `op`, the operator's cell
+## (HUD coordinates), inside `board` (the board's area) and this HUD, apart
+## from `blocked` (the other operators' cells). Only while planning; with no
+## button revealed nothing shows.
+func show_context(op: Rect2, board: Rect2, blocked: Array[Rect2]) -> void:
+	if _mode != MODE_PLAN:
+		hide_context()
+		return
+	context_buttons.place(op, board, Rect2(Vector2.ZERO, size), blocked)
+
+
+## CONTEXT BUTTONS: hides the pair.
+func hide_context() -> void:
+	if context_buttons != null:
+		context_buttons.hide_buttons()
+
+
+## CONTEXT BUTTONS: true while the pair is on screen.
+func context_shown() -> bool:
+	return context_buttons != null and context_buttons.is_visible_in_tree()
+
+
 ## Shows the mistakes toggle when `available` (the board marks the mistakes of
 ## the last attempt) with the state `shown`, and hides it otherwise.
 func set_mistakes_available(available: bool, shown: bool) -> void:
@@ -848,6 +888,8 @@ func apply_reveal(shown: Array[StringName]) -> void:
 			wave_indicator, rotate_button, score_display, wave_preview, remove_button, rewind_control, pulse_timer]:
 		control.visible = revealed(StringName(control.name))
 	entropy_gauge.visible = _entropy_wanted and revealed(&"EntropyGauge")
+	# CONTEXT BUTTONS: the pair takes the size of the buttons it shows now.
+	context_buttons.refit()
 	if not revealed(&"ComboGoals"):
 		combo_goals.visible = false
 	if tutorial_button != null:
@@ -991,6 +1033,7 @@ func apply_theme() -> void:
 	_refresh_key_line()
 	_apply_compact(_compact, true)
 	_layout_panel()
+	context_buttons.refit()
 
 
 # ----------------------------------------------------------------------------
@@ -1106,15 +1149,6 @@ func _build() -> void:
 	rewind_control = RewindControl.new()
 	rewind_control.press_released.connect(_on_rewind_press_released)
 	button_row.add_child(rewind_control)
-	# Key names in the labels and descriptions come from refresh_key_hints().
-	rotate_button = _rail_button(I18n.t("Rotate"), I18n.t("Rotate operator"), "")
-	rotate_button.name = "RotateButton"
-	HudIcons.attach(rotate_button, &"rotate")
-	rotate_button.pressed.connect(_emit_pressed.bind(&"rotate_pressed"))
-	remove_button = _rail_button(I18n.t("Remove"), I18n.t("Remove operator"), "")
-	remove_button.name = "RemoveButton"
-	HudIcons.attach(remove_button, &"remove")
-	remove_button.pressed.connect(_emit_pressed.bind(&"remove_pressed"))
 	hint_button = _rail_button(I18n.t("Hint"), I18n.t("Hint"), "")
 	hint_button.name = "HintButton"
 	HudIcons.attach(hint_button, &"hint")
@@ -1135,7 +1169,7 @@ func _build() -> void:
 	mistakes_button.visible = false
 	mistakes_button.toggled.connect(_on_mistakes_toggled)
 	_refresh_mistakes_button()
-	for button: Button in [rotate_button, remove_button, hint_button, tutorial_button, restart_button, mistakes_button]:
+	for button: Button in [hint_button, tutorial_button, restart_button, mistakes_button]:
 		button_row.add_child(button)
 
 	pulse_button = Keycap.KeyButton.new()
@@ -1160,6 +1194,17 @@ func _build() -> void:
 	key_line.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
 	key_line.visible = false
 	add_child(key_line)
+
+	# CONTEXT BUTTONS: last, so they draw over every other part. Key names in
+	# the descriptions and tooltips come from refresh_key_hints().
+	context_buttons = ContextButtons.new()
+	rotate_button = context_buttons.rotate_button
+	rotate_button.accessibility_name = I18n.t("Rotate operator")
+	rotate_button.pressed.connect(_emit_pressed.bind(&"rotate_pressed"))
+	remove_button = context_buttons.remove_button
+	remove_button.accessibility_name = I18n.t("Remove operator")
+	remove_button.pressed.connect(_emit_pressed.bind(&"remove_pressed"))
+	add_child(context_buttons)
 
 
 ## A centred header line that wraps (the count line, the combo line).

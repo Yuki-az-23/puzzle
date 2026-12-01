@@ -397,6 +397,7 @@ func _run() -> void:
 	await _test_start_policy()
 	await _test_guided_start()
 	await _test_show_all_controls()
+	await _test_context_buttons()
 	await _test_tutorial_pill()
 	await _test_tutorials()
 	if _detail > 0:
@@ -2661,18 +2662,174 @@ func _test_show_all_controls() -> void:
 	_check(session.turn_index == 1, "level 1: the second wave is planned (turn %d)" % session.turn_index)
 	var placed: int = session.operators_placed().size()
 	_check(placed > 0, "level 1: operators of wave 1 are on the board (%d)" % placed)
-	_check(remove != null and not remove.is_visible_in_tree(), "level 1: Remove is hidden by default")
+	# CONTEXT BUTTONS: Remove stands beside an operator only while it has a
+	# target, so the reveal is the button's own `visible` (on screen with a
+	# target: _test_context_buttons()).
+	_check(remove != null and not remove.visible, "level 1: Remove is hidden by default")
 	var level: LevelData = board.get("level")
 	_settings.call("set_show_all_controls", true)
 	await _frames(1)
-	_check(remove != null and remove.is_visible_in_tree(), "level 1: Remove shows on the next frame once the setting is on")
+	_check(remove != null and remove.visible, "level 1: Remove shows on the next frame once the setting is on")
 	_check(board.get("level") == level and _session_of(board) == session, "level 1: no reload (same level and session)")
 	_check(session.turn_index == 1 and session.operators_placed().size() == placed,
 		"level 1: the wave and the placed operators are unchanged (turn %d, %d operators)" % [session.turn_index, session.operators_placed().size()])
 	_settings.call("set_show_all_controls", false)
 	await _frames(1)
-	_check(remove != null and not remove.is_visible_in_tree(), "level 1: Remove is hidden again with the setting off")
+	_check(remove != null and not remove.visible, "level 1: Remove is hidden again with the setting off")
 	_check_no_errors("level 1: Show all controls")
+	await _free_framed_board(board)
+
+
+## CONTEXT BUTTONS (spec 15.34 draft, design B.3): Turn and Remove beside
+## the operator on level 5. A click selects a placed operator and shows both
+## beside it (44 px, off every operator); Turn turns it, Remove removes it and
+## hides them. The keyboard cursor resting on an operator with nothing
+## selected shows them too; Tab runs cell -> Turn -> Remove -> the next
+## control, and R and X act on the cursor cell. Hidden during the replay; on
+## level 1 neither is revealed, so nothing shows.
+func _test_context_buttons() -> void:
+	print("")
+	print("--- Context buttons beside the operator (level 5, level 1) ---")
+	_settings.call("set_show_all_controls", false)
+	var board: Control = await _make_framed_board(5, Vector2(1280.0, 720.0), false)
+	var session: GameSession = _session_of(board)
+	var hud: Node = board.get_node("HUD")
+	var context: Control = hud.get("context_buttons")
+	var turn: Button = hud.get("rotate_button")
+	var remove: Button = hud.get("remove_button")
+	_check(context != null and turn != null and remove != null and turn.get_parent() == context and remove.get_parent() == context,
+		"the HUD's Rotate and Remove buttons are in ContextButtons")
+	_check(hud.find_child("EditRow", true, false) == null and turn.name == "RotateButton" and remove.name == "RemoveButton",
+		"no EditRow; the buttons keep the ids RotateButton and RemoveButton")
+	_check(turn.visible and remove.visible, "level 5 reveals Turn and Remove")
+	_check(not context.is_visible_in_tree() and board.call("context_target") == NO_CELL,
+		"nothing selected and no operator under the cursor: the buttons are hidden")
+	_unarm(board)
+	var op_type: int = _stocked_type(session)
+	var free: Array[Vector2i] = _free_cells(session, 3)
+	if op_type < 0 or free.size() < 3:
+		_check(false, "level 5 has stock and three free cells")
+		await _free_framed_board(board)
+		return
+	var target: Vector2i = free[0]
+	_arm(board, op_type)
+	var placed: bool = board.call("place_operator_at", target)
+	_check(placed and session.get_operator(target) != null, "a %s is placed on %s" % [GameTypes.op_name(op_type), target])
+	_unarm(board)
+	# Click an empty cell (nothing armed) away from the buttons, which stand
+	# over the cells beside the operator: the selection goes.
+	var empty: Vector2i = NO_CELL
+	for pos: Vector2i in _free_cells(session, 200):
+		if pos != target and not (board.call("get_cell_rect", pos) as Rect2).intersects(context.get_global_rect()):
+			empty = pos
+	_check(context.is_visible_in_tree() and empty != NO_CELL, "the new operator is selected with its buttons; %s is clear of them" % empty)
+	_click(_cell_center(board, empty))
+	await _frames(2)
+	_check(board.call("get_selected_cell") == NO_CELL and not context.is_visible_in_tree() and session.get_operator(target) != null,
+		"clicking an empty cell drops the selection and hides the buttons (%s, %s)" % [board.call("get_selected_cell"), session.get_operator(target)])
+	# Click the operator: selected, both buttons beside it.
+	_click(_cell_center(board, target))
+	await _frames(2)
+	_check(board.call("get_selected_cell") == target and board.call("context_target") == target,
+		"clicking the placed %s selects it; context_target() is its cell" % GameTypes.op_name(op_type))
+	_check(context.is_visible_in_tree() and turn.is_visible_in_tree() and remove.is_visible_in_tree(),
+		"Turn and Remove show beside the selected operator")
+	var cell_rect: Rect2 = board.call("get_cell_rect", target)
+	for button: Button in [turn, remove]:
+		var rect: Rect2 = button.get_global_rect()
+		_check(rect.size.x >= 44.0 and rect.size.y >= 44.0, "%s is at least 44 px (%s)" % [button.name, rect.size])
+		_check(not rect.grow(-0.5).intersects(cell_rect), "%s is not over the operator (%s, cell %s)" % [button.name, rect, cell_rect])
+		_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(rect), "%s is inside the window (%s)" % [button.name, rect])
+	_check(turn.get_global_rect().position.x < remove.get_global_rect().position.x, "Turn is left of Remove")
+	var dir_before: Vector2i = session.get_operator(target).dir
+	_click(turn.get_global_rect().get_center())
+	await _frames(2)
+	var op: OperatorBase = session.get_operator(target)
+	_check(op != null and op.dir == GameTypes.rotate_cw(dir_before), "Turn turns the operator clockwise")
+	_check(context.is_visible_in_tree() and board.call("context_target") == target, "the buttons stay after a turn")
+	_click(remove.get_global_rect().get_center())
+	await _frames(2)
+	_check(session.get_operator(target) == null, "Remove removes the operator")
+	_check(not context.is_visible_in_tree() and board.call("context_target") == NO_CELL, "Remove hides the buttons")
+
+	# Keyboard: the cursor rests on an operator with nothing selected.
+	_arm(board, op_type)
+	board.call("place_operator_at", target)
+	_unarm(board)
+	board.set("_selected", NO_CELL)
+	board.call("_refresh_selection")
+	var cell: Control = _grid_cell(board, target)
+	cell.grab_focus()
+	await _frames(2)
+	_check(board.call("get_selected_cell") == NO_CELL and board.call("context_target") == target and context.is_visible_in_tree(),
+		"the keyboard cursor on an operator shows the buttons with nothing selected")
+	_check(cell.get_node_or_null(cell.focus_next) == turn and turn.get_node_or_null(turn.focus_next) == remove
+		and remove.get_node_or_null(remove.focus_previous) == turn and turn.get_node_or_null(turn.focus_previous) == cell,
+		"Tab order: cell -> Turn -> Remove (and back)")
+	var after: Control = remove.get_node_or_null(remove.focus_next) as Control
+	_check(after != null and after != cell and not context.is_ancestor_of(after), "Tab from Remove goes on to the next control (%s)" % (after.name if after != null else "none"))
+	_key(KEY_TAB)
+	await _frames(2)
+	_check(root.gui_get_focus_owner() == turn and context.is_visible_in_tree(), "Tab from the cell focuses Turn; the buttons stay")
+	_key(KEY_TAB)
+	await _frames(2)
+	_check(root.gui_get_focus_owner() == remove and context.is_visible_in_tree(), "Tab again focuses Remove")
+	_key(KEY_TAB, true)
+	_key(KEY_TAB, true)
+	await _frames(2)
+	_check(root.gui_get_focus_owner() == cell, "Shift+Tab twice comes back to the cell")
+	dir_before = session.get_operator(target).dir
+	_key(KEY_R)
+	await _frames(2)
+	op = session.get_operator(target)
+	_check(op != null and op.dir == GameTypes.rotate_cw(dir_before), "R turns the operator under the cursor")
+	_check(context.is_visible_in_tree(), "the buttons stay after R")
+	_key(KEY_X)
+	await _frames(2)
+	_check(session.get_operator(target) == null and not context.is_visible_in_tree(), "X removes the operator under the cursor and the buttons hide")
+	_check(root.gui_get_focus_owner() == cell, "the focus stays on the cell")
+	# Focus away from the grid: the cursor no longer rests there.
+	_arm(board, op_type)
+	board.call("place_operator_at", target)
+	_unarm(board)
+	board.set("_selected", NO_CELL)
+	board.call("_refresh_selection")
+	cell.grab_focus()
+	await _frames(2)
+	_check(context.is_visible_in_tree(), "back on the operator, the buttons show")
+	(hud.get("pulse_button") as Control).grab_focus()
+	await _frames(2)
+	_check(not context.is_visible_in_tree(), "focus elsewhere in the HUD hides them")
+
+	# During the replay: hidden.
+	_click(_cell_center(board, target))
+	await _frames(2)
+	_check(context.is_visible_in_tree(), "selected again before the pulse")
+	var started: bool = board.call("start_pulse")
+	await _frames(2)
+	_check(started and board.call("is_replaying"), "the pulse replays")
+	_check(not context.is_visible_in_tree() and board.call("context_target") == NO_CELL, "during the replay the buttons are hidden")
+	board.call("skip_replay")
+	await _frames(2)
+	_check_no_errors("context buttons on level 5")
+	await _free_framed_board(board)
+
+	# Level 1 reveals neither.
+	board = await _make_framed_board(1, Vector2(1280.0, 720.0), false)
+	session = _session_of(board)
+	hud = board.get_node("HUD")
+	context = hud.get("context_buttons")
+	var free_1: Array[Vector2i] = _free_cells(session, 1)
+	op_type = _stocked_type(session)
+	if op_type >= 0 and not free_1.is_empty():
+		_arm(board, op_type)
+		board.call("place_operator_at", free_1[0])
+		await _frames(2)
+	_check(not (hud.get("rotate_button") as Control).visible and not (hud.get("remove_button") as Control).visible,
+		"level 1: Turn and Remove are not revealed")
+	_check(session.operators_placed().size() > 0 and not context.is_visible_in_tree() and board.call("context_target") == NO_CELL,
+		"level 1: a selected operator shows no buttons")
+	_check_no_errors("context buttons on level 1")
 	await _free_framed_board(board)
 
 

@@ -349,6 +349,21 @@ extends Control
 ##   board or when another level is loaded. They never show the solution:
 ##   every cell comes from the player's own attempt.
 ##
+## CONTEXT BUTTONS (spec 15.34 draft, design B.3; src/ui/context_buttons.gd)
+##   Rotate ("Turn") and Remove are two round buttons beside the operator
+##   they act on (Hud.context_buttons), on every form, touch too. They show
+##   while planning when an operator is selected, or when the keyboard cursor
+##   rests on an operator's cell (the cell or one of the two buttons has the
+##   focus), and hide otherwise (a replay, a dialog or the tutorial, a drag,
+##   an empty cell, a level that reveals neither). context_target() is the
+##   operator they act on, NO_CELL while they are hidden; R and X still act
+##   on _edit_target() as before. _refresh_context() places them (trailing,
+##   else leading, else above; never over an operator) wherever the edit
+##   state changes (with Hud.set_edit_enabled()), after a layout and when the
+##   focus leaves the cell or the buttons. Tab runs cell -> Turn -> Remove ->
+##   the next control (_link_context_tab()); a button that loses its target
+##   while it has the focus gives the focus back to the cursor cell.
+##
 ## THE STREAM (the wave, written where it will run)
 ##   While a wave is planned, each Emitter's predicted path is a dotted line
 ##   in its particle's colour over a dark line (STREAM_WIDTH, STREAM_ALPHA,
@@ -715,6 +730,8 @@ var _press_pos: Vector2 = Vector2.ZERO
 var _press_cell: Vector2i = NO_CELL
 var _press_time: float = 0.0
 var _dragging: bool = false
+## CONTEXT BUTTONS: the cell whose Tab link points at the buttons (NO_CELL).
+var _context_linked: Vector2i = NO_CELL
 var _long_press_done: bool = false
 var _pointer_is_touch: bool = false
 ## The index of the finger that owns the current touch gesture, -1 for none.
@@ -1153,6 +1170,7 @@ func open_tutorial(step: int = 0) -> bool:
 		_dialog_mode = DIALOG_NONE
 		return false
 	_hud.set_edit_enabled(false)
+	_refresh_context()
 	_log_tutorial_opened()
 	_dismiss_cue()
 	var saves: SaveScript = _saves()
@@ -1565,6 +1583,26 @@ func get_armed_operator() -> int:
 ## The cell of the selected operator, or NO_CELL.
 func get_selected_cell() -> Vector2i:
 	return _selected
+
+
+## CONTEXT BUTTONS (header): the operator the Turn and Remove buttons beside
+## it act on, or NO_CELL while they are hidden: the selected operator, else
+## the operator under the keyboard cursor while the cursor cell (or one of
+## the buttons) has the focus; only while planning, with no drag and at
+## least one of the two revealed.
+func context_target() -> Vector2i:
+	if not _can_edit() or _dragging or _hud == null or _hud.context_buttons == null:
+		return NO_CELL
+	if not _hud.context_buttons.has_shown_button():
+		return NO_CELL
+	if _selected != NO_CELL and session.get_operator(_selected) != null:
+		return _selected
+	if session.get_operator(_cursor) == null or not is_inside_tree():
+		return NO_CELL
+	var owner_now: Control = get_viewport().gui_get_focus_owner()
+	if owner_now != null and (owner_now == _cells.get(_cursor) or _hud.context_buttons.is_ancestor_of(owner_now)):
+		return _cursor
+	return NO_CELL
 
 
 ## GUIDE: the cell the guide glow lights, or NO_CELL while it shows none.
@@ -2130,6 +2168,8 @@ func _build_ui() -> void:
 	_hud.operator_chosen.connect(_on_operator_chosen)
 	_hud.rotate_pressed.connect(_on_rotate_pressed)
 	_hud.remove_pressed.connect(_on_remove_pressed)
+	for context_button: Button in [_hud.rotate_button, _hud.remove_button]:
+		context_button.focus_exited.connect(func() -> void: _refresh_context.call_deferred())
 	_hud.mistakes_toggled.connect(_on_mistakes_toggled)
 	_hud.board_area_changed.connect(_layout)
 	_hud.rewind_control.rewind_requested.connect(_on_rewind_requested)
@@ -2407,6 +2447,7 @@ func _link_tab_order() -> void:
 	info_first.focus_previous = info_first.get_path_to(last)
 	info_last.focus_next = info_last.get_path_to(cell)
 	cell.focus_previous = cell.get_path_to(info_last)
+	_link_context_tab()
 
 
 func _default_cursor() -> Vector2i:
@@ -2491,6 +2532,7 @@ func _layout() -> void:
 		_backdrop.set_floor(bottom, _cell_size, _floor_room)
 	_stage_dirty = true
 	queue_redraw()
+	_refresh_context()
 
 
 ## The room under the grid's `bottom` edge, where the stage's floor and its
@@ -3259,6 +3301,7 @@ func _refresh_selection() -> void:
 	if _hud != null:
 		_hud.operator_tray.set_armed(_armed)
 		_hud.set_edit_enabled(_can_edit() and (_edit_target() != NO_CELL or _armed >= 0))
+		_refresh_context()
 	if _overlay != null:
 		_overlay.queue_redraw()
 	_update_cell_a11y(_cursor)
@@ -3428,6 +3471,7 @@ func _refresh_hud() -> void:
 		_hud.set_mode(Hud.MODE_PLAN)
 	_hud.operator_tray.set_armed(_armed)
 	_hud.set_edit_enabled(_can_edit() and (_edit_target() != NO_CELL or _armed >= 0))
+	_refresh_context()
 
 
 func _update_all_cell_a11y() -> void:
@@ -3602,6 +3646,7 @@ func _on_cell_focus_entered(pos: Vector2i) -> void:
 		_hint.set_cursor(pos)
 	if _hud != null:
 		_hud.set_edit_enabled(_can_edit() and (_edit_target() != NO_CELL or _armed >= 0))
+		_refresh_context()
 	if not _silent_focus:
 		var events: GameEventsScript = _events()
 		if events != null:
@@ -3615,6 +3660,70 @@ func _on_cell_focus_exited() -> void:
 	_overlay.queue_redraw()
 	if _hint != null:
 		_hint.set_cursor(NO_CELL)
+	# CONTEXT BUTTONS: once the focus has landed (on a button they stay).
+	_refresh_context.call_deferred()
+
+
+## CONTEXT BUTTONS (header): shows Turn and Remove beside context_target(),
+## or hides them; a button that had the focus gives it to the cursor cell.
+func _refresh_context() -> void:
+	if _hud == null or _hud.context_buttons == null or not is_inside_tree():
+		return
+	var target: Vector2i = context_target()
+	if target == NO_CELL or _cell_size <= 1.0:
+		var had_focus: bool = _hud.context_buttons.has_focus_inside()
+		_hud.hide_context()
+		_link_context_tab()
+		if had_focus:
+			_focus_cursor()
+		return
+	# Cell rects in the HUD's coordinates (the grid and the HUD share a
+	# parent, the board or the scrolling page; global rects keep it true).
+	var offset: Vector2 = _grid.get_global_rect().position - _hud.get_global_rect().position
+	var op: Rect2 = Rect2(offset + _cell_rect(target).position, Vector2(_cell_size, _cell_size))
+	var blocked: Array[Rect2] = []
+	for pos: Vector2i in _op_views:
+		if pos != target:
+			blocked.append(Rect2(offset + _cell_rect(pos).position, Vector2(_cell_size, _cell_size)))
+	_hud.show_context(op, _hud.board_area(), blocked)
+	_link_context_tab()
+
+
+## CONTEXT BUTTONS (header): Tab runs cursor cell -> Turn -> Remove -> the
+## next control (the hint chip's first button, else the HUD's first) while
+## the buttons show; cell -> next control while they are hidden.
+func _link_context_tab() -> void:
+	if _hud == null or _hud.context_buttons == null or _cells.is_empty():
+		return
+	var first: Control = _hud.first_focus()
+	if first == null:
+		return
+	var chip: Array[Button] = [] if _hint == null else _hint.focus_buttons()
+	var after: Control = first if chip.is_empty() else chip[0]
+	if not after.is_inside_tree():
+		return
+	var old: GridCell = _cells.get(_context_linked)
+	if old != null and old.is_inside_tree():
+		old.focus_next = old.get_path_to(after)
+	_context_linked = NO_CELL
+	var cell: GridCell = _cells.get(_cursor)
+	if cell == null or not cell.is_inside_tree():
+		return
+	var shown: Array[Button] = []
+	if _hud.context_buttons.is_visible_in_tree():
+		shown = _hud.context_buttons.shown_buttons()
+	if shown.is_empty():
+		cell.focus_next = cell.get_path_to(after)
+		after.focus_previous = after.get_path_to(cell)
+		return
+	_context_linked = _cursor
+	cell.focus_next = cell.get_path_to(shown[0])
+	for index: int in shown.size():
+		var button: Button = shown[index]
+		var before: Control = cell if index == 0 else shown[index - 1]
+		button.focus_previous = button.get_path_to(before)
+		button.focus_next = button.get_path_to(after if index == shown.size() - 1 else shown[index + 1])
+	after.focus_previous = after.get_path_to(shown[shown.size() - 1])
 
 
 func _on_hud_focus_entered() -> void:
@@ -4046,6 +4155,7 @@ func _show_dialog(mode: StringName, title: String, body: String, button_text: St
 		_silent_focus = false
 	if _hud != null:
 		_hud.set_edit_enabled(false)
+		_refresh_context()
 
 
 ## Portrait form (spec 15.25): a body text taller than the window leaves
@@ -5851,6 +5961,8 @@ func _link_hint_tab() -> void:
 			button.focus_next = button.get_path_to(first)
 		else:
 			button.focus_next = button.get_path_to(buttons[index + 1])
+	_context_linked = NO_CELL
+	_link_context_tab()
 
 
 func _on_hint_hide_pressed() -> void:
