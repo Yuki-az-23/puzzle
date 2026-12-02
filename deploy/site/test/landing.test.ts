@@ -1,6 +1,7 @@
 // Static checks of the landing page (docs/landing/index.html) after the owner
 // review of 2026-11-20: the page order, the face that is the sound player,
-// the four operator pills, the world section with the Play link, the lean
+// the four operator pills, the Play link in the opening, the folded reading
+// sections, the lean
 // copy, the closed sign-up with its one removal button, the look's tokens and
 // contrast, the one inline script the build hashes, and the privacy text,
 // which must stay word for word. Behaviour is checked in a real browser;
@@ -465,13 +466,29 @@ test("the world's gauge has the lit middle band around its mark", () => {
   expect(page()).toMatch(/\.poles \.p-m::before\s*{[^}]*left:\s*28%;\s*right:\s*28%;[^}]*border-radius:\s*99px/);
 });
 
-test("the Play link sits with the world, not in the opening", () => {
-  const world = innerHtml("world");
-  expect(world).toMatch(/<a class="cta play-link"[^>]*href="https:\/\/equilibrium\.solorpunk\.com\/play\/"/);
-  expect(sentenceText("play-world")).toBe("Play now in your browser");
+test("the Play link sits in the opening, under the title (owner, 2026-12-02)", () => {
+  const hero = innerHtml("hero");
+  expect(hero).toMatch(/<a class="cta play-link"[^>]*href="https:\/\/equilibrium\.solorpunk\.com\/play\/"/);
+  expect(sentenceText("play-hero")).toBe("Play now in your browser");
   expect(markup().match(/play-link/g)).toHaveLength(1);
-  expect(innerHtml("hero")).not.toMatch(/play-link|Play now|\/play\//);
+  expect(innerHtml("world")).not.toMatch(/play-link|Play now|\/play\//);
   expect(markup().match(/Play now/g)).toHaveLength(1);
+  // on a phone the title and Play come before the face
+  expect(page()).toMatch(/@media \(max-width: 899px\) { \.hero-copy { order: -1; } }/);
+});
+
+test("the reading sections start closed; the heading opens them", () => {
+  for (const id of ["how", "test", "privacy"]) {
+    const sec = innerHtml(id);
+    expect(sec, id).toMatch(new RegExp(`<details class="fold" id="${id}-fold">\\s*<summary class="sec-head">`));
+    expect(sec, id).not.toMatch(/<details[^>]*\sopen/);
+    expect(sec, id).toMatch(new RegExp(`<h2 id="${id}-h">`));
+  }
+  const s = script();
+  // a link to a section opens it, and so does the leave button being shown
+  expect(s).toContain('var fold = id ? byId(id + "-fold") : null;');
+  expect(s).toContain('win.addEventListener("hashchange", openFoldForHash);');
+  expect(s).toMatch(/leave\.hidden = false;[\s\S]{0,120}byId\("privacy-fold"\)/);
 });
 
 test("the Play link follows the origin: same tab on the site, a new tab elsewhere", () => {
@@ -528,7 +545,7 @@ test("the removal button: in Privacy, hidden until this browser has the key", ()
   expect(markup().match(/Take me off the test list<\/button>/g)).toHaveLength(1);
   const s = script();
   expect(s).toContain('var TOKEN_KEY = "equilibrium.signup_token";');
-  expect(s).toContain("if (onSite && readToken()) { leave.hidden = false; }");
+  expect(s).toMatch(/if \(onSite && readToken\(\)\) {\s*leave\.hidden = false;/);
   expect(s).toMatch(/fetch\("\/api\/signup", {\s*method: method,\s*headers: { "Content-Type": "application\/json" },\s*body: JSON\.stringify\(body\),\s*credentials: "same-origin"/);
   expect(s).toContain('send("DELETE", { token: token })');
   expect(s.match(/fetch\(/g)).toHaveLength(1);
