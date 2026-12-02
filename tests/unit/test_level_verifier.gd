@@ -54,12 +54,13 @@ func test_good_level_passes() -> void:
 	assert_eq(report["trivial_outcome"], &"incomplete")
 	assert_eq(report["trivial_score"], 0)
 	var lines: PackedStringArray = LevelVerifier.report_lines(report)
-	assert_eq(lines.size(), 5)
+	assert_eq(lines.size(), 6)
 	assert_eq(lines[0], "    outcome: win   score: 110   stars: 3   (2-star 50, 3-star 110)")
 	assert_eq(lines[1], "    per-turn score: [110]")
 	assert_eq(lines[2], "    final chaos: off   operators used: + 1/1   no-operator run: incomplete (score 0)")
 	assert_eq(lines[3], "    demand per round (particles/density/sources/colours[/chaos after pulse]): r1 1/1/1/1")
 	assert_eq(lines[4], "    static play (round-1 arrangement kept): win, score 110, 3 stars   re-planned rounds: 0 of 0")
+	assert_eq(lines[5], "    every wave asks for a move: yes")
 
 
 func test_sample_level_passes() -> void:

@@ -21,7 +21,7 @@ extends SceneTree
 ## fits at both sizes and at font scale 2.0. Every other kind without
 ## operators is rendered once too (denser particles and fewer operators from
 ## the old Close Call board's spoilt plays (level 9 before spec 15.38), a near miss from a made-up analysis), and a
-## failure whose pattern has no points (level 19's natural start) shows no
+## failure whose pattern has no points (level 22 with its Tide moved early) shows no
 ## points line. No mistake row ever shares the pattern's pictogram, and no
 ## mistake row's advice is repeated in the pattern's accessible name.
 ## The cards (spec 15.11): every mistake card and the pattern block are closed
@@ -1263,15 +1263,24 @@ func _spoilt_session(level: LevelData, turn: int, index: int) -> GameSession:
 	return session
 
 
-## Level 19's natural start (its _design): Subtractor and Multiplier placed on
-## turn 0 and never swapped. It loses while scoring more than the best known
-## play, so its pattern has no points.
-func _natural_start_session() -> GameSession:
-	var level: Variant = _levels.call(&"load_level", 19)
+## Level 22 ("High Water") with its Tide moved early: the stored solution's
+## second-wave board (the Tide in front of the red Emitter at [2, 4]) placed
+## in wave 1 and kept for wave 2, the Tide removed for wave 3 as the solution
+## does. It scores more than the best known play (6650 against 6450) but ends
+## the last wave past the Equilibrium zone, so it loses, and the Prism, Kin,
+## Echo, Tide sequence it completes less often than the best known play (in
+## wave 1) is a pattern without points.
+func _tide_moved_early_session() -> GameSession:
+	var level: Variant = _levels.call(&"load_level", 22)
 	var session: GameSession = GameSession.create(level)
-	session.apply_actions([{"op": "place", "type": "subtractor", "pos": [1, 1], "dir": "up"},
-		{"op": "place", "type": "multiplier", "pos": [4, 7], "dir": "up"}])
+	session.apply_actions([{"op": "place", "type": "subtractor", "pos": [2, 4], "dir": "down"},
+		{"op": "place", "type": "divider", "pos": [5, 4], "dir": "right"},
+		{"op": "place", "type": "adder", "pos": [8, 4], "dir": "down"},
+		{"op": "place", "type": "multiplier", "pos": [8, 5], "dir": "down"},
+		{"op": "place", "type": "subtractor", "pos": [8, 6], "dir": "down"}])
 	while not session.is_finished:
+		if session.turn_index == 2:
+			session.apply_actions([{"op": "remove", "pos": [2, 4]}])
 		session.resolve_pulse()
 		if not session.is_finished:
 			session.begin_plan()
@@ -1694,7 +1703,8 @@ func _test_pattern_without_operators() -> void:
 
 ## The other kinds without operators, once each: denser particles and fewer
 ## operators (the old Close Call board spoilt), near miss (made up: no shipped solution earns
-## it), and a failure's pattern without points (level 19's natural start).
+## it), and a failure's pattern without points (level 22 with its Tide moved
+## early).
 func _test_other_pattern_kinds() -> void:
 	_section("the other patterns without operators")
 	var cases: Array = [
@@ -1708,9 +1718,9 @@ func _test_other_pattern_kinds() -> void:
 	near_pattern["text"] = MissedPattern.spoken(near_pattern)
 	(near["analysis"] as Dictionary)["pattern"] = near_pattern
 	cases.append([MissedPattern.KIND_NEAR_MISS, near, true])
-	var natural: GameSession = _natural_start_session()
-	_check(natural.outcome != &"win", "level 19's natural start loses (%s)" % natural.outcome)
-	cases.append([MissedPattern.KIND_SEQUENCE, _params(natural, true), false])
+	var early: GameSession = _tide_moved_early_session()
+	_check(early.outcome != &"win", "level 22 with its Tide moved early loses (%s)" % early.outcome)
+	cases.append([MissedPattern.KIND_SEQUENCE, _params(early, true), false])
 	for case: Array in cases:
 		var params: Dictionary = case[1]
 		var pattern: Dictionary = (params["analysis"] as Dictionary).get("pattern", {})

@@ -18,12 +18,17 @@ extends RefCounted
 ##      happens (tutorial_problems());
 ##   6. ESCALATION (spec 15.12): keeping the stored solution's round-1
 ##      arrangement unchanged for every round (static play, play_static())
-##      must NOT reach 3 stars, unless the level sets "allow_static": true;
+##      must NOT reach 3 stars, unless the level sets "allow_static": true
+##      (level 1 only);
 ##   7. PAR (spec 15.38, never a failure): a level that shows the par chip
 ##      (from level 2) has its 3_star above the solution's score - 50
 ##      (par_star_warning()). A warning on every level that shows par
 ##      (2-25; owner, 2026-12-01: stars fit par everywhere, so a full run
-##      prints none).
+##      prints none);
+##   8. EVERY WAVE ASKS FOR A MOVE (spec 15.12, amended 2026-12-02): for each
+##      round after the first, holding the round before's arrangement for it
+##      (every other round as the solution) must NOT reach 3 stars
+##      (idle_rounds(); no exception, "allow_static" does not excuse it).
 ## Things that look wrong but do not fail the level are in report["warnings"].
 ## Plain information is in report["notes"] ("note: ..."; never a failure, never
 ## a warning, no exit code): a waiting collector (spec 15.29) that never holds
@@ -57,6 +62,8 @@ extends RefCounted
 ##                      round 1; one that reaches 3 stars = warning.
 ##   re-planned rounds  rounds of the stored solution whose arrangement differs
 ##                      from the round before (count_replans()).
+##   idle rounds        rounds whose move can be skipped at 3 stars
+##                      (idle_rounds(), play_schedule()); any = FAILURE.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
@@ -70,8 +77,10 @@ const ParCount := preload("res://src/systems/par_count.gd")
 
 ## Spec 15.6: levels 1-6 have "entropy": null.
 const LAST_LEVEL_WITHOUT_ENTROPY: int = 6
-## Spec 15.12: "allow_static" is meant for level 3 at most.
-const LAST_LEVEL_ALLOWED_STATIC: int = 3
+## Spec 15.12: "allow_static" is meant for level 1 only (amended 2026-12-02:
+## levels 2 and 3 ask for a move in every wave too). It excuses only the
+## static-play check: idle_rounds() has no exception.
+const LAST_LEVEL_ALLOWED_STATIC: int = 1
 
 ## escalation_verdict() results.
 const VERDICT_FIRST: StringName = &"first"
@@ -104,7 +113,8 @@ static func verify_file(path: String, expected_number: int = 0) -> Dictionary:
 ##  demand: Array[Dictionary] (demand_profile(), with "verdict" per round),
 ##  flat_rounds: int, static_outcome: StringName, static_score: int,
 ##  static_stars: int, replans: int (re-planned rounds of the solution),
-##  replan_rounds: int (rounds after the first that the solution played)}.
+##  replan_rounds: int (rounds after the first that the solution played),
+##  idle_rounds: Array[int] (1-based rounds that ask for no move)}.
 static func verify_level(level: LevelData, expected_number: int = 0) -> Dictionary:
 	var problems: PackedStringArray = PackedStringArray()
 	var warnings: PackedStringArray = PackedStringArray()
@@ -114,7 +124,7 @@ static func verify_level(level: LevelData, expected_number: int = 0) -> Dictiona
 		"outcome": &"", "score": 0, "stars": 0, "star_2": 0, "star_3": 0,
 		"turn_scores": [], "chaos": "-", "used": "", "trivial_outcome": &"", "trivial_score": 0,
 		"demand": [], "flat_rounds": 0, "static_outcome": &"", "static_score": 0, "static_stars": 0,
-		"replans": 0, "replan_rounds": 0,
+		"replans": 0, "replan_rounds": 0, "idle_rounds": [],
 	}
 	if level == null:
 		problems.append("validation: no level")
@@ -210,6 +220,11 @@ static func par_star_warning(level: LevelData, solution_score: int) -> String:
 	]
 
 
+## "level 1" or "levels 1-3": the levels that may set "allow_static".
+static func _allowed_static_text() -> String:
+	return "level 1" if LAST_LEVEL_ALLOWED_STATIC == 1 else "levels 1-%d" % LAST_LEVEL_ALLOWED_STATIC
+
+
 ## The escalation part of verify_level(): fills the escalation keys of
 ## `report` and adds its problems and warnings. `run` is play(level, true).
 static func _check_escalation(level: LevelData, run: Dictionary, report: Dictionary) -> void:
@@ -236,6 +251,14 @@ static func _check_escalation(level: LevelData, run: Dictionary, report: Diction
 	report["replans"] = count_replans(arrangements)
 	report["replan_rounds"] = maxi(0, arrangements.size() - 1)
 
+	# Every wave asks for a move: no round's move can be skipped at 3 stars.
+	var idle: Array[int] = idle_rounds(level, arrangements)
+	report["idle_rounds"] = idle
+	for round_number: int in idle:
+		problems.append("round %d asks for no move: holding the round-%d arrangement for it (every other round as the solution) still reaches 3 stars; change its wave so the board must change (spec 15.12)" % [
+			round_number, round_number - 1,
+		])
+
 	# Static play: the round-1 arrangement held for every round.
 	var first: Array = arrangements[0] if not arrangements.is_empty() else []
 	var static_run: Dictionary = play_static(level, first)
@@ -247,8 +270,8 @@ static func _check_escalation(level: LevelData, run: Dictionary, report: Diction
 	report["static_stars"] = static_stars
 	if static_stars >= 3:
 		if not level.allow_static:
-			problems.append("the round-1 arrangement left in place for all %d rounds reaches 3 stars (score %d, 3-star %d); later rounds must ask for a re-plan (spec 15.12), or set \"allow_static\": true (levels 1-%d only)" % [
-				level.turns, static_score, level.star_3, LAST_LEVEL_ALLOWED_STATIC,
+			problems.append("the round-1 arrangement left in place for all %d rounds reaches 3 stars (score %d, 3-star %d); later rounds must ask for a re-plan (spec 15.12), or set \"allow_static\": true (%s only)" % [
+				level.turns, static_score, level.star_3, _allowed_static_text(),
 			])
 	elif level.allow_static:
 		warnings.append("\"allow_static\" is set but the round-1 arrangement left in place does not reach 3 stars (%s, score %d); remove it" % [
@@ -259,7 +282,7 @@ static func _check_escalation(level: LevelData, run: Dictionary, report: Diction
 			static_stars, "" if static_stars == 1 else "s", static_score,
 		])
 	if level.allow_static and level.number > LAST_LEVEL_ALLOWED_STATIC:
-		warnings.append("\"allow_static\" is meant for level %d at most (spec 15.12)" % LAST_LEVEL_ALLOWED_STATIC)
+		warnings.append("\"allow_static\" is meant for %s only (spec 15.12)" % _allowed_static_text())
 
 	# Every later arrangement of the solution, held from round 1.
 	if level.allow_static:
@@ -295,7 +318,33 @@ static func play_static(level: LevelData, arrangement: Array) -> Dictionary:
 	return _play(level, false, true, arrangement)
 
 
-static func _play(level: LevelData, use_solution: bool, use_fixed: bool, fixed: Array) -> Dictionary:
+## SCHEDULED PLAY: before each round `r` the board is set to `schedule[r]`
+## (turn_records format, as play_static()); a round past the end of the
+## schedule keeps the board as it is. Same result as play(); an operator that
+## cannot be placed is listed in problems. Operators keep no state between
+## rounds, so setting the board equals the moves that lead to it.
+static func play_schedule(level: LevelData, schedule: Array) -> Dictionary:
+	return _play(level, false, false, [], schedule)
+
+
+## EVERY WAVE ASKS FOR A MOVE (spec 15.12, amended 2026-12-02, owner: "if the
+## wave is same it should not even be"): the 1-based rounds after the first in
+## which the stored solution's move can be skipped, that is, holding the round
+## before's arrangement for that one round (every other round as the solution
+## plays it) still reaches 3 stars. `arrangements` is play()["arrangements"].
+## Empty when every round after the first needs its move.
+static func idle_rounds(level: LevelData, arrangements: Array) -> Array[int]:
+	var idle: Array[int] = []
+	for r: int in range(1, arrangements.size()):
+		var schedule: Array = arrangements.duplicate(true)
+		schedule[r] = (arrangements[r - 1] as Array).duplicate(true)
+		var held: Dictionary = play_schedule(level, schedule)
+		if int(held["stars"]) >= 3:
+			idle.append(r + 1)
+	return idle
+
+
+static func _play(level: LevelData, use_solution: bool, use_fixed: bool, fixed: Array, schedule: Array = []) -> Dictionary:
 	var problems: PackedStringArray = PackedStringArray()
 	var warnings: PackedStringArray = PackedStringArray()
 	var results: Array = []
@@ -316,6 +365,19 @@ static func _play(level: LevelData, use_solution: bool, use_fixed: bool, fixed: 
 				if not session.place_operator(op_type, pos, dir):
 					problems.append("static play: cannot place %s at [%d, %d]: %s" % [
 						GameTypes.op_type_key(op_type), pos.x, pos.y, session.placement_problem(op_type, pos),
+					])
+		if turn < schedule.size():
+			session.begin_plan()
+			for placed_op: OperatorBase in session.operators_placed():
+				session.remove_operator(placed_op.pos)
+			for entry: Variant in schedule[turn]:
+				var op: Array = entry
+				var op_type: int = op[0]
+				var pos: Vector2i = Vector2i(int(op[1]), int(op[2]))
+				var dir: Vector2i = Vector2i(int(op[3]), int(op[4]))
+				if not session.place_operator(op_type, pos, dir):
+					problems.append("scheduled play round %d: cannot place %s at [%d, %d]: %s" % [
+						turn + 1, GameTypes.op_type_key(op_type), pos.x, pos.y, session.placement_problem(op_type, pos),
 					])
 		if use_solution:
 			var actions: Array = level.solution_actions(turn)
@@ -561,10 +623,13 @@ static func escalation_summary_line(label: String, report: Dictionary) -> String
 		verdict = "STATIC 3 STARS"
 	elif static_outcome == GameTypes.OUTCOME_WIN:
 		verdict = "static wins"
+	var idle: Array = report.get("idle_rounds", [])
+	if not idle.is_empty():
+		verdict = "IDLE ROUNDS" if verdict == "ok" else "%s, IDLE ROUNDS" % verdict
 	if int(report["flat_rounds"]) > 0:
 		verdict += ", flat rounds"
-	return "%s  rounds %d  flat %d  re-planned %d/%d  static: %s %d star%s (%d)  %s" % [
-		label, demand.size(), int(report["flat_rounds"]), int(report["replans"]), int(report["replan_rounds"]),
+	return "%s  rounds %d  flat %d  re-planned %d/%d  idle %d  static: %s %d star%s (%d)  %s" % [
+		label, demand.size(), int(report["flat_rounds"]), int(report["replans"]), int(report["replan_rounds"]), idle.size(),
 		str(static_outcome), static_stars, "" if static_stars == 1 else "s", int(report["static_score"]), verdict,
 	]
 
@@ -591,6 +656,11 @@ static func report_lines(report: Dictionary) -> PackedStringArray:
 			str(report["static_outcome"]), int(report["static_score"]), static_stars, "" if static_stars == 1 else "s",
 			int(report["replans"]), int(report["replan_rounds"]),
 		])
+		var idle: Array = report.get("idle_rounds", [])
+		var idle_parts: PackedStringArray = PackedStringArray()
+		for round_number: Variant in idle:
+			idle_parts.append("r%d" % int(round_number))
+		lines.append("    every wave asks for a move: %s" % ("yes" if idle.is_empty() else "no, idle %s" % ", ".join(idle_parts)))
 	var warnings: PackedStringArray = report["warnings"]
 	for warning: String in warnings:
 		lines.append("    warning: %s" % warning)

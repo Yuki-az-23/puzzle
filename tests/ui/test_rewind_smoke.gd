@@ -100,11 +100,17 @@ const LEVEL_WINGS: int = 23
 ## A level whose stored solution leaves operators in stock while wave 3 is
 ## planned (with entropy), so one more can be placed there.
 const LEVEL_SPARE: int = 16
-## A level with a waiting Observer (spec 15.29), the Observer, and what
-## leaves it unfed in wave 1 after the stored solution (no Echo).
+## A level with a waiting Observer (spec 15.29), the Observer, and a line
+## that leaves it unfed in waves 1 and 2 (the level goes on): wave 1 the
+## Tide on the Frequency turn [1,1] and nothing on the Amplitude stream,
+## wave 2 the Tide moved onto the Amplitude turn [4,7], where it absorbs
+## the Amplitude. One list of actions per wave, applied to the session.
 const LEVEL_WAITING: int = 19
 const WAITING_ZONE: int = 1
-const WAITING_UNFED: Array = [{"op": "remove", "pos": [4, 7]}]
+const WAITING_UNFED: Array = [
+	[{"op": "place", "type": "subtractor", "pos": [1, 1], "dir": "up"}],
+	[{"op": "remove", "pos": [1, 1]}, {"op": "place", "type": "subtractor", "pos": [4, 7], "dir": "up"}],
+]
 const NO_CELL: Vector2i = Vector2i(-1, -1)
 ## No level has this many waves: a loop that plays "to the end" stops here
 ## instead of hanging when the session never finishes.
@@ -676,13 +682,16 @@ func _test_waiting_marks() -> void:
 	var required: int = session.level.collectors[WAITING_ZONE].required
 	_check(session.level.collectors[WAITING_ZONE].waiting, "level %d's Observer %d waits" % [LEVEL_WAITING, WAITING_ZONE])
 	var start: Dictionary = _waiting_shown(board)
-	board.call("play_solution_step")
-	session.apply_actions(WAITING_UNFED)
+	_check(session.apply_actions(WAITING_UNFED[0]), "wave 1's unfed board applies (%s)" % session.last_action_error)
 	board.call("refresh_from_session")
 	_plan_and_pulse(board, false)
 	var after_one: Dictionary = _waiting_shown(board)
 	_check(after_one["session marks"] == 1 and after_one["session need"] == required + 1, "wave 1 unfed: one mark, need %d (%s)" % [required + 1, after_one])
-	_plan_and_pulse(board)
+	session = _session_of(board)
+	_check(session.apply_actions(WAITING_UNFED[1]), "wave 2's unfed board applies (%s)" % session.last_action_error)
+	board.call("refresh_from_session")
+	_plan_and_pulse(board, false)
+	_check(not _session_of(board).is_finished, "level %d goes on to wave 3 after two unfed waves" % LEVEL_WAITING)
 	var after_two: Dictionary = _waiting_shown(board)
 	_check(after_two["session marks"] == 2, "wave 2 unfed: two marks (%s)" % after_two)
 	for state: Dictionary in [after_one, after_two]:

@@ -2727,11 +2727,11 @@ func _test_wave_readout_speaks_next_wave() -> void:
 	var hud: Node = board.get_node("HUD")
 	var indicator: Control = hud.find_child("WaveIndicator", true, false) as Control
 	_check(board.find_child("WavePreview", true, false) == null, "level 10: no WavePreview chips on the board")
-	# Written from level 10's sources (spec 15.38 board): waves [2, 2, 5]
-	# right, [2, 2, 6] up, [1, 3, 0] up, and a fourth Emitter silent until
+	# Written from level 10's sources (spec 15.38 board, waves of 2026-12-02):
+	# waves [2, 5, 5] right, [2, 5, 6] up, [1, 3, 0] up, and a fourth Emitter silent until
 	# wave 3, which a wave without it leaves out.
 	var first: String = "Next wave: 2 Amplitude circle particles from Emitter 1, moving right; 2 Amplitude circle particles from Emitter 2, moving up; 1 Frequency square particle from Emitter 3, moving up."
-	var second: String = "Next wave: 2 Amplitude circle particles from Emitter 1, moving right; 2 Amplitude circle particles from Emitter 2, moving up; 3 Frequency square particles from Emitter 3, moving up."
+	var second: String = "Next wave: 5 Amplitude circle particles from Emitter 1, moving right; 5 Amplitude circle particles from Emitter 2, moving up; 3 Frequency square particles from Emitter 3, moving up."
 	_check(indicator != null and indicator.accessibility_description == first,
 		"level 10: the readout's description is the whole wave ('%s')" % ("" if indicator == null else indicator.accessibility_description.left(60)))
 	board.call("play_solution_step")

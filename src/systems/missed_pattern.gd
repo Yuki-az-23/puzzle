@@ -48,9 +48,10 @@ extends RefCounted
 ## well on its turns anyway) is passed over while one with points exists, and
 ## also when a fallback exists; it is only shown when nothing else is (then
 ## points is 0 and points_text ""). This happens only on a FAILURE: a failing
-## attempt can outscore the best known play on the turns it played (level 19,
-## the "natural start" that never swaps, scores more red than the best known
-## play) and still lose on a collector.
+## attempt can outscore the best known play on the turns it played (level 22
+## with its Tide moved in front of the red Emitter already in wave 1 keeps
+## all the Frequency, scores 6650 against the best known 6450, and ends past
+## the Equilibrium zone) and still lose.
 ##
 ## FALLBACKS, only when no combo or sequence with points is missed (the
 ## attempt found every pattern but scored less with them), first match wins:

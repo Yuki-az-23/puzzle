@@ -4,7 +4,7 @@
   "name": "Quantum Collapse",
   "world": 3,
   "intro": "Echo, then Tide: Quantum Collapse doubles the turn's score.",
-  "hint": "A Tide shrinks big particles to half but refines 3s and 4s whole. Split big ones into threes with an Echo first. The Observer needs 50 of 59: merge Frequency 2s before the Tide.",
+  "hint": "A Tide shrinks big particles to half but refines 3s and 4s whole. Split big ones into threes with an Echo first. The Observer needs 60 of 70: merge Frequency 2s before the Tide.",
   "tutorial": [
     {
       "caption": "A [subtractor:Tide] shrinks | big particles to half",
@@ -58,10 +58,10 @@
   "grid_size": [9, 9],
   "operators_available": {"adder": 1, "subtractor": 1, "multiplier": 1, "divider": 0},
   "sources": [
-    {"position": [2, 0], "type": "red", "direction": "down", "density": 9, "wave": [1, 1, 1, 2]},
-    {"position": [6, 0], "type": "blue", "direction": "down", "density": 2, "wave": [0, 2, 3, 2]}
+    {"position": [2, 0], "type": "red", "direction": "down", "density": 9, "wave": [1, 1, 2, 2]},
+    {"position": [6, 0], "type": "blue", "direction": "down", "density": 2, "wave": [0, 3, 2, 3]}
   ],
-  "collection_zones": [{"position": [8, 6], "accepts": ["red", "blue"], "required": 50}],
+  "collection_zones": [{"position": [8, 6], "accepts": ["red", "blue"], "required": 60}],
   "obstacles": [],
   "entropy": {
     "equilibrium_min": 30,
@@ -72,8 +72,12 @@
   },
   "turns": 4,
   "auto_pulse": {"plan_seconds": 50},
-  "stars": {"1_star": 1700, "2_star": 2950, "3_star": 4410},
-  "_design": "Red density 9 comes down column 2 (wave 1,1,1,2), blue density 2 down column 6 from turn 2 (wave 0,2,3,2); one collector on the right edge needs 50 of the 59 density (9, 13, 15, 22), so a halved blue 6 or one shattered pair can be afforded, a halved red 9 every turn cannot (a Subtractor without a Multiplier first delivers 38 at most). Raw delivery without a Subtractor adds +1 chaos per particle and ends above 70. The obvious static board wins: Adder [6,2] down merges blue, Multiplier [2,6] right splits red into three 3s, Subtractor [6,6] right refines everything on row 6: 56 delivered (only the blue 6 of turn 3 is halved), 4210 points, chaos 52. Other static winners: the shared-Multiplier board (Multiplier [2,3] down, Adder [6,3] left, Subtractor [2,6] right) 3985 at 60, and Multiplier [2,1] right + Subtractor [8,1] down + Adder [6,6] right 3680 at 62. Stored solution (best known, 4415): the static board, except on turn 3, where blue 6 is sent left into the Multiplier on [2,1] (two 3s) and red 9 falls into it from above (three 3s), one Subtractor below refines all five (1150 instead of 945), then the static board again for turn 4 (the shared Multiplier would split the blue 4 into 2s that shatter). Scores 715 + 1005 + 1150 + 1545, chaos 60 -> 59 -> 58 -> 58 -> 56. 3 stars needs the turn-3 trick (the static board scores 95% of the best), so 3_star is the stored score itself. Stars 1700/2950/4410 (39/67/100% of 4415). Stars amended 2026-12-01 (owner): 3_star raised from 4250 to 4410, the stored solution's score (4415) rounded down to 10, so par and the stars agree (spec 15.38); 1_star and 2_star unchanged, and a line above that says 3 stars with a lower score now gives 2.",
+  "stars": {"1_star": 1990, "2_star": 3420, "3_star": 5100},
+  "_design": {
+    "notes": "Red density 9 comes down column 2 (wave 1,1,2,2), blue density 2 down column 6 from turn 2 (wave 0,3,2,3); one collector on the right edge needs 60 of the 70 density (9, 15, 22, 24), so a halved blue 6 or one shattered pair can be afforded, a halved red 9 every turn cannot (a Subtractor without a Multiplier first halves every red). Raw delivery without a Subtractor adds +1 chaos per particle and ends above 70. Two boards take turns. The obvious board (Adder [6,2] down merges blue, Multiplier [2,6] right splits red into three 3s, Subtractor [6,6] right refines everything on row 6) suits an even blue count: two 2s merge to a 4 that is refined whole. The shared-Multiplier board (Multiplier [2,1] down, Adder [6,1] left, Subtractor [2,6] right) suits three blues: the merged 6 goes left into the Multiplier (two 3s) and red falls into it from above (three 3s), one Subtractor below refines all of them; on the obvious board that 6 is halved (945 instead of 1150 on turn 2, 1485 instead of 1690 on turn 4), and on the shared board a merged 4 is split into 2s that shatter. Stored solution (best known, 5100): obvious board on turn 1 (Frequency's Emitter is still x0, so the Adder does nothing yet), shared on turn 2 (blue x3), obvious on turn 3 (blue x2), shared on turn 4 (blue x3). Scores 715 + 1150 + 1545 + 1690, chaos 60 -> 59 -> 59 -> 57 -> 56. Static winners all earn 2 stars: the obvious board 4690 (92%), the shared board with its Multiplier on [2,5] 4885 (96%). 3_star is the stored score itself (owner 2026-12-01: the solution's score rounded down to 10). Stars 1990/3420/5100 (39/67/100% of 5100). Redesigned 2026-12-02 (every wave asks for a move): blue went from 0,2,3,2 to 0,3,2,3 and red from 1,1,1,2 to 1,1,2,2, so the board that turn 1 invites no longer suits turn 2 and the two boards alternate; the total rose from 59 to 70, so required rose from 50 to 60 and the stars were scaled from the old 39/67/100%.",
+    "waves": "Wave 1: place an Echo on Amplitude's column and a Tide on row 6 (a Kin on Frequency's column can go down too, it has nothing to merge yet), because the one Amplitude 9 halved by a lone Tide falls short. Wave 2: move to the shared Echo [2,1] board, because Frequency's Emitter wakes with x3: the Kin merges three 2s to a 6 that the wave-1 board's Tide would halve, while the shared Echo splits it into two 3s that the Tide refines whole (the wave-1 board held, with or without its Kin: not 3 stars). Wave 3: go back to the first board, because Frequency's plate now says x2: the merged 4 is already the Tide's size, and the shared Echo would split it into 2s that shatter (held: not 3 stars). Wave 4: the shared Echo board again, because Frequency is back to x3 and its merged 6 needs splitting before the Tide (the wave-3 board held: not 3 stars).",
+    "slack": "level_slack -- 13 --seconds 30 (2026-12-02, fix round): delivered 70/60, 0 lost; ends 26 above the zone minimum and 14 below its maximum (ok); closest to overload 36, to stagnation 51 (ok). Static: 0/6000 sampled + 8/3000 search + 0/1019 near stored win, best 4885, all 2 stars; the stored turn-1 board held: win, 4690, 2 stars. Stars 39% / 67% / 100% of best 5100; sloppiest win 4260 = 2 stars."
+  },
   "solution": [
     {
       "turn": 0,
@@ -84,7 +88,7 @@
       ]
     },
     {
-      "turn": 2,
+      "turn": 1,
       "actions": [
         {"op": "remove", "pos": [6, 2]},
         {"op": "remove", "pos": [2, 6]},
@@ -95,7 +99,7 @@
       ]
     },
     {
-      "turn": 3,
+      "turn": 2,
       "actions": [
         {"op": "remove", "pos": [2, 1]},
         {"op": "remove", "pos": [6, 1]},
@@ -103,6 +107,17 @@
         {"op": "place", "type": "adder", "pos": [6, 2], "dir": "down"},
         {"op": "place", "type": "multiplier", "pos": [2, 6], "dir": "right"},
         {"op": "place", "type": "subtractor", "pos": [6, 6], "dir": "right"}
+      ]
+    },
+    {
+      "turn": 3,
+      "actions": [
+        {"op": "remove", "pos": [6, 2]},
+        {"op": "remove", "pos": [2, 6]},
+        {"op": "remove", "pos": [6, 6]},
+        {"op": "place", "type": "multiplier", "pos": [2, 1], "dir": "down"},
+        {"op": "place", "type": "adder", "pos": [6, 1], "dir": "left"},
+        {"op": "place", "type": "subtractor", "pos": [2, 6], "dir": "right"}
       ]
     }
   ]

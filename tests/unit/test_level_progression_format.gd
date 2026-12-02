@@ -261,7 +261,7 @@ func test_shapes_differ_on_one_to_ten() -> void:
 
 
 ## Levels 1-10: grids from 3x3 to 6x6 (level 1 3x3, level 10 6x6), no entropy
-## on 1-6, allow_static on 1-3 only.
+## on 1-6, allow_static on level 1 only (every later wave asks for a move).
 func test_boards_one_to_ten() -> void:
 	for n: int in range(1, NEW_LEVELS_LAST + 1):
 		var level: LevelData = LevelData.load_from_file(_level_path(n))
@@ -271,7 +271,7 @@ func test_boards_one_to_ten() -> void:
 		if n <= 6:
 			assert_true(_raw(n).has("entropy") and _raw(n)["entropy"] == null, "level %d: entropy is null" % n)
 			assert_false(level.entropy_enabled, "level %d has no entropy" % n)
-		assert_eq(level.allow_static, n <= 3, "level %d: allow_static only on 1-3" % n)
+		assert_eq(level.allow_static, n == 1, "level %d: allow_static only on level 1 (spec 15.12, 2026-12-02)" % n)
 	assert_eq(LevelData.load_from_file(_level_path(1)).grid_size, Vector2i(3, 3), "level 1 is 3x3")
 	assert_eq(LevelData.load_from_file(_level_path(10)).grid_size, Vector2i(6, 6), "level 10 is 6x6")
 

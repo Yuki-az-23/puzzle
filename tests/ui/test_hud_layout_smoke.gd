@@ -472,11 +472,25 @@ const REPLAY_LANGUAGES: Array[StringName] = [&"en", &"ru", &"uk", &"nl", &"pl", 
 const PORTRAIT_FRAMES: Array[Vector2] = [Vector2(390.0, 664.0), Vector2(360.0, 560.0)]
 ## Waiting Observers (spec 15.29): per level with one, the actions that,
 ## applied after wave 1's stored solution, leave its waiting Observer
-## unfed (level 19: no Echo for the Amplitude Observer; level 20: the Kin one
+## unfed (level 19: no Echo for the Amplitude Observer, now only the level
+## key, since it plays WAITING_LINE below; level 20: the Kin one
 ## column over, away from the Frequency Observer). The level goes on.
 const WAITING_UNFED: Dictionary = {
 	19: [{"op": "remove", "pos": [4, 7]}],
 	20: [{"op": "move", "from": [4, 6], "to": [3, 6]}],
+}
+## A level whose stored solution feeds its waiting Observer again after wave
+## 1 plays this line instead: per wave, the board is cleared and set to these
+## actions (the last entry repeats). Level 19 (waves redesigned 2026-12-02):
+## the Tide alone, [1,1], then [4,7], then [1,1]; the Amplitude Observer is
+## never fed, its marks go 1, 2, 3 and the level goes on to wave 4.
+const WAITING_LINE: Dictionary = {
+	19: [
+		[{"op": "place", "type": "subtractor", "pos": [1, 1], "dir": "up"}],
+		[{"op": "place", "type": "subtractor", "pos": [4, 7], "dir": "up"}],
+		[{"op": "place", "type": "subtractor", "pos": [1, 1], "dir": "up"}],
+		[{"op": "place", "type": "subtractor", "pos": [4, 7], "dir": "up"}],
+	],
 }
 ## The reveal pass (HudReveal): the levels and frames it measures.
 const REVEAL_LEVELS: Array[int] = [1, 2, 5, 21]
@@ -1830,7 +1844,13 @@ func _test_waiting(n: int, frame: Vector2, scale: float, starved: bool) -> void:
 	var wave: int = 0
 	while not session.is_finished and wave < 10:
 		wave += 1
-		if not starved:
+		if not starved and WAITING_LINE.has(n):
+			var line: Array = WAITING_LINE[n]
+			for op: RefCounted in session.operators_placed():
+				session.remove_operator(op.get("pos"))
+			session.apply_actions(line[mini(wave - 1, line.size() - 1)])
+			board.call("refresh_from_session")
+		elif not starved:
 			board.call("play_solution_step")
 			if wave == 1:
 				session.apply_actions(WAITING_UNFED[n])
