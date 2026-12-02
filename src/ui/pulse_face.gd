@@ -80,7 +80,9 @@ const WORD_MIN_WIDTH: float = 400.0
 ## Text size of the time before the font scale (mono).
 const TIME_PX: int = 12
 ## The line's height, its gap under the time and its distance from the
-## pill's bottom edge, before the font scale.
+## pill's bottom edge, before the font scale (small_px(): never floored at
+## 8 like UiStyle.px(), whose floor made 2 + 3 + 4 into 24 and pushed the
+## word above the pill).
 const LINE_PX: int = 3
 const LINE_GAP_PX: int = 2
 const LINE_BOTTOM_PX: int = 4
@@ -187,7 +189,7 @@ static func time_size() -> Vector2:
 	var widest: float = 0.0
 	for sample: String in time_samples():
 		widest = maxf(widest, time_width(sample))
-	var tall: float = ceilf(time_font().get_height(time_px())) + float(UiStyle.px(LINE_GAP_PX) + UiStyle.px(LINE_PX) + UiStyle.px(LINE_BOTTOM_PX))
+	var tall: float = ceilf(time_font().get_height(time_px())) + float(small_px(LINE_GAP_PX) + small_px(LINE_PX) + small_px(LINE_BOTTOM_PX))
 	return Vector2(widest, tall)
 
 
@@ -270,8 +272,8 @@ func track_rect() -> Rect2:
 		return Rect2()
 	var area: Vector2 = button.size
 	var inset: float = roundf(area.y * LINE_INSET_SHARE)
-	var tall: float = float(UiStyle.px(LINE_PX))
-	return Rect2(inset, area.y - float(UiStyle.px(LINE_BOTTOM_PX)) - tall, maxf(0.0, area.x - inset * 2.0), tall)
+	var tall: float = float(small_px(LINE_PX))
+	return Rect2(inset, area.y - float(small_px(LINE_BOTTOM_PX)) - tall, maxf(0.0, area.x - inset * 2.0), tall)
 
 
 ## The colour of the track's outline on a Pulse filled with `fill`:
@@ -354,3 +356,9 @@ func _paint() -> void:
 func _log(entry: Dictionary) -> void:
 	if record_draws:
 		draw_log.append(entry)
+
+
+## A small size of the face (gap, line, bottom distance) scaled with the font
+## scale, never below 1.
+static func small_px(base: int) -> int:
+	return maxi(1, roundi(float(base) * UiStyle.font_scale()))

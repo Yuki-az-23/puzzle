@@ -723,6 +723,69 @@ func _test_hud_picker() -> void:
 		_check(tiles[0].get_global_rect().position.x < tiles[1].get_global_rect().position.x, "tray: the first type is drawn left of the second in right to left")
 		await _check_arrow(tiles[0], &"ui_right", tiles[1], "tray: Right from the first tile moves to the second, drawn on its right")
 	_check(grid != null and not grid.is_layout_rtl(), "the grid stays left to right")
+	await _check_leading_rtl(reloaded, new_hud, grid_rect)
+
+
+## LEADING TEXT (owner 2026-12-02): in Hebrew the help sentence and the
+## level title lead from the right (their text ends on the label's right
+## edge; the help sentence on the grid's right edge, or the block centred
+## when a header line is wider than the grid), and so do the tutorial's caption lines and
+## its pips and step line.
+func _check_leading_rtl(board: Control, hud: Control, grid_rect: Rect2) -> void:
+	for node_name: String in ["LevelLabel", "Status"]:
+		var text_label: Label = hud.find_child(node_name, true, false) as Label if hud != null else null
+		if not _check(text_label != null and text_label.is_visible_in_tree(), "Hebrew: %s is shown" % node_name):
+			continue
+		var ink: Rect2 = Rect2()
+		for i: int in text_label.text.length():
+			var r: Rect2 = text_label.get_character_bounds(i)
+			if r.size.x > 0.0:
+				ink = r if ink.size.x <= 0.0 else ink.merge(r)
+		_check(text_label.is_layout_rtl() and text_label.horizontal_alignment == HORIZONTAL_ALIGNMENT_LEFT and ink.size.x > 0.0
+			and text_label.size.x - ink.end.x <= 8.0,
+			"Hebrew: %s leads from the right (ink %s in %.0f)" % [node_name, str(ink), text_label.size.x])
+	var status: Control = hud.find_child("Status", true, false) as Control if hud != null else null
+	if status != null:
+		var box: Rect2 = status.get_global_rect()
+		var view_w: float = board.get_viewport_rect().size.x
+		# The header lines lead from the grid's right edge, or, when one is
+		# wider than the grid, the block is centred on the view; the help
+		# sentence (a fixed reading width) ends on that column or as near
+		# as the view allows.
+		var count: Control = hud.find_child("CountLine", true, false) as Control
+		var column_end: float = grid_rect.end.x
+		if count != null and count.is_visible_in_tree():
+			var c: Rect2 = count.get_global_rect()
+			column_end = c.end.x
+			var centred: bool = absf(c.get_center().x - view_w * 0.5) <= 1.0 or c.position.x <= 17.0
+			_check(absf(c.end.x - grid_rect.end.x) <= 1.0 or (c.size.x > grid_rect.size.x and centred),
+				"Hebrew: the count line ends on the grid's right edge, or the block is centred (%s, grid %s)" % [c, grid_rect])
+		_check(absf(box.end.x - column_end) <= 1.0 or (box.end.x > column_end and box.position.x <= 17.0),
+			"Hebrew: the help sentence ends on the header column or as near as the view allows (%s, column end %.1f)" % [box, column_end])
+	# The tutorial: caption lines end on the caption's right edge, the pips
+	# and "Step 1 of N" start from the panel's right.
+	board.call("open_tutorial")
+	await _frames(3)
+	var player: Control = board.call("get_tutorial") as Control
+	if not _check(player != null and bool(player.call("is_open")), "Hebrew: the tutorial opens"):
+		return
+	player.call("finish_animation")
+	await _frames(2)
+	var caption: Control = player.call("get_caption") as Control
+	var spans: Array = caption.call("line_extents") as Array
+	var ends_right: bool = not spans.is_empty()
+	for span: Vector2 in spans:
+		ends_right = ends_right and absf(span.y - caption.size.x) <= 1.0
+	_check(caption.is_layout_rtl() and ends_right, "Hebrew: every caption line leads from the right (%s, width %.0f)" % [str(spans), caption.size.x])
+	var progress: Control = player.call("get_progress") as Control
+	var shown: Rect2 = (progress.call("label") as Control).get_global_rect()
+	for pip: Button in progress.call("pips"):
+		shown = shown.merge(pip.get_global_rect())
+	var row: Rect2 = progress.get_global_rect()
+	_check(absf(shown.end.x - row.end.x) <= 3.0 and shown.get_center().x > row.get_center().x,
+		"Hebrew: the pips and the step line lead from the right (%s in %s)" % [shown, row])
+	player.call("skip")
+	await _frames(2)
 
 
 # ----------------------------------------------------------------------------

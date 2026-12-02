@@ -1128,11 +1128,6 @@
 	],
 	"Wave %d of %d": "Fala %d z %d",
 	"none": "brak",
-	"all %d done": [
-		"wszystkie: %d",
-		"wszystkie: %d",
-		"wszystkie: %d"
-	],
 	"%s, its pulse is running.": "%s, jej impuls trwa.",
 	"%s, next to pulse.": "%s – czeka na impuls.",
 	"%d done, %d to come.": "Skończone: %d, przed tobą: %d.",

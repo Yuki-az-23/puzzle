@@ -864,4 +864,3 @@ func _shoot(shot: String, kind: StringName) -> void:
 			_shots += 1
 		else:
 			print("  could not save %s" % path)
-

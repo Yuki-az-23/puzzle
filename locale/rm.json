@@ -1117,10 +1117,6 @@
 	],
 	"Wave %d of %d": "Unda %d da %d",
 	"none": "nagina",
-	"all %d done": [
-		"tut las %d fatgas",
-		"tut las %d fatgas"
-	],
 	"%s, its pulse is running.": "%s, ses puls è en cursa.",
 	"%s, next to pulse.": "%s, la proxima per il puls.",
 	"%d done, %d to come.": "%d fatgas, anc %d.",

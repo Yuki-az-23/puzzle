@@ -1,9 +1,10 @@
 extends HFlowContainer
 ## Score, its last gain and star progress, in two blocks side by side (spec
-## 15.34, the count line, design B.3):
+## 15.34, the count line, design B.3), the stars first (owner 2026-12-02:
+## the score's reserved room is then at the count line's trailing end):
+##   Stars         the three stars with their score marks under them
 ##   ScoreRow      "Score 3,279" and beside it, smaller, the last gain
 ##                 ("+4,175", GainLabel) for GAIN_SECONDS after a change
-##   Stars         the three stars with their score marks under them
 ## The gain's slot is reserved (as wide as the widest gain the level can
 ## show), so nothing moves when it appears or leaves. It appears at once and
 ## leaves after GAIN_SECONDS: with motion it fades out over GAIN_FADE (alpha
@@ -120,6 +121,9 @@ func _ready() -> void:
 	_stars.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_stars.draw.connect(_draw_stars)
 	add_child(_stars)
+	# The stars first, then the score: the score's reserved room (a four-digit
+	# score and the gain) is at the end, the count line's trailing end.
+	move_child(_stars, 0)
 	focus_entered.connect(queue_redraw)
 	focus_exited.connect(queue_redraw)
 	apply_theme()

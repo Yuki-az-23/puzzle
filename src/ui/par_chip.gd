@@ -29,8 +29,8 @@ extends Control
 ##     FORM_COUNTS   "2 · best 1"
 ##     FORM_SHORT    "2/1"            (numbers only; no catalog key)
 ##
-## It goes at the end of the line, or after an earlier part where that
-## keeps the line count (never before the wave readout). set_form() sets
+## It sits before the stars and score, which close the line (never
+## before the wave readout). set_form() sets
 ## the form; width_for(form) is that form's reserved width.
 ## The accessible name and the tooltip stay the full sentence in every form.
 ##

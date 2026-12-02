@@ -213,14 +213,17 @@ func caption_text() -> String:
 	return I18n.t("Next wave")
 
 
-## The readout after the heading: "4 of 5", "all 8 done", "none".
+## The readout after the heading: "4 of 5", "none". A finished level keeps
+## the planning form ("5 of 5", all pips done; "done" for one wave), so the
+## count line keeps no room for a longer end text; title_text() and
+## describe() still say "All 5 waves done".
 func short_title_text() -> String:
 	if total <= 0:
 		return I18n.t("none")
 	if finished:
 		if total == 1:
 			return I18n.t("done")
-		return I18n.tn("all %d done", "all %d done", total) % total
+		return I18n.t("%d of %d") % [total, total]
 	return I18n.t("%d of %d") % [current + 1, total]
 
 
@@ -372,8 +375,9 @@ func strip_size(max_width: float) -> Vector2:
 	var heading: float = 0.0
 	for caption: String in [I18n.t("Next wave"), I18n.t("This wave"), I18n.t("Waves")]:
 		heading = maxf(heading, _heading_face().get_string_size(caption.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _heading_px()).x)
-	var readouts: Array[String] = [I18n.t("%d of %d") % [total, total],
-		I18n.t("done") if total == 1 else I18n.tn("all %d done", "all %d done", total) % total]
+	var readouts: Array[String] = [I18n.t("%d of %d") % [total, total]]
+	if total == 1:
+		readouts.append(I18n.t("done"))
 	var text_w: float = 0.0
 	for readout: String in readouts:
 		text_w = maxf(text_w, _number_face().get_string_size(readout, HORIZONTAL_ALIGNMENT_LEFT, -1.0, _font_px()).x)

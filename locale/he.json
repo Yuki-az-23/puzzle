@@ -1095,10 +1095,6 @@
 	],
 	"Wave %d of %d": "גל %d מתוך %d",
 	"none": "אין",
-	"all %d done": [
-		"%d הושלם",
-		"כל %d הושלמו"
-	],
 	"%s, its pulse is running.": "%s, הפולס שלו רץ.",
 	"%s, next to pulse.": "%s, הבא בתור לפולס.",
 	"%d done, %d to come.": "%d הושלמו, %d עוד יבואו.",

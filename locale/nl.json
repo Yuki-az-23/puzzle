@@ -1102,10 +1102,6 @@
 	],
 	"Wave %d of %d": "Golf %d van %d",
 	"none": "geen",
-	"all %d done": [
-		"alle %d klaar",
-		"alle %d klaar"
-	],
 	"%s, its pulse is running.": "%s, de puls loopt.",
 	"%s, next to pulse.": "%s, wordt als volgende gepulst.",
 	"%d done, %d to come.": "%d klaar, nog %d te gaan.",
