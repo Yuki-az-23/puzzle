@@ -564,4 +564,3 @@ func _test_thin_gauge(n: int) -> void:
 	_check(portrait[1] == landscape[1] and portrait[2] == landscape[2], "it keeps the accessible name and description")
 	_check_no_errors("with the thin gauge")
 	await _free_framed_board(board)
-

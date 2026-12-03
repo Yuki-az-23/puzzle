@@ -41,8 +41,8 @@
     "divider": 0
   },
   "sources": [
-    {"position": [0, 3], "type": "red", "direction": "right", "density": 1, "wave": [6, 3, 5, 4]},
-    {"position": [6, 0], "type": "blue", "direction": "down", "density": 6, "wave": [0, 1, 0, 1]}
+    {"position": [0, 3], "type": "red", "direction": "right", "density": 1, "wave": [6, 3, 2, 5]},
+    {"position": [6, 0], "type": "blue", "direction": "down", "density": 6, "wave": [0, 1, 2, 0]}
   ],
   "collection_zones": [
     {"position": [8, 7], "accepts": ["red", "blue"], "required": 26}
@@ -53,16 +53,20 @@
     "equilibrium_max": 66,
     "overload_threshold": 95,
     "stagnation_threshold": 5,
-    "start": 34
+    "start": 33
   },
   "turns": 4,
   "auto_pulse": {"plan_seconds": 50},
   "stars": {
-    "1_star": 1240,
-    "2_star": 2070,
-    "3_star": 2990
+    "1_star": 1390,
+    "2_star": 2310,
+    "3_star": 3300
   },
-  "_design": "Every wave wants a different chain. Wave of 6: Adder, Multiplier, Subtractor gives two Refined 3s (6 density, chaos +4); doubling first would give 9 but costs +16. Wave of 3 with a blue 6: Multiplier, Adder, Multiplier, Subtractor turns 3 into 6 into two 3s, and blue joins at the Adder (it passes alone, one step earlier) and is split by the same Multiplier: 12 density, +6. Wave of 5: the same chain, 10 copies merge to 9, three 3s: 9 density, +13. Wave of 4 with a blue 6: a merged 4 would be split into 2 + 2 and shatter, so red goes Adder -> Subtractor down column 7 while blue is split on [6,7] and joins at the Subtractor: 10 density, +1. Re-arranging is the lesson: the plain board (Adder [6,3] right, Multiplier [8,3] down, Subtractor [8,6] down) kept all level delivers 21 of the 26 required; adding the doubling Multiplier on [2,3] for wave 2 and keeping it ends at 67, just above the zone (the gauge's prediction shows it). One or two changes win: doubler from wave 2, removed for wave 4: 33 density, 2780, chaos 60 (2 stars since 3_star is 2990); doubler from wave 3 only: 2930 at 63 (2 stars); doubler for wave 2 only: 2520 at 51 (2 stars). A static board also wins (red doubled on row 3, Adder [7,3] down, blue split on [6,7], Subtractor [7,7] right: 29 density, 2490, 2 stars, chaos 62). Two Multipliers in a row with no Subtractor deliver everything raw and end at 68 (fail). Stored solution (best known): the plain board, the doubler for waves 2 and 3, the column-7 chain for wave 4: 37 density, 535 + 970 + 615 + 875 = 2995, chaos 34 -> 38 -> 44 -> 57 -> 58 (8 inside 66; no near-miss). Stars 1240/2070/2990 (41/69/100% of 2995). Every score in this note was measured again with the verifier on 2026-12-01. Stars amended 2026-12-01 (owner): 3_star raised from 2790 to 2990, the stored solution's score (2995) rounded down to 10, so par and the stars agree (spec 15.38); 1_star and 2_star unchanged, and a line above that says 3 stars with a lower score now gives 2.",
+  "_design": {
+    "notes": "Every wave wants a different chain. Amplitude 6, 3, 2, 5 from [0,3]; Frequency 6 from [6,0]: one in wave 2, two in wave 3 (redesigned 2026-12-02 so that every wave asks for a move: the old waves 6, 3, 5, 4 with Frequency in waves 2 and 4 let the wave-2 board play wave 3 unchanged; a first redesign, 6, 3, 4, 5 with Frequency in waves 2 and 3, hid the wave-3 cost in wave 4, so wave 3 became Amplitude 2 with two Frequency 6s, whose cost shows in wave 3 itself; start 34 -> 33 for 8 of margin below 66). Wave of 6: Kin [6,3] right, Echo [8,3] down, Tide [8,6] down gives two Refined 3s. Wave of 3 with a Frequency 6: the doubling Echo [2,3] makes 6, the Kin merges it, Frequency passes the Kin alone a step earlier, and the same Echo splits both: 12 density. Wave of 2 with two Frequency 6s: the doubler makes 4, the Kin [7,3] down sends it to the Tide [7,7] untouched (Perfect Loop), and the two Frequency 6s go down column 6, are split on [6,7] into four 3s and join at the Tide: 16 density. Wave of 5 alone: the Kin [7,3] merges the doubled 10 to 9 and an Echo [7,5] down splits it into three 3s for the Tide [7,7]: 9 density. Stored solution: 43 density, 535 + 970 + 1185 + 615 = 3305, chaos 33 -> 37 -> 43 -> 45 -> 58 (8 inside 66; no near-miss). Stars 1390 / 2310 / 3300 (42 / 70 / 100% of 3305); 3_star is the solution's score rounded down to 10 (owner rule 2026-12-01). The hint player on a scrambled board found a 3320 line ending at 66, on the zone's edge (near-miss bonus); the stored line keeps 8 of margin.",
+    "waves": "Wave 1 (Amplitude 6): place the plain chain, Kin [6,3], Echo [8,3], Tide [8,6]; no board stands before it. Wave 2 (Amplitude 3 + Frequency 6, the Frequency Emitter wakes): add the doubling Echo [2,3], because the wave-1 board merges only 3 and splits it into 2 + 1, which shatter (610 that wave instead of 970; 2 stars at best). Wave 3 (Amplitude 2 + two Frequency 6s, the plate shows x2): keep the doubler but move the chain to column 7 (Kin [7,3] down, Echo [6,7] right, Tide [7,7] right) so the doubled 4 reaches the Tide untouched and the two 6s are split apart, because on the wave-2 board the 4 is split into 2 + 2 that shatter and the two 6s merge at the Kin into a capped 9 (measured: 690 that wave, 9 delivered, chaos 49, against the solution's 1185, 16 delivered, chaos 45; with the solution's wave 4 it ends 3010, 2 stars). Wave 4 (Amplitude 5 alone, Frequency silent): move the Echo from [6,7] to [7,5] down to split the merged 9, because the wave-3 board sends the 9 to the Tide unsplit, where it collapses to 5 (350 that wave instead of 615, 3040 in all, 2 stars).",
+    "slack": "level_slack --seconds 30 --one-move (2026-12-02): stored 3305, ends 28 above the zone minimum and 8 below its maximum (ok); 37 from Overlord, 32 from Basis (ok). Static: 7/5457 sampled + 365/2847 local + 61/1500 near stored win, best 2650 (2 stars); stored turn-1 board held: incomplete 2190. One move: 1700/6000 win, best 3115 (2 stars). No sloppy win reaches 3 stars."
+  },
   "solution": [
     {
       "turn": 0,
@@ -79,15 +83,21 @@
       ]
     },
     {
-      "turn": 3,
+      "turn": 2,
       "actions": [
-        {"op": "remove", "pos": [2, 3]},
         {"op": "move", "from": [6, 3], "to": [7, 3]},
         {"op": "rotate", "pos": [7, 3], "dir": "down"},
         {"op": "move", "from": [8, 3], "to": [6, 7]},
         {"op": "rotate", "pos": [6, 7], "dir": "right"},
         {"op": "move", "from": [8, 6], "to": [7, 7]},
         {"op": "rotate", "pos": [7, 7], "dir": "right"}
+      ]
+    },
+    {
+      "turn": 3,
+      "actions": [
+        {"op": "move", "from": [6, 7], "to": [7, 5]},
+        {"op": "rotate", "pos": [7, 5], "dir": "down"}
       ]
     }
   ]

@@ -385,6 +385,21 @@ button.quiet[hidden] { display: none; }
 }
 .cta svg { flex: none; width: 18px; height: 18px; fill: none; stroke: var(--cta-ink); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .play-note { font-size: 14px; color: var(--mute); }
+.hero-copy .play { margin-top: 28px; }
+@media (min-width: 900px) { .hero-copy .play { align-items: flex-start; text-align: left; } }
+@media (max-width: 899px) { .hero-copy { order: -1; } }
+
+/* the reading sections start closed: the heading is the button that opens them */
+.fold > summary { list-style: none; cursor: pointer; position: relative; }
+.fold > summary::-webkit-details-marker { display: none; }
+.text .fold:not([open]) > summary.sec-head { margin-bottom: 0; }
+.fold-mark {
+  display: block; width: 14px; height: 14px; margin: 14px auto 0;
+  border-right: 2px solid var(--mute); border-bottom: 2px solid var(--mute);
+  transform: rotate(45deg); transition: transform 0.4s ease;
+}
+.fold[open] .fold-mark { transform: translateY(6px) rotate(225deg); }
+.fold > summary:hover .fold-mark { border-color: var(--ink); }
 
 footer { padding: clamp(40px, 6vw, 72px) var(--gut-r) calc(40px + env(safe-area-inset-bottom, 0px)) var(--gut-l); text-align: center; }
 footer p { font: 400 12px/1.6 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); }
@@ -403,6 +418,7 @@ footer p { font: 400 12px/1.6 var(--mono); letter-spacing: 0.14em; text-transfor
   *, *::before, *::after { animation: none !important; }
   .eye-l::before { opacity: 0.5; }
   .pill, .cta { transition-property: color, box-shadow; }
+  .fold-mark { transition: none; }
 }
 </style>
 
@@ -448,6 +464,12 @@ footer p { font: 400 12px/1.6 var(--mono); letter-spacing: 0.14em; text-transfor
       <h1 id="title">Equilibrium</h1>
       <p class="sub">Quantum Equilibrium State of Notion</p>
       <p class="lede" id="sound-line">This is the sound of the sanctuary. <span class="g">Guilt's cool current</span> and <span class="f">Grief's warm one</span> move through it. It starts only when you press.</p>
+      <div class="play" id="play">
+        <a class="cta play-link" id="play-hero" href="https://equilibrium.solorpunk.com/play/" aria-describedby="play-note">Play now in your browser
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </a>
+        <p class="play-note" id="play-note">Best on a computer with a keyboard. Phones work too.</p>
+      </div>
     </div>
   </div>
 </section>
@@ -517,10 +539,12 @@ footer p { font: 400 12px/1.6 var(--mono); letter-spacing: 0.14em; text-transfor
 <!-- ================= 3. HOW IT WORKS ================= -->
 <section class="text" id="how" aria-labelledby="how-h">
   <div class="text-in">
-    <header class="sec-head">
+    <details class="fold" id="how-fold">
+    <summary class="sec-head">
       <p class="eyebrow">The rules</p>
       <h2 id="how-h">How it works</h2>
-    </header>
+      <span class="fold-mark" aria-hidden="true"></span>
+    </summary>
     <ol class="rules">
       <li><span>Emitters send particles onto the grid in waves. Each has a kind and a density, 1 to 9.</span></li>
       <li><span>Before each wave you place, turn, move or remove operators. You see what comes next.</span></li>
@@ -533,6 +557,7 @@ footer p { font: 400 12px/1.6 var(--mono); letter-spacing: 0.14em; text-transfor
       <div class="g-labels" aria-hidden="true"><span class="o">Basis</span><span class="e">Equilibrium</span><span class="c">Overlord</span></div>
     </div>
     <p class="note" id="gauge-note">Basis is all order: you lose. Overlord is all chaos: you lose. Hold Equilibrium to win. Operators in the right order form combos. Combos multiply the score, up to 5 times. The first six levels have no gauge.</p>
+    </details>
   </div>
 </section>
 
@@ -555,22 +580,18 @@ footer p { font: 400 12px/1.6 var(--mono); letter-spacing: 0.14em; text-transfor
       <li class="p-c"><b>Storm</b><span>everything breaks apart</span></li>
     </ul>
     <p class="honest" id="world-honest">This is the story behind the game. The current build does not tell it yet.</p>
-    <div class="play" id="play">
-      <a class="cta play-link" id="play-world" href="https://equilibrium.solorpunk.com/play/" aria-describedby="play-note">Play now in your browser
-        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-      </a>
-      <p class="play-note" id="play-note">Best on a computer with a keyboard. Phones work too.</p>
-    </div>
   </div>
 </section>
 
 <!-- ================= 5. THE TEST ================= -->
 <section class="text" id="test" aria-labelledby="test-h">
   <div class="text-in">
-    <header class="sec-head">
+    <details class="fold" id="test-fold">
+    <summary class="sec-head">
       <p class="eyebrow">The test</p>
       <h2 id="test-h">What you get, what I ask</h2>
-    </header>
+      <span class="fold-mark" aria-hidden="true"></span>
+    </summary>
     <ul class="plain" id="test-lines">
       <li>25 levels in your browser. Nothing to install.</li>
       <li>Keyboard, mouse or touch. Works with a screen reader.</li>
@@ -578,16 +599,19 @@ footer p { font: 400 12px/1.6 var(--mono); letter-spacing: 0.14em; text-transfor
       <li>Not yet tested for photosensitivity. If flashing affects you, turn on Reduced motion first.</li>
       <li>One ask: tell me where you got stuck.</li>
     </ul>
+    </details>
   </div>
 </section>
 
 <!-- ================= 6. PRIVACY ================= -->
 <section class="text" id="privacy" aria-labelledby="privacy-h">
   <div class="text-in">
-    <header class="sec-head">
+    <details class="fold" id="privacy-fold">
+    <summary class="sec-head">
       <p class="eyebrow">Privacy</p>
       <h2 id="privacy-h">What is kept, in plain words</h2>
-    </header>
+      <span class="fold-mark" aria-hidden="true"></span>
+    </summary>
     <dl class="facts">
       <div>
         <dt>The test list</dt>
@@ -637,6 +661,7 @@ footer p { font: 400 12px/1.6 var(--mono); letter-spacing: 0.14em; text-transfor
       </div>
     </dl>
     <p class="small">No ads and no third-party tracking. The game records your play only if you choose it, as described above. The server sees your IP address, as every website does, and uses it only to limit how often one address can send. The hosting services (Cloudflare, Railway) keep their usual short-lived request logs. This page loads its fonts from Google Fonts.</p>
+    </details>
   </div>
 </section>
 </main>
@@ -660,6 +685,15 @@ footer p { font: 400 12px/1.6 var(--mono); letter-spacing: 0.14em; text-transfor
   // navigate away and the game refuses to be framed. ----
   var host = location.hostname;
   var onSite = host === "equilibrium.solorpunk.com" || host === "localhost" || host === "127.0.0.1";
+  // A link to a reading section (#how, #test, #privacy) opens its fold.
+  function openFoldForHash() {
+    var id = (location.hash || "").slice(1);
+    var fold = id ? byId(id + "-fold") : null;
+    if (fold) { fold.open = true; }
+  }
+  openFoldForHash();
+  win.addEventListener("hashchange", openFoldForHash);
+
   Array.prototype.forEach.call(doc.querySelectorAll("a.play-link"), function (a) {
     if (onSite) { a.setAttribute("href", "/play/"); return; }
     a.target = "_blank";
@@ -705,7 +739,12 @@ footer p { font: 400 12px/1.6 var(--mono); letter-spacing: 0.14em; text-transfor
       if (hadFocus) { note.focus(); }
     }
     function failed() { say(failText(0), "bad"); }
-    if (onSite && readToken()) { leave.hidden = false; }
+    if (onSite && readToken()) {
+      leave.hidden = false;
+      // the button lives in the Privacy text, which starts closed
+      var fold = byId("privacy-fold");
+      if (fold) { fold.open = true; }
+    }
     leave.addEventListener("click", function () {
       if (busy) { return; }
       var token = readToken();

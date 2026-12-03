@@ -4,7 +4,7 @@
   "name": "Balance Act",
   "world": 2,
   "intro": "Frequency has no Observer here; past 9, split the streams.",
-  "hint": "The Tide shatters Frequency before the Observer. In wave 3 dense Amplitude climbs that column: clear it, or the gauge sinks to Basis. Give each stream its own Kin and let the Tide halve both where they meet.",
+  "hint": "The Tide shatters Frequency before the Observer. Past 9, give each stream its own Kin. In wave 3 dense Amplitude climbs that column: clear it, and let the Tide halve both streams where they meet.",
   "tutorial": [
     {
       "caption": "At most 9: | the rest is [bad:destroyed]",
@@ -72,13 +72,13 @@
     "divider": 0
   },
   "sources": [
-    {"position": [0, 3], "type": "red", "direction": "right", "density": 1, "wave": [2, 2, 5]},
-    {"position": [2, 5], "type": "red", "direction": "up", "density": 1, "wave": [2, 2, 6]},
+    {"position": [0, 3], "type": "red", "direction": "right", "density": 1, "wave": [2, 5, 5]},
+    {"position": [2, 5], "type": "red", "direction": "up", "density": 1, "wave": [2, 5, 6]},
     {"position": [5, 5], "type": "blue", "direction": "up", "density": 1, "wave": [1, 3, 0]},
     {"position": [5, 4], "type": "red", "direction": "up", "density": 6, "wave": [0, 0, 4]}
   ],
   "collection_zones": [
-    {"position": [5, 0], "accepts": ["red"], "required": 34}
+    {"position": [5, 0], "accepts": ["red"], "required": 41}
   ],
   "obstacles": [],
   "entropy": {
@@ -91,31 +91,37 @@
   "turns": 3,
   "auto_pulse": {"plan_seconds": 55},
   "stars": {
-    "1_star": 710,
-    "2_star": 1190,
-    "3_star": 1730
+    "1_star": 720,
+    "2_star": 1210,
+    "3_star": 1810
   },
   "_design": {
-    "shape": "Rebuild all: in wave 3 every piece changes place; the junction Kin steps on and turns up, the Tide leaves the Observer's column for the cell where both roads meet on row 0, and a new Kin gives the other stream its own road",
-    "idea": "Boss practice (spec 15.38, Part E row 10): the cap of 9, a type with no Observer, and both ends of the gauge on one board. The wave-1 layout holds for two waves; in wave 3 keeping it sinks the gauge to Basis and overflows the junction, and taking the Tide away from Frequency in waves 1-2 overloads it.",
-    "board": "6x6, no Barrier, one Observer [5,0] taking Amplitude, asking for 34. Amplitude Emitter A [0,3] sends singles right along row 3 (2, 2, 5), Amplitude Emitter B [2,5] up column 2 (2, 2, 6); both reach [2,3] at step 2. Frequency Emitter J [5,5] sends singles up column 5 (1, 3, then silent) straight at the Observer, which does not take them. Dense Amplitude Emitter D [5,4] (density 6) wakes in wave 3 with 4 particles up the same column. Waves 1-2: Kin [2,3] right merges A and B, Tide [5,3] up refines the merged particle (Perfect Loop) and shatters J's singles. Wave 3: the column must be clear for D, and 5 + 6 = 11 would pass 9, so each stream gets its own Kin (A: [3,3] up; B: [2,0] right) and the Tide at [3,0] facing right, where both roads meet at step 6, halves both (a Tide never merges). Stock 2 Kins + 1 Tide, all used. Zone 44-66, Overlord 70, Basis 40, start 50.",
-    "trap": "Basis end: the wave-1 layout kept into wave 3: the Tide collapses D's four density-6 particles and the junction overflows (11 into 9, 2 destroyed): chaos 54 -> 39, stasis. Overlord end: Kins alone (a Kin [5,3] up instead of the Tide): Frequency is rejected by the Observer and nothing is refined: chaos 59, 70, overload in wave 2. Half rebuilds lose too: the streams split but the Tide kept on the column (A's merged particle leaves the board at [3,-1], 26 of 34, incomplete); the Tide taken off the column but the junction kept (11 into 9, chaos 69 above the zone, incomplete).",
-    "trap_trace": "verify_levels --trace-file (2026-12-01). Wave-1 layout kept: 'operate [-]@[5,3]^ collapse in: #12,#13,#14,#15', 'operate [+]@[2,3]> merge in: #1,...,#11 out: #16 red d9 Dense', 'chaos 54 -> 39, total score 1850, outcome: stasis'. Kins alone: 'operate [+]@[5,3]^ merge in: #5,#6,#7 out: #9 blue d3 Dense', 'lost #9 @[5,0] (rejected)', 'chaos 59 -> 70, total score 80, outcome: overload'. Split, Tide kept: 'lost #16 @[3,-1] (exit)', 'chaos 54 -> 49, total score 1200, outcome: incomplete'. Tide off, junction kept: 'chaos 54 -> 69, total score 1110, outcome: incomplete'.",
-    "trace": "Waves 1 and 2: merge 4, refine (d4 Refined), Perfect Loop, Frequency shattered: 390 each (chaos 52, 54). Wave 3: D's four density-6 particles climb the clear column (24), A's 5 merged at [3,3], B's 6 merged at [2,0], both collapsed to refined 3 at [3,0] (Perfect Loop): 990 (chaos 57; it peaks at 99 during the pulse, as level 9 does). Total 1770, delivered 38 of 34.",
-    "score": "Solution 1770. The same rebuild one column to the left (Kin [1,3] up, Tide [1,0] right, Kin [2,0] right: A's collapsed 3 joins B's 6 in B's Kin, exactly 9) gives 1790 at chaos 63, the best known line, also 3 stars; it is not stored because it ends 3 below the zone top. Best one-move line (Tide [2,0], Kins [5,2] and [2,3], the Kin [5,2] removed in wave 3) 1660 = 2 stars. Stars 710 / 1190 / 1730; 3_star 1730 > 1770 - 50 (the par rule beats the 88-92% aim).",
-    "slack": "level_slack --file (2026-12-01): ends 13 above the zone minimum and 9 below its maximum, 13 from Overlord, 12 from Basis (ok); 6000 sampled + 3000 searched + 685 near-stored static layouts of about 0.9 million: 0 win (best 92% of a win); 5145 one-move lines: 75 win, best 1660, lowest 640 (stars 29/46/0). Stars 40% / 67% / 98% of the stored 1770 (40% / 66% / 97% of the best known 1790)."
+    "shape": "Split, then clear: in wave 2 the junction Kin steps off the crossing and a second Kin gives the other stream its own road; in wave 3 that Kin turns up and the Tide leaves the Observer's column for the cell where both roads meet on row 0",
+    "idea": "Boss practice (spec 15.38, Part E row 10): the cap of 9, a type with no Observer, and both ends of the gauge on one board. In wave 2 the raised streams pass 9 at the crossing and must split; in wave 3 the dense Emitter wakes under the Tide, and keeping it there sinks the gauge to Basis; taking the Tide away from Frequency in waves 1-2 overloads it.",
+    "board": "6x6, no Barrier, one Observer [5,0] taking Amplitude, asking for 41. Amplitude Emitter A [0,3] sends singles right along row 3 (2, 5, 5), Amplitude Emitter B [2,5] up column 2 (2, 5, 6); both reach [2,3] at step 2. Frequency Emitter J [5,5] sends singles up column 5 (1, 3, then silent) straight at the Observer, which does not take them. Dense Amplitude Emitter D [5,4] (density 6) wakes in wave 3 with 4 particles up the same column. Wave 1: Kin [2,3] right merges A and B (4), Tide [5,3] up refines it (Perfect Loop) and shatters J's single. Wave 2: 5 + 5 = 10 would pass 9 at the crossing, so A's Kin moves to [3,3] (still right, A only) and a new Kin [2,0] right takes B along row 0; the Tide stays on the column for J's three. Wave 3: the column must be clear for D, so the Kin [3,3] turns up and the Tide moves to [3,0] facing right, where both roads meet at step 6, and halves both (a Tide never merges). Stock 2 Kins + 1 Tide, all used. Zone 44-66, Overlord 70, Basis 40, start 50.",
+    "waves": [
+      "Wave 1 (A 2, B 2, J 1): place a Kin where the two Amplitude roads cross and the Tide on the Observer's column, which merges them under 9 and shatters the lone Frequency.",
+      "Wave 2 (A 5, B 5, J 3): the plates show 5 and 5, and 10 at the crossing Kin passes the cap of 9 (one destroyed, the level ends short), so the Kin steps off the crossing to [3,3] and a second Kin gives B its own road along row 0.",
+      "Wave 3 (A 5, B 6, D 4 x density 6, J silent): the dense Emitter wakes under the Tide, which would collapse its four and sink the gauge to Basis, so the Tide leaves the column for [3,0] and the Kin at [3,3] turns up to meet B's road there."
+    ],
+    "trap": "Wave 1's board held in wave 2: the crossing Kin takes 10 into 9 (1 destroyed), 39 of 41 delivered, incomplete (1730, 0 stars); adding the Kin [2,0] but keeping the crossing Kin is the same (B never reaches row 0). Wave 2's board held in wave 3 (Basis end): the Tide collapses D's four density-6 particles: chaos 40, stasis (1890, 0 stars). Overlord end: the Tide taken off the column in wave 2 (Kins only): J's three reach the Observer and are rejected, overload (chaos 81). In wave 3 removing the Tide without moving it: nothing cools the 11 + 24, overload (chaos 74); keeping it on the column and turning A up: A's d5 never reaches the Observer cooled, incomplete (1240). A Kin [5,3] up instead of the Tide in wave 1 wins only 2 stars (1460).",
+    "trace": "Wave 1: merge 4, refine (d4 Refined), Perfect Loop, Frequency shattered: 390 (chaos 52). Wave 2: A's 5 merged at [3,3] and collapsed to refined 3 at [5,3] (Perfect Loop), B's 5 merged at [2,0] straight to the Observer, J's three shattered: 430 (chaos 56). Wave 3: D's four density-6 particles climb the clear column (24), A's 5 merged at [3,3], B's 6 merged at [2,0], both collapsed to refined 3 at [3,0] (Perfect Loop): 990 (chaos 58). Total 1810, delivered 42 of 41.",
+    "score": "Solution 1810, also the best known line (level_slack 2026-12-02). Best one-move line 1260 = 2 stars. Stars 720 / 1210 / 1810 (40% / 67% / 100%); 3_star = the solution's score, the par rule (above 1810 - 50) beats the 88-92% aim.",
+    "slack": "level_slack -- 10 (2026-12-02, Observer asks 41): ends 14 above the zone minimum and 8 below its maximum, 12 from Overlord, 12 from Basis (ok); 6000 sampled + 3000 searched + 711 near-stored static layouts of about 0.9 million: 0 win (best 91% of a win); stored turn-1 arrangement held: stasis, 0 stars; 4806 one-move lines: 14 win, best 1260, median 830, lowest 820 (stars 8/6/0); sloppiest win 45%, 1 star."
   },
   "solution": [
     {"turn": 0, "actions": [
       {"op": "place", "type": "adder", "pos": [2, 3], "dir": "right"},
       {"op": "place", "type": "subtractor", "pos": [5, 3], "dir": "up"}
     ]},
-    {"turn": 2, "actions": [
+    {"turn": 1, "actions": [
       {"op": "move", "from": [2, 3], "to": [3, 3]},
+      {"op": "place", "type": "adder", "pos": [2, 0], "dir": "right"}
+    ]},
+    {"turn": 2, "actions": [
       {"op": "rotate", "pos": [3, 3], "dir": "up"},
       {"op": "move", "from": [5, 3], "to": [3, 0]},
-      {"op": "rotate", "pos": [3, 0], "dir": "right"},
-      {"op": "place", "type": "adder", "pos": [2, 0], "dir": "right"}
+      {"op": "rotate", "pos": [3, 0], "dir": "right"}
     ]}
   ]
 }

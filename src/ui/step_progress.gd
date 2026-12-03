@@ -1,7 +1,9 @@
 extends HFlowContainer
 ## Step progress of the tutorial (spec 15.10): one pip per step and the text
-## "Step 2 of 5", centred in the tutorial panel under the picture and above
-## its buttons. Pure UI; the tutorial player owns it.
+## "Step 2 of 5", at the leading edge of the tutorial panel (the left in left
+## to right, the right in Hebrew: FlowContainer.ALIGNMENT_BEGIN mirrors on its
+## own; owner 2026-12-02, the step line leads like the caption above it)
+## under the picture and above its buttons. Pure UI; the tutorial player owns it.
 ##
 ##     const StepProgress := preload("res://src/ui/step_progress.gd")
 ##     var progress: StepProgress = StepProgress.new()
@@ -28,7 +30,7 @@ extends HFlowContainer
 ## of the type scale), so it takes its look from the UiStyle Theme above it.
 ##
 ## The flow wraps on a narrow panel: the text then goes under the pips, and
-## with many steps at font scale 2.0 the pips wrap too, all centred.
+## with many steps at font scale 2.0 the pips wrap too, every line leading.
 ## `tight` (the tutorial's last density, a phone upright at a large font
 ## scale) makes every pip exactly the touch target, so more fit a row, and
 ## hides the "Step 2 of 5" text (the pips show the same; each pip's
@@ -193,7 +195,7 @@ var tight: bool = false:
 
 func _init() -> void:
 	name = "StepProgress"
-	alignment = FlowContainer.ALIGNMENT_CENTER
+	alignment = FlowContainer.ALIGNMENT_BEGIN
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override(&"h_separation", 2)

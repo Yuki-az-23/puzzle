@@ -38,7 +38,8 @@ extends GridContainer
 ## fits the rail): each button is a short wide key, the tile at the left and
 ## the count beside it with the keycap under the count (never over the tile),
 ## SIZE_TARGET (44 px) tall at font scale 1.0, instead of a tall tile with
-## the keycap in its corner and the count under it.
+## the keycap in its corner (the pill moves right to clear it, and shrinks
+## to no less than two thirds where the tile is too narrow) and the count under it.
 ##
 ## LINES (`columns`, a GridContainer's): GameTypes.OP_TYPE_COUNT (one line)
 ## by default; the HUD's wings set 2 (two tiles a line, spec 15.34,
@@ -393,14 +394,33 @@ func _draw_button(button: Button, op_type: int) -> void:
 			var key_at: Vector2 = Vector2(floorf(column_left + (column_width - key_cap.x) * 0.5), top + count_height + gap)
 			Keycap.draw_cap(button.get_canvas_item(), Rect2(key_at, key_cap), key, key_size, key_color)
 		return
-	else:
-		var tile_side: float = minf(area.x - 10.0, area.y - float(count_size) - 12.0)
-		var tile: Rect2 = Rect2(Vector2((area.x - tile_side) * 0.5, 4.0), Vector2(tile_side, tile_side))
-		OperatorView.draw_operator(button, tile, op_type, Vector2i.ZERO, alpha, op_type == _armed, false, _light_of(op_type))
-		var baseline: float = area.y - 5.0 - face.get_descent(count_size)
-		button.draw_string(face, Vector2(0.0, baseline), "x%d" % left, HORIZONTAL_ALIGNMENT_CENTER, area.x, count_size, count_color)
-	# Keyboard shortcut in the corner, as a keycap.
+	var tile_side: float = minf(area.x - 10.0, area.y - float(count_size) - 12.0)
+	var cap: Vector2 = Vector2.ZERO
 	if not key.is_empty():
-		var cap: Vector2 = Keycap.cap_size(key, key_size)
+		cap = Keycap.cap_size(key, key_size)
 		cap.x = minf(cap.x, area.x - 2.0 * KEY_INSET)
+	var centre_x: float = area.x * 0.5
+	if cap.x > 0.0:
+		# Keep the standing pill (with its heaviest, selected edge) clear of
+		# the corner keycap: move it right; shrink it only where the tile is
+		# too narrow, and never below two thirds (a tiny sign reads worse
+		# than a covered corner).
+		var edge: float = OperatorView.edge_width(tile_side, true)
+		var clear_from: float = KEY_INSET + cap.x + 2.0
+		var room: float = area.x - KEY_INSET - clear_from
+		var pill_w: float = tile_side * OperatorView.PILL_WIDTH + edge
+		if pill_w > room:
+			var fitted: float = (room - edge) / OperatorView.PILL_WIDTH
+			if fitted >= tile_side * 0.67:
+				tile_side = fitted
+				pill_w = tile_side * OperatorView.PILL_WIDTH + edge
+		if pill_w <= room:
+			centre_x = clampf(clear_from + pill_w * 0.5, area.x * 0.5, area.x - KEY_INSET - pill_w * 0.5)
+	var tile: Rect2 = Rect2(Vector2(centre_x - tile_side * 0.5, 4.0), Vector2(tile_side, tile_side))
+	OperatorView.draw_operator(button, tile, op_type, Vector2i.ZERO, alpha, op_type == _armed, false, _light_of(op_type))
+	var baseline: float = area.y - 5.0 - face.get_descent(count_size)
+	# The count stays centred on the whole tile (the cap is at the top).
+	button.draw_string(face, Vector2(0.0, baseline), "x%d" % left, HORIZONTAL_ALIGNMENT_CENTER, area.x, count_size, count_color)
+	# Keyboard shortcut in the corner, as a keycap.
+	if cap.x > 0.0:
 		Keycap.draw_cap(button.get_canvas_item(), Rect2(Vector2(KEY_INSET, KEY_INSET), cap), key, key_size, key_color)

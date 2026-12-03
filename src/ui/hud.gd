@@ -6,7 +6,7 @@ extends Control
 ##   corners        MenuButton ("Levels", the levels icon; it goes to level
 ##                  select) top left; the language flag (LanguagePicker)
 ##                  and SettingsButton top right
-##   LevelLabel     the level name on one line, centred: "Level 18:
+##   LevelLabel     the level name on one line, leading: "Level 18:
 ##                  Fragment, Gather, Resolve", shortened to "Lv 18: ..."
 ##                  only when the full text does not fit, then cut with
 ##                  "..." (short_level_title()). The accessible name is
@@ -14,25 +14,28 @@ extends Control
 ##                  line's whole text and the world
 ##   CountLine      (an HFlowContainer) in this order: the wave readout
 ##                  (WaveIndicator, "NEXT WAVE 4 of 5" and one pip per
-##                  wave, spec 15.14), the score with its last gain and the
-##                  three stars with their targets written under them
-##                  (ScoreDisplay), the Observers readout ("◎ 1/2",
-##                  ObserversReadout, OBSERVERS below) and, from level 2,
+##                  wave, spec 15.14), the Observers readout ("◎ 1/2",
+##                  ObserversReadout, OBSERVERS below), from level 2
 ##                  the par chip ("Kin 2 · best 1", ParChip,
 ##                  src/ui/par_chip.gd, spec 15.38; display only, the board
 ##                  sets its counts with par_chip.set_par()). The chip
 ##                  never adds a line: it takes room the other parts leave,
-##                  at the end or after an earlier part, full, then
+##                  before the score (which is last, its reserved room at
+##                  the line's trailing end) or after an earlier part, full, then
 ##                  "2 · best 1", then "2/1"; where they fill one whole line
 ##                  it is put away at that size (hidden, no Tab stop; the
 ##                  result screen still gives the count) (_fit_par_chip(),
-##                  par_chip_put_away(), ParChip GIVE-WAY)
+##                  par_chip_put_away(), ParChip GIVE-WAY),
+##                  and last the three stars with their targets written
+##                  under them and the score with its last gain
+##                  (ScoreDisplay; owner 2026-12-02: its reserved room is at
+##                  the line's trailing end, not a gap in the middle)
 ##   ComboLine      (an HFlowContainer) the combo row: the required combos
 ##                  (ComboGoals, "Needs: Full Spectrum ○"). The wave per
 ##                  source is not drawn: the Emitters' plates show the
 ##                  counts and the WaveIndicator speaks the wave (spec 15.34)
-##   Status         the help sentence (help_label()), centred above the
-##                  board, at most two lines, cut with "..." after that (one
+##   Status         the help sentence (help_label()), above the board on
+##                  its leading edge (LEADING TEXT), at most two lines, cut with "..." after that (one
 ##                  line when the plan takes help_one_line); its tooltip and
 ##                  accessible name keep it whole
 ##   EntropyGauge   the thin gauge under the board, hidden on levels without
@@ -111,6 +114,24 @@ extends Control
 ##   the Tab order again (the links are paths). In right to left the wings
 ##   swap sides (BoardLayout.mirrored()); the grid stays left to right.
 ##
+## LEADING TEXT (owner 2026-12-02: the help sentence, the level title and
+##   the count and combo lines lead). The level line and the help sentence are HORIZONTAL_ALIGNMENT_LEFT
+##   in every form (stacked, upright, sideways, wings). A Label whose
+##   is_layout_rtl() is true draws LEFT on its right edge (checked headless
+##   on Godot 4.6: a LEFT label 600 px wide put its ink at 537..600 under
+##   right to left, 0..62 left to right), and both labels follow the
+##   application locale, so Hebrew leads from the right with no extra code.
+##   Their rects come from BoardLayout: stacked, the help box is wider than a
+##   small board (HELP_MAX_W) and centring that box would leave leading text
+##   far from the board, so BoardLayout puts both rects on the board's
+##   leading edge (THE TEXT COLUMN, BoardLayout._lead_text(); widths and
+##   heights unchanged, so no wrap and no give-way step changes). The count
+##   and combo lines join that column: their HFlowContainers are
+##   ALIGNMENT_BEGIN in every form and follow the locale, so a wrapped line
+##   also starts at the leading edge. In the wings the rects already start
+##   at the wing's leading edge. The control rows keep their places
+##   (centred stacked).
+##
 ## REVEAL (simpler start, src/systems/hud_reveal.gd): the board calls
 ## apply_reveal(HudReveal.shown_controls(level, show_all, timer_off)) with the ids
 ## (node names) of the controls this level shows; every other managed
@@ -128,7 +149,7 @@ extends Control
 ## still work; the board decides them as before.
 ##
 ## TAB ORDER (spec 15.34): Levels -> the count line in its drawn
-## order (wave, score, Observers, par where the GIVE-WAY put it) -> combo
+## order (wave, Observers, par, then the stars and score last) -> combo
 ## goals -> gauge (info_chain()) -> the board's stops (the cursor
 ## cell, Turn and Remove, the hint chip; GameBoard._link_tab_order()) ->
 ## the tray's tiles -> Rewind -> To wave 1 -> Hint -> Tutorial -> Restart
@@ -516,6 +537,8 @@ var _combo_line: HFlowContainer = null
 ## asks for (page_min_height()) and whether a layout is queued.
 var _plan: Dictionary = {}
 var _plan_for: Vector2 = Vector2(-1.0, -1.0)
+## The left wing measured at its wide width (WIDE LEFT WING in _relayout()).
+var _wide_left_wing: bool = false
 var _page_need: float = 0.0
 var _relayout_queued: bool = false
 ## TAB ORDER: the instance ids of the stops at the last _note_focus_order().
@@ -615,8 +638,8 @@ func arrangement() -> StringName:
 	return StringName(layout_plan().get(&"arrangement", &""))
 
 
-## The help sentence (the board's status line, "Status"): centred above the
-## board, at most two lines (one when the plan takes help_one_line), cut
+## The help sentence (the board's status line, "Status"): above the board
+## on its leading edge (LEADING TEXT), at most two lines (one when the plan takes help_one_line), cut
 ## with "..." after that; its tooltip and accessible name keep it whole.
 func help_label() -> Label:
 	return _status_label
@@ -1081,8 +1104,8 @@ static func _focus_stops(controls: Array[Control]) -> Array[Control]:
 
 ## TAB ORDER: the stops before the board, top of the screen first: Levels,
 ## the count line's parts in their drawn order (the wave readout, the
-## score, the Observers readout and the par chip wherever its GIVE-WAY put
-## it: CountLine's child order), the combo goals (right after Levels when
+## Observers readout, the par chip where its GIVE-WAY put it, the stars and
+## score last: CountLine's child order), the combo goals (right after Levels when
 ## the plan put them in the corner row, combo_in_corners), the gauge. Only
 ## the shown ones.
 func info_chain() -> Array[Control]:
@@ -1221,7 +1244,9 @@ func _build() -> void:
 	_level_label.text = I18n.t("Level")
 	_level_label.theme_type_variation = UiStyle.HEADER_LARGE
 	_level_label.name = "LevelLabel"
-	_level_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# LEADING TEXT: LEFT is the leading edge (a right-to-left Label draws it
+	# on the right).
+	_level_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_level_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_level_label.clip_text = true
 	_level_label.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -1236,15 +1261,18 @@ func _build() -> void:
 	wave_indicator.name = "WaveIndicator"
 	wave_indicator.total_changed.connect(_queue_relayout)
 	_count_line.add_child(wave_indicator)
-	score_display = ScoreDisplay.new()
-	score_display.name = "ScoreDisplay"
-	_count_line.add_child(score_display)
 	observers_readout = ObserversReadout.new()
 	observers_readout.name = "ObserversReadout"
 	_count_line.add_child(observers_readout)
 	par_chip = ParChip.new()
 	par_chip.name = "ParChip"
 	_count_line.add_child(par_chip)
+	# The score is last (owner 2026-12-02, tidy header): its strip width
+	# keeps room for a four-digit score and the gain, and that room is then
+	# at the line's trailing end, where it is not seen as a gap.
+	score_display = ScoreDisplay.new()
+	score_display.name = "ScoreDisplay"
+	_count_line.add_child(score_display)
 
 	# The combo row: the required combos.
 	_combo_line = _header_flow("ComboLine")
@@ -1255,7 +1283,7 @@ func _build() -> void:
 	_status_label = Label.new()
 	_status_label.theme_type_variation = UiStyle.LABEL_STATUS
 	_status_label.name = "Status"
-	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_status_label.max_lines_visible = 2
@@ -1378,11 +1406,13 @@ func _build() -> void:
 	add_child(context_buttons)
 
 
-## A centred header line that wraps (the count line, the combo line).
+## A leading header line that wraps (the count line, the combo line; LEADING
+## TEXT).
 func _header_flow(node_name: String) -> HFlowContainer:
 	var flow: HFlowContainer = HFlowContainer.new()
 	flow.name = node_name
-	flow.alignment = FlowContainer.ALIGNMENT_CENTER
+	# LEADING TEXT: BEGIN is the leading edge (the line follows the locale).
+	flow.alignment = FlowContainer.ALIGNMENT_BEGIN
 	flow.add_theme_constant_override(&"h_separation", HEADER_GAP)
 	flow.add_theme_constant_override(&"v_separation", 4)
 	flow.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1574,8 +1604,33 @@ func _relayout(notify: bool = true) -> void:
 	_laying_out = true
 	var form: StringName = _plan_form()
 	var fs: float = ThemePalette.font_scale()
+	_wide_left_wing = false
 	var parts: Dictionary = _measure_parts(view, form, fs)
 	var plan: Dictionary = BoardLayout.plan(view, form, _grid_cells, _level_number, fs, parts)
+	if form == UiStyle.FORM_LANDSCAPE and plan.get(&"arrangement", &"") == BoardLayout.WINGS:
+		# WIDE LEFT WING (owner 2026-12-02, "widen it"): a desktop's left
+		# wing may grow to its title and wave readout on one line each, but
+		# only into room the board does not use: kept when the plan stays
+		# wings with the same cell, no give-way step it did not take
+		# already and the par chip still shown where it was; else the parts
+		# are measured again at the least width.
+		var chip_shown: bool = not _par_chip_away_at((parts.get(&"wing_left", Vector2.ZERO) as Vector2).x)
+		_wide_left_wing = true
+		var wide_parts: Dictionary = _measure_parts(view, form, fs)
+		var wide: Dictionary = {}
+		if (wide_parts.get(&"wing_left", Vector2.ZERO) as Vector2).x > (parts.get(&"wing_left", Vector2.ZERO) as Vector2).x:
+			wide = BoardLayout.plan(view, form, _grid_cells, _level_number, fs, wide_parts)
+		# The par chip counts too: a count line on one line has no room
+		# left for it, and the wide wing must not put it away (owner
+		# 2026-12-02, "Keep best count": on level 25 the par chip wins over
+		# the whole title, which keeps its "..." and its tooltip).
+		if _wide_costs_nothing(plan, wide) and not (chip_shown and _par_chip_away_at((wide_parts.get(&"wing_left", Vector2.ZERO) as Vector2).x)):
+			parts = wide_parts
+			plan = wide
+		else:
+			_wide_left_wing = false
+			parts = _measure_parts(view, form, fs)
+			plan = BoardLayout.plan(view, form, _grid_cells, _level_number, fs, parts)
 	if I18n.is_rtl():
 		plan = BoardLayout.mirrored(plan, view.x)
 	_plan = plan
@@ -1613,16 +1668,38 @@ static func _edge_for(form: StringName) -> int:
 
 
 ## The count line's parts, in order (CountLine in the header).
+## Whether the wide left wing's plan `wide` costs the board nothing next to
+## `least` (WIDE LEFT WING): still wings, the same cell, no new step.
+static func _wide_costs_nothing(least: Dictionary, wide: Dictionary) -> bool:
+	if wide.is_empty() or wide.get(&"arrangement", &"") != BoardLayout.WINGS:
+		return false
+	if float(wide.get(&"cell", 0.0)) < float(least.get(&"cell", 0.0)) - 0.001:
+		return false
+	var had: Array = least.get(&"steps", []) as Array
+	for step: Variant in wide.get(&"steps", []) as Array:
+		if not had.has(step):
+			return false
+	return true
+
+
+## Whether the count line laid `width` wide puts the par chip away (it
+## measures the line at that width; _apply_plan() measures it again).
+func _par_chip_away_at(width: float) -> bool:
+	_line_size(_count_parts(), width, float(HEADER_GAP))
+	return par_chip_put_away()
+
+
 func _count_parts() -> Array[Control]:
-	return [wave_indicator, score_display, observers_readout, par_chip] as Array[Control]
+	return [wave_indicator, observers_readout, score_display, par_chip] as Array[Control]
 
 
 ## The par chip's GIVE-WAY (ParChip): with `widths` / `heights` the count
 ## line's other shown parts (`others`, in order), puts the chip where it
 ## keeps the line count those parts take alone, so the chip never adds a
-## line: the longest form first (full, then "2 · best 1", then "2/1"), at
-## the end of the line first, then after an earlier part (never before the
-## wave readout); the child order of CountLine follows. When no place
+## line: the longest form first (full, then "2 · best 1", then "2/1"),
+## just before the stars and score (which stay last) first, then after an
+## earlier part (never before the wave readout); the child order of
+## CountLine follows. When no place
 ## keeps the line count (the other parts fill one whole line), the chip is
 ## put away: hidden at this size, so it adds no line (par_chip_put_away();
 ## the next fit with room shows it again). Appends the chip's size where it
@@ -1632,9 +1709,14 @@ func _fit_par_chip(others: Array[Control], widths: Array[float], heights: Array[
 	var chosen_form: int = ParChip.FORM_SHORT
 	var chosen_at: int = widths.size()
 	var found: bool = false
+	# The chip goes before the score, which stays last (its reserved room at
+	# the trailing end); else as far toward the end as fits.
+	var last: int = widths.size()
+	if not others.is_empty() and others.back() == score_display:
+		last = widths.size() - 1
 	for form: int in ParChip.FORMS:
 		var chip_w: float = minf(ceilf(par_chip.width_for(form)), max_w)
-		var at: int = widths.size()
+		var at: int = last
 		while at >= mini(1, widths.size()):
 			var trial: Array[float] = widths.duplicate()
 			trial.insert(at, chip_w)
@@ -1949,7 +2031,14 @@ func _measure_wings(parts: Dictionary, fs: float) -> void:
 	# form (the widest score and gain this level shows), so a gain never
 	# pushes the count line past the wing.
 	var score_w: float = score_display.stable_width() if score_display.visible else 0.0
-	var left_w: float = BoardLayout.wing_width(fs, maxf(maxf(round_px, score_w), maxf(tray.x, tray_44.x)))
+	var left_least: float = maxf(maxf(round_px, score_w), maxf(tray.x, tray_44.x))
+	var left_w: float = BoardLayout.wing_width(fs, left_least)
+	if _wide_left_wing:
+		# A desktop has the room: the title and the wave readout on one line
+		# each (BoardLayout.left_wing_width(), up to WING_W_WIDE_MAX). Only
+		# taken when it costs the board nothing (WIDE LEFT WING, _relayout()).
+		var wave_w: float = wave_indicator.strip_size(INF).x if wave_indicator.visible else 0.0
+		left_w = BoardLayout.left_wing_width(fs, left_least, maxf(_level_line_size().x, wave_w))
 	var flag: Vector2 = parts.get(&"corners", Vector2.ZERO)
 	var corner_w: float = round_px + (flag.x + _bpx(BoardLayout.GAP_TIGHT, fs) if flag.x > 0.0 else 0.0)
 	var rewind_w: float = rewind_control.get_combined_minimum_size().x if rewind_control.visible else 0.0
@@ -2221,9 +2310,9 @@ func _draw_wing_bar(bar: Control, id: StringName) -> void:
 ## WINGS: moves the parts between the arrangements (landscape only; the
 ## upright HUD never takes wings). In the wings the tray is the HUD's own
 ## child, two tiles a line, just before the control row (so Tab still goes
-## tray -> buttons), the rewind control ends the row, and the header lines
-## start at the leading edge; stacked, the tray is back at the row's start
-## on one line with the rewind control after it, the lines centred. A tile
+## tray -> buttons) and the rewind control ends the row; stacked, the tray
+## is back at the row's start on one line with the rewind control after it.
+## The header lines lead in both (LEADING TEXT). A tile
 ## that had the keyboard focus keeps it, and focus_order_changed tells the
 ## board its Tab links are stale. Never called while a press of a tray tile
 ## or the rewind control is down (_relayout() waits).
@@ -2246,13 +2335,7 @@ func _arrange(wings: bool) -> void:
 		operator_tray.reparent(_button_row, false)
 		_button_row.move_child(operator_tray, 0)
 		_button_row.move_child(rewind_control, 1)
-	var flow: FlowContainer.AlignmentMode = FlowContainer.ALIGNMENT_BEGIN if wings else FlowContainer.ALIGNMENT_CENTER
-	_count_line.alignment = flow
-	_combo_line.alignment = flow
 	_button_row.alignment = FlowContainer.ALIGNMENT_END if wings else FlowContainer.ALIGNMENT_CENTER
-	var text: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT if wings else HORIZONTAL_ALIGNMENT_CENTER
-	_level_label.horizontal_alignment = text
-	_status_label.horizontal_alignment = text
 	if had_focus and focus.is_inside_tree():
 		focus.grab_focus.call_deferred()
 	focus_order_changed.emit.call_deferred()

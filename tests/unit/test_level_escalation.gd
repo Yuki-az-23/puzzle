@@ -184,17 +184,20 @@ func test_level_that_needs_a_replan_passes_clean() -> void:
 	var demand: Array = report["demand"]
 	assert_eq(demand.size(), 2)
 	var lines: PackedStringArray = LevelVerifier.report_lines(report)
-	assert_eq(lines.size(), 5)
+	assert_eq(report["idle_rounds"], [])
+	assert_eq(lines.size(), 6)
 	assert_eq(lines[3], "    demand per round (particles/density/sources/colours[/chaos after pulse]): r1 1/1/1/1 | r2 1/1/1/1 new: source 1")
 	assert_eq(lines[4], "    static play (round-1 arrangement kept): incomplete, score 110, 0 stars   re-planned rounds: 1 of 1")
+	assert_eq(lines[5], "    every wave asks for a move: yes")
 	assert_eq(LevelVerifier.escalation_summary_line("level 01", report),
-		"level 01  rounds 2  flat 0  re-planned 1/1  static: incomplete 0 stars (110)  ok")
+		"level 01  rounds 2  flat 0  re-planned 1/1  idle 0  static: incomplete 0 stars (110)  ok")
 
 
 func test_static_three_stars_fails_and_flat_round_warns() -> void:
 	var report: Dictionary = _verify(_static_level())
 	assert_eq(report["problems"], PackedStringArray([
-		"the round-1 arrangement left in place for all 2 rounds reaches 3 stars (score 220, 3-star 200); later rounds must ask for a re-plan (spec 15.12), or set \"allow_static\": true (levels 1-3 only)",
+		"round 2 asks for no move: holding the round-1 arrangement for it (every other round as the solution) still reaches 3 stars; change its wave so the board must change (spec 15.12)",
+		"the round-1 arrangement left in place for all 2 rounds reaches 3 stars (score 220, 3-star 200); later rounds must ask for a re-plan (spec 15.12), or set \"allow_static\": true (level 1 only)",
 	]))
 	assert_eq(report["warnings"], PackedStringArray([
 		"round 2 asks no more than round 1 (1/1/1/1 -> 1/1/1/1); give it a bigger or differently shaped wave, a source that wakes later, a new colour or a tighter chaos budget (spec 15.12)",
@@ -202,25 +205,28 @@ func test_static_three_stars_fails_and_flat_round_warns() -> void:
 	assert_eq(report["static_stars"], 3)
 	assert_eq(report["replans"], 0)
 	assert_eq(report["flat_rounds"], 1)
+	assert_eq(report["idle_rounds"], [2])
 	assert_any_contains(LevelVerifier.report_lines(report), "r1 1/1/1/1 | r2 1/1/1/1 FLAT")
+	assert_any_contains(LevelVerifier.report_lines(report), "every wave asks for a move: no, idle r2")
 	assert_eq(LevelVerifier.escalation_summary_line("level 01", report),
-		"level 01  rounds 2  flat 1  re-planned 0/1  static: win 3 stars (220)  STATIC 3 STARS, flat rounds")
+		"level 01  rounds 2  flat 1  re-planned 0/1  idle 1  static: win 3 stars (220)  STATIC 3 STARS, IDLE ROUNDS, flat rounds")
 
 
-func test_allow_static_opts_out_up_to_level_three() -> void:
+## "allow_static" (level 1 only since 2026-12-02) excuses the static-play
+## check, never an idle round: a two-round level whose round 2 asks for no
+## move fails on level 1 too.
+func test_allow_static_opts_out_on_level_one_only() -> void:
 	var report: Dictionary = _verify(_static_level({"allow_static": true}))
-	assert_eq(report["problems"], PackedStringArray())
-	var warnings: PackedStringArray = report["warnings"]
-	assert_eq(warnings.size(), 1, "only the flat round: %s" % str(warnings))
+	var problems: PackedStringArray = report["problems"]
+	assert_eq(problems.size(), 1, "only the idle round: %s" % str(problems))
+	assert_any_contains(problems, "round 2 asks for no move")
+	for warning: String in report["warnings"]:
+		assert_false(warning.contains("level 1 only"), warning)
 
-	var third: Dictionary = _verify(_static_level({"allow_static": true, "number": 3}), 3)
-	assert_eq(third["problems"], PackedStringArray())
-	for warning: String in third["warnings"]:
-		assert_false(warning.contains("level 3 at most"), warning)
-
-	var later: Dictionary = _verify(_static_level({"allow_static": true, "number": 4}), 4)
-	assert_eq(later["problems"], PackedStringArray())
-	assert_any_contains(later["warnings"], "level 3 at most")
+	var later: Dictionary = _verify(_static_level({"allow_static": true, "number": 2}), 2)
+	assert_any_contains(later["warnings"], "\"allow_static\" is meant for level 1 only (spec 15.12)")
+	for problem: String in later["problems"]:
+		assert_false(problem.contains("left in place for all"), "allow_static still excuses static play: %s" % problem)
 
 
 func test_allow_static_that_is_not_needed_warns() -> void:
@@ -263,3 +269,49 @@ func test_play_static_reports_an_impossible_arrangement() -> void:
 	assert_eq(arrangements.size(), 2)
 	assert_eq(arrangements[0], [[ADDER, 3, 3, 0, 1]])
 	assert_eq(arrangements[1], arrangements[0], "nothing changes after round 1")
+
+
+# ----------------------------------------------------------------------------
+# Every wave asks for a move (spec 15.12, amended 2026-12-02)
+# ----------------------------------------------------------------------------
+
+## play_schedule() sets the board before each round: the solution's own
+## arrangements give the solution's result, and an arrangement the stock
+## cannot hold is a problem.
+func test_play_schedule_follows_the_given_boards() -> void:
+	var level: LevelData = LevelData.from_dict(_replan_level())
+	var run: Dictionary = LevelVerifier.play(level, true)
+	var again: Dictionary = LevelVerifier.play_schedule(level, run["arrangements"])
+	assert_eq(again["problems"], PackedStringArray())
+	assert_eq(again["score"], run["score"])
+	assert_eq(again["stars"], run["stars"])
+	assert_eq(again["arrangements"], run["arrangements"])
+	var held: Dictionary = LevelVerifier.play_schedule(level, [[[ADDER, 3, 3, 0, 1]], [[ADDER, 3, 3, 0, 1]]])
+	assert_eq(held["score"], 110, "round 2 lost with the round-1 board")
+	var too_many: Dictionary = LevelVerifier.play_schedule(level, [[[ADDER, 3, 3, 0, 1], [ADDER, 3, 1, 0, 1]]])
+	assert_eq(too_many["problems"], PackedStringArray(["scheduled play round 1: cannot place adder at [3, 1]: no Kin left in stock"]))
+
+
+## A round whose move the 3_star line does not need is idle too, even when
+## the solution makes it: round 2 adds a second Adder off every stream (220,
+## no stock left), and holding the round-1 board keeps it in stock (220 + 50).
+func test_a_move_that_is_not_needed_is_idle() -> void:
+	var report: Dictionary = _verify(_static_level({
+		"operators_available": {"adder": 2},
+		"solution": [
+			{"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [3, 3], "dir": "down"}]},
+			{"turn": 1, "actions": [{"op": "place", "type": "adder", "pos": [0, 6], "dir": "right"}]},
+		],
+	}))
+	assert_eq(report["replans"], 1, "the solution does change the board")
+	assert_eq(report["idle_rounds"], [2])
+	assert_any_contains(report["problems"], "round 2 asks for no move")
+
+
+## Only the one skipped round holds the old board: a later round that needs
+## its own move is not idle because an earlier one is.
+func test_idle_rounds_skip_one_round_at_a_time() -> void:
+	var level: LevelData = LevelData.from_dict(_replan_level())
+	var run: Dictionary = LevelVerifier.play(level, true)
+	assert_eq(LevelVerifier.idle_rounds(level, run["arrangements"]), [] as Array[int])
+	assert_eq(LevelVerifier.idle_rounds(level, [[[ADDER, 3, 3, 0, 1]]]), [] as Array[int], "one round: nothing to skip")

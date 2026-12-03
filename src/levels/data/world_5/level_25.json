@@ -4,8 +4,18 @@
   "name": "Hold Equilibrium",
   "world": 5,
   "intro": "Four types, one of each operator: make the Full Spectrum.",
-  "hint": "The board starts too calm: add some chaos. Amplitude, Frequency and Resonance cross near four cells. Decay comes last from a new side: move the Prism where it crosses Frequency, facing down.",
-  "_design": "Finale: Full Spectrum (required) with all four colours, plus one re-plan. Zone 42-63, start 32 (below the band). Best play (10850, chaos 41, 49, 55): Divider, Adder, Multiplier, Subtractor around [5,6]-[6,7] so red runs the full chain while blue joins at the Adder and green at the Multiplier; for the last wave move the Divider to [6,3] facing down, where the new yellow stream (row 3, from the left) meets blue, so yellow runs the full chain too. Keeping the first arrangement loses the yellows and ends at 65, above the band. Static crosses with the Divider on the blue column win with 2 stars (7850 at [6,4], ends 49; 8050 at [6,3], ends 43). Required is 36 of 60 delivered. Auto-pulse 60 s per wave (spec 15.36), the tightest in World 5 and still a full minute: four operators to place, then one move for the yellow wave. Stars amended 2026-12-01 (owner): 3_star raised from 9850 to 10850, the stored solution's score (10850) rounded down to 10, so par and the stars agree (spec 15.38); 1_star and 2_star unchanged, and a line above that says 3 stars with a lower score now gives 2.",
+  "hint": "The board starts too calm: add some chaos. Amplitude and Frequency cross near four cells. In wave 2, move the Prism where Resonance crosses Frequency, facing down. Decay comes last: move the Prism up to where it crosses Frequency.",
+  "_design": {
+    "notes": "Finale: Full Spectrum (required) with all four colours, every wave a re-plan of the Prism (spec 15.12, 2026-12-02). Zone 42-63, start 32 (below the band). Best play (11550, chaos 41, 50, 55): Prism, Kin, Echo, Tide around [5,6]-[6,7] so Amplitude runs the full chain while Frequency joins at the Kin; wave 2: the Prism moves to [6,4] facing down, where the new Resonance stream (row 4, from the right) crosses Frequency's column, so Resonance and Frequency run the full chain and Amplitude joins at the Kin; wave 3: the Prism moves up to [6,3], where the new Decay stream (row 3, from the left) crosses Frequency. Required is 36 of 63 delivered. Auto-pulse 60 s per wave (spec 15.36), the tightest in World 5 and still a full minute: four operators to place, then one move per wave.",
+    "redesign": "2026-12-02 (owner: every wave after the first asks for a move): wave 2 used to need none (Resonance came along the Echo's row 7 and joined the first board). The Resonance Emitter moved from [11,7] to [11,4] (density 6 -> 4, waves [0, 1, 1] -> [0, 4, 0]) so it crosses Frequency's column one row under Decay's, and Decay sends 3 instead of 2 so keeping wave 2's board for wave 3 runs past Overlord. Stars rescaled from 4400 / 7300 / 10850 to 4700 / 7750 / 11550 (41% / 67% / 100%; 3_star = the stored solution's 11550).",
+    "waves": [
+      "Wave 1 (Amplitude 2 x 9, Frequency 3 x 1): place all four where Amplitude's row 6 meets Frequency's column 6, Prism first on Amplitude, so the start of 32 climbs into the band.",
+      "Wave 2 (+ Resonance 4 x 4 along row 4 from the right): the first board leaves row 4 empty, so the four Resonance particles cross the whole board and are lost and the gauge runs past Overlord (chaos 70, overload); the Prism moves onto Frequency's column at [6,4], facing down, where Resonance crosses it.",
+      "Wave 3 (Resonance silent, + Decay 3 x 4 along row 3 from the left): with the Prism still on row 4, Decay crosses empty row 3 and is lost and the gauge ends at 68, Overlord; the Prism steps up to [6,3], where Decay crosses Frequency."
+    ],
+    "trap": "verify_levels / scratch schedules (2026-12-02): the wave-1 board held all level: overload in wave 2, 6200, 0 stars. Wave 1's board held for wave 2 only: overload (chaos 70), 6200. Wave 2's board held for wave 3: overload (chaos 68), 9250. Static boards with the Prism on Frequency's column win at most 8200 (2 stars, ending 62-63).",
+    "slack": "level_slack -- 25 --seconds 30 (2026-12-02): ends 13 above the zone minimum and 8 below its maximum, 13 from Overlord, 17 from Basis (ok); 6000 sampled + 3000 searched + 1500 near-stored static layouts: 6 win, best 8200 (2 stars); stored turn-1 arrangement held: overload, 0 stars; sloppiest win 8100 = 70%, 2 stars. Stars 41% / 67% / 100% of the stored (and best known) 11550."
+  },
   "tutorial": [
     {
       "caption": "Four types, | four operators"
@@ -33,8 +43,8 @@
   "sources": [
     {"position": [0, 6], "type": "red", "direction": "right", "density": 9, "wave": [2, 2, 1]},
     {"position": [6, 0], "type": "blue", "direction": "down", "density": 1, "wave": [3, 3, 5]},
-    {"position": [11, 7], "type": "green", "direction": "left", "density": 6, "wave": [0, 1, 1]},
-    {"position": [0, 3], "type": "yellow", "direction": "right", "density": 4, "wave": [0, 0, 2]}
+    {"position": [11, 4], "type": "green", "direction": "left", "density": 4, "wave": [0, 4, 0]},
+    {"position": [0, 3], "type": "yellow", "direction": "right", "density": 4, "wave": [0, 0, 3]}
   ],
   "collection_zones": [
     {"position": [0, 7], "accepts": ["red", "blue", "green", "yellow"], "required": 36}
@@ -44,7 +54,7 @@
   "turns": 3,
   "auto_pulse": {"plan_seconds": 60},
   "required_combos": ["full_spectrum"],
-  "stars": {"1_star": 4400, "2_star": 7300, "3_star": 10850},
+  "stars": {"1_star": 4700, "2_star": 7750, "3_star": 11550},
   "solution": [
     {"turn": 0, "actions": [
       {"op": "place", "type": "divider", "pos": [5, 6], "dir": "right"},
@@ -52,9 +62,12 @@
       {"op": "place", "type": "multiplier", "pos": [6, 7], "dir": "left"},
       {"op": "place", "type": "subtractor", "pos": [5, 7], "dir": "left"}
     ]},
+    {"turn": 1, "actions": [
+      {"op": "move", "from": [5, 6], "to": [6, 4]},
+      {"op": "rotate", "pos": [6, 4], "dir": "down"}
+    ]},
     {"turn": 2, "actions": [
-      {"op": "move", "from": [5, 6], "to": [6, 3]},
-      {"op": "rotate", "pos": [6, 3], "dir": "down"}
+      {"op": "move", "from": [6, 4], "to": [6, 3]}
     ]}
   ]
 }

@@ -145,20 +145,19 @@ const GONE: Array[String] = ["Panel", "ControlPanel", "InfoStrip", "StripFlow", 
 ## reason", recorded like LAYOUT_FALLBACKS and checked both ways
 ## (_check_par_lines()). None on a phone at font 1.0.
 const PAR_CHIP_AWAY: PackedStringArray = [
-	"673x841 5,11 upright tablet: wave readout, score and Observers fill the one count line within 30 px",
-	"768x1024 13,25 upright tablet: wave readout, score and Observers fill the one count line within 10 px",
-	"1366x1024@2.0 13,25 font 2.0 stacked: the count line is one full line at font 2.0",
+	"673x841 9,18,23 upright tablet: wave readout, score and Observers fill the one count line",
+	"1024x600@2.0 5,11 font 2.0 stacked: the count line is one full line at font 2.0",
+	"1024x768@2.0 5,11 font 2.0 stacked: the count line is one full line at font 2.0",
+	"568x270@2.0 13 font 2.0 sideways wing: wave readout, Observers and score fill the one count line",
 ]
 ## PAR CHIP under gain_under (the upright rescue, BoardLayout RESCUE): the
 ## gain goes under the score and the chip stays on the count line in the
 ## form named here ("full", "counts" or "short"; owner 2026-12-01: the short
 ## form "2/1" is accepted there). "size levels form reason", checked both
-## ways (_check_par_lines()); the chip is never put away there.
+## ways (_check_par_lines()); the chip is never put away there. Empty since
+## the score went last on the count line (owner 2026-12-02): no size takes
+## gain_under any more.
 const PAR_CHIP_GAIN_UNDER: PackedStringArray = [
-	"360x560 13 short upright rescue: the gain under the score leaves the chip room for \"2/1\" only",
-	"360x664 18,23,25 counts upright rescue: the gain under the score leaves the chip \"2 · best 1\"",
-	"360x712 25 counts upright rescue: the gain under the score leaves the chip \"2 · best 1\"",
-	"375x635 25 counts upright rescue: the gain under the score leaves the chip \"2 · best 1\"",
 ]
 const PAR_FORM_NAMES: Array[String] = ["full", "counts", "short"]
 const LAYOUT_FALLBACKS: PackedStringArray = [
@@ -169,16 +168,14 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"320x460 13,18,23,25 page_scroll upright: the floor does not fit under the header and rows; the page scrolls",
 	"344x780 23,25 tray_words upright: four tiles and Pulse need more than the width; the tiles drop their words",
 	"344x780 23,25 tray_row upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
-	"344x780 23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
-	"344x780 23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
-	"344x780 25 board_margins upright: the board's margins give way before the cell shrinks",
+	"344x780 25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
+	"344x780 25 help_one_line upright: the help sentence keeps one line before the board shrinks",
 	"360x560 23,25 tray_words upright: four tiles and Pulse need more than the width; the tiles drop their words",
 	"360x560 23,25 tray_row upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
 	"360x560 1,5,9,11,13,18,23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
 	"360x560 1,5,9,11,13,18,23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
 	"360x560 1,5,9,11,13,18,23,25 board_margins upright: the board's margins give way before the cell shrinks",
 	"360x560 5,9,11,13,18,23,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"360x560 13 gain_under upright rescue: the gain goes under the score, so the count line keeps its height with the par chip's short form; 24 px cell, 10 px left at the edge",
 	"360x560 13 tight_lines upright rescue: the header's line gaps and the rows' gap go to 6 px",
 	"360x560 18,23,25 page_scroll upright: the floor does not fit under the header and rows, also after the rescue steps; the page scrolls",
 	"360x664 23,25 tray_words upright: four tiles and Pulse need more than the width; the tiles drop their words",
@@ -187,16 +184,14 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"360x664 5,9,11,13,18,23,25 board_margins upright: the board's margins give way before the cell shrinks",
 	"360x664 13,18,23,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
 	"360x664 23,25 tray_beside_pulse upright rescue: the tray's own row would make the page scroll; the bare tiles (53 px floor) go beside Pulse with an 8 px gap (tray_row is undone)",
-	"360x664 18,23,25 gain_under upright rescue: the gain goes under the score, so the count line keeps its height with the par chip's short form; L18 28 px, L23 and L25 27 px cells, 10 px left at the edge",
 	"360x664 25 tight_lines upright rescue: the header's line gaps and the rows' gap go to 6 px",
 	"360x664 25 combo_in_corners upright rescue: the combo goals join the corner row beside Levels (Tab: right after Levels)",
 	"360x712 23,25 tray_words upright: four tiles and Pulse need more than the width; the tiles drop their words",
 	"360x712 9,11,13,18,23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
-	"360x712 9,13,18,23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
-	"360x712 13,18,23,25 board_margins upright: the board's margins give way before the cell shrinks",
-	"360x712 18,23,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
+	"360x712 13,18,23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
+	"360x712 18,23,25 board_margins upright: the board's margins give way before the cell shrinks",
+	"360x712 23,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
 	"360x712 23,25 tray_beside_pulse upright rescue: the tray's own row would make the page scroll; the bare tiles (53 px floor) go beside Pulse with an 8 px gap (tray_row is undone); 27 px cell, 10 px left at the edge",
-	"360x712 25 gain_under upright rescue: the gain goes under the score, so the count line keeps its height with the par chip's short form",
 	"375x553 23,25 tray_words upright: four tiles and Pulse need more than the width; the tiles drop their words",
 	"375x553 23,25 tray_row upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
 	"375x553 1,5,9,11,13,18,23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
@@ -211,7 +206,6 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"375x635 5,9,11,13,18,23,25 board_margins upright: the board's margins give way before the cell shrinks",
 	"375x635 11,13,18,23,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
 	"375x635 23,25 tray_beside_pulse upright rescue: the tray's own row would make the page scroll; the bare tiles (53 px floor) go beside Pulse with an 8 px gap (tray_row is undone)",
-	"375x635 25 gain_under upright rescue: the gain goes under the score, so the count line keeps its height with the par chip's short form",
 	"375x635 11,18,23,25 tight_lines upright rescue: the header's line gaps and the rows' gap go to 6 px",
 	"375x635 25 combo_in_corners upright rescue: the combo goals join the corner row beside Levels (Tab: right after Levels)",
 	"375x635 11,18,23,25 gauge_thin upright rescue: the gauge goes to 10 px and the top and bottom edges to 8 px (the sides keep 10); L11 keeps its 42 px width cell, L18 28 px, 8 px left at the edge",
@@ -445,8 +439,8 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"1024x600@2.0 1,5,9,11,13,18,23,25 level_line_in_corners font 2.0 stacked: the level line joins the corner row before the board shrinks",
 	"1024x600@2.0 1,5,9,11,13,18,23,25 help_one_line font 2.0 stacked: the help sentence keeps one line before the board shrinks",
 	"1024x600@2.0 5,9,11,13,18,23,25 cell_to_floor font 2.0 stacked under 44: the wings are refused (WINGS_MIDDLE_MIN) or give no larger cell",
-	"1024x600@2.0 5,9,11,13,18,23,25 page_scroll font 2.0 stacked: even 24 px does not fit under the header and rows; the page scrolls",
-	"1024x768@2.0 5,9,11,13,18,23,25 level_line_in_corners font 2.0 stacked: the level line joins the corner row before the board shrinks",
+	"1024x600@2.0 9,11,13,18,23,25 page_scroll font 2.0 stacked: even 24 px does not fit under the header and rows; the page scrolls",
+	"1024x768@2.0 9,11,13,18,23,25 level_line_in_corners font 2.0 stacked: the level line joins the corner row before the board shrinks",
 	"1024x768@2.0 9,11,13,18,23,25 help_one_line font 2.0 stacked: the help sentence keeps one line before the board shrinks",
 	"1024x768@2.0 9,11,13,18,23,25 cell_to_floor font 2.0 stacked under 44: the wings are refused (WINGS_MIDDLE_MIN) or give no larger cell",
 	"1024x768@2.0 13,18,23,25 page_scroll font 2.0 stacked: even 24 px does not fit under the header and rows; the page scrolls",
@@ -478,11 +472,25 @@ const REPLAY_LANGUAGES: Array[StringName] = [&"en", &"ru", &"uk", &"nl", &"pl", 
 const PORTRAIT_FRAMES: Array[Vector2] = [Vector2(390.0, 664.0), Vector2(360.0, 560.0)]
 ## Waiting Observers (spec 15.29): per level with one, the actions that,
 ## applied after wave 1's stored solution, leave its waiting Observer
-## unfed (level 19: no Echo for the Amplitude Observer; level 20: the Kin one
+## unfed (level 19: no Echo for the Amplitude Observer, now only the level
+## key, since it plays WAITING_LINE below; level 20: the Kin one
 ## column over, away from the Frequency Observer). The level goes on.
 const WAITING_UNFED: Dictionary = {
 	19: [{"op": "remove", "pos": [4, 7]}],
 	20: [{"op": "move", "from": [4, 6], "to": [3, 6]}],
+}
+## A level whose stored solution feeds its waiting Observer again after wave
+## 1 plays this line instead: per wave, the board is cleared and set to these
+## actions (the last entry repeats). Level 19 (waves redesigned 2026-12-02):
+## the Tide alone, [1,1], then [4,7], then [1,1]; the Amplitude Observer is
+## never fed, its marks go 1, 2, 3 and the level goes on to wave 4.
+const WAITING_LINE: Dictionary = {
+	19: [
+		[{"op": "place", "type": "subtractor", "pos": [1, 1], "dir": "up"}],
+		[{"op": "place", "type": "subtractor", "pos": [4, 7], "dir": "up"}],
+		[{"op": "place", "type": "subtractor", "pos": [1, 1], "dir": "up"}],
+		[{"op": "place", "type": "subtractor", "pos": [4, 7], "dir": "up"}],
+	],
 }
 ## The reveal pass (HudReveal): the levels and frames it measures.
 const REVEAL_LEVELS: Array[int] = [1, 2, 5, 21]
@@ -957,6 +965,7 @@ func _check_clean(board: Control, label: String, n: int, window: Vector2) -> voi
 		if rich.is_visible_in_tree() and not rich.text.is_empty() and rich.get_theme_font_size(&"normal_font_size") < 12:
 			tiny.append("%s %d" % [rich.name, rich.get_theme_font_size(&"normal_font_size")])
 	_check(tiny.is_empty(), "%s: every visible text is at least 12 px %s" % [label, str(tiny)])
+	_check_leading_text(hud, label, rects, rtl)
 	# Each part in its rect.
 	var wrong: PackedStringArray = PackedStringArray()
 	for id: StringName in PART_OF_RECT:
@@ -1056,6 +1065,82 @@ func _check_clean(board: Control, label: String, n: int, window: Vector2) -> voi
 				after = sibling
 				break
 		_check(after == tutorial, "%s: the Tutorial pill comes right after Hint (%s)" % [label, after.name if after != null else "nothing"])
+
+
+## LEADING TEXT (owner 2026-12-02): the level line, the count and combo
+## lines and the help sentence lead in every form: LEFT alignment, ink on the leading side of the label
+## (left, or right in right to left), and stacked all of them on one
+## column: the board's leading edge, unless one is wider than the board,
+## when the block is centred on the view.
+func _check_leading_text(hud: Control, label: String, rects: Dictionary, rtl: bool) -> void:
+	for node_name: String in ["LevelLabel", "Status"]:
+		var text_label: Label = _part(hud, node_name) as Label
+		if text_label == null or not text_label.is_visible_in_tree() or text_label.text.is_empty():
+			continue
+		_check(text_label.horizontal_alignment == HORIZONTAL_ALIGNMENT_LEFT and text_label.is_layout_rtl() == rtl,
+			"%s: %s is aligned to its leading edge (%s)" % [label, node_name, "right to left" if rtl else "left to right"])
+		var ink: Rect2 = Rect2()
+		for i: int in mini(text_label.text.length(), 400):
+			var r: Rect2 = text_label.get_character_bounds(i)
+			if r.size.x > 0.0:
+				ink = r if ink.size.x <= 0.0 else ink.merge(r)
+		if ink.size.x <= 0.0:
+			continue
+		# A wrapped line keeps its trailing space inside the label's width (it
+		# can sit on the leading side right to left), so allow one font size.
+		var lead_gap: float = text_label.size.x - ink.end.x if rtl else ink.position.x
+		var slack: float = maxf(8.0, float(text_label.get_theme_font_size(&"font_size")))
+		_check(lead_gap <= slack, "%s: %s's text starts at its leading edge (gap %.1f, ink %s, width %.0f)" % [label, node_name, lead_gap, str(ink), text_label.size.x])
+	# The count and combo lines lead too: their flows start at the leading
+	# edge, and stacked their rects share the help sentence's edge.
+	for node_name: String in ["CountLine", "ComboLine"]:
+		var flow: FlowContainer = _part(hud, node_name) as FlowContainer
+		if flow == null or not flow.is_visible_in_tree():
+			continue
+		_check(flow.alignment == FlowContainer.ALIGNMENT_BEGIN and flow.is_layout_rtl() == rtl,
+			"%s: %s starts at its leading edge" % [label, node_name])
+	var plan: Dictionary = hud.call("layout_plan") as Dictionary
+	if plan.get(&"arrangement", &"") != BoardLayout.STACKED or not rects.has(&"help") or not rects.has(&"board"):
+		return
+	# Measured from the leading side (the right one right to left): the lines
+	# other than help share one column, decided by the widest of them; help
+	# (a fixed reading width) starts on it or as near as the view allows.
+	var view_w: float = (hud.get("_plan_for") as Vector2).x
+	var help: Rect2 = rects[&"help"]
+	var board: Rect2 = rects[&"board"]
+	var column: float = NAN
+	var widest: Rect2 = Rect2()
+	for id: StringName in BoardLayout.LEAD_LINES:
+		# A line in the corner row is placed by that row (a step is listed
+		# when tried, also when the line was too wide to join the row).
+		if id == &"help" or not rects.has(id) or ((id == &"level_line" or id == &"combo_line") and rects.has(&"levels")
+				and (rects[id] as Rect2).position.y < (rects[&"levels"] as Rect2).end.y):
+			continue
+		var r: Rect2 = rects[id]
+		if is_nan(column):
+			column = _lead_of(r, view_w, rtl)
+		_check(absf(_lead_of(r, view_w, rtl) - column) <= 0.5, "%s: the %s shares the header column (%s, column %.1f)" % [label, id, str(r), column])
+		if r.size.x > widest.size.x:
+			widest = r
+	var board_lead: float = _lead_of(board, view_w, rtl)
+	if is_nan(column):
+		column = board_lead
+	var edge: float = ceilf(float(BoardLayout.EDGE) * ThemePalette.font_scale())
+	# On the board's edge, or on the form's margin where the board spills
+	# past it (upright with no margin left).
+	var on_board: bool = absf(column - board_lead) <= 0.5 or (board_lead < edge and column > board_lead and column <= edge + 0.5)
+	var centred: bool = absf(widest.get_center().x - view_w * 0.5) <= 1.0
+	var at_edge: bool = column <= edge + 0.5
+	_check(on_board if widest.size.x <= board.size.x + 0.5 else (centred or at_edge),
+		"%s: the header column starts on the board's leading edge, or the block is centred when a line is wider than the board (column %.1f, widest %s, board %s)" % [label, column, str(widest), str(board)])
+	var help_lead: float = _lead_of(help, view_w, rtl)
+	_check(absf(help_lead - column) <= 0.5 or (help_lead < column and help_lead + help.size.x >= view_w - edge - 0.5),
+		"%s: the help sentence starts on the header column or as near as the view allows (help %s, column %.1f)" % [label, str(help), column])
+
+
+## The distance of a rect's leading edge from the view's leading side.
+static func _lead_of(r: Rect2, view_w: float, rtl: bool) -> float:
+	return view_w - r.end.x if rtl else r.position.x
 
 
 ## WINGS (design B.2): level `n` for a window of `window` takes the wings;
@@ -1759,7 +1844,13 @@ func _test_waiting(n: int, frame: Vector2, scale: float, starved: bool) -> void:
 	var wave: int = 0
 	while not session.is_finished and wave < 10:
 		wave += 1
-		if not starved:
+		if not starved and WAITING_LINE.has(n):
+			var line: Array = WAITING_LINE[n]
+			for op: RefCounted in session.operators_placed():
+				session.remove_operator(op.get("pos"))
+			session.apply_actions(line[mini(wave - 1, line.size() - 1)])
+			board.call("refresh_from_session")
+		elif not starved:
 			board.call("play_solution_step")
 			if wave == 1:
 				session.apply_actions(WAITING_UNFED[n])
@@ -1797,8 +1888,8 @@ func _test_waiting(n: int, frame: Vector2, scale: float, starved: bool) -> void:
 
 
 ## COUNT LINE: level `n` at `frame` (upright when taller than wide). The
-## count line holds the wave readout, the score and the Observers readout in
-## that order; the readout takes the focus and speaks spoken_for() of the
+## count line holds the wave readout, the Observers readout, the par chip
+## where shown, then the stars and score last, in that order; the readout takes the focus and speaks spoken_for() of the
 ## zones; upright the wait chip carries the marks once the cell is under
 ## WAIT_CHIP_BELOW; a wave's end shows a "+" gain for GAIN_SECONDS (driven
 ## with step()) that never moves the score, and under reduced motion
@@ -1827,8 +1918,11 @@ func _test_count_line(n: int, frame: Vector2) -> void:
 	for child: Node in line.get_children():
 		if child is Control and (child as Control).visible:
 			order.append(child as Control)
-	var want: Array[Control] = [hud.wave_indicator, score, readout]
-	_check(order.slice(0, 3) == want, "%s: the count line reads wave, score, Observers (%s)" % [where, ", ".join(order.map(func(c: Control) -> String: return String(c.name)))])
+	var want: Array[Control] = [hud.wave_indicator, readout]
+	if hud.par_chip.visible:
+		want.append(hud.par_chip)
+	want.append(score)
+	_check(order == want and order.back() == score, "%s: the count line reads wave, Observers, then the stars and score last (%s)" % [where, ", ".join(order.map(func(c: Control) -> String: return String(c.name)))])
 	var level: LevelData = board.get("level") as LevelData
 	_check(score.star_marks() == PackedStringArray([I18n.t("win"), I18n.group_digits(level.star_2), I18n.group_digits(level.star_3)]),
 		"%s: the star marks stand with the score (%s)" % [where, ", ".join(score.star_marks())])
