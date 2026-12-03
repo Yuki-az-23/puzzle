@@ -21,7 +21,9 @@ extends Control
 ## subline is hidden). Under it the icon row, IconRow (an HFlowContainer,
 ## centred; at the start side in SIDE): Levels (LevelSelectButton, icon
 ## levels), Settings (icon settings) and Quit (icon quit), each a glass pill
-## with its icon over one small word (HudIcons.attach_labelled()); a row
+## with its icon over one small word (HudIcons.attach_labelled()), a
+## rounded tile of one corner radius and, when the row fits on one line,
+## one width (_set_icon_form()); a row
 ## that is wider than the menu wraps into lines (icon_lines()). The word is
 ## each button's accessibility_name; the tooltip and the description stay
 ## the button's own sentence. On a fresh save (SaveManager.total_stars()
@@ -651,8 +653,9 @@ func _icon_button(word: String, id: StringName, description: String) -> Button:
 ## line, which is a line lower. The words stay the buttons' own. Over their
 ## words the three pills are one shape: one corner radius (a rounded tile at
 ## every font scale, never a capsule that narrows where the word sits) and
-## one width (the widest word's, HudIcons.share_labelled_width()) whenever
-## the row then still fits the menu on one line; beside their words they
+## one width (the widest word's of the buttons that are shown,
+## HudIcons.share_labelled_width()) whenever the row then still fits the
+## menu on one line, else each its own width; beside their words they
 ## are the theme's capsules, one text line high.
 func _set_icon_form(beside: bool, scale: float) -> void:
 	# The tile's corner radius before the font scale.
@@ -691,9 +694,18 @@ func _set_icon_form(beside: bool, scale: float) -> void:
 		# One width, unless that would break a row that fits the menu on one
 		# line at the buttons' own widths (long words at a large font scale):
 		# then each keeps its own width, so the fit is never worse for it.
-		HudIcons.share_labelled_width(row)
+		# Only the buttons that are shown share it: a hidden one's longer
+		# word (Quit on the web, Levels on a fresh save) widens nothing.
+		var shown: Array[Button] = []
+		for button: Button in row:
+			if button.visible:
+				shown.append(button)
+			else:
+				var hidden: Array[Button] = [button]
+				HudIcons.share_labelled_width(hidden)
+		HudIcons.share_labelled_width(shown)
 		if not _row_fits(_menu.custom_minimum_size.x):
-			for button: Button in row:
+			for button: Button in shown:
 				var alone: Array[Button] = [button]
 				HudIcons.share_labelled_width(alone)
 

@@ -80,6 +80,7 @@ const UiStyle := preload("res://src/ui/ui_style.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const CalmShadeBox := preload("res://src/ui/calm_shade_box.gd")
 const HudIcons := preload("res://src/ui/hud_icons.gd")
+const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 const PlayDataConsent := preload("res://src/ui/play_data_consent.gd")
 
@@ -333,6 +334,21 @@ func _test_title_progress() -> void:
 					_check(button.text.is_empty() and HudIcons.word_of(button) != "" and button.accessibility_name == HudIcons.word_of(button)
 						and button.size.x >= UiStyle.SIZE_TARGET - 0.5 and button.size.y >= UiStyle.SIZE_TARGET - 0.5,
 						"%s: %s is an icon over its word, named by it, at least 44 px (%s)" % [where, button.name, str(button.size)])
+			# One shape: the shown buttons of the row are rounded tiles of one
+			# width and one corner radius, never capsules (font scale 1.0,
+			# where the row fits on one line).
+			var tiles: Array[Button] = []
+			for button: Button in [levels, settings, _find("QuitButton") as Button]:
+				if button != null and button.is_visible_in_tree():
+					tiles.append(button)
+			for tile: Button in tiles:
+				var box: GlassPillBox = tile.get_theme_stylebox(&"normal") as GlassPillBox
+				var first_box: GlassPillBox = tiles[0].get_theme_stylebox(&"normal") as GlassPillBox
+				_check(absf(tile.size.x - tiles[0].size.x) <= 0.5 and absf(tile.size.y - tiles[0].size.y) <= 0.5,
+					"%s: %s is as large as %s (%s, %s)" % [where, tile.name, tiles[0].name, str(tile.size), str(tiles[0].size)])
+				_check(box != null and first_box != null and box.max_radius >= 0.0 and is_equal_approx(box.max_radius, first_box.max_radius)
+					and box.max_radius < minf(tile.size.x, tile.size.y) * 0.5 - 0.5,
+					"%s: %s is a rounded tile with the row's corner radius" % [where, tile.name])
 			_check(HudIcons.icon_of(levels) == &"levels" and HudIcons.icon_of(settings) == &"settings" and HudIcons.word_of(levels) == "Levels",
 				"%s: the icons are levels and settings, the word Levels" % where)
 			var below: Node = play.get_node_or_null(play.focus_neighbor_bottom)
