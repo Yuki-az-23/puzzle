@@ -99,7 +99,9 @@ const SCRATCH_SETTINGS: String = "user://test_hud_layout_settings.cfg"
 const CLEAN_LEVELS: Array[int] = [1, 5, 9, 11, 13, 18, 23, 25]
 ## THE MATRIX (spec 15.35, design C.4): the tested window sizes, each with
 ## CLEAN_LEVELS at font scale 1.0 and 2.0. Upright phones (Main lays them
-## out upright), then landscape windows and the form edges (673x841 the
+## out upright), then landscape windows (1024x768, 1366x1024 and 1180x820
+## are the tablets held sideways, where spec 15.34's amendment of 2026-12-03
+## sends the larger grids to the wings) and the form edges (673x841 the
 ## Fold's inner screen, upright tablet; 1000x1100 inside the hysteresis,
 ## landscape).
 const MATRIX_SIZES: Array[Vector2] = [
@@ -108,7 +110,7 @@ const MATRIX_SIZES: Array[Vector2] = [
 	Vector2(390.0, 797.0), Vector2(402.0, 679.0), Vector2(412.0, 795.0), Vector2(430.0, 740.0),
 	Vector2(344.0, 780.0), Vector2(768.0, 1024.0),
 	Vector2(960.0, 540.0), Vector2(1024.0, 600.0), Vector2(1280.0, 720.0), Vector2(1024.0, 768.0),
-	Vector2(1366.0, 1024.0), Vector2(673.0, 841.0), Vector2(1000.0, 1100.0),
+	Vector2(1366.0, 1024.0), Vector2(1180.0, 820.0), Vector2(673.0, 841.0), Vector2(1000.0, 1100.0),
 ]
 ## Sideways phones (spec 15.35, touch only): CLEAN_LEVELS at these sizes too,
 ## in the sideways form, at font scale 1.0 and 2.0; their give-way steps join
@@ -137,7 +139,11 @@ const GONE: Array[String] = ["Panel", "ControlPanel", "InfoStrip", "StripFlow", 
 ## in Hebrew. The pass fails when the steps the plans took differ from this
 ## list either way (_check_fallbacks()). Font 2.0 on a phone held sideways
 ## refuses the wings in every case (wings_refused): two 372 px wings leave
-## no 256 px column for the board.
+## no 256 px column for the board. Since spec 15.34's amendment of
+## 2026-12-03 a landscape plan that would take a stacked step past gaps
+## takes the wings instead when they give the larger cell, so the stacked
+## steps left here in landscape are those of plans whose wings were refused
+## or no larger.
 ## PAR CHIP (spec 15.38, ruling Task 24): the chip gives way inside the
 ## count line (full, "2 · best 1", "2/1", at the end or after an earlier
 ## part) and never adds a line: where the other parts fill one whole line
@@ -241,49 +247,41 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"667x325 5,9,11,13,18,23,25 tray_44 sideways wings: the tray tiles go to 44 px",
 	"667x325 9,11,13,18,23,25 combo_icons sideways wings: the combo goals show their icons",
 	"667x325 23,25 cell_to_width sideways: the column between the wings sets the cell under 24 px (F7, width; ratified 2026-12-01)",
-	"667x325 9,11,13,18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
+	"667x325 13,18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
 	"673x841 5,9,11,13,18,23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
 	"673x841 5,9,11,13,18,23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
 	"673x841 5,9,11,13,18,23,25 board_margins upright: the board's margins give way before the cell shrinks",
 	"673x841 9,11,13,18,23,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
 	"750x340 5,9,11,13,18,23,25 help_one_line sideways wings: the help sentence keeps one line",
-	"750x340 5,9,11,13,18,23,25 tray_44 sideways wings: the tray tiles go to 44 px",
-	"750x340 9,11,13,18,23,25 combo_icons sideways wings: the combo goals show their icons",
+	"750x340 9,11,13,18,23,25 tray_44 sideways wings: the tray tiles go to 44 px",
+	"750x340 13,18,23,25 combo_icons sideways wings: the combo goals show their icons",
 	"750x340 13,18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
 	"752x290 5,9,11,13,18,23,25 help_one_line sideways wings: the help sentence keeps one line",
 	"752x290 5,9,11,13,18,23,25 tray_44 sideways wings: the tray tiles go to 44 px",
 	"752x290 5,9,11,13,18,23,25 combo_icons sideways wings: the combo goals show their icons",
 	"752x290 25 cell_to_fit sideways: 12 rows do not fit at 24 px, the cell that fits (F7)",
-	"752x290 5,9,11,13,18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
+	"752x290 9,11,13,18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
 	"768x1024 9,11,13,18,23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
 	"768x1024 9,11,13,18,23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
 	"768x1024 9,11,13,18,25 board_margins upright: the board's margins give way before the cell shrinks",
 	"768x1024 13,18,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"800x360 5,9,11,13,18,23,25 help_one_line sideways wings: the help sentence keeps one line",
-	"800x360 9,11,13,18,23,25 tray_44 sideways wings: the tray tiles go to 44 px",
+	"800x360 9,11,13,18,23,25 help_one_line sideways wings: the help sentence keeps one line",
+	"800x360 13,18,23,25 tray_44 sideways wings: the tray tiles go to 44 px",
 	"800x360 13,18,23,25 combo_icons sideways wings: the combo goals show their icons",
 	"800x360 13,18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
-	"844x390 9,11,13,18,23,25 help_one_line sideways wings: the help sentence keeps one line",
+	"844x390 13,18,23,25 help_one_line sideways wings: the help sentence keeps one line",
 	"844x390 13,18,23,25 tray_44 sideways wings: the tray tiles go to 44 px",
-	"844x390 13,18,23,25 combo_icons sideways wings: the combo goals show their icons",
+	"844x390 18,23,25 combo_icons sideways wings: the combo goals show their icons",
 	"844x390 18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
-	"870x350 5,9,11,13,18,23,25 help_one_line sideways wings: the help sentence keeps one line",
+	"870x350 9,11,13,18,23,25 help_one_line sideways wings: the help sentence keeps one line",
 	"870x350 9,11,13,18,23,25 tray_44 sideways wings: the tray tiles go to 44 px",
-	"870x350 9,11,13,18,23,25 combo_icons sideways wings: the combo goals show their icons",
+	"870x350 13,18,23,25 combo_icons sideways wings: the combo goals show their icons",
 	"870x350 13,18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
-	"960x540 23 help_one_line wings: the left wing is taller than the view; the help keeps one line",
-	"960x540 8,10 level_line_in_corners stacked: the level line joins the corner row before the board shrinks",
-	"960x540 10 help_one_line stacked: the help sentence keeps one line before the board shrinks",
-	"1024x768 18,23 level_line_in_corners stacked: the level line joins the corner row before the board shrinks",
-	"1024x768 18,23 help_one_line stacked: the help sentence keeps one line before the board shrinks",
-	"1280x720 13,14,15,16,17 level_line_in_corners stacked: the level line joins the corner row before the board shrinks",
-	"960x540@1.5 5 level_line_in_corners font 1.5 stacked: the level line joins the corner row before the board shrinks",
-	"960x540@1.5 5,9,11,13,18,23,25 help_one_line font 1.5 wings: the left wing is taller than the view; the help keeps one line",
-	"960x540@1.5 9,11,13,18,23,25 tray_44 font 1.5 wings: the left wing is still too tall; the tray tiles go to 44 px",
+	"960x540@1.5 9,13,18,23,25 help_one_line font 1.5 wings: the left wing is taller than the view; the help keeps one line (level 11 fits since its count line is measured as the flow lays it, the gain under the score beside the stars, 2026-12-03)",
+	"960x540@1.5 9,13,18,23,25 tray_44 font 1.5 wings: the left wing is still too tall; the tray tiles go to 44 px",
 	"960x540@1.5 13,18,23,25 combo_icons font 1.5 wings: the left wing is still too tall; the combo goals show their icons",
 	"960x540@1.5 13,18,23,25 wing_scroll font 1.5 wings: a wing is taller than the view even when tight; it scrolls",
-	"1024x600@1.5 5 level_line_in_corners font 1.5 stacked: the level line joins the corner row before the board shrinks",
-	"1024x600@1.5 9,11,13,18,23,25 help_one_line font 1.5 wings: the left wing is taller than the view; the help keeps one line",
+	"1024x600@1.5 13,18,23,25 help_one_line font 1.5 wings: the left wing is taller than the view; the help keeps one line",
 	"1024x600@1.5 13,18,23,25 tray_44 font 1.5 wings: the left wing is still too tall; the tray tiles go to 44 px",
 	"1024x600@1.5 13,18,23,25 combo_icons font 1.5 wings: the left wing is still too tall; the combo goals show their icons",
 	"1024x600@1.5 18,23,25 wing_scroll font 1.5 wings: a wing is taller than the view even when tight; it scrolls",
@@ -409,7 +407,7 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"752x290@2.0 1,5,9,11,13,18,23,25 page_scroll font 2.0 sideways, wings refused: the page scrolls and the board asks for the phone upright",
 	"768x1024@2.0 1,5,9,11,13,18,23,25 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
 	"768x1024@2.0 1,5,9,11,13,18,23,25 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
-	"768x1024@2.0 1,5,9,11,13,18,23,25 board_margins font 2.0 upright: the board's margins give way before the cell shrinks",
+	"768x1024@2.0 5,9,11,13,18,23,25 board_margins font 2.0 upright: the board's margins give way before the cell shrinks (level 1 keeps them since the language pill got narrower, 2026-12-03)",
 	"768x1024@2.0 5,9,11,13,18,23,25 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
 	"768x1024@2.0 13 tight_lines font 2.0 upright rescue: the header's line gaps and the rows' gap go to 6 px",
 	"768x1024@2.0 13 gauge_thin font 2.0 upright rescue: the gauge goes to 10 px and the top and bottom edges to 8 px (the sides keep 10); 30 px cell, 16 px left",
@@ -444,7 +442,6 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"1024x768@2.0 9,11,13,18,23,25 help_one_line font 2.0 stacked: the help sentence keeps one line before the board shrinks",
 	"1024x768@2.0 9,11,13,18,23,25 cell_to_floor font 2.0 stacked under 44: the wings are refused (WINGS_MIDDLE_MIN) or give no larger cell",
 	"1024x768@2.0 13,18,23,25 page_scroll font 2.0 stacked: even 24 px does not fit under the header and rows; the page scrolls",
-	"1280x720@2.0 5 level_line_in_corners font 2.0 stacked: the level line joins the corner row before the board shrinks",
 	"1280x720@2.0 9,11,13,18,23,25 help_one_line font 2.0 wings: the left wing is taller than the view; the help keeps one line",
 	"1280x720@2.0 13,18,23,25 tray_44 font 2.0 wings: the left wing is still too tall; the tray tiles go to 44 px",
 	"1280x720@2.0 13,18,23,25 combo_icons font 2.0 wings: the left wing is still too tall; the combo goals show their icons",
@@ -464,6 +461,17 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"752x290@2.0/he 1,5,9,11,13,18,23,25 help_one_line font 2.0 sideways, wings refused: the help sentence keeps one line",
 	"752x290@2.0/he 1,5,9,11,13,18,23,25 cell_to_floor font 2.0 sideways, wings refused: the cell gives way under 44",
 	"752x290@2.0/he 1,5,9,11,13,18,23,25 page_scroll font 2.0 sideways, wings refused: the page scrolls and the board asks for the phone upright",
+	"1024x600@1.5 13,18,25 level_one_line font 1.5 wings: the left wing is taller than the view; the two-line level title gives its second line back first",
+	"1280x720@1.5 13,18,25 level_one_line font 1.5 wings: the left wing is taller than the view; the two-line level title gives its second line back first",
+	"1280x720@1.5 18 tray_44 font 1.5 wings: the left wing is still too tall; the tray tiles go to 44 px",
+	"1280x720@2.0 13,18,23,25 level_one_line font 2.0 wings: the left wing is taller than the view; the two-line level title gives its second line back first",
+	"1366x1024@2.0 18 level_one_line font 2.0 wings: the left wing is taller than the view; the two-line level title gives its second line back first",
+	"960x540 18 level_one_line wings: the left wing is taller than the view; the two-line level title gives its second line back first",
+	"960x540@1.5 13,18,25 level_one_line font 1.5 wings: the left wing is taller than the view; the two-line level title gives its second line back first",
+	"1180x820@2.0 13,18,25 level_one_line font 2.0 wings: the left wing is taller than the view; the two-line level title gives its second line back first",
+	"1180x820@2.0 18,23,25 help_one_line font 2.0 wings: the left wing is taller than the view; the help keeps one line",
+	"1180x820@2.0 18,23,25 tray_44 font 2.0 wings: the left wing is still too tall; the tray tiles go to 44 px",
+	"1180x820@2.0 18,23 combo_icons font 2.0 wings: the left wing is still too tall; the combo goals show their icons",
 ]
 ## Languages whose replay is measured (_test_replay_fit()): English and the
 ## longest "Skip" + Space labels.
@@ -965,14 +973,19 @@ func _check_clean(board: Control, label: String, n: int, window: Vector2) -> voi
 		if rich.is_visible_in_tree() and not rich.text.is_empty() and rich.get_theme_font_size(&"normal_font_size") < 12:
 			tiny.append("%s %d" % [rich.name, rich.get_theme_font_size(&"normal_font_size")])
 	_check(tiny.is_empty(), "%s: every visible text is at least 12 px %s" % [label, str(tiny)])
-	_check_leading_text(hud, label, rects, rtl)
+	_check_header_text(hud, label, rects, rtl)
 	# Each part in its rect.
 	var wrong: PackedStringArray = PackedStringArray()
 	for id: StringName in PART_OF_RECT:
 		var part: Control = hud.get(PART_OF_RECT[id]) as Control
 		if not rects.has(id) or part == null or not part.is_visible_in_tree():
 			continue
-		_compare(wrong, String(id), part, rects[id], origin)
+		var want: Rect2 = rects[id]
+		if id == &"count_line":
+			# THE SCORE'S ROOM: the line stands its ink shift from the plan
+			# rect (_check_count_ink() checks where that puts the ink).
+			want.position.x += float(hud.call("count_line_shift"))
+		_compare(wrong, String(id), part, want, origin)
 	var holds: Dictionary = plan.get(&"row_holds", {}) as Dictionary
 	for id: StringName in [&"row", &"row_2", &"row_3"]:
 		if not rects.has(id):
@@ -1067,18 +1080,21 @@ func _check_clean(board: Control, label: String, n: int, window: Vector2) -> voi
 		_check(after == tutorial, "%s: the Tutorial pill comes right after Hint (%s)" % [label, after.name if after != null else "nothing"])
 
 
-## LEADING TEXT (owner 2026-12-02): the level line, the count and combo
-## lines and the help sentence lead in every form: LEFT alignment, ink on the leading side of the label
-## (left, or right in right to left), and stacked all of them on one
-## column: the board's leading edge, unless one is wider than the board,
-## when the block is centred on the view.
-func _check_leading_text(hud: Control, label: String, rects: Dictionary, rtl: bool) -> void:
+## HEADER TEXT (owner 2026-12-03): stacked, the level line, the count and
+## combo lines and the help sentence are each centred on the view's middle
+## (the board's axis), rect and text alike; in the wings they lead: LEFT
+## alignment and ink on the leading side of the label (left, or right in
+## right to left), flows from their leading edge.
+func _check_header_text(hud: Control, label: String, rects: Dictionary, rtl: bool) -> void:
+	var plan: Dictionary = hud.call("layout_plan") as Dictionary
+	var stacked: bool = plan.get(&"arrangement", &"") == BoardLayout.STACKED
 	for node_name: String in ["LevelLabel", "Status"]:
 		var text_label: Label = _part(hud, node_name) as Label
 		if text_label == null or not text_label.is_visible_in_tree() or text_label.text.is_empty():
 			continue
-		_check(text_label.horizontal_alignment == HORIZONTAL_ALIGNMENT_LEFT and text_label.is_layout_rtl() == rtl,
-			"%s: %s is aligned to its leading edge (%s)" % [label, node_name, "right to left" if rtl else "left to right"])
+		var wanted: HorizontalAlignment = HORIZONTAL_ALIGNMENT_CENTER if stacked else HORIZONTAL_ALIGNMENT_LEFT
+		_check(text_label.horizontal_alignment == wanted and text_label.is_layout_rtl() == rtl,
+			"%s: %s is %s (%s)" % [label, node_name, "centred" if stacked else "aligned to its leading edge", "right to left" if rtl else "left to right"])
 		var ink: Rect2 = Rect2()
 		for i: int in mini(text_label.text.length(), 400):
 			var r: Rect2 = text_label.get_character_bounds(i)
@@ -1088,59 +1104,69 @@ func _check_leading_text(hud: Control, label: String, rects: Dictionary, rtl: bo
 			continue
 		# A wrapped line keeps its trailing space inside the label's width (it
 		# can sit on the leading side right to left), so allow one font size.
-		var lead_gap: float = text_label.size.x - ink.end.x if rtl else ink.position.x
 		var slack: float = maxf(8.0, float(text_label.get_theme_font_size(&"font_size")))
-		_check(lead_gap <= slack, "%s: %s's text starts at its leading edge (gap %.1f, ink %s, width %.0f)" % [label, node_name, lead_gap, str(ink), text_label.size.x])
-	# The count and combo lines lead too: their flows start at the leading
-	# edge, and stacked their rects share the help sentence's edge.
+		if stacked:
+			var off: float = absf(ink.get_center().x - text_label.size.x * 0.5)
+			_check(off <= slack or ink.size.x >= text_label.size.x - slack,
+				"%s: %s's text is centred in its box (off by %.1f, ink %s, width %.0f)" % [label, node_name, off, str(ink), text_label.size.x])
+		else:
+			var lead_gap: float = text_label.size.x - ink.end.x if rtl else ink.position.x
+			_check(lead_gap <= slack, "%s: %s's text starts at its leading edge (gap %.1f, ink %s, width %.0f)" % [label, node_name, lead_gap, str(ink), text_label.size.x])
 	for node_name: String in ["CountLine", "ComboLine"]:
 		var flow: FlowContainer = _part(hud, node_name) as FlowContainer
 		if flow == null or not flow.is_visible_in_tree():
 			continue
-		_check(flow.alignment == FlowContainer.ALIGNMENT_BEGIN and flow.is_layout_rtl() == rtl,
-			"%s: %s starts at its leading edge" % [label, node_name])
-	var plan: Dictionary = hud.call("layout_plan") as Dictionary
-	if plan.get(&"arrangement", &"") != BoardLayout.STACKED or not rects.has(&"help") or not rects.has(&"board"):
+		_check(flow.alignment == (FlowContainer.ALIGNMENT_CENTER if stacked else FlowContainer.ALIGNMENT_BEGIN) and flow.is_layout_rtl() == rtl,
+			"%s: %s %s" % [label, node_name, "is centred" if stacked else "starts at its leading edge"])
+	# The count line is as tall as its parts (the plan's measure and the
+	# flow agree: a taller rect was an empty row in a wide wing).
+	var count: FlowContainer = _part(hud, "CountLine") as FlowContainer
+	if count != null and count.is_visible_in_tree() and not (plan.get(&"steps", []) as Array).has(&"wing_scroll"):
+		_check(count.size.y <= count.get_combined_minimum_size().y + 1.0,
+			"%s: the count line is as tall as its parts (%.0f, parts %.0f)" % [label, count.size.y, count.get_combined_minimum_size().y])
+	if not stacked or not rects.has(&"board"):
 		return
-	# Measured from the leading side (the right one right to left): the lines
-	# other than help share one column, decided by the widest of them; help
-	# (a fixed reading width) starts on it or as near as the view allows.
+	# One axis: every header line outside the corner row is centred on the
+	# view's middle, where the board is.
 	var view_w: float = (hud.get("_plan_for") as Vector2).x
-	var help: Rect2 = rects[&"help"]
-	var board: Rect2 = rects[&"board"]
-	var column: float = NAN
-	var widest: Rect2 = Rect2()
-	for id: StringName in BoardLayout.LEAD_LINES:
+	_check_count_ink(hud, label, view_w, rtl)
+	for id: StringName in BoardLayout.HEADER_LINES:
 		# A line in the corner row is placed by that row (a step is listed
 		# when tried, also when the line was too wide to join the row).
-		if id == &"help" or not rects.has(id) or ((id == &"level_line" or id == &"combo_line") and rects.has(&"levels")
+		if not rects.has(id) or ((id == &"level_line" or id == &"combo_line") and rects.has(&"levels")
 				and (rects[id] as Rect2).position.y < (rects[&"levels"] as Rect2).end.y):
 			continue
 		var r: Rect2 = rects[id]
-		if is_nan(column):
-			column = _lead_of(r, view_w, rtl)
-		_check(absf(_lead_of(r, view_w, rtl) - column) <= 0.5, "%s: the %s shares the header column (%s, column %.1f)" % [label, id, str(r), column])
-		if r.size.x > widest.size.x:
-			widest = r
-	var board_lead: float = _lead_of(board, view_w, rtl)
-	if is_nan(column):
-		column = board_lead
-	var edge: float = ceilf(float(BoardLayout.EDGE) * ThemePalette.font_scale())
-	# On the board's edge, or on the form's margin where the board spills
-	# past it (upright with no margin left).
-	var on_board: bool = absf(column - board_lead) <= 0.5 or (board_lead < edge and column > board_lead and column <= edge + 0.5)
-	var centred: bool = absf(widest.get_center().x - view_w * 0.5) <= 1.0
-	var at_edge: bool = column <= edge + 0.5
-	_check(on_board if widest.size.x <= board.size.x + 0.5 else (centred or at_edge),
-		"%s: the header column starts on the board's leading edge, or the block is centred when a line is wider than the board (column %.1f, widest %s, board %s)" % [label, column, str(widest), str(board)])
-	var help_lead: float = _lead_of(help, view_w, rtl)
-	_check(absf(help_lead - column) <= 0.5 or (help_lead < column and help_lead + help.size.x >= view_w - edge - 0.5),
-		"%s: the help sentence starts on the header column or as near as the view allows (help %s, column %.1f)" % [label, str(help), column])
+		_check(absf(r.get_center().x - view_w * 0.5) <= 1.0, "%s: the %s is centred on the view (%s, view %.0f)" % [label, id, str(r), view_w])
+	_check(absf((rects[&"board"] as Rect2).get_center().x - view_w * 0.5) <= 1.0, "%s: the board is on the same axis (%s)" % [label, str(rects[&"board"])])
 
 
-## The distance of a rect's leading edge from the view's leading side.
-static func _lead_of(r: Rect2, view_w: float, rtl: bool) -> float:
-	return view_w - r.end.x if rtl else r.position.x
+## THE SCORE'S ROOM (Hud's HEADER TEXT): a stacked count line on one line
+## is centred by its ink, the score's unseen trailing room left out: the
+## ink's middle is on the view's, or the line stands at the view's edge.
+func _check_count_ink(hud: Control, label: String, view_w: float, rtl: bool) -> void:
+	var flow: FlowContainer = _part(hud, "CountLine") as FlowContainer
+	var score: Control = _part(hud, "ScoreDisplay") as Control
+	if flow == null or score == null or not flow.is_visible_in_tree() or not score.is_visible_in_tree():
+		return
+	var room: float = float(score.call("trailing_room", score.size.x))
+	var first: float = INF
+	var last: float = -INF
+	for child: Node in flow.get_children():
+		var part: Control = child as Control
+		if part == null or not part.visible:
+			continue
+		if part.position.y >= score.position.y + score.size.y or part.position.y + part.size.y <= score.position.y:
+			return
+		first = minf(first, flow.position.x + part.position.x)
+		last = maxf(last, flow.position.x + part.position.x + part.size.x)
+	if room <= 0.0:
+		return
+	var ink_middle: float = (first + room + last) * 0.5 if rtl else (first + last - room) * 0.5
+	var edge: float = ceilf(float(BoardLayout.EDGE_UPRIGHT if UiStyle.form() == UiStyle.FORM_UPRIGHT else BoardLayout.EDGE) * ThemePalette.font_scale())
+	var at_edge: bool = first <= edge + 1.0 if rtl else last >= view_w - edge - 1.0
+	_check(absf(ink_middle - view_w * 0.5) <= 1.5 or at_edge,
+		"%s: the count line's ink is centred on the view (ink middle %.1f, view %.0f, room %.0f, line %.0f..%.0f)" % [label, ink_middle, view_w, room, first, last])
 
 
 ## WINGS (design B.2): level `n` for a window of `window` takes the wings;

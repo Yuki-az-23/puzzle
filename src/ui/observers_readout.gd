@@ -28,6 +28,10 @@ extends Control
 ## marks. So a change of form or of marks never moves the count line.
 ## reset_reserve() (the HUD calls it for a new level) starts again.
 ##
+## BASELINE. In a row taller than one line the text is drawn on the row's
+## baseline (row_baseline, set by the HUD: the score's), not on the middle
+## of the readout's height; see src/ui/row_baseline.gd.
+##
 ## SCREEN READERS. Focusable (an info control of the HUD). accessibility_name
 ## is short ("Observers: 1 of 2 satisfied."); accessibility_description
 ## is spoken_for(zones): each Observer's progress sentence and, with marks,
@@ -40,6 +44,7 @@ const Names := preload("res://src/systems/names.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const RowBaseline := preload("res://src/ui/row_baseline.gd")
 
 ## Under this cell size (px) a waiting level shows the wait chip.
 const WAIT_CHIP_BELOW: float = GridCell.MARKS_MIN_EXTENT
@@ -54,6 +59,16 @@ const MARK_SIGN: String = "◔"
 const SIGN_GAP: float = 4.0
 const MARK_GAP: float = 3.0
 const CHIP_GAP: float = 12.0
+
+## ROW BASELINE (src/ui/row_baseline.gd): where the row this part sits in
+## draws its text, from the part's top; below 0 (the default) the part
+## centres its text on its own height. The HUD sets it for the count line.
+var row_baseline: float = -1.0:
+	set(value):
+		if is_equal_approx(row_baseline, value):
+			return
+		row_baseline = value
+		queue_redraw()
 
 var _zones: Array[Dictionary] = []
 var _chip_form: bool = false
@@ -307,13 +322,20 @@ func _x(left: float, w: float) -> float:
 	return size.x - left - w if is_layout_rtl() else left
 
 
+## The baseline the text is drawn on (ROW BASELINE): the row's, or centred
+## on the readout's own height. The ring sign and the marks are centred on
+## that text's middle.
+func text_baseline() -> float:
+	return RowBaseline.resolve(row_baseline, size.y, _face(), _font_px())
+
+
 func _draw() -> void:
 	if _zones.is_empty():
 		return
 	var face: Font = _face()
 	var px: int = _font_px()
-	var mid: float = size.y * 0.5
-	var baseline: float = mid + (face.get_ascent(px) - face.get_descent(px)) * 0.5
+	var baseline: float = text_baseline()
+	var mid: float = RowBaseline.middle(baseline, face, px)
 	var ink: Color = ThemePalette.text()
 	var dim: Color = ThemePalette.text_dim()
 	var chips: Array[Dictionary] = _shown_chips()

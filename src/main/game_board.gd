@@ -378,7 +378,10 @@ extends Control
 ##   an empty cell, a level that reveals neither). context_target() is the
 ##   operator they act on, NO_CELL while they are hidden; R and X still act
 ##   on _edit_target() as before. _refresh_context() places them (trailing,
-##   else leading, else above; never over an operator) wherever the edit
+##   else leading, else above, else below; never over an operator, and off
+##   the Emitter, Observer and Barrier cells where a side allows it; they
+##   stand on an opaque ground, so the stream never shows through them)
+##   wherever the edit
 ##   state changes (with Hud.set_edit_enabled()), after a layout and when the
 ##   focus leaves the cell or the buttons. Tab runs cell -> Turn -> Remove ->
 ##   the next stop (_link_tab_order(), TAB ORDER); a button that loses its target
@@ -3903,7 +3906,13 @@ func _refresh_context() -> void:
 	for pos: Vector2i in _op_views:
 		if pos != target:
 			blocked.append(Rect2(offset + _cell_rect(pos).position, Vector2(_cell_size, _cell_size)))
-	_hud.show_context(op, _hud.board_area(), blocked)
+	# The Emitter, Observer and Barrier cells: the buttons keep off them
+	# too where a side allows it (ContextButtons, PIECES).
+	var pieces: Array[Rect2] = []
+	for pos: Vector2i in _cells:
+		if pos != target and (_cells[pos] as GridCell).kind != GameTypes.CellKind.EMPTY:
+			pieces.append(Rect2(offset + _cell_rect(pos).position, Vector2(_cell_size, _cell_size)))
+	_hud.show_context(op, _hud.board_area(), blocked, pieces)
 	_link_context_tab()
 
 

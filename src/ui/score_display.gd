@@ -30,7 +30,9 @@ extends HFlowContainer
 ## "win" for the first, then the 2-star and 3-star scores ("1,900",
 ## I18n.group_digits()), so the player sees during play what each star
 ## needs (right to left, Hebrew, the stars run from the right and sit at the
-## left edge). A star that is earned and its mark light in light.solus (Dark
+## left edge). EQUAL PITCH: the three stars stand the same distance apart
+## (_star_pitch(), star_centres()), whatever the width of each mark, and
+## each mark is centred under its star. A star that is earned and its mark light in light.solus (Dark
 ## Stage Phase 2), the others are stage.muted outlines; the filled star
 ## shape tells them apart without colour. The score, the gain and the marks
 ## are JetBrains Mono readouts.
@@ -55,6 +57,8 @@ const I18n := preload("res://src/systems/i18n.gd")
 const COUNT_SECONDS: float = 0.6
 ## Base font size of the star marks under the stars.
 const MARK_FONT: int = 11
+## The least room between two neighbouring star marks.
+const MARK_AIR: float = 6.0
 ## How long a gain stays beside the score.
 const GAIN_SECONDS: float = 1.5
 ## With motion, the last part of GAIN_SECONDS in which the gain fades out.
@@ -249,6 +253,20 @@ func apply_theme() -> void:
 	_stars.queue_redraw()
 
 
+## ROW BASELINE (src/ui/row_baseline.gd): the baseline of the score's text
+## from the display's top, while the score row is on the display's first
+## line (-1 before the display is built). The HUD gives it to the count
+## line's other parts, so "NEXT WAVE 1 of 3", "0/1", "Kin 0 · best 3" and
+## "Score 0" stand on one line.
+func text_baseline() -> float:
+	if _score_label == null:
+		return -1.0
+	var style: StyleBox = _score_label.get_theme_stylebox(&"normal")
+	var top: float = style.get_margin(SIDE_TOP) if style != null else 0.0
+	var face: Font = _score_label.get_theme_font(&"font")
+	return top + face.get_ascent(_score_label.get_theme_font_size(&"font_size"))
+
+
 ## The widest score this level shows: at least 9,999, or twice the 3-star
 ## score.
 func _widest_score() -> int:
@@ -282,10 +300,14 @@ func _gain_width() -> float:
 
 
 ## Size the display needs in a row at most `max_width` wide (STRIP in the
-## header): the score column beside the stars, or the stars under it; on a
-## line narrower than stable_width() the gain under the score too. With
-## `gain_under` the gain is under the score at every width, and the score
-## column is as wide as the wider of the two.
+## header), the three forms this flow takes: the score with its gain beside
+## the stars; in a row too narrow for that but wide enough for the stars
+## beside the wider of the score and the gain, the gain under the score and
+## both beside the stars (the score row is a flow of its own, so that is
+## what the container does; measured as the taller "stars under the score"
+## it left an empty row under the count line of a wide wing); else the
+## stars under the score. With `gain_under` the gain is under the score at
+## every width, and the score column is as wide as the wider of the two.
 func strip_size(max_width: float) -> Vector2:
 	if _stars == null:
 		return Vector2.ZERO
@@ -300,29 +322,75 @@ func strip_size(max_width: float) -> Vector2:
 	var one_line: float = column_w + gap + stars.x
 	if one_line <= max_width + 0.5:
 		return Vector2(one_line, maxf(column_h, stars.y))
+	var two_lines: float = _score_label.get_combined_minimum_size().y + _gain_label.get_combined_minimum_size().y
+	if ceilf(maxf(_score_width(), _gain_width())) + gap + stars.x <= max_width + 0.5:
+		return Vector2(max_width, maxf(two_lines, stars.y))
 	return Vector2(max_width, column_h + float(get_theme_constant(&"v_separation")) + stars.y)
 
 
-## Size of the stars with their marks: three slots, each as wide as its star
-## or its mark, whichever is wider.
+## TRAILING ROOM: the width a display `width` wide keeps free at its
+## trailing end for a longer score and the gain, beyond the level's 3-star
+## score ("Score 680"), while the gain is beside the score on the stars'
+## line; 0 in the other forms. A row that centres its ink (the HUD's stacked
+## count line) moves by half of it. It depends on the level and the font
+## only, never on the score, so nothing moves while the score counts.
+func trailing_room(width: float) -> float:
+	if _score_label == null or _stars == null or gain_under:
+		return 0.0
+	var gap: float = float(get_theme_constant(&"h_separation"))
+	if stable_width() + gap + _stars_size().x > width + 0.5:
+		return 0.0
+	var face: Font = _score_label.get_theme_font(&"font")
+	var px: int = _score_label.get_theme_font_size(&"font_size")
+	var typical: float = ceilf(face.get_string_size(I18n.t("Score %s") % I18n.group_digits(maxi(0, _star_3)), HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x)
+	return maxf(0.0, stable_width() - minf(typical, _score_width()))
+
+
+## Size of the stars with their marks (EQUAL PITCH): half the first slot,
+## two pitches, half the last slot.
 func _stars_size() -> Vector2:
 	var star: float = float(ThemePalette.font_size(20))
 	var face: Font = _mark_face()
 	var mark_px: int = ThemePalette.font_size(MARK_FONT)
-	var width: float = 0.0
-	for slot: float in _slot_widths():
-		width += slot
-	return Vector2(width, star * 1.1 + face.get_height(mark_px))
+	var widths: Array[float] = _slot_widths()
+	return Vector2(ceilf(widths[0] * 0.5 + 2.0 * _star_pitch() + widths[2] * 0.5), star * 1.1 + face.get_height(mark_px))
 
 
+## What each star needs: its own width or its mark's (with MARK_AIR),
+## whichever is wider.
 func _slot_widths() -> Array[float]:
 	var star: float = float(ThemePalette.font_size(20))
 	var face: Font = _mark_face()
 	var mark_px: int = ThemePalette.font_size(MARK_FONT)
 	var widths: Array[float] = []
 	for mark: String in star_marks():
-		widths.append(maxf(star * 1.1, face.get_string_size(mark, HORIZONTAL_ALIGNMENT_LEFT, -1.0, mark_px).x + 8.0))
+		widths.append(maxf(star * 1.1, face.get_string_size(mark, HORIZONTAL_ALIGNMENT_LEFT, -1.0, mark_px).x + MARK_AIR))
 	return widths
+
+
+## EQUAL PITCH: the distance between two neighbouring stars, the same for
+## both pairs (so the third star never stands apart): the smallest that
+## keeps every mark, centred under its star, clear of its neighbour's.
+func _star_pitch() -> float:
+	var widths: Array[float] = _slot_widths()
+	return maxf(widths[0] + widths[1], widths[1] + widths[2]) * 0.5
+
+
+## EQUAL PITCH: the x of the three stars' centres in a Stars control
+## `area_width` wide. Left to right the block ends on the control's right
+## edge; right to left it starts on the left edge and runs leftwards (the
+## first star, "win", on the right).
+func star_centres(area_width: float, rtl: bool) -> Array[float]:
+	var widths: Array[float] = _slot_widths()
+	var pitch: float = _star_pitch()
+	var total: float = widths[0] * 0.5 + 2.0 * pitch + widths[2] * 0.5
+	var centres: Array[float] = []
+	for i: int in 3:
+		if rtl:
+			centres.append(minf(total, area_width) - widths[0] * 0.5 - float(i) * pitch)
+		else:
+			centres.append(maxf(0.0, area_width - total) + widths[0] * 0.5 + float(i) * pitch)
+	return centres
 
 
 func _process(delta: float) -> void:
@@ -371,21 +439,12 @@ func _draw_stars() -> void:
 	var passed: Array[bool] = [_won, _star_2 > 0 and _score >= _star_2, _star_3 > 0 and _score >= _star_3]
 	var marks: PackedStringArray = star_marks()
 	var widths: Array[float] = _slot_widths()
-	var total_width: float = 0.0
-	for slot: float in widths:
-		total_width += slot
-	# Right-aligned in the space the flow container gives. Right to left
-	# (Hebrew) they are left-aligned and run leftwards: the first star,
-	# "win", is on the right.
-	var rtl: bool = _stars.is_layout_rtl()
-	var x: float = maxf(0.0, area.x - total_width)
+	# EQUAL PITCH: right-aligned in the space the flow container gives;
+	# right to left (Hebrew) left-aligned and running leftwards.
+	var centres: Array[float] = star_centres(area.x, _stars.is_layout_rtl())
 	var mark_baseline: float = star * 1.1 + face.get_ascent(mark_px)
 	for i: int in 3:
-		if rtl:
-			x = minf(total_width, area.x)
-			for k: int in i + 1:
-				x -= widths[k]
-		var center: Vector2 = Vector2(x + widths[i] * 0.5, star * 0.55)
+		var center: Vector2 = Vector2(centres[i], star * 0.55)
 		var points: PackedVector2Array = PackedVector2Array()
 		for k: int in 10:
 			var angle: float = -PI * 0.5 + TAU * float(k) / 10.0
@@ -398,9 +457,8 @@ func _draw_stars() -> void:
 			_stars.draw_polyline(closed, UiStyle.color(&"text.primary"), 1.5, true)
 		else:
 			_stars.draw_polyline(closed, dim, 1.5, true)
-		_stars.draw_string(face, Vector2(x, mark_baseline), marks[i], HORIZONTAL_ALIGNMENT_CENTER, widths[i], mark_px,
+		_stars.draw_string(face, Vector2(centres[i] - widths[i] * 0.5, mark_baseline), marks[i], HORIZONTAL_ALIGNMENT_CENTER, widths[i], mark_px,
 			gold if passed[i] else dim)
-		x += widths[i]
 
 
 ## The face of the star marks: JetBrains Mono (they are numbers).

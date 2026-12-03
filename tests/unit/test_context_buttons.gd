@@ -104,3 +104,63 @@ func test_every_position_of_a_board_is_inside_the_view_and_apart() -> void:
 					assert_false(rect.intersects(other), "apart from the other operators " + where)
 	for chosen: StringName in [ContextButtons.SIDE_TRAILING, ContextButtons.SIDE_LEADING, ContextButtons.SIDE_ABOVE]:
 		assert_true(int(counts.get(chosen, 0)) > 0, "the sweep uses %s (%s)" % [chosen, counts])
+
+
+## PIECES: an Observer two cells to the right (the pair is wider than a
+## cell) and an Emitter on the left: the buttons go above, off both.
+func test_pieces_block_a_side_like_operators() -> void:
+	var board: Rect2 = Rect2(100.0, 100.0, 300.0, 300.0)
+	var op: Rect2 = _cell(board, 1, 2)
+	var blocked: Array[Rect2] = []
+	var pieces: Array[Rect2] = [_cell(board, 0, 2), _cell(board, 3, 2)]
+	assert_eq(ContextButtons.side_for(op, board, VIEW, blocked, PAIR), ContextButtons.SIDE_TRAILING, "without pieces the pair trails")
+	var chosen: StringName = ContextButtons.side_for(op, board, VIEW, blocked, PAIR, false, pieces)
+	assert_eq(chosen, ContextButtons.SIDE_ABOVE)
+	var rect: Rect2 = ContextButtons.rect_for(chosen, op, PAIR, false, VIEW)
+	for piece: Rect2 in pieces:
+		assert_false(rect.intersects(piece), "off the piece %s (%s)" % [piece, rect])
+
+
+## PIECES: with a piece above too, the pair goes below the operator.
+func test_pieces_all_round_but_below_take_below() -> void:
+	var board: Rect2 = Rect2(100.0, 100.0, 300.0, 300.0)
+	var op: Rect2 = _cell(board, 1, 2)
+	var blocked: Array[Rect2] = []
+	var pieces: Array[Rect2] = [_cell(board, 0, 2), _cell(board, 3, 2), _cell(board, 1, 1)]
+	var chosen: StringName = ContextButtons.side_for(op, board, VIEW, blocked, PAIR, false, pieces)
+	assert_eq(chosen, ContextButtons.SIDE_BELOW)
+	var rect: Rect2 = ContextButtons.rect_for(chosen, op, PAIR, false, VIEW)
+	assert_true(rect.position.y >= op.end.y, "below is under the operator %s" % rect)
+	assert_near(rect.get_center().x, op.get_center().x, "centred on the operator's column", 0.01)
+	for piece: Rect2 in pieces:
+		assert_false(rect.intersects(piece), "off the piece %s (%s)" % [piece, rect])
+
+
+## PIECES give way, operators never: on a 3x3 board with pieces on every
+## side the pair takes a side clear of the other operators, inside the view
+## and off its own operator.
+func test_pieces_give_way_when_no_side_is_clear() -> void:
+	var board: Rect2 = Rect2(100.0, 100.0, 180.0, 180.0)
+	var op: Rect2 = _cell(board, 1, 1)
+	var pieces: Array[Rect2] = [_cell(board, 0, 1), _cell(board, 2, 1), _cell(board, 1, 0), _cell(board, 1, 2)]
+	var none: Array[Rect2] = []
+	# The pair (96 px) does not fit beside the middle cell of a 180 px board,
+	# so no side is free at all: above, as without pieces.
+	assert_eq(ContextButtons.side_for(op, board, VIEW, none, PAIR, false, pieces), ContextButtons.SIDE_ABOVE)
+	var wide: Rect2 = Rect2(100.0, 100.0, 300.0, 300.0)
+	var mid: Rect2 = _cell(wide, 2, 2)
+	var round_it: Array[Rect2] = [_cell(wide, 1, 2), _cell(wide, 3, 2), _cell(wide, 2, 1), _cell(wide, 2, 3)]
+	var other: Array[Rect2] = [_cell(wide, 3, 2)]
+	var chosen: StringName = ContextButtons.side_for(mid, wide, VIEW, other, PAIR, false, round_it)
+	assert_eq(chosen, ContextButtons.SIDE_LEADING, "the piece on the left gives way, the operator on the right does not")
+	var rect: Rect2 = ContextButtons.rect_for(chosen, mid, PAIR, false, VIEW)
+	assert_false(rect.intersects(other[0]) or rect.intersects(mid), "off both operators %s" % rect)
+
+
+## "below" is clamped into the view, and goes above when the clamp would
+## push it onto the operator.
+func test_below_is_clamped_into_the_view() -> void:
+	var view: Rect2 = Rect2(0.0, 0.0, 300.0, 300.0)
+	var bottom: Rect2 = Rect2(120.0, 240.0, 60.0, 60.0)
+	var rect: Rect2 = ContextButtons.rect_for(ContextButtons.SIDE_BELOW, bottom, PAIR, false, view)
+	assert_true(view.encloses(rect) and not rect.intersects(bottom), "inside the view and off the operator %s" % rect)

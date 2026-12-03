@@ -15,7 +15,16 @@ extends StyleBox
 ## `lift` is a faint light laid over whatever is under the box (a focus box
 ## brightens the state box under it without hiding its fill or its edge).
 ## With `edge_dash` above 0 the edge is drawn in dashes (`edge_dash` long,
-## EDGE_GAP apart): a disabled pill's shape cue. The ring, its
+## EDGE_GAP apart, both shortened a little so that a whole number of them
+## goes round the outline, fitted_dash()): a disabled pill's shape cue.
+## SMOOTH EDGES (no MSAA in this project, so triangles alone are stepped):
+## the edge, solid or dashed, is an antialiased polyline centred half an
+## edge_width inside the shape, as wide as stroke_width(edge_width) so
+## that with its soft sides it weighs what a hard band of edge_width did;
+## an opaque fill (Pulse, high contrast) ends in an antialiased line of
+## the fill colour, so its round ends are smooth too. The highlight is
+## left out where it would be shorter than HIGHLIGHT_MIN (a round button,
+## where a 4 px line read as a nick) and fades at its ends. The ring, its
 ## gap and the halo are drawn outside the rect (they do not change the
 ## control's size; _get_draw_rect() reports them), each band concentric with
 ## the shape (its corners' radius grows by the band's distance). A colour
@@ -53,10 +62,21 @@ extends StyleBox
 ## The smallest size the box reports (see SIZE in the header).
 @export var min_size: Vector2 = Vector2.ZERO
 
-## Points on each quarter circle of a corner.
-const ARC_POINTS: int = 5
-## The gap between two dashes of a dashed edge.
+## Segments of each quarter circle of a corner: one fixed number, so every
+## outline has the same point count whatever its radius (bands join).
+const ARC_POINTS: int = 12
+## The gap between two dashes of a dashed edge (before the fit).
 const EDGE_GAP: float = 3.0
+## The soft side the renderer adds to an antialiased polyline: this far
+## out on each side, fading to nothing (so it adds FEATHER to the line's
+## weight in all); a line thinner than 1 px gets FEATHER x its width.
+const FEATHER: float = 1.25
+## The shortest highlight line that is drawn (see highlight_line()).
+const HIGHLIGHT_MIN: float = 10.0
+## The share of the highlight line, at each end, over which it fades in.
+const HIGHLIGHT_FADE: float = 0.25
+## A fill at least this opaque gets a smooth rim of its own colour.
+const OPAQUE_FILL: float = 0.99
 
 
 ## The outline of a capsule in `rect` (corners of half the short side).
@@ -142,66 +162,152 @@ func _draw(to_canvas_item: RID, rect: Rect2) -> void:
 		_add_band(to_canvas_item, shape_points(rect, ring_reach), shape_points(rect, ring_gap), ring, ring)
 		if ring_gap > 0.0 and gap_color.a > 0.0:
 			_add_band(to_canvas_item, shape_points(rect, ring_gap), shape, gap_color, gap_color)
-	if fill.a > 0.0:
+	if fill.a >= OPAQUE_FILL:
+		# An opaque fill: the fan ends 1 px inside and a soft line of the
+		# fill colour carries it to the outline (its fade is centred there).
+		_add_fan(to_canvas_item, shape_points(rect, -1.0), fill)
+		_add_outline(to_canvas_item, shape_points(rect, -(0.5 + FEATHER * 0.5)), fill, 1.0)
+	elif fill.a > 0.0:
 		_add_fan(to_canvas_item, shape, fill)
 	if lift.a > 0.0:
 		_add_fan(to_canvas_item, shape, lift)
-	if highlight.a > 0.0 and rect.size.y >= 8.0:
-		# A thin arc along the top, inside the edge: from a quarter of the way
-		# in at each end.
-		var inset: float = edge_width + 1.0
-		var top: float = rect.position.y + inset + 0.5
-		var radius: float = corner_radius(rect)
-		var from: Vector2 = Vector2(rect.position.x + radius * 0.9, top)
-		var to: Vector2 = Vector2(rect.end.x - radius * 0.9, top)
-		if to.x > from.x:
-			RenderingServer.canvas_item_add_line(to_canvas_item, from, to, highlight, 1.0, true)
+	if highlight.a > 0.0:
+		var line: PackedVector2Array = highlight_line(rect)
+		if line.size() == 4:
+			var clear: Color = Color(highlight, 0.0)
+			RenderingServer.canvas_item_add_polyline(to_canvas_item, line, PackedColorArray([clear, highlight, highlight, clear]), 1.0, true)
 	if edge.a > 0.0 and edge_width > 0.0:
+		var centre: PackedVector2Array = shape_points(rect, -edge_width * 0.5)
 		if edge_dash > 0.0:
-			_add_dashes(to_canvas_item, shape_points(rect, -edge_width * 0.5), edge, edge_width, edge_dash, EDGE_GAP)
+			_add_dashes(to_canvas_item, centre, edge, stroke_width(edge_width), edge_dash, EDGE_GAP)
 		else:
-			_add_band(to_canvas_item, shape, shape_points(rect, -edge_width), edge, edge)
+			_add_outline(to_canvas_item, centre, edge, stroke_width(edge_width))
 
 
-## The dashes along the closed outline `points`: `on` long, `off` apart,
-## each `width` wide and centred on the outline. Returns them (one
-## PackedVector2Array per dash) for tests.
+## The highlight: a straight line just inside the top edge, from 0.9 of
+## the corner radius in at each end, as four points (the two outer ones
+## are drawn clear, so it fades in over HIGHLIGHT_FADE of its length at
+## each end). Empty when the box is under 8 px high or the line would be
+## shorter than HIGHLIGHT_MIN: on a round button it was a 4 px nick.
+func highlight_line(rect: Rect2) -> PackedVector2Array:
+	var line: PackedVector2Array = PackedVector2Array()
+	if rect.size.y < 8.0:
+		return line
+	var top: float = rect.position.y + edge_width + 1.5
+	var radius: float = corner_radius(rect)
+	var from: float = rect.position.x + radius * 0.9
+	var to: float = rect.end.x - radius * 0.9
+	var length: float = to - from
+	if length < HIGHLIGHT_MIN:
+		return line
+	line.append(Vector2(from, top))
+	line.append(Vector2(from + length * HIGHLIGHT_FADE, top))
+	line.append(Vector2(to - length * HIGHLIGHT_FADE, top))
+	line.append(Vector2(to, top))
+	return line
+
+
+## The width to give an antialiased polyline so that, with its soft sides
+## (FEATHER), the line weighs what a hard band `weight` px wide does: the
+## solid core plus the two half-covered sides. 1 px gives about 0.44.
+static func stroke_width(weight: float) -> float:
+	if weight <= 0.0:
+		return 0.0
+	if weight >= 1.0 + FEATHER:
+		return weight - FEATHER
+	return weight / (1.0 + FEATHER)
+
+
+## The dash and the gap (x, y) that go round an outline `perimeter` long a
+## whole number of times: `on` and `off` shortened together, never
+## lengthened (a dash stays at most `on`), so no dash is cut where the
+## outline closes.
+static func fitted_dash(perimeter: float, on: float, off: float) -> Vector2:
+	var period: float = on + maxf(0.0, off)
+	if perimeter <= 0.0 or on <= 0.0:
+		return Vector2(on, maxf(0.0, off))
+	var count: float = maxf(1.0, ceilf(perimeter / period - 0.0001))
+	var fit: float = perimeter / (count * period)
+	return Vector2(on * fit, maxf(0.0, off) * fit)
+
+
+## The dashes along the closed outline `points`: `on` long and `off` apart
+## before the fit (fitted_dash()), the first one starting at the first
+## point, all of one length, the last one ending one gap before the first.
+## Returns them (one PackedVector2Array per dash) for tests.
 static func dash_runs(points: PackedVector2Array, on: float, off: float) -> Array[PackedVector2Array]:
 	var runs: Array[PackedVector2Array] = []
 	var count: int = points.size()
 	if count < 2 or on <= 0.0:
 		return runs
-	var period: float = on + maxf(0.0, off)
-	var travelled: float = 0.0
-	var run: PackedVector2Array = PackedVector2Array()
+	# Distance along the outline of each point; the last entry is the
+	# whole perimeter (back at the first point).
+	var along: PackedFloat32Array = PackedFloat32Array([0.0])
 	for i: int in count:
-		var a: Vector2 = points[i]
-		var b: Vector2 = points[(i + 1) % count]
-		var length: float = a.distance_to(b)
-		var at: float = 0.0
-		while at < length:
-			var phase: float = fmod(travelled + at, period)
-			var drawing: bool = phase < on
-			var step: float = minf(length - at, (on - phase) if drawing else (period - phase))
-			step = maxf(step, 0.0001)
-			if drawing:
-				if run.is_empty():
-					run.append(a.lerp(b, at / length))
-				run.append(a.lerp(b, minf(1.0, (at + step) / length)))
-			elif not run.is_empty():
-				runs.append(run)
-				run = PackedVector2Array()
-			at += step
-		travelled += length
-	if run.size() >= 2:
+		along.append(along[i] + points[i].distance_to(points[(i + 1) % count]))
+	var perimeter: float = along[count]
+	if perimeter <= 0.0:
+		return runs
+	var fitted: Vector2 = fitted_dash(perimeter, on, off)
+	var period: float = fitted.x + fitted.y
+	var dashes: int = maxi(1, roundi(perimeter / period))
+	var segment: int = 0
+	for dash: int in dashes:
+		var from: float = float(dash) * period
+		var to: float = minf(perimeter, from + fitted.x)
+		while segment < count - 1 and along[segment + 1] <= from:
+			segment += 1
+		var run: PackedVector2Array = PackedVector2Array([_point_along(points, along, segment, from)])
+		while segment < count - 1 and along[segment + 1] < to:
+			segment += 1
+			if along[segment] > from:
+				run.append(points[segment])
+		run.append(_point_along(points, along, segment, to))
 		runs.append(run)
 	return runs
 
 
+## The point `at` along the outline, on segment `segment` (from point
+## `segment` to the next one).
+static func _point_along(points: PackedVector2Array, along: PackedFloat32Array, segment: int, at: float) -> Vector2:
+	var a: Vector2 = points[segment]
+	var b: Vector2 = points[(segment + 1) % points.size()]
+	var length: float = along[segment + 1] - along[segment]
+	if length <= 0.0:
+		return a
+	return a.lerp(b, clampf((at - along[segment]) / length, 0.0, 1.0))
+
+
 static func _add_dashes(canvas: RID, points: PackedVector2Array, color: Color, width: float, on: float, off: float) -> void:
-	for run: PackedVector2Array in dash_runs(points, on, off):
+	for dash: PackedVector2Array in dash_runs(points, on, off):
+		var run: PackedVector2Array = _without_repeats(dash)
 		if run.size() >= 2:
 			RenderingServer.canvas_item_add_polyline(canvas, run, PackedColorArray([color]), width, true)
+
+
+## The closed outline `points` as one antialiased line `width` wide. The
+## line starts and ends at the first point, where the top's straight part
+## meets a corner (on a circle: the top), so both ends have one direction
+## and the joint does not show.
+static func _add_outline(canvas: RID, points: PackedVector2Array, color: Color, width: float) -> void:
+	if points.size() < 3 or width <= 0.0:
+		return
+	var closed: PackedVector2Array = PackedVector2Array(points)
+	closed.append(points[0])
+	closed = _without_repeats(closed)
+	if closed.size() >= 3:
+		RenderingServer.canvas_item_add_polyline(canvas, closed, PackedColorArray([color]), width, true)
+
+
+## `points` without a point that repeats the one before it (a capsule has
+## no straight part between two of its corners, so their arcs share a
+## point; a line of no length has no direction to draw).
+static func _without_repeats(points: PackedVector2Array) -> PackedVector2Array:
+	var out: PackedVector2Array = PackedVector2Array()
+	for point: Vector2 in points:
+		if out.is_empty() or not out[out.size() - 1].is_equal_approx(point):
+			out.append(point)
+	return out
 
 
 ## Fills a convex polygon as a triangle fan.
