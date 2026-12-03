@@ -972,7 +972,8 @@ func _draw_source(canvas: CanvasItem, center: Vector2, extent: float) -> void:
 ##                when it and the count's plate fit the cell along both
 ##                axes with 2 px to spare (so the answer is the same for
 ##                every facing); and on any cell it gives way to a
-##                density digit it would lie on; then the tag is not drawn and
+##                density digit or a count plate it would lie on (a wide
+##                "x12" at a large font scale); then the tag is not drawn and
 ##                the cell's name and the tap readout carry it
 ##                (tagged_kind())
 ##   icon_at      the particle icon's centre: behind the arrow; on a small
@@ -1072,6 +1073,10 @@ static func emitter_labels(extent: float, facing: Vector2, count_text: String, t
 	var digit_rect: Rect2 = digit_box if digit_size > 0 else Rect2()
 	# The digit comes before the tag: it is on no other part of the screen.
 	if tag_shown and digit_shown and digit_box.intersects(Rect2(tag_at - tag_half, tag_half * 2.0)):
+		tag_shown = false
+	# So does the count: a wide count ("x12") at a large font scale reaches
+	# the tag's corner even on a roomy cell (level 9 at 1280x720, font 1.5).
+	if tag_shown and plate_rect.has_area() and plate_rect.intersects(Rect2(tag_at - tag_half, tag_half * 2.0)):
 		tag_shown = false
 	out[&"tag_shown"] = tag_shown
 	out[&"tag_at"] = tag_at

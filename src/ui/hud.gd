@@ -39,8 +39,9 @@ extends Control
 ##   Status         the help sentence (help_label()), above the board on
 ##                  its axis (HEADER TEXT), at most two lines (its line spacing is 0, so two
 ##                  lines are the two line heights the plan reserves), cut with "..." after that (one
-##                  line when the plan takes help_one_line); its tooltip and
-##                  accessible name keep it whole
+##                  line when the plan takes help_one_line; a start cue that
+##                  would be cut drops its Tutorial suffix first,
+##                  _fit_help_text()); its tooltip and accessible name keep it whole
 ##   EntropyGauge   the thin gauge under the board, hidden on levels without
 ##                  entropy
 ##   the control row: the operator tray (OperatorTray, named "Operators" for
@@ -543,12 +544,14 @@ var _status_is_error: bool = false
 ## True while the status line shows the level's cue (spec 15.30, set_status()
 ## with `cue`).
 var _status_cue: bool = false
+## The cue alone, written when the whole cue line would be cut (set_status()).
+var _status_bare: String = ""
 ## The status line's text as given to set_status().
 var _status_full: String = ""
 ## show_help_for(): seconds left (-1 = no loan), the sentence to put back
 ## (text, is_error, spoken, cue) and a counter that retires old timers.
 var _help_loan_left: float = -1.0
-var _help_before: Array = ["", false, "", false]
+var _help_before: Array = ["", false, "", false, ""]
 var _help_loan_id: int = 0
 ## The level's hint text, read only by the screen reader (set_hint_note()).
 var _hint_note: String = ""
@@ -787,15 +790,42 @@ func _fit_wait_chip() -> void:
 ## `_cue_short`: the cue's shorter form (GameBoard.cue_short_text()); kept in
 ## the signature for its callers, not shown since the help sentence has one
 ## rule for every line (spec 15.34, B.1).
-func set_status(text: String, is_error: bool = false, spoken: String = "", cue: bool = false, _cue_short: String = "") -> void:
+## `cue_bare`: the cue without its pointer to the tutorial
+## (GameBoard.cue_bare_text()); written instead of `text` when `text` would
+## be cut with "..." (_fit_help_text()), since the Tutorial pill is on
+## screen. The tooltip and the accessible name keep `text` / `spoken`.
+func set_status(text: String, is_error: bool = false, spoken: String = "", cue: bool = false, _cue_short: String = "", cue_bare: String = "") -> void:
 	_help_loan_left = -1.0
 	_status_cue = cue and not text.is_empty()
 	_status_full = text
+	_status_bare = cue_bare if cue else ""
 	_status_is_error = is_error
 	_status_label.text = text
 	_status_label.accessibility_name = text if spoken.is_empty() else spoken
 	_status_label.tooltip_text = text
 	_status_label.theme_type_variation = UiStyle.LABEL_STATUS_ERROR if is_error else UiStyle.LABEL_STATUS
+	_fit_help_text()
+
+
+## The help sentence's written text: the whole line, or the cue alone
+## (`_status_bare`) when the whole line needs more lines than the label
+## shows (it would end in "..."). Called on set_status() and when the
+## label's place or line count changes.
+func _fit_help_text() -> void:
+	if _status_label == null:
+		return
+	if _status_label.text != _status_full:
+		_status_label.text = _status_full
+	if _status_bare.is_empty() or not _status_label.is_inside_tree() or _status_label.size.x <= 0.0:
+		return
+	if _status_label.get_line_count() > _status_label.max_lines_visible:
+		_status_label.text = _status_bare
+
+
+## The help sentence's written text now (help_label().text): the whole line or,
+## for a cue that would be cut, the cue alone (_fit_help_text()).
+func help_text_shown() -> String:
+	return _status_label.text if _status_label != null else ""
 
 
 ## Shows `text` as the help sentence for `seconds`, then puts the previous
@@ -804,7 +834,7 @@ func set_status(text: String, is_error: bool = false, spoken: String = "", cue: 
 ## runs on the tree's clock; step() is the same clock for a test.
 func show_help_for(text: String, seconds: float) -> void:
 	if _help_loan_left < 0.0:
-		_help_before = [_status_full, _status_is_error, _status_label.accessibility_name, _status_cue]
+		_help_before = [_status_full, _status_is_error, _status_label.accessibility_name, _status_cue, _status_bare]
 	set_status(text, false)
 	_help_loan_left = maxf(seconds, 0.0)
 	_help_loan_id += 1
@@ -835,7 +865,7 @@ func _end_help_loan(id: int) -> void:
 func _finish_help_loan() -> void:
 	_help_loan_left = -1.0
 	var before: Array = _help_before
-	set_status(before[0] as String, before[1] as bool, before[2] as String, before[3] as bool)
+	set_status(before[0] as String, before[1] as bool, before[2] as String, before[3] as bool, "", before[4] as String)
 
 
 ## A tap on the gauge: on a touch phone (no key hints) its numbers and advice
@@ -1250,7 +1280,7 @@ func apply_theme() -> void:
 	ThemePalette.restyle_tree(self)
 	_style_rail()
 	set_process(_mode == MODE_PLAN and not UiStyle.reduced_motion() and not UiStyle.high_contrast())
-	set_status(_status_full, _status_is_error, _status_label.accessibility_name, _status_cue)
+	set_status(_status_full, _status_is_error, _status_label.accessibility_name, _status_cue, "", _status_bare)
 	entropy_gauge.apply_theme()
 	operator_tray.apply_theme()
 	score_display.apply_theme()
@@ -1342,6 +1372,7 @@ func _build() -> void:
 	# and the second line is cut to "...".
 	_status_label.add_theme_constant_override(&"line_spacing", 0)
 	_status_label.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
+	_status_label.resized.connect(_fit_help_text)
 	add_child(_status_label)
 
 	entropy_gauge = EntropyGauge.new()
@@ -2153,6 +2184,7 @@ func _apply_plan(plan: Dictionary, fs: float) -> void:
 	_put(_combo_line, rects.get(&"combo_line"))
 	_status_label.max_lines_visible = 1 if steps.has(&"help_one_line") else 2
 	_put(_status_label, rects.get(&"help"))
+	_fit_help_text()
 	if rects.has(&"gauge"):
 		_put(entropy_gauge, rects[&"gauge"])
 	var holds: Dictionary = plan.get(&"row_holds", {}) as Dictionary
@@ -2287,6 +2319,7 @@ func _apply_wings(plan: Dictionary, fs: float) -> void:
 	_put(_combo_line, parts.get(&"combo_line"))
 	_status_label.max_lines_visible = 1 if steps.has(&"help_one_line") else 2
 	_put(_status_label, parts.get(&"help"))
+	_fit_help_text()
 	if parts.has(&"gauge"):
 		_put(entropy_gauge, parts[&"gauge"])
 	operator_tray.compact = steps.has(&"tray_44")

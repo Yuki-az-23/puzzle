@@ -75,7 +75,10 @@ extends SceneTree
 ##     boxes (the engine's own grey box had no outline)
 ##   - 390x664, font scale 2.0, Russian, Ukrainian, Polish and English: the
 ##     Settings title is one line, its word whole, its size between the
-##     heading and the title step
+##     heading and the title step; at 360x560 (uk, font 1.5 and 2.0; ru
+##     2.0) and 320x460 (ru, 2.0) the title goes under the heading step only
+##     as far as its longest word needs (never under MIN_TEXT_PX) and every
+##     tab's word fits its tab
 ##   - portrait (spec 15.25) at 390x664 and 360x560, font scale 1.0 and 2.0,
 ##     both contrast modes, English and Hebrew: a flip keeps the tab and puts
 ##     the focus on its first setting; every tab page fits its width (nothing
@@ -1165,6 +1168,46 @@ func _test_tablet() -> void:
 		_check(widest <= title.size.x + 0.5 and title.get_line_count() == 1,
 			"%s 390x664 font 2.0: the title's word fits its line (%.0f of %.0f px, %d line(s), %d px)" % [code, widest, title.size.x, title.get_line_count(), px])
 		_check(px >= UiStyle.text_px(22) and px <= UiStyle.text_px(32), "%s 390x664 font 2.0: the title's size is between the heading and the title step (%d)" % [code, px])
+	# Narrower phones: the title goes under the heading step only as far as
+	# its longest word needs ("Налаштування" at 360x560, font 2.0), never
+	# under MIN_TEXT_PX; every tab's word fits its tab ("Screen reader" in
+	# Russian and Ukrainian is two short words).
+	for case: Array in [[&"uk", Vector2i(360, 560), 1.5], [&"uk", Vector2i(360, 560), 2.0], [&"ru", Vector2i(320, 460), 2.0], [&"ru", Vector2i(360, 560), 2.0]]:
+		var code: StringName = case[0]
+		var frame: Vector2i = case[1]
+		var scale: float = case[2]
+		var at: String = "%s %dx%d font %.1f" % [code, frame.x, frame.y, scale]
+		await _resize(frame)
+		_settings.call(&"set_language", code)
+		await _frames(4)
+		await _set_scale_and_contrast(scale, false)
+		await _open_settings()
+		await _frames(4)
+		var title: Label = _find("Title") as Label
+		var face: Font = title.get_theme_font(&"font")
+		var px: int = title.get_theme_font_size(&"font_size")
+		var words: PackedStringArray = TranslationServer.translate(title.text).split(" ", false)
+		var widest: float = 0.0
+		var widest_up: float = 0.0
+		for word: String in words:
+			widest = maxf(widest, face.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x)
+			widest_up = maxf(widest_up, face.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px + 1).x)
+		_check(widest <= title.size.x + 0.5, "%s: the title's longest word fits its line (%.0f of %.0f px, %d px)" % [at, widest, title.size.x, px])
+		_check(px >= UiStyle.MIN_TEXT_PX and (px >= UiStyle.text_px(22) or widest_up > title.size.x + 0.5),
+			"%s: the title is under the heading step only as far as its word needs, never under %d px (%d px)" % [at, UiStyle.MIN_TEXT_PX, px])
+		var broken: PackedStringArray = PackedStringArray()
+		for name: String in TAB_NAMES:
+			var tab: Button = _find(name) as Button
+			var tab_face: Font = tab.get_theme_font(&"font")
+			var tab_px: int = tab.get_theme_font_size(&"font_size")
+			var room: float = tab.size.x - tab.get_theme_stylebox(&"normal").get_minimum_size().x
+			for word: String in tab.text.split(" ", false):
+				if tab_face.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1.0, tab_px).x > room + 0.5:
+					broken.append(word)
+		_check(broken.is_empty(), "%s: every word of a tab fits its tab %s" % [at, str(broken)])
+	_settings.call(&"set_language", &"en")
+	await _frames(4)
+	await _resize(PORTRAIT_FRAMES[0])
 	I18n.clear_cache()
 	await _set_scale_and_contrast(1.0, false)
 	# The phone size of the row loop keeps whole controls too.

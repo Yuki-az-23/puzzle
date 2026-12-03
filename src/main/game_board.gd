@@ -121,7 +121,9 @@ extends Control
 ##     - otherwise a level with a "cue" shows it on the status line
 ##       (_show_cue(): the cue plus "Press T for the tutorial.", key-free
 ##       while key hints are hidden; the HUD's help sentence shows it in
-##       at most two lines, whole in its tooltip); it holds nothing (the
+##       at most two lines, whole in its tooltip; a line that would be cut
+##       with "..." is written as the cue alone, cue_bare_text(), since
+##       the Tutorial pill is on screen); it holds nothing (the
 ##       wave clock runs)
 ##       and the first board action ends it (_log_add() -> _dismiss_cue();
 ##       any other status line replaces it too);
@@ -1327,6 +1329,17 @@ func cue_text(written: bool = true) -> String:
 	if not key.is_empty() and (not written or Keycap.hints_shown()):
 		return I18n.t("%s Press %s for the tutorial.") % [cue, key]
 	return I18n.t("%s The Tutorial button shows how it works.") % cue
+
+
+## The cue alone, with no pointer to the tutorial ("" without a cue or on a
+## level whose cue has no suffix, cue_has_suffix()). The HUD writes it
+## instead of cue_text() when the whole line would be cut with "..." in the
+## help sentence (the wings): the Tutorial pill is on screen. The tooltip and
+## the spoken text keep the whole line.
+func cue_bare_text() -> String:
+	if level == null or not level.has_cue() or not cue_has_suffix(level.number):
+		return ""
+	return I18n.t_data(level.cue).strip_edges()
 
 
 ## The cue's shorter written form while key hints are hidden ("" with keys
@@ -2964,7 +2977,7 @@ func _set_status(text: String, is_error: bool = false, spoken: String = "") -> v
 	if not _writing_upright:
 		_upright_shown = false
 	if _hud != null:
-		_hud.set_status(text, is_error, spoken, _writing_cue, cue_short_text() if _writing_cue else "")
+		_hud.set_status(text, is_error, spoken, _writing_cue, cue_short_text() if _writing_cue else "", cue_bare_text() if _writing_cue else "")
 
 
 ## Puts the level's cue on the status line (spec 15.30); `announce` also

@@ -180,8 +180,8 @@ extends Control
 ## focus_default()): side margins SPACE_4 (16) instead of 48, slimmer page
 ## and row padding. The header flows (the title on its own line when it does
 ## not fit beside Back; title and readout wrap, never cut; a title whose
-## longest word is wider than the header gets a smaller font, down to the
-## heading step, _fit_header_portrait()). The tab bar is a
+## longest word is wider than the header gets a smaller font, as far as the
+## word needs, never below MIN_TEXT_PX, _fit_header_portrait()). The tab bar is a
 ## grid of PORTRAIT_TAB_COLUMNS (two lines of three; five tabs on a touch
 ## phone) linked with Main.link_lines(): Left/Right along a line, stopping at
 ## its ends; Up/Down to the nearest tab of the other line; Up from the first
@@ -814,8 +814,9 @@ func _fit_header() -> void:
 
 ## Portrait (spec 15.25): the header is a flow row. The title keeps its
 ## whole width, beside Back when it fits there, else on its own line, and
-## wraps at word breaks past the header's width (its font shrinks, down to
-## the heading step, while one word is wider than the header); the
+## wraps at word breaks past the header's width (its font shrinks while one
+## word is wider than the header, past the heading step only as far as that
+## word needs, never below UiStyle.MIN_TEXT_PX); the
 ## readout keeps its whole width up to the header's, so it moves under the
 ## title when both do not fit, and wraps past that. Nothing is cut.
 func _fit_header_portrait() -> void:
@@ -830,10 +831,12 @@ func _fit_header_portrait() -> void:
 	# Beside Back when it fits there, else on a line of its own (the header
 	# flows), never squeezed so that it breaks inside the word: a title whose
 	# longest word is wider than the header (Russian at font scale 2.0 on a
-	# phone) gets a smaller font until the word fits, never below the heading
-	# step. From the title's own size, not an override an earlier view left.
+	# phone) gets a smaller font until the word fits: past the heading step
+	# only as far as the word needs ("Налаштування" at 360x560, font 2.0),
+	# never below UiStyle.MIN_TEXT_PX. From the title's own size, not an
+	# override an earlier view left.
 	var title_px: int = Shell.font_px(int(_title.get_meta(Shell.META_FONT, _type_size(&"title"))))
-	var title_floor: int = mini(title_px, Shell.font_px(_type_size(&"heading")))
+	var title_floor: int = mini(title_px, UiStyle.MIN_TEXT_PX)
 	while title_px > title_floor and _title_word_width(title_px) > room:
 		title_px -= 1
 	if _title.get_theme_font_size(&"font_size") != title_px:

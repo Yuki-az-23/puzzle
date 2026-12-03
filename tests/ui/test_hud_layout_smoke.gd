@@ -599,6 +599,13 @@ func _run() -> void:
 		await _sideways_tutorials(count)
 		_finish()
 		return
+	# `-- --cue-cut` runs CUE CUT alone.
+	if OS.get_cmdline_user_args().has("--cue-cut"):
+		for window: Vector2 in [Vector2(960.0, 540.0), Vector2(1024.0, 768.0), Vector2(1280.0, 720.0)]:
+			for n: int in [6, 7, 8, 9]:
+				await _test_cue_cut(n, window)
+		_finish()
+		return
 	# `-- --tutorial-fit` runs the tutorial fit passes alone (no dialog
 	# or popup).
 	if OS.get_cmdline_user_args().has("--tutorial-fit"):
@@ -689,6 +696,11 @@ func _run() -> void:
 			for n: int in [23, 25]:
 				await _test_wings(n, window)
 	_settings.call("set_language", I18n.ENGLISH)
+	# CUE CUT: a start cue is never cut with "..." when the cue alone fits;
+	# the Tutorial suffix goes first (the Tutorial pill is on screen).
+	for window: Vector2 in [Vector2(960.0, 540.0), Vector2(1024.0, 768.0), Vector2(1280.0, 720.0)]:
+		for n: int in [6, 7, 8, 9]:
+			await _test_cue_cut(n, window)
 	# The count line (spec 15.34, design B.3): wave, score, star
 	# marks, the Observers readout; the score's gain; the wait chip.
 	for frame: Vector2 in [Vector2(1280.0, 720.0), Vector2(390.0, 664.0)]:
@@ -1307,6 +1319,44 @@ func _test_wings(n: int, window: Vector2) -> void:
 
 ## Adds to `wrong` when `part`'s rect is not `rect` (HUD coordinates) within
 ## 1 px.
+## CUE CUT: on a first visit of level `n` the start cue is on the help
+## sentence. When the whole line ("New: ... Press T for the tutorial.")
+## needs more lines than the label shows, the label writes the cue alone
+## (Hud._fit_help_text()), so no start cue ends in "..." when the cue alone
+## fits; the tooltip and the accessible name keep the whole line.
+func _test_cue_cut(n: int, window: Vector2) -> void:
+	_section("CUE CUT level %d at %s" % [n, _size_name(window)])
+	_saves.call("reset_tutorials")
+	var board: Control = await _make_any_board(n, window)
+	var hud: Control = _any_hud(board)
+	var label: Label = hud.call("help_label") as Label
+	var full: String = str(board.call("cue_text", true))
+	var spoken: String = str(board.call("cue_text", false))
+	var bare: String = str(board.call("cue_bare_text"))
+	var where: String = "level %d at %s (%s)" % [n, _size_name(window), str(hud.call("arrangement"))]
+	_check(bool(board.call("is_cue_shown")) and not full.is_empty() and not bare.is_empty(), "%s: the start cue is shown" % where)
+	var lines: int = label.get_line_count()
+	_check(label.text == full or label.text == bare, "%s: the help sentence is the whole cue line or the cue alone ('%s')" % [where, label.text])
+	if label.text == bare:
+		var probe: Label = label.duplicate(0) as Label
+		hud.add_child(probe)
+		probe.size = label.size
+		probe.text = full
+		var full_lines: int = probe.get_line_count()
+		probe.free()
+		_check(full_lines > label.max_lines_visible,
+				"%s: the suffix is dropped only when the whole line would be cut (%d lines of %d)" % [where, full_lines, label.max_lines_visible])
+		_check(lines <= label.max_lines_visible,
+				"%s: the cue alone fits, no '...' (%d lines of %d: '%s')" % [where, lines, label.max_lines_visible, label.text])
+	else:
+		_check(lines <= label.max_lines_visible,
+				"%s: the whole cue line fits, no '...' (%d lines of %d: '%s')" % [where, lines, label.max_lines_visible, label.text])
+	_check(label.tooltip_text == full and str(label.accessibility_name) == spoken,
+			"%s: tooltip and accessible name keep the whole line" % where)
+	await _free_any_board(board)
+	_check_no_errors("on the cue cut of %s" % where)
+
+
 func _compare(wrong: PackedStringArray, id: String, part: Control, rect: Rect2, origin: Vector2) -> void:
 	if part == null:
 		wrong.append("%s missing" % id)
