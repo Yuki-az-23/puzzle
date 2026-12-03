@@ -648,17 +648,37 @@ func _icon_button(word: String, id: StringName, description: String) -> Button:
 
 ## The icon row's form: the icon over its word, or (`beside`, the menu row
 ## tier, the last resort of a crowded title) the icon then the word on one
-## line, which is a line lower. The words stay the buttons' own.
+## line, which is a line lower. The words stay the buttons' own. Over their
+## words the three pills are one shape: one corner radius (a rounded tile at
+## every font scale, never a capsule that narrows where the word sits) and
+## one width (the widest word's, HudIcons.share_labelled_width()) whenever
+## the row then still fits the menu on one line; beside their words they
+## are the theme's capsules, one text line high.
 func _set_icon_form(beside: bool, scale: float) -> void:
+	# The tile's corner radius before the font scale.
+	const TILE_RADIUS: int = 14
+	const TILE_KEY: StringName = &"icon_tile_key"
+	const STATES: Array[StringName] = [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]
 	_words_beside = beside
-	for button: Button in [_level_select_button, _settings_button, _quit_button]:
+	var row: Array[Button] = [_level_select_button, _settings_button, _quit_button]
+	var radius: float = float(UiStyle.px(TILE_RADIUS))
+	var key: String = "%s|%s|%s|%s" % [radius, UiStyle.high_contrast(), UiStyle.reduced_motion(), UiStyle.color_blind_mode()]
+	for button: Button in row:
 		var word: String = HudIcons.word_of(button)
 		var id: StringName = HudIcons.icon_of(button)
 		button.custom_minimum_size = Vector2.ZERO
 		if not beside:
 			button.remove_theme_font_size_override(&"font_size")
+			if str(button.get_meta(TILE_KEY, "")) != key:
+				button.set_meta(TILE_KEY, key)
+				for state: StringName in STATES:
+					button.add_theme_stylebox_override(state, UiStyle.pill_button_box(&"glass", state, 12.0, 8.0, radius, UiStyle.PILL_EDGE_STAGE))
 			HudIcons.attach_labelled(button, id, word)
 			continue
+		if button.has_meta(TILE_KEY):
+			button.remove_meta(TILE_KEY)
+			for state: StringName in STATES:
+				button.remove_theme_stylebox_override(state)
 		# The word at the body step, the pill one text line high (44 px at
 		# least); attach_with_word() sets the width.
 		var px: int = UiStyle.type_px_at(WORD_BESIDE_STEP, scale)
@@ -667,6 +687,15 @@ func _set_icon_form(beside: bool, scale: float) -> void:
 		var box: StyleBox = button.get_theme_stylebox(&"normal")
 		var pads: float = 0.0 if box == null else box.get_margin(SIDE_TOP) + box.get_margin(SIDE_BOTTOM)
 		button.custom_minimum_size.y = maxf(float(UiStyle.SIZE_TARGET), ceilf(button.get_theme_font(&"font").get_height(px) + pads))
+	if not beside:
+		# One width, unless that would break a row that fits the menu on one
+		# line at the buttons' own widths (long words at a large font scale):
+		# then each keeps its own width, so the fit is never worse for it.
+		HudIcons.share_labelled_width(row)
+		if not _row_fits(_menu.custom_minimum_size.x):
+			for button: Button in row:
+				var alone: Array[Button] = [button]
+				HudIcons.share_labelled_width(alone)
 
 
 ## Whether the icon row shows each word beside its icon (_set_icon_form()).
