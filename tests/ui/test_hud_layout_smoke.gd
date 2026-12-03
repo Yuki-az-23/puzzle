@@ -415,7 +415,7 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"752x290@2.0 1,5,9,11,13,18,23,25 page_scroll font 2.0 sideways, wings refused: the page scrolls and the board asks for the phone upright",
 	"768x1024@2.0 1,5,9,11,13,18,23,25 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
 	"768x1024@2.0 1,5,9,11,13,18,23,25 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
-	"768x1024@2.0 1,5,9,11,13,18,23,25 board_margins font 2.0 upright: the board's margins give way before the cell shrinks",
+	"768x1024@2.0 5,9,11,13,18,23,25 board_margins font 2.0 upright: the board's margins give way before the cell shrinks (level 1 keeps them since the language pill got narrower, 2026-12-03)",
 	"768x1024@2.0 5,9,11,13,18,23,25 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
 	"768x1024@2.0 13 tight_lines font 2.0 upright rescue: the header's line gaps and the rows' gap go to 6 px",
 	"768x1024@2.0 13 gauge_thin font 2.0 upright rescue: the gauge goes to 10 px and the top and bottom edges to 8 px (the sides keep 10); 30 px cell, 16 px left",

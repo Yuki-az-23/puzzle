@@ -14,8 +14,9 @@ extends HBoxContainer
 ##   RewindButton       the Rewind button. It carries the stamina ON it: the
 ##                      HUD's rewind icon (HudIcons &"rewind", an arrow
 ##                      turning back to the left; never mirrored), three
-##                      pips (lit = a point of stamina, hollow = spent; filled
-##                      against hollow, so never colour alone). No number is
+##                      pips (small capsules; lit = a point of stamina, hollow
+##                      = spent; filled against hollow, so never colour
+##                      alone). No number is
 ##                      drawn: the count is in the accessible description
 ##                      ("2 of 3 left"). The NARROW form is the word
 ##                      "Rewind" over the pips; in the WIDE form (`wide`, set
@@ -99,6 +100,7 @@ const Keycap := preload("res://src/ui/keycap.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const HudIcons := preload("res://src/ui/hud_icons.gd")
+const StepProgress := preload("res://src/ui/step_progress.gd")
 ## The word on the wide Rewind button and its accessible name (English, the
 ## catalog key; shown through I18n.t()).
 const REWIND_WORD: String = "Rewind"
@@ -535,7 +537,8 @@ func _draw_glyph(canvas: Control, id: StringName, rect: Rect2, ink: Color) -> vo
 	HudIcons.draw_icon(canvas, id, rect, ink, HudIcons.stroke_width(side))
 
 
-## The stamina pips, left edge at `at`: lit = filled in light.solus (Dark
+## The stamina pips, left edge at `at`: small capsules, the HUD's pip
+## (StepProgress.draw_capsule_pip()): lit = filled in light.solus (Dark
 ## Stage Phase 2), spent = a hollow socket with a line.control rim.
 func _draw_pips(canvas: Control, at: Vector2, dim: bool) -> void:
 	var have: int = 0 if stamina == null else stamina.stamina
@@ -545,11 +548,7 @@ func _draw_pips(canvas: Control, at: Vector2, dim: bool) -> void:
 		lit = lit.lerp(UiStyle.color(&"text.disabled"), 0.5)
 	for index: int in RewindStamina.MAX_STAMINA:
 		var rect: Rect2 = Rect2(at + Vector2(float(index) * (size.x + _unit(PIP_GAP)), 0.0), size)
-		if index < have:
-			canvas.draw_rect(rect, lit, true)
-		else:
-			canvas.draw_rect(rect, UiStyle.color(&"signal.off"), true)
-			canvas.draw_rect(rect.grow(-0.5), UiStyle.color(&"line.control"), false, 1.0)
+		StepProgress.draw_capsule_pip(canvas, rect, lit, index < have)
 
 
 func _draw_rewind() -> void:

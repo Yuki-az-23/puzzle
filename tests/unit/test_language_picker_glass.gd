@@ -166,3 +166,25 @@ func test_settings_row_and_hud_keep_their_look() -> void:
 	_picker = hud
 	assert_true(hud.opener().glass, "the HUD's opener stays a glass pill")
 	assert_null(hud.get_node_or_null(^"FlagBar"), "and has no bar")
+
+
+## The HUD's opener (audit 2026-12-03): its pill is the whole 44 px button,
+## the height of the round Settings button beside it, a whole number of
+## pixels wide; the title's toggle keeps its inset pill.
+func test_hud_opener_pill_is_the_whole_button() -> void:
+	var hud: LanguagePicker = LanguagePicker.new()
+	hud.compact = true
+	_add(hud)
+	_picker = hud
+	var opener: LanguagePicker.FlagButton = hud.opener()
+	assert_true(opener.glass and opener.full_pill, "a glass pill that fills its button")
+	var least: Vector2 = opener.custom_minimum_size
+	assert_eq(least.y, UiStyle.icon_button_side(), "as tall as a round icon button")
+	assert_eq(least.x, ceilf(least.x), "a whole width (%.2f)" % least.x)
+	assert_eq(LanguagePicker.FlagButton.pill_rect_in(least, opener.full_pill), Rect2(Vector2.ZERO, least), "the pill is the button")
+	hud.free()
+	var title: LanguagePicker = _make(true)
+	var toggle: LanguagePicker.FlagButton = title.toggle_button()
+	assert_false(toggle.full_pill, "the title's toggle keeps its inset pill")
+	assert_eq(toggle.custom_minimum_size.x, ceilf(toggle.custom_minimum_size.x), "a whole width too")
+	assert_eq(title.toggle_width(false), toggle.custom_minimum_size.x, "toggle_width() says the same")

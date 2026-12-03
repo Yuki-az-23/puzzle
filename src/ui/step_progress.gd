@@ -12,7 +12,8 @@ extends HFlowContainer
 ## THE PIPS (never colour alone, spec 14): Synth Console LEDs, drawn by the
 ## static draw_pip() that the HUD's wave indicator uses too
 ##   done      a lit LED with a tick cut into it
-##   current   a wide chamfered pill with an outline (larger than the others)
+##   current   a wide chamfered pill with an outline (larger than the others;
+##             on the HUD, Dark Stage, a capsule: see draw_pip()'s `lit`)
 ##   upcoming  a dark, unlit LED socket with a rim (hollow)
 ##   Their size follows the font scale, their colours the UiStyle tokens
 ##   (high contrast, colour-blind modes). Each pip is a Button of at least
@@ -41,6 +42,7 @@ signal pip_focused(index: int)
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
+const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
 const StepProgressScript := preload("res://src/ui/step_progress.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 
@@ -59,6 +61,8 @@ const STATE_SENTENCES: Dictionary = {
 ## Size unit of a pip's shape before the font scale (a done dot is 1.2
 ## units wide, the current pill 2.6 x 1.3).
 const PIP_UNIT: int = 15
+## The current pip's size in units.
+const CURRENT_PIP: Vector2 = Vector2(2.6, 1.3)
 
 
 ## One pip: a flat Button that draws its shape.
@@ -103,20 +107,27 @@ class Pip:
 ## `unit` is the size unit in pixels (a done LED is 1.2 units wide).
 ## `lit` (alpha > 0) replaces the accent of the current pill and the signal
 ## of a done LED (the HUD's wave readout lights them in light.solus, Dark
-## Stage Phase 2); the play arrow is then drawn in surface.panel.
+## Stage Phase 2); the play arrow is then drawn in surface.panel, and the
+## current pill is a capsule of the same size (pip_box(): the HUD's glass
+## pills are round, and a chamfered lozenge among them read as a broken
+## shape). The tutorial's step progress, still Synth Console, gives no
+## `lit` and keeps the chamfer.
 static func draw_pip(canvas: CanvasItem, center: Vector2, unit: float, state: StringName, playing: bool = false, lit: Color = Color(0, 0, 0, 0)) -> void:
 	var hc: bool = UiStyle.high_contrast()
 	match state:
 		STATE_CURRENT:
-			var pill: Vector2 = Vector2(unit * 2.6, unit * 1.3)
+			var pill: Vector2 = CURRENT_PIP * unit
 			var rect: Rect2 = Rect2(center - pill * 0.5, pill)
 			var accent: Color = UiStyle.color(&"accent") if lit.a <= 0.0 else lit
-			var box: ChamferStyleBox = UiStyle.box(accent, UiStyle.color(&"text.primary"),
-				UiStyle.BORDER_CONTROL if not hc else 3, maxf(3.0, roundf(pill.y * 0.32)), 0.0, 0.0)
-			if not hc:
-				box.glow_color = Color(accent, UiStyle.GLOW_ALPHA_MAX)
-				box.glow_width = UiStyle.GLOW_WIDTH
-			box.draw(canvas.get_canvas_item(), rect)
+			if lit.a > 0.0:
+				pip_box(lit, true, hc, UiStyle.color(&"text.primary")).draw(canvas.get_canvas_item(), rect)
+			else:
+				var box: ChamferStyleBox = UiStyle.box(accent, UiStyle.color(&"text.primary"),
+					UiStyle.BORDER_CONTROL if not hc else 3, maxf(3.0, roundf(pill.y * 0.32)), 0.0, 0.0)
+				if not hc:
+					box.glow_color = Color(accent, UiStyle.GLOW_ALPHA_MAX)
+					box.glow_width = UiStyle.GLOW_WIDTH
+				box.draw(canvas.get_canvas_item(), rect)
 			if playing:
 				var radius: float = pill.y * 0.5
 				ThemePalette.draw_arrow_head(canvas, center + Vector2(radius * 0.45, 0.0), Vector2.RIGHT,
@@ -134,6 +145,35 @@ static func draw_pip(canvas: CanvasItem, center: Vector2, unit: float, state: St
 			UiStyle.draw_led(canvas, center, unit * 0.55, false)
 			if hc:
 				canvas.draw_arc(center, unit * 0.55 - 1.5, 0.0, TAU, 24, UiStyle.color(&"line.control"), 3.0, true)
+
+
+## The box of a capsule pip of the HUD (Dark Stage): the wave readout's
+## current pip and the rewind button's stamina pips. `on`: filled with
+## `color`; off: an unlit signal.off socket with a line.control rim (a
+## shape, never colour alone). `rim` (alpha > 0, an `on` pip) adds an
+## outline (2 px in high contrast) and, outside high contrast, a faint
+## static halo of `color`: the current wave's pip.
+static func pip_box(color: Color, on: bool, hc: bool, rim: Color = Color(0, 0, 0, 0)) -> GlassPillBox:
+	var mode: StringName = UiStyle.color_blind_mode()
+	var box: GlassPillBox = GlassPillBox.new()
+	box.highlight = Color(0, 0, 0, 0)
+	if on:
+		box.fill = color
+		box.edge = rim
+		box.edge_width = 2.0 if hc else 1.0
+		if rim.a > 0.0 and not hc:
+			box.halo = Color(color, UiStyle.GLOW_ALPHA_MAX)
+			box.halo_width = UiStyle.GLOW_WIDTH
+	else:
+		box.fill = UiStyle.color_for(&"signal.off", hc, mode)
+		box.edge = UiStyle.color_for(&"line.control", hc, mode)
+		box.edge_width = 1.0
+	return box
+
+
+## Draws one capsule pip in `rect` (pip_box()).
+static func draw_capsule_pip(canvas: CanvasItem, rect: Rect2, color: Color, on: bool) -> void:
+	pip_box(color, on, UiStyle.high_contrast()).draw(canvas.get_canvas_item(), rect)
 
 
 var _pips: Array[Pip] = []

@@ -119,18 +119,30 @@ func test_pill_box_has_no_halo_in_high_contrast_or_reduced_motion() -> void:
 
 
 func test_glass_flag_stays_inside_the_pill() -> void:
-	# The HUD's language button: a 30 x 20 flag and its chevron (14 px), 44 high.
+	# A glass language button: a 30 x 20 flag and its chevron (14 px), 44
+	# high. `full`: the HUD's opener, whose pill is the whole button; else
+	# the title's toggle, inset by GLASS_INSET. The rim checked is the one
+	# the button draws (glass_rim_width()), in both contrast modes.
 	var content: Vector2 = Vector2(44.0, 20.0)
 	var height: float = 44.0
-	var width: float = LanguagePicker.FlagButton.glass_width(content, height)
-	var size: Vector2 = Vector2(width, height)
-	var pill: Rect2 = Rect2(Vector2(2.0, LanguagePicker.FlagButton.GLASS_INSET), size - Vector2(4.0, LanguagePicker.FlagButton.GLASS_INSET * 2.0))
-	var shape: PackedVector2Array = GlassPillBox.capsule_points(pill)
-	var origin: Vector2 = ((size - content) * 0.5).round()
-	var rim: Rect2 = Rect2(origin, Vector2(30.0, 20.0)).grow(LanguagePicker.FlagButton.GLASS_RIM)
-	for corner: Vector2 in [rim.position, Vector2(rim.end.x, rim.position.y), Vector2(rim.position.x, rim.end.y)]:
-		assert_true(Geometry2D.is_point_in_polygon(corner, shape), "flag corner %s inside the pill %s" % [str(corner), str(pill)])
-	assert_true(width > 58.0, "wider than the old 58 px button (%.1f)" % width)
+	for full: bool in [true, false]:
+		var width: float = LanguagePicker.FlagButton.glass_width(content, height, full)
+		assert_eq(width, ceilf(width), "a whole number of pixels (%.2f)" % width)
+		var size: Vector2 = Vector2(width, height)
+		var pill: Rect2 = LanguagePicker.FlagButton.pill_rect_in(size, full)
+		assert_eq(pill.size.y, 44.0 if full else 44.0 - 2.0 * LanguagePicker.FlagButton.GLASS_INSET, "full %s: the pill's height" % str(full))
+		# Normal contrast: the rim's corners clear the pill's 1 px edge. High
+		# contrast (a 2 px rim, a 2 px edge, both white): inside the pill.
+		var shape: PackedVector2Array = GlassPillBox.capsule_points(pill)
+		var inside_edge: PackedVector2Array = GlassPillBox.capsule_points(pill.grow(-1.0))
+		var origin: Vector2 = ((size - content) * 0.5).round()
+		for hc: bool in [false, true]:
+			var reach: float = LanguagePicker.FlagButton.glass_rim_width(hc)
+			assert_true(reach <= LanguagePicker.FlagButton.GLASS_RIM, "the drawn rim is within the reach glass_width() keeps room for")
+			var rim: Rect2 = Rect2(origin, Vector2(30.0, 20.0)).grow(reach)
+			for corner: Vector2 in [rim.position, Vector2(rim.end.x, rim.position.y), Vector2(rim.position.x, rim.end.y)]:
+				assert_true(Geometry2D.is_point_in_polygon(corner, shape if hc else inside_edge), "full %s hc %s: rim corner %s inside the pill's edge %s" % [str(full), str(hc), str(corner), str(pill)])
+	assert_true(LanguagePicker.FlagButton.glass_width(content, height) > 58.0, "the inset pill is wider than the old 58 px button")
 
 
 func test_pill_box_rings_focus_with_a_gap() -> void:
