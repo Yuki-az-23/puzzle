@@ -99,7 +99,9 @@ const SCRATCH_SETTINGS: String = "user://test_hud_layout_settings.cfg"
 const CLEAN_LEVELS: Array[int] = [1, 5, 9, 11, 13, 18, 23, 25]
 ## THE MATRIX (spec 15.35, design C.4): the tested window sizes, each with
 ## CLEAN_LEVELS at font scale 1.0 and 2.0. Upright phones (Main lays them
-## out upright), then landscape windows and the form edges (673x841 the
+## out upright), then landscape windows (1024x768, 1366x1024 and 1180x820
+## are the tablets held sideways, where spec 15.34's amendment of 2026-12-03
+## sends the larger grids to the wings) and the form edges (673x841 the
 ## Fold's inner screen, upright tablet; 1000x1100 inside the hysteresis,
 ## landscape).
 const MATRIX_SIZES: Array[Vector2] = [
@@ -108,7 +110,7 @@ const MATRIX_SIZES: Array[Vector2] = [
 	Vector2(390.0, 797.0), Vector2(402.0, 679.0), Vector2(412.0, 795.0), Vector2(430.0, 740.0),
 	Vector2(344.0, 780.0), Vector2(768.0, 1024.0),
 	Vector2(960.0, 540.0), Vector2(1024.0, 600.0), Vector2(1280.0, 720.0), Vector2(1024.0, 768.0),
-	Vector2(1366.0, 1024.0), Vector2(673.0, 841.0), Vector2(1000.0, 1100.0),
+	Vector2(1366.0, 1024.0), Vector2(1180.0, 820.0), Vector2(673.0, 841.0), Vector2(1000.0, 1100.0),
 ]
 ## Sideways phones (spec 15.35, touch only): CLEAN_LEVELS at these sizes too,
 ## in the sideways form, at font scale 1.0 and 2.0; their give-way steps join
@@ -137,7 +139,11 @@ const GONE: Array[String] = ["Panel", "ControlPanel", "InfoStrip", "StripFlow", 
 ## in Hebrew. The pass fails when the steps the plans took differ from this
 ## list either way (_check_fallbacks()). Font 2.0 on a phone held sideways
 ## refuses the wings in every case (wings_refused): two 372 px wings leave
-## no 256 px column for the board.
+## no 256 px column for the board. Since spec 15.34's amendment of
+## 2026-12-03 a landscape plan that would take a stacked step past gaps
+## takes the wings instead when they give the larger cell, so the stacked
+## steps left here in landscape are those of plans whose wings were refused
+## or no larger.
 ## PAR CHIP (spec 15.38, ruling Task 24): the chip gives way inside the
 ## count line (full, "2 · best 1", "2/1", at the end or after an earlier
 ## part) and never adds a line: where the other parts fill one whole line
@@ -241,49 +247,41 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"667x325 5,9,11,13,18,23,25 tray_44 sideways wings: the tray tiles go to 44 px",
 	"667x325 9,11,13,18,23,25 combo_icons sideways wings: the combo goals show their icons",
 	"667x325 23,25 cell_to_width sideways: the column between the wings sets the cell under 24 px (F7, width; ratified 2026-12-01)",
-	"667x325 9,11,13,18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
+	"667x325 13,18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
 	"673x841 5,9,11,13,18,23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
 	"673x841 5,9,11,13,18,23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
 	"673x841 5,9,11,13,18,23,25 board_margins upright: the board's margins give way before the cell shrinks",
 	"673x841 9,11,13,18,23,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
 	"750x340 5,9,11,13,18,23,25 help_one_line sideways wings: the help sentence keeps one line",
-	"750x340 5,9,11,13,18,23,25 tray_44 sideways wings: the tray tiles go to 44 px",
-	"750x340 9,11,13,18,23,25 combo_icons sideways wings: the combo goals show their icons",
+	"750x340 9,11,13,18,23,25 tray_44 sideways wings: the tray tiles go to 44 px",
+	"750x340 13,18,23,25 combo_icons sideways wings: the combo goals show their icons",
 	"750x340 13,18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
 	"752x290 5,9,11,13,18,23,25 help_one_line sideways wings: the help sentence keeps one line",
 	"752x290 5,9,11,13,18,23,25 tray_44 sideways wings: the tray tiles go to 44 px",
 	"752x290 5,9,11,13,18,23,25 combo_icons sideways wings: the combo goals show their icons",
 	"752x290 25 cell_to_fit sideways: 12 rows do not fit at 24 px, the cell that fits (F7)",
-	"752x290 5,9,11,13,18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
+	"752x290 9,11,13,18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
 	"768x1024 9,11,13,18,23,25 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
 	"768x1024 9,11,13,18,23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
 	"768x1024 9,11,13,18,25 board_margins upright: the board's margins give way before the cell shrinks",
 	"768x1024 13,18,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"800x360 5,9,11,13,18,23,25 help_one_line sideways wings: the help sentence keeps one line",
-	"800x360 9,11,13,18,23,25 tray_44 sideways wings: the tray tiles go to 44 px",
+	"800x360 9,11,13,18,23,25 help_one_line sideways wings: the help sentence keeps one line",
+	"800x360 13,18,23,25 tray_44 sideways wings: the tray tiles go to 44 px",
 	"800x360 13,18,23,25 combo_icons sideways wings: the combo goals show their icons",
 	"800x360 13,18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
-	"844x390 9,11,13,18,23,25 help_one_line sideways wings: the help sentence keeps one line",
+	"844x390 13,18,23,25 help_one_line sideways wings: the help sentence keeps one line",
 	"844x390 13,18,23,25 tray_44 sideways wings: the tray tiles go to 44 px",
 	"844x390 13,18,23,25 combo_icons sideways wings: the combo goals show their icons",
 	"844x390 18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
-	"870x350 5,9,11,13,18,23,25 help_one_line sideways wings: the help sentence keeps one line",
+	"870x350 9,11,13,18,23,25 help_one_line sideways wings: the help sentence keeps one line",
 	"870x350 9,11,13,18,23,25 tray_44 sideways wings: the tray tiles go to 44 px",
-	"870x350 9,11,13,18,23,25 combo_icons sideways wings: the combo goals show their icons",
+	"870x350 13,18,23,25 combo_icons sideways wings: the combo goals show their icons",
 	"870x350 13,18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
-	"960x540 23 help_one_line wings: the left wing is taller than the view; the help keeps one line",
-	"960x540 8,10 level_line_in_corners stacked: the level line joins the corner row before the board shrinks",
-	"960x540 10 help_one_line stacked: the help sentence keeps one line before the board shrinks",
-	"1024x768 18,23 level_line_in_corners stacked: the level line joins the corner row before the board shrinks",
-	"1024x768 18,23 help_one_line stacked: the help sentence keeps one line before the board shrinks",
-	"1280x720 13,14,15,16,17 level_line_in_corners stacked: the level line joins the corner row before the board shrinks",
-	"960x540@1.5 5 level_line_in_corners font 1.5 stacked: the level line joins the corner row before the board shrinks",
-	"960x540@1.5 5,9,11,13,18,23,25 help_one_line font 1.5 wings: the left wing is taller than the view; the help keeps one line",
+	"960x540@1.5 9,11,13,18,23,25 help_one_line font 1.5 wings: the left wing is taller than the view; the help keeps one line",
 	"960x540@1.5 9,11,13,18,23,25 tray_44 font 1.5 wings: the left wing is still too tall; the tray tiles go to 44 px",
 	"960x540@1.5 13,18,23,25 combo_icons font 1.5 wings: the left wing is still too tall; the combo goals show their icons",
 	"960x540@1.5 13,18,23,25 wing_scroll font 1.5 wings: a wing is taller than the view even when tight; it scrolls",
-	"1024x600@1.5 5 level_line_in_corners font 1.5 stacked: the level line joins the corner row before the board shrinks",
-	"1024x600@1.5 9,11,13,18,23,25 help_one_line font 1.5 wings: the left wing is taller than the view; the help keeps one line",
+	"1024x600@1.5 13,18,23,25 help_one_line font 1.5 wings: the left wing is taller than the view; the help keeps one line",
 	"1024x600@1.5 13,18,23,25 tray_44 font 1.5 wings: the left wing is still too tall; the tray tiles go to 44 px",
 	"1024x600@1.5 13,18,23,25 combo_icons font 1.5 wings: the left wing is still too tall; the combo goals show their icons",
 	"1024x600@1.5 18,23,25 wing_scroll font 1.5 wings: a wing is taller than the view even when tight; it scrolls",
@@ -444,7 +442,6 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"1024x768@2.0 9,11,13,18,23,25 help_one_line font 2.0 stacked: the help sentence keeps one line before the board shrinks",
 	"1024x768@2.0 9,11,13,18,23,25 cell_to_floor font 2.0 stacked under 44: the wings are refused (WINGS_MIDDLE_MIN) or give no larger cell",
 	"1024x768@2.0 13,18,23,25 page_scroll font 2.0 stacked: even 24 px does not fit under the header and rows; the page scrolls",
-	"1280x720@2.0 5 level_line_in_corners font 2.0 stacked: the level line joins the corner row before the board shrinks",
 	"1280x720@2.0 9,11,13,18,23,25 help_one_line font 2.0 wings: the left wing is taller than the view; the help keeps one line",
 	"1280x720@2.0 13,18,23,25 tray_44 font 2.0 wings: the left wing is still too tall; the tray tiles go to 44 px",
 	"1280x720@2.0 13,18,23,25 combo_icons font 2.0 wings: the left wing is still too tall; the combo goals show their icons",
@@ -464,6 +461,18 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"752x290@2.0/he 1,5,9,11,13,18,23,25 help_one_line font 2.0 sideways, wings refused: the help sentence keeps one line",
 	"752x290@2.0/he 1,5,9,11,13,18,23,25 cell_to_floor font 2.0 sideways, wings refused: the cell gives way under 44",
 	"752x290@2.0/he 1,5,9,11,13,18,23,25 page_scroll font 2.0 sideways, wings refused: the page scrolls and the board asks for the phone upright",
+	"1024x600@1.5 13,18,25 level_one_line font 1.5 wings: the left wing is taller than the view; the two-line level title gives its second line back first",
+	"1024x600@1.5 13 wing_scroll font 1.5 wings: a wing is taller than the view even when tight; it scrolls",
+	"1280x720@1.5 13,18,25 level_one_line font 1.5 wings: the left wing is taller than the view; the two-line level title gives its second line back first",
+	"1280x720@1.5 18 tray_44 font 1.5 wings: the left wing is still too tall; the tray tiles go to 44 px",
+	"1280x720@2.0 13,18,23,25 level_one_line font 2.0 wings: the left wing is taller than the view; the two-line level title gives its second line back first",
+	"1366x1024@2.0 18 level_one_line font 2.0 wings: the left wing is taller than the view; the two-line level title gives its second line back first",
+	"960x540 18 level_one_line wings: the left wing is taller than the view; the two-line level title gives its second line back first",
+	"960x540@1.5 13,18,25 level_one_line font 1.5 wings: the left wing is taller than the view; the two-line level title gives its second line back first",
+	"1180x820@2.0 13,18,25 level_one_line font 2.0 wings: the left wing is taller than the view; the two-line level title gives its second line back first",
+	"1180x820@2.0 18,23,25 help_one_line font 2.0 wings: the left wing is taller than the view; the help keeps one line",
+	"1180x820@2.0 18,23,25 tray_44 font 2.0 wings: the left wing is still too tall; the tray tiles go to 44 px",
+	"1180x820@2.0 18,23 combo_icons font 2.0 wings: the left wing is still too tall; the combo goals show their icons",
 ]
 ## Languages whose replay is measured (_test_replay_fit()): English and the
 ## longest "Skip" + Space labels.

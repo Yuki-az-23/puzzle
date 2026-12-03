@@ -1,7 +1,8 @@
 extends "res://tests/test_base.gd"
 ## BoardLayout (spec 15.34 / 15.35s, design 2026-11-30 Part B.2, C.4):
-## the one plan for every size. The rule (stacked when its cell keeps the
-## floor or beats wings, ties stacked), the cell bounds and floors, the
+## the one plan for every size. The rule (landscape: wings when the stacked
+## plan is cramped, spec 15.34 as amended 2026-12-03, prefers_wings(); ties
+## stacked), the cell bounds and floors, the
 ## margins, the board centred, both give-way orders and the upright rows,
 ## the spare height upright, every rect inside the view and apart, absent
 ## parts, the right to left mirror, and the constants hud.gd and
@@ -97,13 +98,68 @@ func _without_rescue(steps: Array) -> Array:
 	return steps.filter(func(s: StringName) -> bool: return not BoardLayout.RESCUE_STEPS.has(s))
 
 
-func test_stacked_when_it_meets_the_floor() -> void:
+func test_stacked_when_the_wings_are_no_larger() -> void:
 	var view: Vector2 = _view(Vector2(1280, 720), UiStyle.FORM_LANDSCAPE)
-	var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(5, 5), 5, 1.0, PARTS_LANDSCAPE)
-	assert_eq(result[&"arrangement"], BoardLayout.STACKED)
+	var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(3, 3), 1, 1.0, PARTS_LANDSCAPE)
+	assert_eq(result[&"arrangement"], BoardLayout.STACKED, "1280x720 3x3: both arrangements reach the cap, a tie is stacked")
 	var cell: float = float(result[&"cell"])
-	assert_true(cell >= 44.0 and cell <= 104.0, "1280x720 5x5: a %.0f px cell" % cell)
-	assert_eq((result[&"rects"][&"board"] as Rect2).size, Vector2(5, 5) * cell, "the board rect is the grid")
+	assert_eq(cell, BoardLayout.MAX_CELL, "1280x720 3x3: a %.0f px cell" % cell)
+	assert_eq((result[&"rects"][&"board"] as Rect2).size, Vector2(3, 3) * cell, "the board rect is the grid")
+
+
+## THE RULE (spec 15.34 as amended 2026-12-03, owner): the pure choice.
+func test_prefers_wings() -> void:
+	assert_eq(BoardLayout.WINGS_CELL_SHARE, 0.8)
+	assert_eq(BoardLayout.WINGS_AFTER_STEPS, [&"key_line", &"gaps"] as Array[StringName])
+	var none: Array = []
+	var gaps: Array = [&"key_line", &"gaps"]
+	var past: Array = [&"key_line", &"gaps", &"level_line_in_corners"]
+	assert_true(BoardLayout.prefers_wings(45.0, 62.0, 44.0, none), "level 13 at 1024x768: 45 is under 0.8 x 62")
+	assert_true(BoardLayout.prefers_wings(45.0, 56.0, 44.0, [&"key_line", &"gaps", &"level_line_in_corners", &"help_one_line"]), "level 18 at 1024x768: steps past gaps")
+	assert_true(BoardLayout.prefers_wings(45.0, 48.0, 44.0, past), "one step past gaps is enough, whatever the share")
+	assert_false(BoardLayout.prefers_wings(45.0, 48.0, 44.0, gaps), "key_line and gaps alone do not send it to the wings")
+	assert_false(BoardLayout.prefers_wings(55.0, 66.0, 44.0, none), "55 is over 0.8 x 66 (52.8): stacked")
+	assert_true(BoardLayout.prefers_wings(52.0, 66.0, 44.0, none), "52 is under 52.8: wings")
+	assert_false(BoardLayout.prefers_wings(48.0, 60.0, 44.0, none), "exactly 0.8 of the wings cell: stacked")
+	assert_true(BoardLayout.prefers_wings(40.0, 42.0, 44.0, none), "under the floor the larger cell wins, as before")
+	assert_false(BoardLayout.prefers_wings(50.0, 50.0, 44.0, past), "a tie is stacked, steps or not")
+	assert_false(BoardLayout.prefers_wings(60.0, 50.0, 44.0, [&"key_line", &"gaps", &"level_line_in_corners", &"help_one_line"]), "wings that are smaller are never taken")
+	assert_false(BoardLayout.prefers_wings(30.0, 30.0, 44.0, none), "a tie under the floor is stacked")
+
+
+## THE RULE in plan(): a landscape plan is wings exactly when prefers_wings()
+## says so; upright never, sideways always (with room for the board).
+func test_plan_follows_the_rule() -> void:
+	var wings_seen: int = 0
+	var stacked_seen: int = 0
+	for case: Array in _cases():
+		var view: Vector2 = case[1]
+		var form: StringName = case[2]
+		for grid: Vector2i in GRIDS:
+			var parts: Dictionary = _parts_for(view, form) if form != UiStyle.FORM_LANDSCAPE else _wing_inputs(_parts_for(view, form), 4)
+			var result: Dictionary = BoardLayout.plan(view, form, grid, 13, 1.0, parts)
+			var where: String = "%s %s" % [case[0], str(grid)]
+			if form == UiStyle.FORM_UPRIGHT:
+				assert_eq(result[&"arrangement"], BoardLayout.STACKED, "%s: upright is never wings" % where)
+				continue
+			if form == UiStyle.FORM_SIDEWAYS:
+				assert_eq(result[&"arrangement"], BoardLayout.WINGS, "%s: sideways is wings" % where)
+				continue
+			var stacked: Dictionary = BoardLayout._stacked(view, form, grid, 13, 1.0, parts)
+			var want: bool = BoardLayout.prefers_wings(float(result[&"stacked_cell"]), float(result[&"wings_cell"]), float(result[&"floor"]), stacked[&"steps"] as Array)
+			assert_eq(result[&"arrangement"], BoardLayout.WINGS if want else BoardLayout.STACKED,
+				"%s: stacked %.0f (%s), wings %.0f" % [where, float(result[&"stacked_cell"]), str(stacked[&"steps"]), float(result[&"wings_cell"])])
+			if want:
+				wings_seen += 1
+				assert_true(float(result[&"cell"]) > float(result[&"stacked_cell"]), "%s: the wings give the larger board" % where)
+			else:
+				stacked_seen += 1
+	assert_true(wings_seen > 0 and stacked_seen > 0, "the sweep saw both arrangements in landscape (%d wings, %d stacked)" % [wings_seen, stacked_seen])
+	# The tablet cases of the owner's decision, with the measured wings.
+	var tablet: Vector2 = _view(Vector2(1024, 768), UiStyle.FORM_LANDSCAPE)
+	var ten: Dictionary = BoardLayout.plan(tablet, UiStyle.FORM_LANDSCAPE, Vector2i(10, 10), 18, 1.0, _wing_inputs(PARTS_LANDSCAPE, 4))
+	assert_eq(ten[&"arrangement"], BoardLayout.WINGS, "1024x768 10x10: wings (stacked %.0f, wings %.0f)" % [float(ten[&"stacked_cell"]), float(ten[&"wings_cell"])])
+	assert_true(float(ten[&"stacked_cell"]) >= BoardLayout.FLOOR, "where the stacked cell kept the floor (%.0f)" % float(ten[&"stacked_cell"]))
 
 
 func test_twelve_rows_at_960_keep_44() -> void:
@@ -165,8 +221,11 @@ func test_big_grids_on_short_windows_take_the_wings() -> void:
 	assert_eq(ten[&"arrangement"], BoardLayout.WINGS, "1280x720 10x10: wings (stacked %.0f, wings %.0f)" % [float(ten[&"stacked_cell"]), float(ten[&"wings_cell"])])
 	var tall: Vector2 = _view(Vector2(1280, 960), UiStyle.FORM_LANDSCAPE)
 	var twelve: Dictionary = BoardLayout.plan(tall, UiStyle.FORM_LANDSCAPE, Vector2i(12, 12), 25, 1.0, _wing_inputs(PARTS_LANDSCAPE, 4))
-	assert_eq(twelve[&"arrangement"], BoardLayout.STACKED, "1280x960 12x12: stacked (a %.0f px cell)" % float(twelve[&"cell"]))
-	assert_true(float(twelve[&"cell"]) >= 44.0, "1280x960 12x12 keeps the floor")
+	# A tall tablet: the stacked board keeps the floor, the wings give far
+	# more (spec 15.34 as amended 2026-12-03): wings.
+	assert_true(float(twelve[&"stacked_cell"]) >= 44.0, "1280x960 12x12 stacked keeps the floor (%.0f)" % float(twelve[&"stacked_cell"]))
+	assert_true(float(twelve[&"stacked_cell"]) < BoardLayout.WINGS_CELL_SHARE * float(twelve[&"wings_cell"]), "but is under 0.8 of the wings cell (%.0f)" % float(twelve[&"wings_cell"]))
+	assert_eq(twelve[&"arrangement"], BoardLayout.WINGS, "1280x960 12x12: wings (a %.0f px cell)" % float(twelve[&"cell"]))
 
 
 ## The wings' parts (wing_parts): the left wing top to bottom in its order,
@@ -411,7 +470,8 @@ func test_round_corners_keep_the_target() -> void:
 		assert_true(BoardLayout.round_size(fs) >= UiStyle.SIZE_TARGET, "round size at font %.1f is at least 44 (%.0f)" % [fs, BoardLayout.round_size(fs)])
 	for case: Array in _cases():
 		var view: Vector2 = case[1]
-		var result: Dictionary = BoardLayout.plan(view, case[2], Vector2i(5, 5), 9, 0.8, _parts_for(view, case[2]))
+		var parts: Dictionary = _parts_for(view, case[2]) if case[2] != UiStyle.FORM_LANDSCAPE else _wing_inputs(_parts_for(view, case[2]), 2)
+		var result: Dictionary = BoardLayout.plan(view, case[2], Vector2i(5, 5), 9, 0.8, parts)
 		var rects: Dictionary = result[&"wing_parts"] if result[&"arrangement"] == BoardLayout.WINGS else result[&"rects"]
 		var settings: Rect2 = rects[&"settings"]
 		assert_true(settings.size.x >= UiStyle.SIZE_TARGET and settings.size.y >= UiStyle.SIZE_TARGET, "%s font 0.8: Settings is 44 px (%s)" % [case[0], str(settings)])
@@ -461,12 +521,13 @@ func test_header_lines_are_centred_on_the_view() -> void:
 ## like every other line and moves none of them; every size stays as
 ## measured.
 func test_wide_count_line_moves_no_other_line() -> void:
-	var view: Vector2 = _view(Vector2(960, 540), UiStyle.FORM_LANDSCAPE)
-	var parts: Dictionary = PARTS_COMPACT.duplicate()
-	var narrow: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(5, 5), 9, 1.0, parts)
-	parts[&"count_line"] = Vector2(700, 40)
-	var wide: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(5, 5), 9, 1.0, parts)
-	assert_eq(wide[&"arrangement"], BoardLayout.STACKED, "960x540 5x5 stays stacked")
+	# 3x3 at 1280x720: both arrangements reach the cell cap, so it is stacked.
+	var view: Vector2 = _view(Vector2(1280, 720), UiStyle.FORM_LANDSCAPE)
+	var parts: Dictionary = PARTS_LANDSCAPE.duplicate()
+	var narrow: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(3, 3), 1, 1.0, parts)
+	parts[&"count_line"] = Vector2(700, 48)
+	var wide: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(3, 3), 1, 1.0, parts)
+	assert_eq(wide[&"arrangement"], BoardLayout.STACKED, "1280x720 3x3 stays stacked")
 	assert_true(_check_header_centred(wide, view, "wide count line"), "the plan was checked")
 	var rects: Dictionary = wide[&"rects"]
 	var count: Rect2 = rects[&"count_line"]
@@ -585,6 +646,9 @@ func test_give_way_order_wings() -> void:
 	# own size in Task 17).
 	var view: Vector2 = Vector2(752, 290)
 	var seen: Dictionary = {}
+	# A level line with no tight size never takes level_one_line: the
+	# sideways phone's steps are the others, in order.
+	var plain_steps: Array = BoardLayout.WINGS_STEPS.filter(func(s: StringName) -> bool: return s != &"level_one_line")
 	for left_h: int in range(200, 500, 10):
 		var parts: Dictionary = PARTS_COMPACT.duplicate()
 		parts[&"tray_types"] = 3
@@ -592,12 +656,12 @@ func test_give_way_order_wings() -> void:
 		parts[&"combo_line"] = Vector2(160, 30)
 		var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_SIDEWAYS, Vector2i(5, 5), 9, 1.0, parts)
 		assert_eq(result[&"arrangement"], BoardLayout.WINGS, "sideways is always wings")
-		assert_true(_is_prefix(result[&"steps"], BoardLayout.WINGS_STEPS), "wing %d: %s" % [left_h, str(result[&"steps"])])
+		assert_true(_is_prefix(result[&"steps"], plain_steps), "wing %d: %s" % [left_h, str(result[&"steps"])])
 		for s: StringName in result[&"steps"]:
 			seen[s] = true
 		var wing: Rect2 = result[&"rects"][&"wing_left"]
 		assert_true(wing.size.y <= view.y - 16.0 + 0.5, "wing %d: inside the height (%s)" % [left_h, str(wing)])
-	assert_eq(seen.size(), BoardLayout.WINGS_STEPS.size(), "every wings step is reached (%s)" % str(seen.keys()))
+	assert_eq(seen.size(), plain_steps.size(), "every wings step but level_one_line is reached (%s)" % str(seen.keys()))
 	# The same with the measured items (Task 14) on a 3-type tray: each step
 	# is taken only while a wing is still too tall.
 	var measured: Dictionary = {}
@@ -610,7 +674,7 @@ func test_give_way_order_wings() -> void:
 			var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_SIDEWAYS, Vector2i(5, 5), 9, 1.0, parts)
 			var steps: Array = result[&"steps"]
 			var where: String = "help %d lines, count %d" % [help_lines, count_h]
-			assert_true(_is_prefix(steps, BoardLayout.WINGS_STEPS), "%s: %s" % [where, str(steps)])
+			assert_true(_is_prefix(steps, plain_steps), "%s: %s" % [where, str(steps)])
 			var wing: Rect2 = result[&"rects"][&"wing_left"]
 			assert_true(wing.size.y <= view.y - 16.0 + 0.5, "%s: inside the height (%s)" % [where, str(wing)])
 			if steps.has(&"tray_44"):
@@ -618,7 +682,62 @@ func test_give_way_order_wings() -> void:
 				assert_eq(tray.size.y, 44.0 * 2.0 + 8.0, "%s: three tiles, two lines of 44" % where)
 			for step: StringName in steps:
 				measured[step] = true
-	assert_eq(measured.size(), BoardLayout.WINGS_STEPS.size(), "measured: every wings step is reached (%s)" % str(measured.keys()))
+	assert_eq(measured.size(), plain_steps.size(), "measured: every wings step but level_one_line is reached (%s)" % str(measured.keys()))
+
+
+## The level line on two lines (landscape wings, owner 2026-12-03): a level
+## line measured with a tight (one-line) size keeps its two lines while the
+## wing fits and gives the second line back first, before the help sentence.
+func test_wing_level_line_gives_its_second_line_back_first() -> void:
+	var view: Vector2 = _view(Vector2(960, 540), UiStyle.FORM_LANDSCAPE)
+	var w: float = float(BoardLayout.WING_W)
+	var seen: Dictionary = {}
+	for count_h: int in range(20, 400, 6):
+		var parts: Dictionary = _wing_inputs(PARTS_COMPACT, 4)
+		var items: Array = parts[&"wing_left_items"] as Array
+		items[1] = [&"level_line", Vector2(w, 50), Vector2(w, 24)]
+		items[2] = [&"count_line", Vector2(w, count_h)]
+		var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(12, 12), 25, 1.0, parts)
+		assert_eq(result[&"arrangement"], BoardLayout.WINGS)
+		var steps: Array = result[&"steps"]
+		var where: String = "count %d" % count_h
+		assert_true(_is_prefix(steps, BoardLayout.WINGS_STEPS), "%s: the wings' order with level_one_line first (%s)" % [where, str(steps)])
+		var line: Rect2 = result[&"wing_parts"][&"level_line"]
+		assert_eq(line.size.y, 24.0 if steps.has(&"level_one_line") else 50.0, "%s: the level line's height follows the step" % where)
+		var wing: Rect2 = result[&"rects"][&"wing_left"]
+		assert_true(wing.size.y <= view.y - 2.0 * float(BoardLayout.EDGE) + 0.5, "%s: the wing inside the height (%s)" % [where, str(wing)])
+		seen[steps.size()] = true
+		# The same wing with a one-line level line never names the step.
+		items[1] = [&"level_line", Vector2(w, 24)]
+		var plain: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(12, 12), 25, 1.0, parts)
+		assert_false((plain[&"steps"] as Array).has(&"level_one_line"), "%s: no tight size, no step" % where)
+	assert_true(seen.has(0) and seen.has(1) and seen.has(2), "the sweep saw two lines kept, one line, and the help giving way after it (%s)" % str(seen.keys()))
+
+
+## wings_spare(): the width a wings plan leaves free beside the board with
+## its margin; a wing that grows by it keeps the cell, one px more loses it
+## when the width sets the cell.
+func test_wings_spare() -> void:
+	var view: Vector2 = _view(Vector2(1024, 768), UiStyle.FORM_LANDSCAPE)
+	var parts: Dictionary = _wing_inputs(PARTS_LANDSCAPE, 4)
+	var least: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(10, 10), 18, 1.0, parts)
+	assert_eq(least[&"arrangement"], BoardLayout.WINGS)
+	var spare: float = BoardLayout.wings_spare(least)
+	assert_true(spare >= 0.0 and spare < float(least[&"cell"]) * 10.9, "a spare of %.0f" % spare)
+	var w: float = float(BoardLayout.WING_W)
+	for grow: float in [spare, spare + float(least[&"cell"]) * 0.5 + 12.0]:
+		var wider: Dictionary = parts.duplicate(true)
+		wider[&"wing_left"] = Vector2(w + grow, 1)
+		var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(10, 10), 18, 1.0, wider)
+		if grow == spare:
+			assert_eq(result[&"arrangement"], BoardLayout.WINGS)
+			assert_eq(result[&"cell"], least[&"cell"], "a wing wider by the spare keeps the cell")
+			var board: Rect2 = result[&"rects"][&"board"]
+			var m: float = float(result[&"margin"])
+			assert_true(board.position.x - m >= (result[&"rects"][&"wing_left"] as Rect2).end.x - 0.5, "and the board with its margin stays clear of it")
+		elif float(least[&"cell"]) < BoardLayout.MAX_CELL:
+			assert_true(result[&"arrangement"] != BoardLayout.WINGS or float(result[&"cell"]) < float(least[&"cell"]), "wider than the spare costs the board")
+	assert_eq(BoardLayout.wings_spare({&"arrangement": BoardLayout.STACKED}), 0.0, "a stacked plan has none")
 
 
 func test_upright_rows() -> void:
@@ -746,8 +865,8 @@ func test_absent_parts_take_no_space() -> void:
 	assert_false(result[&"rects"].has(&"gauge"), "no gauge rect")
 	assert_false(result[&"rects"].has(&"combo_line"), "no combo line rect")
 	# The key line shown when there is room.
-	var roomy: Dictionary = BoardLayout.plan(_view(Vector2(1280, 720), UiStyle.FORM_LANDSCAPE), UiStyle.FORM_LANDSCAPE, Vector2i(4, 4), 3, 1.0, PARTS_LANDSCAPE)
-	assert_true(roomy[&"rects"].has(&"key_line"), "1280x720 4x4 shows the key line")
+	var roomy: Dictionary = BoardLayout.plan(_view(Vector2(1280, 720), UiStyle.FORM_LANDSCAPE), UiStyle.FORM_LANDSCAPE, Vector2i(3, 3), 3, 1.0, PARTS_LANDSCAPE)
+	assert_true(roomy[&"rects"].has(&"key_line"), "1280x720 3x3 shows the key line")
 
 
 func test_mirrored() -> void:
@@ -772,7 +891,7 @@ func test_aliases() -> void:
 	assert_eq(BoardLayout.MAX_CELL, 104.0)
 	assert_eq(BoardLayout.CELL_MIN, 24.0)
 	assert_eq(BoardLayout.STACKED_STEPS, [&"key_line", &"gaps", &"level_line_in_corners", &"help_one_line", &"board_margins", &"cell_to_floor", &"tray_beside_pulse", &"gain_under", &"tight_lines", &"combo_in_corners", &"gauge_thin", &"cell_to_least", &"page_scroll"] as Array[StringName])
-	assert_eq(BoardLayout.WINGS_STEPS, [&"help_one_line", &"tray_44", &"combo_icons", &"gaps", &"wing_scroll"] as Array[StringName])
+	assert_eq(BoardLayout.WINGS_STEPS, [&"level_one_line", &"help_one_line", &"tray_44", &"combo_icons", &"gaps", &"wing_scroll"] as Array[StringName])
 	assert_eq(BoardLayout.UPRIGHT_STEPS, [&"tray_words", &"tray_row"] as Array[StringName])
 	# Aliases, not copies of the numbers.
 	var board_src: String = FileAccess.get_file_as_string("res://src/main/game_board.gd")

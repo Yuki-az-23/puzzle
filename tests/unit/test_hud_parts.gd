@@ -1,7 +1,8 @@
 extends "res://tests/test_base.gd"
 ## The HUD parts' pure rules: flow_lines() matches HFlowContainer (the
 ## header's count and combo lines are HFlowContainers), portrait_floor() the
-## cell floor an upright board keeps, the wave readout's spoken wave, and the level line's short
+## cell floor an upright board keeps, the wave readout's spoken wave and its
+## narrow forms (no heading before a pip wraps), and the level line's short
 ## form ("Lv 25: ...") only when the full one does not fit. Also the Dark
 ## Stage boxes: UiStyle.calm_box() (never bordered, a soft edge no wider than
 ## its padding, flat in high contrast) and UiStyle.pill_box() (the glass
@@ -74,6 +75,52 @@ func test_wave_readout_speaks_the_wave() -> void:
 	assert_eq(indicator.accessibility_description, "Next wave: nothing enters the grid.")
 	indicator.set_wave_particles([] as Array[Dictionary], "Waves", "No more waves.")
 	assert_eq(indicator.accessibility_description, "No more waves.", "a level that is over")
+	indicator.free()
+
+
+## NARROW (WaveIndicator's header): too narrow for one line, the readout
+## drops its heading before a pip wraps; narrower still, the heading stays
+## and all the pips go under the text together.
+func test_wave_readout_drops_its_heading_before_a_pip_wraps() -> void:
+	var indicator: WaveIndicator = WaveIndicator.new()
+	indicator.set_waves(0, 3)
+	var full: Vector2 = indicator.strip_size(INF)
+	assert_eq(indicator.narrow_form(full.x), &"line", "its natural width: one line with the heading")
+	var one_line: float = full.y
+	var layout: Dictionary = indicator._layout(full.x)
+	assert_true(float(layout["heading_w"]) > 0.0, "the heading is drawn")
+	# A wing: narrower than the heading + readout + pips.
+	var wing: float = full.x - 20.0
+	assert_eq(indicator.narrow_form(wing), &"bare", "20 px short: the heading goes")
+	var bare: Vector2 = indicator.strip_size(wing)
+	assert_eq(bare.y, one_line, "still one line high")
+	assert_true(bare.x <= wing, "inside the width given (%s)" % str(bare))
+	layout = indicator._layout(bare.x)
+	assert_eq(float(layout["heading_w"]), 0.0, "no heading")
+	assert_eq(float(layout["text_x"]), 0.0, "the readout leads")
+	var pips: Array = layout["pips"]
+	assert_eq(pips.size(), 3)
+	for pip: Rect2 in pips:
+		assert_eq(pip.position.y, (pips[0] as Rect2).position.y, "every pip on the text's line")
+		assert_true(pip.end.x <= bare.x + 0.5, "every pip inside the width (%s in %.0f)" % [str(pip), bare.x])
+	# The same form in every state of the level.
+	indicator.set_waves(1, 3, true)
+	assert_eq(indicator.narrow_form(wing), &"bare", "the replay keeps the form")
+	indicator.set_waves(3, 3, false, true)
+	assert_eq(indicator.narrow_form(wing), &"bare", "the level's end keeps the form")
+	assert_true(indicator.describe().length() > 0, "the accessible name is still said")
+	# Too narrow even without the heading: heading back, all pips under.
+	indicator.set_waves(0, 8)
+	var tight: float = 110.0
+	assert_eq(indicator.narrow_form(tight), &"under", "8 waves in 110 px")
+	layout = indicator._layout(tight)
+	assert_true(float(layout["heading_w"]) > 0.0, "the heading is back")
+	pips = layout["pips"]
+	var line_h: float = float(layout["line_h"])
+	for pip: Rect2 in pips:
+		assert_true(pip.position.y >= line_h, "no pip is left beside the text (%s)" % str(pip))
+		assert_true(pip.end.x <= tight + 0.5, "every pip inside the width (%s)" % str(pip))
+	assert_eq(indicator.strip_size(tight).y, float(layout["height"]), "strip_size() gives that height")
 	indicator.free()
 
 

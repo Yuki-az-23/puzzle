@@ -6,7 +6,8 @@ extends Control
 ## combo's name and then its status mark ("Needs: Full Spectrum ○"). The
 ## words before and after the slot are the template's own (SENTENCE). The
 ## entries wrap onto more rows, under the first entry, when the line is
-## narrow. Hidden on levels that require no combo.
+## narrow; an entry too wide to stand beside the sentence's first words (a
+## long name in a wing) goes under them, from the leading edge. Hidden on levels that require no combo.
 ##
 ##     const ComboGoals := preload("res://src/ui/combo_goals.gd")
 ##     goals.set_goals(level.required_combos, session.combo_ids_triggered)
@@ -192,6 +193,8 @@ func _layout(width: float) -> Dictionary:
 	var x: float = heading_w
 	var y: float = 0.0
 	var entries: Array[Rect2] = []
+	# Whether the current row holds nothing yet (row 0 holds the sentence).
+	var fresh: bool = false
 	for index: int in goals.size():
 		var combo_id: StringName = goals[index]
 		var w: float = mark
@@ -202,6 +205,15 @@ func _layout(width: float) -> Dictionary:
 		if x > heading_w and x + w > width:
 			x = heading_w
 			y += line_h
+			fresh = true
+		if x + w > width + 0.5 and x > 0.0 and w <= width + 0.5:
+			# An entry too wide to stand beside the sentence's first words
+			# (a long name in a wing): it goes under them, from the leading
+			# edge, so it stays inside the width.
+			if not fresh:
+				y += line_h
+			x = 0.0
+		fresh = false
 		entries.append(Rect2(x, y, w, line_h))
 		x += w + (COMPACT_GAP if compact else GAP)
 	if is_layout_rtl():

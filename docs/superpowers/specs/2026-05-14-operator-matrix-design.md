@@ -1223,6 +1223,43 @@ Emitter, Observer and Barrier cells where a side allows it (trailing,
 leading, above, then below; the pieces give way before another operator
 does), and stand on an opaque ground so the stream is not seen through them.
 
+Amendment (owner's yes, 2026-12-03, after the HUD audit: the side layout on
+tablets). It replaces the sentence above "When the stacked form would put
+the cell under the level's floor and the side form gives a larger cell".
+In the landscape form the plan takes the wings whenever they give the larger
+cell and the stacked plan is cramped, which means any one of: its cell is
+under the level's floor (as before); it took a give-way step past "gaps"
+(the level line in the corners, one line of help, ...); or its cell is under
+0.8 of the wings cell (`BoardLayout.prefers_wings()`, `WINGS_CELL_SHARE`,
+`WINGS_AFTER_STEPS`). A tie stays stacked. Before, stacked was kept whenever
+its cell reached 44 px: level 13 at 1024x768 had a 45 px board where the
+wings give 62, level 18 45 against 56. `WINGS_MIDDLE_MIN` and the step
+`wings_refused` stay; upright never takes the wings; the sideways phone form
+is unchanged (always wings, the same wing widths and cells).
+
+The same day, the wing itself:
+- The level line may take two lines in a landscape wing, when even its short
+  form ("Lv 25: ...") would be cut at the wing's width. It gives the second
+  line back first when the wing is too tall: the new first wings step
+  `level_one_line`. A sideways phone keeps one line and never takes the step.
+- The wave readout no longer wraps its pips one by one. Too narrow for one
+  line it drops its heading ("NEXT WAVE"; the accessible name keeps it, the
+  current pip's play arrow still tells a replay); narrower still, the heading
+  stays and all the pips go under the text together. This holds in every
+  form; on a phone held sideways the count line is a row shorter, so some
+  wings take fewer give-way steps (never more).
+- A landscape left wing grows into the width the board does not use (up to
+  300 at scale 1; `BoardLayout.wings_spare()`): never when that would cost a
+  pixel of cell, a give-way step, or the par chip. A sideways wing never
+  widens.
+- The par chip may take a line of its own, in its widest form that fits, in
+  two cases: in a wing, when that costs the board nothing (the same cell, no
+  new give-way step); and wherever the wave readout dropped its heading, where
+  the chip takes the row that saved (it stood beside the Observers readout
+  under the wrapped pips before). Otherwise it never adds a line (15.38).
+- A required combo whose name is too wide to stand beside "Needs:" goes
+  under it, so it stays inside the wing.
+
 ### 15.35 Phones, old to new
 
 An addition (2026-11-30, Part C). Amends 15.16 and 15.25.

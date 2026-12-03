@@ -54,7 +54,9 @@ extends RefCounted
 ##   &"wing_left_items" an Array of [id, natural Vector2, tight Vector2],
 ##                  top to bottom (levels, level_line, count_line,
 ##                  combo_line, gauge, help, tray); `tight` is the size after
-##                  the item's WINGS_STEPS step (WING_ITEM_STEP);
+##                  the item's WINGS_STEPS step (WING_ITEM_STEP); the level
+##                  line has one only when the HUD measured it on two
+##                  lines (landscape, a title too long for the wing);
 ##   &"wing_row"    the right wing's button block (Hint, Tutorial, Restart,
 ##                  Notes, Rewind + To wave 1), wrapped to the wing's width;
 ##   &"wing_pulse"  Pulse, the wing's full width.
@@ -83,11 +85,16 @@ extends RefCounted
 ## left plan (both rects and wing_parts; the board's cells stay left to
 ## right, the HUD pins the grid).
 ##
-## THE RULE. Compute the cell for both arrangements. Use stacked when its
-## cell is at least the level's floor or at least the wings cell (a tie is
-## stacked); else wings. Upright never uses wings; the sideways phone form
-## always does. Landscape takes no wings plan whose wings leave the board's
-## column narrower than WINGS_MIDDLE_MIN (the hint chip needs it: a large
+## THE RULE. Compute the cell for both arrangements. Stacked is kept when
+## its cell is at least the wings cell (a tie is stacked). Else landscape
+## takes the wings when the stacked plan is cramped (prefers_wings(), spec
+## 15.34 as amended 2026-12-03, owner): its cell is under the level's floor,
+## or it took a give-way step past "gaps" (WINGS_AFTER_STEPS), or its cell
+## is under WINGS_CELL_SHARE (0.8) of the wings cell (before: stacked was
+## kept whenever its cell reached the floor, so level 13 at 1024x768 had a
+## 45 px board where the wings give 62). Upright never uses wings; the
+## sideways phone form always does. Landscape takes no wings plan whose
+## wings leave the board's column narrower than WINGS_MIDDLE_MIN (the hint chip needs it: a large
 ## font scale on a small window); it stays stacked. A wing that scrolls
 ## (wing_scroll) is drawn in every form (the HUD's WingScroll). The cell is
 ## clamped to [CELL_MIN, MAX_CELL], with one exception (ruling F7, spec
@@ -129,7 +136,8 @@ extends RefCounted
 ## differ by form: upright the target is the width-limited cell and the
 ## least the level's floor (the header gives way before the board shrinks);
 ## landscape the target is the floor and the least CELL_MIN (a landscape
-## board under its floor is stacked only when wings would be no larger).
+## board under its floor, or one that took a step past gaps, is stacked only
+## when wings would be no larger: THE RULE).
 ##
 ## RESCUE (RESCUE_STEPS, upright only, amendment 2026-12-01; _rescue()): a
 ## plan that would page-scroll at its least cell takes these, in order, each
@@ -169,7 +177,11 @@ extends RefCounted
 ## the view's height less two edges: Settings in its top trailing corner
 ## with the flag before it, the button block, and Pulse the wing's full
 ## width at its bottom, the block a gap above it. When a wing is taller than the view less two edges
-## (WINGS_STEPS, in this order): help_one_line, tray_44 (tray tiles TRAY_TILE
+## (WINGS_STEPS, in this order): level_one_line (only when the HUD gave the
+## level line a two-line natural size with its one-line size as the tight
+## one, which it does in landscape for a title wider than the wing; a level
+## line with no tight size never takes the step, so the sideways phone plans
+## as before), help_one_line, tray_44 (tray tiles TRAY_TILE
 ## -> TRAY_TILE_TIGHT), combo_icons (the combo goals keep their icons,
 ## COMBO_ICONS_H), gaps (GAP -> GAP_TIGHT between the wing's parts), then
 ## wing_scroll (the wing is the view's height less two edges and scrolls
@@ -216,10 +228,16 @@ const WING_W_WIDE_MAX: int = 300
 ## Landscape wings leave the board's column between them at least this wide
 ## (scaled with the font): the hint chip and the context buttons need it.
 const WINGS_MIDDLE_MIN: int = 128
+## THE RULE: a landscape stacked plan whose cell is under this share of the
+## wings cell gives way to the wings (owner 2026-12-03).
+const WINGS_CELL_SHARE: float = 0.8
+## THE RULE: the stacked give-way steps that do not by themselves send a
+## landscape plan to the wings; any other step taken does.
+const WINGS_AFTER_STEPS: Array[StringName] = [&"key_line", &"gaps"]
 ## The stacked header's text lines, top to bottom (THE HEADER LINES).
 const HEADER_LINES: Array[StringName] = [&"level_line", &"count_line", &"combo_line", &"help"]
 ## The left wing item each give-way step gives its tight size.
-const WING_ITEM_STEP: Dictionary = {&"help": &"help_one_line", &"tray": &"tray_44", &"combo_line": &"combo_icons"}
+const WING_ITEM_STEP: Dictionary = {&"level_line": &"level_one_line", &"help": &"help_one_line", &"tray": &"tray_44", &"combo_line": &"combo_icons"}
 ## Board sizes (never scaled with the font).
 const CELL_MIN: float = 24.0
 ## The sideways phone form's least cell (ruling F7): a board whose rows do
@@ -261,7 +279,7 @@ const TRAY_PULSE_GAP: int = GAP_TIGHT
 const STACKED_STEPS: Array[StringName] = [&"key_line", &"gaps", &"level_line_in_corners", &"help_one_line", &"board_margins", &"cell_to_floor", &"tray_beside_pulse", &"gain_under", &"tight_lines", &"combo_in_corners", &"gauge_thin", &"cell_to_least", &"page_scroll"]
 ## The steps between cell_to_floor and page_scroll (RESCUE in the header).
 const RESCUE_STEPS: Array[StringName] = [&"tray_beside_pulse", &"gain_under", &"tight_lines", &"combo_in_corners", &"gauge_thin", &"cell_to_least"]
-const WINGS_STEPS: Array[StringName] = [&"help_one_line", &"tray_44", &"combo_icons", &"gaps", &"wing_scroll"]
+const WINGS_STEPS: Array[StringName] = [&"level_one_line", &"help_one_line", &"tray_44", &"combo_icons", &"gaps", &"wing_scroll"]
 const UPRIGHT_STEPS: Array[StringName] = [&"tray_words", &"tray_row"]
 
 
@@ -347,13 +365,44 @@ static func plan(view: Vector2, window_form: StringName, grid: Vector2i, level_n
 				stacked[&"steps"] = taken
 	var chosen: Dictionary = wings
 	if not stacked.is_empty():
-		var s_cell: float = float(stacked[&"cell"])
-		if wings.is_empty() or s_cell >= floor_px or s_cell >= float(wings[&"cell"]):
+		if wings.is_empty() or not prefers_wings(float(stacked[&"cell"]), float(wings[&"cell"]), floor_px, stacked[&"steps"] as Array):
 			chosen = stacked
 	chosen[&"floor"] = floor_px
 	chosen[&"stacked_cell"] = float(stacked.get(&"cell", 0.0))
 	chosen[&"wings_cell"] = float(wings.get(&"cell", 0.0))
 	return chosen
+
+
+## THE RULE (pure): whether a landscape plan takes the wings, given the
+## stacked plan's cell and steps, the wings plan's cell and the level's
+## floor. Never when the wings cell is no larger (a tie is stacked); else
+## when the stacked cell is under the floor, or the stacked plan took a step
+## that is not in WINGS_AFTER_STEPS, or its cell is under WINGS_CELL_SHARE of
+## the wings cell.
+static func prefers_wings(stacked_cell: float, wings_cell: float, floor_px: float, stacked_steps: Array) -> bool:
+	if stacked_cell >= wings_cell:
+		return false
+	if stacked_cell < floor_px or stacked_cell < WINGS_CELL_SHARE * wings_cell:
+		return true
+	for step: Variant in stacked_steps:
+		if not WINGS_AFTER_STEPS.has(StringName(step)):
+			return true
+	return false
+
+
+## The width a wings plan leaves unused between its wings (pure): the column
+## between the wings less the board with its margin on both sides. A wing
+## may grow by this much and the board keeps its cell (the HUD's WIDE LEFT
+## WING). 0 for a plan that is not wings.
+static func wings_spare(result: Dictionary) -> float:
+	var rects: Dictionary = result.get(&"rects", {}) as Dictionary
+	if result.get(&"arrangement", &"") != WINGS or not rects.has(&"board"):
+		return 0.0
+	var middle: float = _wings_middle(result)
+	if middle == INF:
+		return 0.0
+	var board: Rect2 = rects[&"board"]
+	return maxf(0.0, floorf(middle - board.size.x - 2.0 * float(result.get(&"margin", 0.0))))
 
 
 # --- helpers ---------------------------------------------------------------
@@ -902,6 +951,7 @@ static func _wings(view: Vector2, window_form: StringName, g: Vector2i, font_sca
 			left_items += 1
 	var tray_lines: int = ceili(float(maxi(1, int(parts.get(&"tray_types", 1)))) / 2.0)
 	var savings: Dictionary = {
+		&"level_one_line": Vector2.ZERO,
 		&"help_one_line": Vector2(maxf(0.0, _size(parts, &"help").y - _size(parts, &"help_one").y) if _has(parts, &"help_one") else 0.0, 0.0),
 		&"tray_44": Vector2(float(tray_lines) * maxf(0.0, _px(TRAY_TILE, font_scale) - tray_tile_tight(font_scale)), 0.0),
 		&"combo_icons": Vector2(maxf(0.0, _size(parts, &"combo_line").y - _px(COMBO_ICONS_H, font_scale)) if _has(parts, &"combo_line") else 0.0, 0.0),
@@ -917,6 +967,9 @@ static func _wings(view: Vector2, window_form: StringName, g: Vector2i, font_sca
 	for step: StringName in WINGS_STEPS:
 		if maxf(hl, hr) <= avail_h + 0.001:
 			break
+		if step == &"level_one_line" and not _has_tight(items, &"level_line"):
+			# Only a level line measured on two lines can give one back.
+			continue
 		steps.append(step)
 		if step == &"wing_scroll":
 			if hl > avail_h + 0.001 and left != Vector2.ZERO:
@@ -972,6 +1025,14 @@ static func _item_size(item: Array, steps: Array[StringName]) -> Vector2:
 	if item.size() > 2 and step != &"" and steps.has(step):
 		return item[2]
 	return natural
+
+
+## Whether the left wing item `id` was measured with a tight size.
+static func _has_tight(items: Array, id: StringName) -> bool:
+	for item: Array in items:
+		if item[0] == id:
+			return item.size() > 2
+	return false
 
 
 ## The gap between the parts of a wing after `steps`.

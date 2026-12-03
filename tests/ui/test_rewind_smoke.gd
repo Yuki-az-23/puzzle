@@ -1216,11 +1216,12 @@ func _test_refit_mid_press() -> void:
 
 
 ## A re-fit that changes the arrangement (wings at 1024x600, stacked at
-## 1280x960, design B.2) waits for a press too: the rewind hold completes,
+## 1000x1100, where the wings would be smaller; design B.2 and spec 15.34 as
+## amended 2026-12-03: 1280x960 is wings now) waits for a press too: the rewind hold completes,
 ## and an operator dragged on the board lands where it is released.
 func _test_refit_keeps_the_press() -> void:
 	_section("controls: a re-fit across the wings keeps the press")
-	var sizes: Array[Vector2] = [Vector2(1280.0, 720.0), Vector2(1280.0, 960.0)]
+	var sizes: Array[Vector2] = [Vector2(1280.0, 720.0), Vector2(1000.0, 1100.0)]
 	# Wave 2 of level 23 (it has two waves), stamina full.
 	var board: Control = await _make_board(LEVEL_WINGS, Vector2(1024.0, 600.0))
 	_plan_and_pulse(board)
@@ -1242,8 +1243,8 @@ func _test_refit_keeps_the_press() -> void:
 		"the hold completes: wave 1 (wave %d, stamina %d)" % [_session_of(board).turn_index + 1, _stamina.stamina])
 	_mouse_button(on_button, false)
 	await _frames(3)
-	_check(hud.call("arrangement") == &"stacked" and is_equal_approx((hud.get("_plan_for") as Vector2).y, 960.0),
-		"after the release the HUD is stacked for 1280x960 (%s)" % str(hud.call("arrangement")))
+	_check(hud.call("arrangement") == &"stacked" and is_equal_approx((hud.get("_plan_for") as Vector2).y, 1100.0),
+		"after the release the HUD is stacked for 1000x1100 (%s)" % str(hud.call("arrangement")))
 	_check(int(board.call("get_rewinds_used")) == 1, "the release adds nothing")
 	await _free_board(board)
 	# An operator dragged across the same re-fits.
@@ -1316,16 +1317,16 @@ func _test_lost_tray_release() -> void:
 	_mouse_button(at, true)
 	await _frames(1)
 	_check(bool(hud.get("_tray_press_down")), "the tile's press is down")
-	frame.size = Vector2(1280.0, 960.0)
+	frame.size = Vector2(1000.0, 1100.0)
 	await _frames(3)
-	_check(not (hud.get("_plan_for") as Vector2).is_equal_approx(Vector2(1280.0, 960.0)),
+	_check(not (hud.get("_plan_for") as Vector2).is_equal_approx(Vector2(1000.0, 1100.0)),
 		"while the press is down the re-fit waits (%s)" % str(hud.get("_plan_for")))
 	# The window loses focus; the release never comes.
 	hud.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	await _frames(3)
 	_check(not bool(hud.get("_tray_press_down")), "window focus out ends the tray's press")
-	_check((hud.get("_plan_for") as Vector2).is_equal_approx(Vector2(1280.0, 960.0)) and hud.call("arrangement") == &"stacked",
-		"the waiting re-fit runs: stacked for 1280x960 (%s, %s)" % [str(hud.get("_plan_for")), str(hud.call("arrangement"))])
+	_check((hud.get("_plan_for") as Vector2).is_equal_approx(Vector2(1000.0, 1100.0)) and hud.call("arrangement") == &"stacked",
+		"the waiting re-fit runs: stacked for 1000x1100 (%s, %s)" % [str(hud.get("_plan_for")), str(hud.call("arrangement"))])
 	# Later re-fits follow the window too.
 	frame.size = Vector2(1024.0, 600.0)
 	await _frames(3)
@@ -1341,15 +1342,15 @@ func _test_lost_tray_release() -> void:
 		_mouse_button(at, true)
 		await _frames(1)
 		_check(bool(hud.get("_tray_press_down")), "%s: the tile's press is down" % how)
-		frame.size = Vector2(1280.0, 960.0)
+		frame.size = Vector2(1000.0, 1100.0)
 		await _frames(3)
 		if how == "application focus out":
 			hud.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 		else:
 			tile.release_focus()
 		await _frames(3)
-		_check(not bool(hud.get("_tray_press_down")) and (hud.get("_plan_for") as Vector2).is_equal_approx(Vector2(1280.0, 960.0)),
-			"%s: the press ends and the HUD follows 1280x960 (%s)" % [how, str(hud.get("_plan_for"))])
+		_check(not bool(hud.get("_tray_press_down")) and (hud.get("_plan_for") as Vector2).is_equal_approx(Vector2(1000.0, 1100.0)),
+			"%s: the press ends and the HUD follows 1000x1100 (%s)" % [how, str(hud.get("_plan_for"))])
 		_mouse_button(at, false)
 		await _frames(1)
 		frame.size = Vector2(1024.0, 600.0)

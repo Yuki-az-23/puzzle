@@ -89,15 +89,27 @@ extends Control
 ##   EDGE_SIDEWAYS from the sides; stacked only when the wings would leave
 ##   the board under WINGS_MIDDLE_MIN (BoardLayout's wings_refused step).
 ##
-## WINGS (design B.2): a grid whose stacked cell is under the floor takes
-##   the wings when they give the larger cell (BoardLayout.plan(); which
-##   levels and windows do is listed in test_hud_layout_smoke's
-##   LAYOUT_FALLBACKS). _measure_parts() then also measures
+## WINGS (design B.2; spec 15.34 as amended 2026-12-03): in landscape a
+##   grid whose stacked plan is cramped (its cell under the floor, a
+##   give-way step past "gaps", or a cell under 0.8 of the wings cell) takes
+##   the wings when they give the larger cell (BoardLayout.plan(),
+##   prefers_wings(); test_hud_layout_smoke's LAYOUT_FALLBACKS lists the
+##   give-way steps each window and level takes). _measure_parts() then also measures
 ##   each wing part at the wing's width (_measure_wings()); _apply_wings()
 ##   puts each part in its &"wing_parts" rect. The left wing: Levels, the
 ##   level line, the count line, the combo goals, the gauge (no words), the
 ##   help sentence and the tray, two tiles a line (columns 2; 44 px tiles
-##   when the plan took tray_44). The right wing: the flag and Settings, the
+##   when the plan took tray_44). In landscape the level line takes two
+##   lines when even its short form ("Lv 25: ...") would be cut at the
+##   wing's width and the wing has the height (the plan's level_one_line
+##   step gives the second line back first; _set_level_lines(): word wrap,
+##   the whole title when it wraps onto two lines, else the short form).
+##   WIDE LEFT WING (landscape only, _relayout()): the left wing grows into
+##   the width the board does not use (BoardLayout.wings_spare(), up to
+##   WING_W_WIDE_MAX), so the title, the wave readout and the par chip keep
+##   their words; never when it would cost the board a pixel of cell, a
+##   give-way step or the par chip. The sideways phone's wings never widen
+##   and keep the level line on one line. The right wing: the flag and Settings, the
 ##   button row (Hint, Tutorial, Restart, Notes, Rewind and To wave 1,
 ##   aligned to the end, wrapped) and Pulse the wing's full width at its
 ##   bottom. No key line in wings. When the plan took combo_icons the combo
@@ -440,6 +452,12 @@ var observers_readout: ObserversReadout = null
 var par_chip: ParChip = null
 ## GIVE-WAY: the last _fit_par_chip() found no room and put the chip away.
 var _par_chip_away: bool = false
+## PAR CHIP, A LINE OF ITS OWN (_fit_par_chip()): true while the left wing's
+## count line is measured or laid out and _relayout() found that the line
+## costs the board nothing.
+var _chip_line_ok: bool = false
+## Whether _relayout() gave the left wing's par chip that line.
+var _wing_chip_line: bool = false
 ## Planning time / auto-pulse countdown above the Pulse button (spec 15.14).
 ## The wave countdown drawn on Pulse (PULSE FACE); WavePacer drives it.
 var pulse_face: PulseFace = null
@@ -542,6 +560,11 @@ var _plan: Dictionary = {}
 var _plan_for: Vector2 = Vector2(-1.0, -1.0)
 ## The left wing measured at its wide width (WIDE LEFT WING in _relayout()).
 var _wide_left_wing: bool = false
+## WIDE LEFT WING: the widest the wide left wing may be (the least wing plus
+## BoardLayout.wings_spare() of the least plan), and whether it asks for the
+## whole cap (WING_W_WIDE_MAX) or only for its title and wave readout.
+var _wide_left_room: float = 0.0
+var _wide_left_whole: bool = false
 var _page_need: float = 0.0
 var _relayout_queued: bool = false
 ## TAB ORDER: the instance ids of the stops at the last _note_focus_order().
@@ -694,6 +717,14 @@ func _fit_level_title() -> void:
 	var face: Font = _level_label.get_theme_font(&"font")
 	var px: int = _level_label.get_theme_font_size(&"font_size")
 	var text: String = short_level_title(_level_number, _level_name, face, px, _level_label.size.x)
+	if _level_label.autowrap_mode != TextServer.AUTOWRAP_OFF:
+		# Two lines (landscape wings): the whole title when it wraps onto
+		# two lines, else the short form (cut with "..." on its second line
+		# if even that is too long).
+		var full: String = I18n.t(LEVEL_PREFIX_FULL) % [_level_number, _level_name]
+		var style: StyleBox = _level_label.get_theme_stylebox(&"normal")
+		var inner: float = _level_label.size.x - (style.get_minimum_size().x if style != null else 0.0)
+		text = full if _level_title_lines(full, inner) <= 2 else I18n.t(LEVEL_PREFIX_SHORT) % [_level_number, _level_name]
 	if _level_label.text != text:
 		_level_label.text = text
 		_level_label.tooltip_text = level_tooltip(text, _world_name)
@@ -1611,29 +1642,57 @@ func _relayout(notify: bool = true) -> void:
 	var form: StringName = _plan_form()
 	var fs: float = ThemePalette.font_scale()
 	_wide_left_wing = false
+	_wing_chip_line = false
 	var parts: Dictionary = _measure_parts(view, form, fs)
 	var plan: Dictionary = BoardLayout.plan(view, form, _grid_cells, _level_number, fs, parts)
-	if form == UiStyle.FORM_LANDSCAPE and plan.get(&"arrangement", &"") == BoardLayout.WINGS:
-		# WIDE LEFT WING (owner 2026-12-02, "widen it"): a desktop's left
-		# wing may grow to its title and wave readout on one line each, but
-		# only into room the board does not use: kept when the plan stays
-		# wings with the same cell, no give-way step it did not take
-		# already and the par chip still shown where it was; else the parts
-		# are measured again at the least width.
-		var chip_shown: bool = not _par_chip_away_at((parts.get(&"wing_left", Vector2.ZERO) as Vector2).x)
-		_wide_left_wing = true
-		var wide_parts: Dictionary = _measure_parts(view, form, fs)
-		var wide: Dictionary = {}
-		if (wide_parts.get(&"wing_left", Vector2.ZERO) as Vector2).x > (parts.get(&"wing_left", Vector2.ZERO) as Vector2).x:
-			wide = BoardLayout.plan(view, form, _grid_cells, _level_number, fs, wide_parts)
-		# The par chip counts too: a count line on one line has no room
-		# left for it, and the wide wing must not put it away (owner
-		# 2026-12-02, "Keep best count": on level 25 the par chip wins over
-		# the whole title, which keeps its "..." and its tooltip).
-		if _wide_costs_nothing(plan, wide) and not (chip_shown and _par_chip_away_at((wide_parts.get(&"wing_left", Vector2.ZERO) as Vector2).x)):
-			parts = wide_parts
-			plan = wide
+	if plan.get(&"arrangement", &"") == BoardLayout.WINGS and revealed(&"ParChip"):
+		# PAR CHIP, A LINE OF ITS OWN (owner 2026-12-03: the chip dropped
+		# its word while the wing stood empty under the tray): a left wing
+		# gives the chip one more line, in its widest form, when that costs
+		# the board nothing (the same test as the wide wing: the same cell
+		# and no give-way step the plan did not take already, so a phone
+		# held sideways plans as it did).
+		_wing_chip_line = true
+		var lined_parts: Dictionary = _measure_parts(view, form, fs)
+		var lined: Dictionary = BoardLayout.plan(view, form, _grid_cells, _level_number, fs, lined_parts)
+		if _wide_costs_nothing(plan, lined):
+			parts = lined_parts
+			plan = lined
 		else:
+			_wing_chip_line = false
+	if form == UiStyle.FORM_LANDSCAPE and plan.get(&"arrangement", &"") == BoardLayout.WINGS:
+		# WIDE LEFT WING (owner 2026-12-02, "widen it"; 2026-12-03, "the
+		# widest width that keeps the board's cell"): a landscape left wing
+		# grows into the room the board does not use (the least wing plus
+		# BoardLayout.wings_spare(), at most WING_W_WIDE_MAX): first the
+		# whole of that room, then only its title and wave readout on one
+		# line each. A width is kept when the plan stays wings with the
+		# same cell, no give-way step it did not take already and the par
+		# chip still shown where it was; else the parts are measured again
+		# at the least width. The sideways phone form never widens.
+		var least_w: float = (parts.get(&"wing_left", Vector2.ZERO) as Vector2).x
+		var chip_shown: bool = not _par_chip_away_at(least_w)
+		var least_plan: Dictionary = plan
+		_wide_left_room = least_w + BoardLayout.wings_spare(plan)
+		var kept: bool = false
+		for whole: bool in [true, false]:
+			_wide_left_wing = true
+			_wide_left_whole = whole
+			var wide_parts: Dictionary = _measure_parts(view, form, fs)
+			var wide_w: float = (wide_parts.get(&"wing_left", Vector2.ZERO) as Vector2).x
+			var wide: Dictionary = {}
+			if wide_w > least_w:
+				wide = BoardLayout.plan(view, form, _grid_cells, _level_number, fs, wide_parts)
+			# The par chip counts too: a count line on one line has no room
+			# left for it, and the wide wing must not put it away (owner
+			# 2026-12-02, "Keep best count": on level 25 the par chip wins
+			# over the whole title).
+			if _wide_costs_nothing(least_plan, wide) and not (chip_shown and _par_chip_away_at(wide_w)):
+				parts = wide_parts
+				plan = wide
+				kept = true
+				break
+		if not kept:
 			_wide_left_wing = false
 			parts = _measure_parts(view, form, fs)
 			plan = BoardLayout.plan(view, form, _grid_cells, _level_number, fs, parts)
@@ -1709,7 +1768,13 @@ func _count_parts() -> Array[Control]:
 ## keeps the line count (the other parts fill one whole line), the chip is
 ## put away: hidden at this size, so it adds no line (par_chip_put_away();
 ## the next fit with room shows it again). Appends the chip's size where it
-## goes.
+## goes. A LINE OF ITS OWN (owner 2026-12-03), two cases only: where the
+## wave readout dropped its heading to stay on one line (a narrow wing, a
+## phone at font 2.0) the chip may take the row that saved; and the left
+## wing's chip may take one more line when _relayout() found that it costs
+## the board nothing (_chip_line_ok: the same cell, no give-way step the
+## plan did not take already). The chip then keeps its widest form that
+## fits the width. Otherwise the chip never adds a line.
 func _fit_par_chip(others: Array[Control], widths: Array[float], heights: Array[float], max_w: float, gap: float) -> void:
 	var alone: int = _line_count(widths, max_w, gap)
 	var chosen_form: int = ParChip.FORM_SHORT
@@ -1720,6 +1785,15 @@ func _fit_par_chip(others: Array[Control], widths: Array[float], heights: Array[
 	var last: int = widths.size()
 	if not others.is_empty() and others.back() == score_display:
 		last = widths.size() - 1
+	# A LINE OF ITS OWN: where the wave readout dropped its heading to stay
+	# on one line (WaveIndicator's NARROW form "bare") the chip may take the
+	# row that saved, or it would lose the place it had beside the Observers
+	# readout; and the left wing's chip, when _relayout() found the line
+	# free (_chip_line_ok). Then the widest form that fits the width wins,
+	# on the others' lines or on one more.
+	var own_line: bool = _chip_line_ok
+	if not own_line and others.has(wave_indicator):
+		own_line = wave_indicator.narrow_form(minf(wave_indicator.strip_size(INF).x, max_w)) == &"bare"
 	for form: int in ParChip.FORMS:
 		var chip_w: float = minf(ceilf(par_chip.width_for(form)), max_w)
 		var at: int = last
@@ -1732,6 +1806,10 @@ func _fit_par_chip(others: Array[Control], widths: Array[float], heights: Array[
 				found = true
 				break
 			at -= 1
+		if not found and own_line and par_chip.width_for(form) <= max_w + 0.5:
+			chosen_form = form
+			chosen_at = last
+			found = true
 		if found:
 			break
 	_par_chip_away = not found and par_chip.width_for(ParChip.FORM_SHORT) > 0.0
@@ -1825,7 +1903,7 @@ func _measure_parts(view: Vector2, form: StringName, fs: float) -> Dictionary:
 	else:
 		operator_tray.tile_floor = 0.0
 		operator_tray.width_limit = 0.0
-		_measure_wings(parts, fs)
+		_measure_wings(parts, fs, form)
 		# Stacked last, so the parts keep their stacked strip widths until
 		# _apply_plan() takes the wings. The row as stacked shows it: the
 		# tray first on one line, then the rewind control and the buttons
@@ -1865,7 +1943,55 @@ func _level_line_size() -> Vector2:
 	var pad: Vector2 = style.get_minimum_size() if style != null else Vector2.ZERO
 	var width: float = font.get_string_size(I18n.t(LEVEL_PREFIX_FULL) % [_level_number, _level_name] if _level_number > 0 else _level_label.text,
 		HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
-	return Vector2(ceilf(width + pad.x + 2.0), ceilf(maxf(font.get_height(px) + pad.y, _level_label.get_combined_minimum_size().y)))
+	# The label's own minimum counts only while it is on one line (on two
+	# lines it is the wrapped height, not the line's).
+	var own: float = _level_label.get_combined_minimum_size().y if _level_label.autowrap_mode == TextServer.AUTOWRAP_OFF else 0.0
+	return Vector2(ceilf(width + pad.x + 2.0), ceilf(maxf(font.get_height(px) + pad.y, own)))
+
+
+## The level line's width on one line, in its full form ("Level 7: ...") or
+## its short one ("Lv 7: ..."), with the label's padding.
+func _level_title_width(short: bool) -> float:
+	if _level_number <= 0:
+		return _level_line_size().x
+	var font: Font = _level_label.get_theme_font(&"font")
+	var px: int = _level_label.get_theme_font_size(&"font_size")
+	var style: StyleBox = _level_label.get_theme_stylebox(&"normal")
+	var pad: float = style.get_minimum_size().x if style != null else 0.0
+	var text: String = I18n.t(LEVEL_PREFIX_FULL) % [_level_number, _level_name]
+	if short:
+		text = I18n.t(LEVEL_PREFIX_SHORT) % [_level_number, _level_name]
+	return ceilf(font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x + pad + 2.0)
+
+
+## The level line's height on two lines (WINGS, landscape).
+func _level_two_lines_height() -> float:
+	var font: Font = _level_label.get_theme_font(&"font")
+	var px: int = _level_label.get_theme_font_size(&"font_size")
+	var style: StyleBox = _level_label.get_theme_stylebox(&"normal")
+	var pad: float = style.get_minimum_size().y if style != null else 0.0
+	return ceilf(font.get_height(px) * 2.0 + float(_level_label.get_theme_constant(&"line_spacing")) + pad)
+
+
+## How many lines `text` takes in the level label at `width` (word wrap, as
+## the label wraps it on two lines).
+func _level_title_lines(text: String, width: float) -> int:
+	var paragraph: TextParagraph = TextParagraph.new()
+	paragraph.add_string(text, _level_label.get_theme_font(&"font"), _level_label.get_theme_font_size(&"font_size"))
+	paragraph.break_flags = TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
+	paragraph.width = maxf(1.0, width)
+	return paragraph.get_line_count()
+
+
+## The level label on one line (cut with "..." when too long) or wrapped on
+## at most two (the landscape wings, when the plan gave it the height).
+func _set_level_lines(lines: int) -> void:
+	var wrap: TextServer.AutowrapMode = TextServer.AUTOWRAP_WORD_SMART if lines > 1 else TextServer.AUTOWRAP_OFF
+	if _level_label.autowrap_mode == wrap:
+		return
+	_level_label.autowrap_mode = wrap
+	_level_label.max_lines_visible = 2 if lines > 1 else -1
+	_fit_level_title()
 
 
 ## ONE BASELINE on the count line: the wave readout, the Observers readout
@@ -1990,6 +2116,7 @@ func _apply_plan(plan: Dictionary, fs: float) -> void:
 	_put(settings_button, rects.get(&"settings"))
 	if rects.has(&"flag"):
 		_put(language_picker, rects[&"flag"])
+	_set_level_lines(1)
 	_put(_level_label, rects.get(&"level_line"))
 	_level_label.visible = rects.has(&"level_line")
 	_count_line.visible = rects.has(&"count_line")
@@ -2040,7 +2167,7 @@ func _apply_rescue(steps: Array, fs: float) -> void:
 ## sentence, the tray two tiles a line), each wing's width, the right
 ## wing's button row (Hint, Tutorial, Restart, Notes, then the rewind
 ## control) and Pulse.
-func _measure_wings(parts: Dictionary, fs: float) -> void:
+func _measure_wings(parts: Dictionary, fs: float, form: StringName) -> void:
 	var round_px: float = BoardLayout.round_size(fs)
 	var tray_shown: bool = operator_tray.visible
 	var tray: Vector2 = operator_tray.grid_size(2, false) if tray_shown else Vector2.ZERO
@@ -2052,19 +2179,32 @@ func _measure_wings(parts: Dictionary, fs: float) -> void:
 	var left_least: float = maxf(maxf(round_px, score_w), maxf(tray.x, tray_44.x))
 	var left_w: float = BoardLayout.wing_width(fs, left_least)
 	if _wide_left_wing:
-		# A desktop has the room: the title and the wave readout on one line
-		# each (BoardLayout.left_wing_width(), up to WING_W_WIDE_MAX). Only
-		# taken when it costs the board nothing (WIDE LEFT WING, _relayout()).
+		# A desktop or tablet has the room: the whole of what the board
+		# leaves free (_wide_left_room), or only the title and the wave
+		# readout on one line each (BoardLayout.left_wing_width(), up to
+		# WING_W_WIDE_MAX). Only taken when it costs the board nothing (WIDE
+		# LEFT WING, _relayout()).
 		var wave_w: float = wave_indicator.strip_size(INF).x if wave_indicator.visible else 0.0
-		left_w = BoardLayout.left_wing_width(fs, left_least, maxf(_level_line_size().x, wave_w))
+		var wanted: float = INF if _wide_left_whole else maxf(_level_line_size().x, wave_w)
+		left_w = maxf(left_w, minf(BoardLayout.left_wing_width(fs, left_least, wanted), floorf(_wide_left_room)))
 	var flag: Vector2 = parts.get(&"corners", Vector2.ZERO)
 	var corner_w: float = round_px + (flag.x + _bpx(BoardLayout.GAP_TIGHT, fs) if flag.x > 0.0 else 0.0)
 	var rewind_w: float = rewind_control.get_combined_minimum_size().x if rewind_control.visible else 0.0
 	var right_w: float = BoardLayout.wing_width(fs, maxf(maxf(corner_w, rewind_w), _bpx(BoardLayout.PULSE_MIN_W, fs)))
 	var items: Array = []
 	items.append([&"levels", Vector2(round_px, round_px)])
-	items.append([&"level_line", Vector2(left_w, _level_line_size().y)])
+	# The level line: one line; in landscape a title that would be cut even
+	# in its short form takes two lines while the wing has the height (its
+	# one-line size is the tight one, BoardLayout's level_one_line). The
+	# sideways phone keeps one line.
+	var title: Vector2 = _level_line_size()
+	if form == UiStyle.FORM_LANDSCAPE and _level_title_width(true) > left_w + 0.5:
+		items.append([&"level_line", Vector2(left_w, _level_two_lines_height()), Vector2(left_w, title.y)])
+	else:
+		items.append([&"level_line", Vector2(left_w, title.y)])
+	_chip_line_ok = _wing_chip_line
 	items.append([&"count_line", _line_size(_count_parts(), left_w, float(HEADER_GAP))])
+	_chip_line_ok = false
 	# The combo goals' icons form (combo_icons): the marks only, one line.
 	var was_icons: bool = combo_goals.icons_only
 	combo_goals.icons_only = false
@@ -2097,14 +2237,19 @@ func _apply_wings(plan: Dictionary, fs: float) -> void:
 	var steps: Array = plan.get(&"steps", []) as Array
 	var left: Rect2 = rects.get(&"wing_left", Rect2())
 	combo_goals.icons_only = steps.has(&"combo_icons")
+	_chip_line_ok = _wing_chip_line
 	_line_size(_count_parts(), left.size.x, float(HEADER_GAP))
+	_chip_line_ok = false
 	_line_size([combo_goals] as Array[Control], left.size.x, float(HEADER_GAP))
 	_put(menu_button, parts.get(&"levels"))
 	_put(settings_button, parts.get(&"settings"))
 	if parts.has(&"flag"):
 		_put(language_picker, parts[&"flag"])
 	_level_label.visible = parts.has(&"level_line")
+	var level_rect: Rect2 = parts.get(&"level_line", Rect2())
+	_set_level_lines(2 if level_rect.size.y > _level_line_size().y + 1.0 else 1)
 	_put(_level_label, parts.get(&"level_line"))
+	_fit_level_title()
 	_count_line.visible = parts.has(&"count_line")
 	_put(_count_line, parts.get(&"count_line"))
 	_combo_line.visible = parts.has(&"combo_line")

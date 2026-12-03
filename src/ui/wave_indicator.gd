@@ -28,8 +28,16 @@ extends Control
 ##             carries a "play" arrow head
 ##   upcoming  a dark, unlit LED socket with a rim (hollow)
 ##   The same shapes as the tutorial's StepProgress (StepProgress.draw_pip()). They follow the text on
-##   the same line and wrap onto more rows only when the panel is too narrow
-##   (font scale 2.0, many waves).
+##   the same line.
+## NARROW (a wing 186 px wide, font scale 2.0, many waves; _layout()): when
+##   the heading, the readout and the pips do not fit on one line, the
+##   heading is dropped first ("4 of 5" and the pips on one line; the
+##   heading stays in the accessible name, and the current pip's play arrow
+##   still tells a replay). When even that does not fit, the heading comes
+##   back and ALL the pips go under the text, on rows of their own: a pip is
+##   never left alone beside the text. The choice uses the widest heading and
+##   readout of the level (as strip_size()), so it does not change between
+##   planning, replay and the end. heading_shown() tells which form is drawn.
 ##
 ## Focusable (an info control of the HUD, reached by Tab after the score, the
 ## required combos and the entropy gauge, those that are shown). Its
@@ -336,24 +344,75 @@ func _pip_width(index: int) -> float:
 	return side * 2.2 if pip_state(index) == STATE_CURRENT else side
 
 
-## Lays the line out for width `width`: {line_h, heading_w, pips: [Rect2],
-## height}. The pips follow the text and wrap onto rows of their own.
+## The widest heading and the widest readout of the level, in px (the
+## headings of planning, replay and level over; "N of N" and "done").
+func _widest_texts() -> Vector2:
+	var heading: float = 0.0
+	for caption: String in [I18n.t("Next wave"), I18n.t("This wave"), I18n.t("Waves")]:
+		heading = maxf(heading, _heading_face().get_string_size(caption.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _heading_px()).x)
+	var readouts: Array[String] = [I18n.t("%d of %d") % [total, total]]
+	if total == 1:
+		readouts.append(I18n.t("done"))
+	var text_w: float = 0.0
+	for readout: String in readouts:
+		text_w = maxf(text_w, _number_face().get_string_size(readout, HORIZONTAL_ALIGNMENT_LEFT, -1.0, _font_px()).x)
+	return Vector2(heading, text_w)
+
+
+## The width of all the pips on one line: one current pip (2.2 sides wide),
+## the rest one side, GAP apart.
+func _pips_width() -> float:
+	var side: float = _pip_side()
+	return side * (2.2 + float(maxi(0, total - 1))) + GAP * float(maxi(0, total - 1))
+
+
+## NARROW: the form for `width`: &"line" (heading, readout and pips on one
+## line), &"bare" (no heading: readout and pips on one line) or &"under"
+## (heading and readout, all the pips on rows under them). Pure in the
+## level's widest texts, so the form holds through a level.
+func narrow_form(width: float) -> StringName:
+	if total <= 0:
+		return &"line"
+	var widest: Vector2 = _widest_texts()
+	var pips_w: float = _pips_width()
+	if widest.x + 8.0 + widest.y + 12.0 + pips_w + 2.0 <= width + 0.5:
+		return &"line"
+	if widest.y + 12.0 + pips_w + 2.0 <= width + 0.5:
+		return &"bare"
+	return &"under"
+
+
+## Whether the heading is drawn at the indicator's own width (NARROW).
+func heading_shown() -> bool:
+	return narrow_form(size.x) != &"bare"
+
+
+## Lays the line out for width `width`: {line_h, heading_w (0 when the
+## heading is dropped), text_x, pips: [Rect2], height, form} (NARROW in the
+## header: the pips follow the text on its line, or all go under it).
 func _layout(width: float) -> Dictionary:
 	var face: Font = _number_face()
 	var line_h: float = face.get_height(_font_px())
-	var heading_w: float = _heading_face().get_string_size(caption_text().to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _heading_px()).x
+	var form: StringName = narrow_form(width)
+	var heading_w: float = 0.0
+	if form != &"bare":
+		heading_w = _heading_face().get_string_size(caption_text().to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _heading_px()).x
+	var text_x: float = heading_w + 8.0 if heading_w > 0.0 else 0.0
 	var text_w: float = face.get_string_size(short_title_text(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _font_px()).x
 	var side: float = _pip_side()
 	var pips: Array[Rect2] = []
-	var left: float = heading_w + 8.0 + text_w + 12.0
-	var x: float = left
+	var x: float = text_x + text_w + 12.0
 	var y: float = (line_h - side) * 0.5
 	var bottom: float = line_h
+	if form == &"under":
+		# All the pips under the text, from the leading edge.
+		x = 2.0
+		y = bottom + GAP * 0.5
 	var avail: float = maxf(side * 3.0, width - 2.0)
 	for index: int in total:
 		var w: float = _pip_width(index)
-		if x > 2.0 and x + w > avail:
-			# Wrap: the next rows start at the left edge.
+		if form == &"under" and x > 2.0 and x + w > avail:
+			# More rows of pips: each starts at the leading edge.
 			x = 2.0
 			y = bottom + GAP * 0.5
 		pips.append(Rect2(x, y, w, side))
@@ -365,7 +424,7 @@ func _layout(width: float) -> Dictionary:
 			var rect: Rect2 = pips[index]
 			rect.position.x = width - rect.end.x
 			pips[index] = rect
-	return {"line_h": line_h, "heading_w": heading_w, "text_w": text_w, "pips": pips, "height": bottom + 2.0}
+	return {"line_h": line_h, "heading_w": heading_w, "text_x": text_x, "text_w": text_w, "pips": pips, "height": bottom + 2.0, "form": form}
 
 
 func _update_min_size() -> void:
@@ -385,20 +444,13 @@ func _update_min_size() -> void:
 func strip_size(max_width: float) -> Vector2:
 	if total <= 0:
 		return Vector2.ZERO
-	var heading: float = 0.0
-	for caption: String in [I18n.t("Next wave"), I18n.t("This wave"), I18n.t("Waves")]:
-		heading = maxf(heading, _heading_face().get_string_size(caption.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _heading_px()).x)
-	var readouts: Array[String] = [I18n.t("%d of %d") % [total, total]]
-	if total == 1:
-		readouts.append(I18n.t("done"))
-	var text_w: float = 0.0
-	for readout: String in readouts:
-		text_w = maxf(text_w, _number_face().get_string_size(readout, HORIZONTAL_ALIGNMENT_LEFT, -1.0, _font_px()).x)
-	var side: float = _pip_side()
-	# One current pip (2.2 sides wide), the rest one side, GAP apart, and the
-	# 2 px _layout() keeps at the end.
-	var width: float = ceilf(heading + 8.0 + text_w + 12.0 + side * (2.2 + float(total - 1)) + GAP * float(total - 1) + 2.0)
+	var widest: Vector2 = _widest_texts()
+	# The pips, and the 2 px _layout() keeps at the end.
+	var width: float = ceilf(widest.x + 8.0 + widest.y + 12.0 + _pips_width() + 2.0)
 	var fit: float = minf(width, maxf(1.0, max_width))
+	if narrow_form(fit) == &"bare":
+		# No heading: the readout and the pips alone, on one line.
+		fit = minf(fit, ceilf(widest.y + 12.0 + _pips_width() + 2.0))
 	return Vector2(fit, float(_layout(fit)["height"]))
 
 
@@ -432,11 +484,12 @@ func _draw() -> void:
 	# Heading (mono capitals, "section" step, text.secondary), then the readout.
 	var heading_w: float = float(layout["heading_w"])
 	var heading_x: float = 0.0
-	var text_x: float = heading_w + 8.0
+	var text_x: float = float(layout["text_x"])
 	if is_layout_rtl():
 		heading_x = size.x - heading_w
-		text_x = maxf(0.0, heading_x - 8.0 - float(layout["text_w"]))
-	draw_string(_heading_face(), Vector2(heading_x, baseline), caption_text().to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _heading_px(), ThemePalette.text_dim())
+		text_x = maxf(0.0, size.x - text_x - float(layout["text_w"]))
+	if heading_w > 0.0:
+		draw_string(_heading_face(), Vector2(heading_x, baseline), caption_text().to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _heading_px(), ThemePalette.text_dim())
 	draw_string(face, Vector2(text_x, baseline), short_title_text(), HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, size.x - text_x), font_px, ThemePalette.text())
 	var pips: Array[Rect2] = []
 	pips.assign(layout["pips"])
