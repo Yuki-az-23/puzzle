@@ -27,7 +27,9 @@ extends SceneTree
 ##     Soft / Strong (Soft by default) stores SettingsManager.haptics; the
 ##     Test button in the same row is hidden while nothing can vibrate,
 ##     shown once a controller is there (a recording platform on Main's
-##     Haptics node, so nothing vibrates), plays the pulse pattern, and hides
+##     Haptics node, so nothing vibrates; in a browser that cannot vibrate
+##     the row's help, the option's description and the status line say so
+##     and the option stays enabled), plays the pulse pattern, and hides
 ##     again with Off; with reduced motion on and Soft a pulse in the game
 ##     still vibrates (vibration is its own setting); when the controllers
 ##     go while the Test button has focus, focus moves to the option. The
@@ -123,9 +125,14 @@ class FakePlatform:
 	extends Haptics.Platform
 	var pads: Array[int] = []
 	var calls: Array[Array] = []
+	## True: a browser with no navigator.vibrate (an iPhone or iPad).
+	var no_browser_vibrate: bool = false
 
 	func is_web() -> bool:
 		return false
+
+	func web_without_vibrate() -> bool:
+		return no_browser_vibrate
 
 	func can_handheld() -> bool:
 		return false
@@ -585,7 +592,8 @@ func _test_vibration() -> void:
 	var played: bool = platform.calls.size() == 2 and is_equal_approx(float(platform.calls[0][1]), 0.25) \
 		and is_zero_approx(float(platform.calls[0][2])) and is_equal_approx(float(platform.calls[0][3]), 0.08)
 	_check(played, "Test plays the pulse pattern on both controllers (%s)" % str(platform.calls))
-	_check((_find("StatusLabel") as Label).text.begins_with("Vibration test played"), "the status line says so")
+	var status: Label = _find("StatusLabel") as Label
+	_check(status.text.begins_with("Vibration test sent. If you felt nothing, check"), "the status line says it was sent, and what to check when nothing was felt (%s)" % status.text)
 
 	option.select(2)
 	option.emit_signal(&"item_selected", 2)
@@ -628,10 +636,42 @@ func _test_vibration() -> void:
 	driver.availability_changed.emit()
 	await _frames(2)
 	_check(not test_button.visible and _focus_name() == "VibrationOption", "the controller is removed while Test has focus: focus moves to the Vibration option (%s)" % _focus_name())
+
+	# A browser that cannot vibrate (every iPhone and iPad browser), no
+	# controller: the row says so and the option stays usable.
+	const CANNOT: String = "This device's browser cannot vibrate. iPhone and iPad browsers have no vibration."
+	const NORMAL: String = "Short, soft pulses on a phone or a game controller. Nothing when a try ends without a win."
+	platform.no_browser_vibrate = true
+	driver.availability_changed.emit()
+	await _frames(2)
+	_check(driver.browser_cannot_vibrate() and help.text == CANNOT, "a browser that cannot vibrate: the row's help says so (%s)" % help.text)
+	_check(option.accessibility_description == CANNOT and option.tooltip_text == CANNOT, "the option's description and tooltip carry the same words")
+	_check(option.is_visible_in_tree() and not option.disabled and option.focus_mode == Control.FOCUS_ALL and not test_button.visible, "the option is neither hidden nor disabled; only the Test button is away")
+	_check(help.get_line_count() <= 3 and row.size.x <= (row.get_parent() as Control).size.x + 0.5, "the longer help fits the row (%d lines)" % help.get_line_count())
+	option.select(2)
+	option.emit_signal(&"item_selected", 2)
+	await _frames(2)
+	_check(_settings.get(&"haptics") == &"strong" and status.text == "Vibration: Strong. This device's browser cannot vibrate.", "choosing a level still stores it, and the status line admits the limit (%s)" % status.text)
+	option.select(0)
+	option.emit_signal(&"item_selected", 0)
+	await _frames(2)
+	_check(status.text == "Vibration: Off.", "Off needs no warning (%s)" % status.text)
+	option.select(1)
+	option.emit_signal(&"item_selected", 1)
+	await _frames(2)
+	platform.calls.clear()
+	test_button.emit_signal(&"pressed")
+	await _frames(2)
+	_check(status.text == CANNOT and platform.calls.is_empty(), "the test action, should it be reached, admits the limit and calls nothing (%s)" % status.text)
 	platform.pads = [0, 1]
 	driver.availability_changed.emit()
 	await _frames(2)
-	_check(test_button.is_visible_in_tree(), "the controllers are back: the Test button shows again")
+	_check(not driver.browser_cannot_vibrate() and help.text == NORMAL and option.accessibility_description == NORMAL and test_button.is_visible_in_tree(),
+		"a controller is connected: the usual help is back and the Test button shows again")
+	platform.no_browser_vibrate = false
+	driver.availability_changed.emit()
+	await _frames(2)
+	_check(help.text == NORMAL and test_button.is_visible_in_tree(), "the controllers are back: the Test button shows again")
 
 
 ## The Vibration row at the size the caller set (960x540, font scale 2.0):

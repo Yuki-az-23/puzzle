@@ -42,8 +42,12 @@ extends Node
 ##           Input.start_joy_vibration(device, weak, strong, seconds) for
 ##           every id of Input.get_connected_joypads()
 ##   web     JavaScriptBridge, only with OS.has_feature("web") and a
-##           `navigator` interface: navigator.vibrate(ms) on a touch device (the
-##           browser API has no amplitude; the strength is the device's),
+##           `navigator` interface: navigator.vibrate(HapticsPlan.web_ms(ms))
+##           on a touch device (the browser API has no amplitude; the
+##           strength is the device's, so the length is doubled, 30-120 ms:
+##           owner's decision 2026-12-03, see HapticsPlan's header). No
+##           browser on an iPhone or iPad has navigator.vibrate, so nothing
+##           is ever sent there; browser_cannot_vibrate() lets Settings say so,
 ##           and for every gamepad vibrationActuator.playEffect("dual-rumble")
 ##           (Chrome, Edge, Safari) or hapticActuators[0].pulse() (Firefox).
 ##           Every call is guarded and inside try/catch: a browser without
@@ -52,6 +56,8 @@ extends Node
 ## Public: notify(event) -> bool (true when a pattern was started or queued),
 ## play_test() -> bool (the pulse pattern at the current level, for the
 ## settings screen's Test button; ignores the rate limit), can_vibrate(),
+## browser_cannot_vibrate() (a web build on a touch device whose browser has
+## no navigator.vibrate, and no controller: Settings says so),
 ## level(), step() (plays queued pulses that are due; _process calls it),
 ## and the signal availability_changed (a controller was plugged in or out).
 ## Tests set `platform`, `clock` (a Callable returning milliseconds) and
@@ -85,7 +91,7 @@ class Platform:
 	const WEB_CAN_VIBRATE: String = "(typeof navigator!=='undefined'&&typeof navigator.vibrate==='function')"
 
 	## 1 / 0 once the browser was asked whether it has navigator.vibrate.
-	var _web_handheld: int = -1
+	var _web_vibrate: int = -1
 
 	func is_web() -> bool:
 		return OS.has_feature("web")
@@ -105,23 +111,37 @@ class Platform:
 	## iOS), or a touch device in a browser that has navigator.vibrate.
 	func can_handheld() -> bool:
 		if is_web():
-			if not DisplayServer.is_touchscreen_available():
-				return false
-			if _web_handheld < 0:
-				var answer: Variant = web_eval(WEB_CAN_VIBRATE)
-				_web_handheld = 1 if WebValue.truthy(answer) else 0
-			return _web_handheld == 1
+			return has_touch() and has_web_vibrate()
 		return OS.has_feature("mobile")
+
+	## True when the device has a touch screen (a phone or a tablet).
+	func has_touch() -> bool:
+		return DisplayServer.is_touchscreen_available()
+
+	## True when the page has navigator.vibrate (asked once). Chrome and
+	## Firefox on Android have it; no browser on an iPhone or iPad does.
+	func has_web_vibrate() -> bool:
+		if _web_vibrate < 0:
+			var answer: Variant = web_eval(WEB_CAN_VIBRATE)
+			_web_vibrate = 1 if WebValue.truthy(answer) else 0
+		return _web_vibrate == 1
+
+	## True in a web build on a touch device whose browser has no
+	## navigator.vibrate: the device's body can never vibrate there, whatever
+	## the setting. A desktop browser without it is not meant: nobody expects
+	## a desktop to vibrate, and its player can still plug in a controller.
+	func web_without_vibrate() -> bool:
+		return is_web() and has_touch() and not has_web_vibrate()
 
 	## The device ids of the connected game controllers.
 	func joypads() -> Array[int]:
 		return Input.get_connected_joypads()
 
 	## `amplitude` (0-1) is used on native builds only: navigator.vibrate
-	## has no strength.
+	## has no strength, so the web gets the longer HapticsPlan.web_ms(ms).
 	func vibrate_handheld(ms: int, amplitude: float) -> void:
 		if is_web():
-			web_eval(WEB_VIBRATE % ms)
+			web_eval(WEB_VIBRATE % HapticsPlan.web_ms(ms))
 		else:
 			Input.vibrate_handheld(ms, clampf(amplitude, 0.0, 1.0))
 
@@ -200,6 +220,16 @@ func can_vibrate() -> bool:
 	if platform == null:
 		return false
 	return platform.can_handheld() or not platform.joypads().is_empty()
+
+
+## True when this is a web build on a touch device whose browser has no
+## navigator.vibrate and no controller is connected: nothing here can ever
+## vibrate (every iPhone and iPad browser). The settings screen says so
+## instead of looking live. False on a desktop browser, whatever it has.
+func browser_cannot_vibrate() -> bool:
+	if platform == null:
+		return false
+	return platform.web_without_vibrate() and platform.joypads().is_empty()
 
 
 ## Plays (or queues) the pattern of `event`, a HapticsPlan.EVENT_* id. False

@@ -49,7 +49,16 @@ extends Control
 ##                  Haptics node of Main says so; a controller plugged in or
 ##                  out updates it) and vibration is not Off; when it hides
 ##                  while it has focus, focus moves to the option. Both controls
-##                  keep their own focus ring, as the row has two. It sits on
+##                  keep their own focus ring, as the row has two. On a
+##                  touch device whose browser has no navigator.vibrate, with
+##                  no controller (every iPhone and iPad browser;
+##                  Haptics.browser_cannot_vibrate()), the option stays as it
+##                  is, never disabled or hidden, and the row's help text,
+##                  the option's description and tooltip and the status line
+##                  after a choice say that this device's browser cannot
+##                  vibrate (_vibration_help_text()). The Test button's
+##                  status says the test was "sent", and what to check when
+##                  nothing was felt: the game cannot know. It sits on
 ##                  this tab because it is a sensory setting like Reduced
 ##                  motion, and this tab has the room.
 ##   sound          Mute (AudioInit.user_muted), SFX volume and music volume
@@ -395,6 +404,8 @@ var _graphics: OptionButton = null
 var _vibration: OptionButton = null
 var _vibration_test: Button = null
 var _vibration_box: BoxContainer = null
+## The Vibration row's help line: it says so when the browser cannot vibrate.
+var _vibration_help: Label = null
 var _preview: Control = null
 ## The particle preview and the colour-blind option: side by side, or the
 ## preview above the option at large text (_apply_settings()).
@@ -1225,8 +1236,8 @@ func _build_motion(page: VBoxContainer) -> void:
 	if _portrait:
 		_vibration.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var row: PanelContainer = _add_row(page, "VibrationRow", I18n.t("Vibration"),
-		I18n.t("Short, soft pulses on a phone or a game controller. Nothing when a try ends without a win."),
-		_vibration_box, _vibration)
+		_vibration_help_text(), _vibration_box, _vibration)
+	_vibration_help = row.find_child("RowHelp", true, false) as Label
 	# The row's second control: next after the option in the focus order.
 	# With two controls the row's ring would not say which has the focus, so
 	# both keep their own.
@@ -1735,6 +1746,12 @@ func _sync() -> void:
 	if not can_test and _vibration_test.has_focus():
 		_vibration.grab_focus()
 	_vibration_test.visible = can_test
+	# A controller plugged in or out changes what the row can promise.
+	var vibration_help: String = _vibration_help_text()
+	if _vibration_help != null and _vibration_help.text != vibration_help:
+		_vibration_help.text = vibration_help
+	_vibration.accessibility_description = vibration_help
+	_vibration.tooltip_text = vibration_help
 	_mute_toggle.set_pressed_no_signal(Shell.is_muted())
 	_sfx_slider.set_value_no_signal(roundf(Shell.get_volume(&"sfx") * 100.0))
 	_music_slider.set_value_no_signal(roundf(Shell.get_volume(&"music") * 100.0))
@@ -2337,6 +2354,16 @@ func _vibration_level() -> StringName:
 	return HapticsPlan.LEVELS[index]
 
 
+## The Vibration row's help text, also the option's description and tooltip:
+## what vibrates, or, in a browser that cannot vibrate and with no
+## controller, that plainly (spec 15.18, amended 2026-12-03).
+func _vibration_help_text() -> String:
+	var driver: Haptics = _haptics()
+	if driver != null and driver.browser_cannot_vibrate():
+		return I18n.t("This device's browser cannot vibrate. iPhone and iPad browsers have no vibration.")
+	return I18n.t("Short, soft pulses on a phone or a game controller. Nothing when a try ends without a win.")
+
+
 ## Main's vibration driver, or null (the screen run on its own).
 func _haptics() -> Haptics:
 	if not is_inside_tree():
@@ -2727,6 +2754,10 @@ func _on_vibration_selected(index: int) -> void:
 	if settings_node != null:
 		settings_node.set_haptics(HapticsPlan.LEVELS[index])
 	_sync()
+	var driver: Haptics = _haptics()
+	if _vibration_level() != HapticsPlan.LEVEL_OFF and driver != null and driver.browser_cannot_vibrate():
+		_report(I18n.t("Vibration: %s. This device's browser cannot vibrate.") % HapticsPlan.level_label(_vibration_level()))
+		return
 	_report(I18n.t("Vibration: %s.") % HapticsPlan.level_label(_vibration_level()))
 
 
@@ -2847,12 +2878,17 @@ func _telemetry() -> PlayTelemetry:
 func _on_vibration_test_pressed() -> void:
 	var driver: Haptics = _haptics()
 	if driver != null and driver.play_test():
-		_report(I18n.t("Vibration test played."))
+		# "Sent", not "played": the game cannot know that anything moved (a
+		# phone in silent mode, a browser that accepts the call and does nothing).
+		_report(I18n.t("Vibration test sent. If you felt nothing, check the device's silent mode and vibration setting."))
+	elif driver != null and driver.browser_cannot_vibrate():
+		_report(_vibration_help_text())
 	else:
 		_report(I18n.t("Nothing here can vibrate right now."))
 
 
-## A controller was plugged in or out: show or hide the Test button.
+## A controller was plugged in or out: show or hide the Test button, and
+## write the row's help text again.
 func _on_vibration_availability_changed() -> void:
 	_sync()
 
