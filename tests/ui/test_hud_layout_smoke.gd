@@ -923,6 +923,7 @@ func _check_clean(board: Control, label: String, n: int, window: Vector2) -> voi
 	var rtl: bool = I18n.is_rtl()
 	var fs: float = ThemePalette.font_scale()
 	var paged: bool = steps.has(&"page_scroll")
+	_check_cells(board, label, paged)
 	_record_steps(window, n, steps, StringName(plan.get(&"arrangement", &"")))
 	if _recording and bool(hud.call("par_chip_put_away")):
 		_par_lines["%s %d" % [_fallback_size(window), n]] = true
@@ -1056,6 +1057,62 @@ func _check_clean(board: Control, label: String, n: int, window: Vector2) -> voi
 				after = sibling
 				break
 		_check(after == tutorial, "%s: the Tutorial pill comes right after Hint (%s)" % [label, after.name if after != null else "nothing"])
+
+
+## SMALL CELLS and LOST MARKS (GridCell's and GameBoard's headers; owner,
+## 2026-12-03), on every board this test lays out: no text inside a cell is
+## under 12 px, each lies on its own cell and no two of a cell overlap; a
+## lost cross lies whole inside the window (where the board does not scroll
+## as a page), off the chaos gauge and off every Emitter's and Observer's
+## texts.
+func _check_cells(board: Control, label: String, paged: bool) -> void:
+	var cells: Dictionary = board.get("_cells") as Dictionary
+	var small: PackedStringArray = PackedStringArray()
+	var off: PackedStringArray = PackedStringArray()
+	var over: PackedStringArray = PackedStringArray()
+	var texts: Array[Rect2] = []
+	for pos: Variant in cells:
+		var cell: Control = cells[pos] as Control
+		var drawn: Array[Dictionary] = cell.call("drawn_labels")
+		# A text at the 12 px floor can be wider than a cell under about
+		# 20 px (568x270 on the largest grids): it then stays centred and
+		# may pass the cell's sides by at most 2 px each, never more.
+		var room: Rect2 = Rect2(Vector2.ZERO, cell.size).grow(0.01)
+		if cell.size.x < 20.0:
+			room = room.grow_individual(2.0, 0.0, 2.0, 0.0)
+		for i: int in drawn.size():
+			var rect: Rect2 = drawn[i][&"rect"]
+			texts.append(Rect2(cell.global_position + rect.position, rect.size))
+			if int(drawn[i][&"size"]) < UiStyle.MIN_TEXT_PX:
+				small.append("%s '%s' %d px" % [str(pos), drawn[i][&"text"], int(drawn[i][&"size"])])
+			if not room.encloses(rect):
+				off.append("%s '%s' %s" % [str(pos), drawn[i][&"text"], str(rect)])
+			for k: int in i:
+				if rect.grow(-0.01).intersects(drawn[k][&"rect"] as Rect2):
+					over.append("%s '%s' on '%s'" % [str(pos), drawn[i][&"text"], drawn[k][&"text"]])
+	_check(small.is_empty(), "%s: no text in a cell is under 12 px %s" % [label, str(small.slice(0, 4))])
+	_check(off.is_empty(), "%s: every cell's texts lie on the cell %s" % [label, str(off.slice(0, 4))])
+	_check(over.is_empty(), "%s: no two texts of a cell overlap %s" % [label, str(over.slice(0, 4))])
+	var marks: Array[Vector2] = board.call("lost_marks_now")
+	if marks.is_empty():
+		return
+	var layer: Control = board.get("_path_layer") as Control
+	var reach: float = float(board.call("lost_mark_reach"))
+	# The board fills the window (its frame here).
+	var view: Rect2 = board.get_global_rect().grow(0.5)
+	var gauge: Control = _any_hud(board).get("entropy_gauge") as Control
+	var wrong: PackedStringArray = PackedStringArray()
+	for at: Vector2 in marks:
+		var center: Vector2 = layer.get_global_transform() * at
+		var cross: Rect2 = Rect2(center - Vector2(reach, reach), Vector2(reach, reach) * 2.0)
+		if not paged and not view.encloses(cross):
+			wrong.append("%s leaves the window" % str(cross))
+		if gauge != null and gauge.is_visible_in_tree() and cross.grow(-0.5).intersects(gauge.get_global_rect()):
+			wrong.append("%s on the gauge %s" % [str(cross), str(gauge.get_global_rect())])
+		for text: Rect2 in texts:
+			if cross.grow(-0.5).intersects(text):
+				wrong.append("%s on a cell's text %s" % [str(cross), str(text)])
+	_check(wrong.is_empty(), "%s: every lost cross is in the window, off the gauge and off the cells' texts %s" % [label, str(wrong.slice(0, 3))])
 
 
 ## WINGS (design B.2): level `n` for a window of `window` takes the wings;

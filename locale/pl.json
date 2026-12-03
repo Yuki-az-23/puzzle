@@ -271,6 +271,7 @@
 		"Rozegrano wszystkie %d tur, ale nie wszystkie cele zostały spełnione."
 	],
 	"The last turn was played, but not every goal was met.": "Ostatnia tura została rozegrana, ale nie wszystkie cele zostały spełnione.",
+	"The one turn was played, but not every goal was met.": "Jedyna tura została rozegrana, ale nie wszystkie cele zostały spełnione.",
 	"The required combo \"%s\" was not triggered.": "Wymagane kombo „%s” nie zostało wywołane.",
 	"The required combo %s was not triggered.": "Wymagane kombo %s nie zostało wywołane.",
 	"For %s, one particle has to pass these operators in this order: %s.": "Do kombo %s jedna cząstka musi przejść przez te operatory w tej kolejności: %s.",
@@ -331,6 +332,7 @@
 	"Retry": "Jeszcze raz",
 	"Plays level %d again.": "Zaczyna poziom %d jeszcze raz.",
 	"Retry with notes on the board": "Jeszcze raz z notatkami na planszy",
+	"Retry with notes": "Jeszcze raz z notatkami",
 	"Plays level %d again and shows the notes from your last try on the cells.": "Zaczyna poziom %d jeszcze raz i pokazuje na polach notatki z ostatniej próby.",
 	"Level select": "Poziomy",
 	"Levels": "Poziomy",
@@ -1055,6 +1057,7 @@
 	"Not available on this level. %s": "Niedostępny na tym poziomie. %s",
 	"%s: %s (operator name, what it does)": "%s: %s",
 	"%s: %s (button name, what it does)": "%s: %s",
+	"%s: %s (the tag of a cell, what the cell is)": "%s: %s",
 	"%s (%s): %s (operator name, key, what it does)": "%s (%s): %s",
 	"%s {key:%s}: %s": "%s {key:%s}: %s",
 	"Share results only": "Udostępnij same wyniki",

@@ -951,8 +951,10 @@ func test_cell_glass_tokens() -> void:
 ## An Observer's rings never cross what it holds (look port T4 review): at
 ## every drawn size, in both contrast modes, with 1-3 accepted types or
 ## "ANY", any count and 0-3 waiting marks, the icons and the count's glyph
-## box lie inside the inner ring's clear circle, the count is never under
-## 8 px and keeps its normal size on a roomy cell, and each mark lies
+## box lie inside the inner ring's clear circle (or, where the count at
+## 12 px does not fit it, the count is on a plate: test_cell_labels), the
+## count is never under 12 px and keeps its normal size on a roomy cell, and
+## each mark lies
 ## outside what the Observer holds, inside the window the rings and the
 ## fill arc leave round the bottom, and on its cell with its bezel; the
 ## beads sit in the glass's bottom edge and never overlap each other.
@@ -966,14 +968,20 @@ func test_observer_rings_clear_the_text_icons_and_marks() -> void:
 						var what: String = "%dpx hc=%s accepts=%d %s marks=%d" % [extent, hc, accepts, text, marks]
 						var clear: float = layout[&"clear"]
 						var reach: float = layout[&"reach"]
-						if (layout[&"count_size"] as int) > 8 and (layout[&"any_size"] as int) > 8:
+						var in_rings: bool = layout[&"form"] == GridCell.FORM_RING
+						if in_rings:
 							assert_true(reach <= clear + 0.01, "%s: the content reaches %.1f, the ring is at %.1f" % [what, reach, clear])
-						assert_true((layout[&"count_size"] as int) >= 8, "%s: the count is at least 8 px" % what)
+						assert_true((layout[&"count_size"] as int) >= UiStyle.MIN_TEXT_PX, "%s: the count is at least 12 px" % what)
 						var radius: float = layout[&"mark_radius"]
 						var gap: float = layout[&"gap"]
+						var plate: Rect2 = layout[&"plate"] as Rect2
 						for at: Vector2 in layout[&"marks"] as Array[Vector2]:
 							var outer: float = radius + GridCell.MARK_RIM_PX
-							assert_true(at.length() - outer >= reach - 0.01, "%s: a mark clears the count and icons" % what)
+							if in_rings:
+								assert_true(at.length() - outer >= reach - 0.01, "%s: a mark clears the count and icons" % what)
+							else:
+								# A count on a plate (test_cell_labels): the mark clears the plate.
+								assert_true(not plate.intersects(Rect2(at - Vector2(outer, outer), Vector2(outer, outer) * 2.0)), "%s: a mark clears the count's plate" % what)
 							var bezel: float = outer + (layout[&"bezel_width"] as float) * 0.5
 							assert_true(at.length() + bezel <= extent * 0.5, "%s: a mark and its bezel stay on its cell" % what)
 							assert_eq(layout[&"bezel_width"], 2.0 if hc else 1.0, "%s: the bezel is as wide as the glass outline" % what)

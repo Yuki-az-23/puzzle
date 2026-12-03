@@ -291,6 +291,7 @@
 		"Alle %d beurten zijn gespeeld, maar niet elk doel is gehaald."
 	],
 	"The last turn was played, but not every goal was met.": "De laatste beurt is gespeeld, maar niet elk doel is gehaald.",
+	"The one turn was played, but not every goal was met.": "De ene beurt is gespeeld, maar niet elk doel is gehaald.",
 	"The required combo \"%s\" was not triggered.": "De vereiste combo \"%s\" is niet gemaakt.",
 	"The required combo %s was not triggered.": "De vereiste combo %s is niet gemaakt.",
 	"For %s, one particle has to pass these operators in this order: %s.": "Voor %s moet één deeltje deze operators in deze volgorde passeren: %s.",
@@ -350,6 +351,7 @@
 	"Retry": "Opnieuw",
 	"Plays level %d again.": "Speelt level %d opnieuw.",
 	"Retry with notes on the board": "Opnieuw met aantekeningen op het bord",
+	"Retry with notes": "Opnieuw met aantekeningen",
 	"Plays level %d again and shows the notes from your last try on the cells.": "Speelt level %d opnieuw en toont de aantekeningen van je laatste poging op de vakken.",
 	"Level select": "Levelkeuze",
 	"Levels": "Levels",
@@ -1032,6 +1034,7 @@
 	"Not available on this level. %s": "Niet beschikbaar in dit level. %s",
 	"%s: %s (operator name, what it does)": "%s: %s",
 	"%s: %s (button name, what it does)": "%s: %s",
+	"%s: %s (the tag of a cell, what the cell is)": "%s: %s",
 	"%s (%s): %s (operator name, key, what it does)": "%s (%s): %s",
 	"%s {key:%s}: %s": "%s {key:%s}: %s",
 	"Share results only": "Alleen resultaten delen",

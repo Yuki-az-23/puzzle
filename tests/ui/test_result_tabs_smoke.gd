@@ -209,6 +209,11 @@ func _run() -> void:
 	root.add_child(_main)
 	await _frames(4)
 
+	if OS.get_cmdline_user_args().has("--portrait"):
+		# Only the upright pass (-- --portrait).
+		await _test_portrait()
+		_finish()
+		return
 	await _test_failure_with_analysis()
 	await _test_cards()
 	await _test_card_click_announcement()
@@ -1815,7 +1820,8 @@ func _resize(frame: Vector2i) -> void:
 	await _frames(5)
 
 
-## The result screen upright (see the header).
+## The result screen upright (see the header). `-- --portrait` runs this
+## pass alone.
 func _test_portrait() -> void:
 	_section("portrait (spec 15.25)")
 	_compact = false
@@ -1883,7 +1889,7 @@ func _test_portrait() -> void:
 	var two_long: Dictionary = two.duplicate(true)
 	(two_long["analysis"] as Dictionary)["pattern"] = long_pattern
 	var kinds: Array = [["failure", params], ["2-star win", two], ["2-star win, four-operator pattern", two_long], ["3-star win", three]]
-	for language: StringName in [&"en", &"he"]:
+	for language: StringName in [&"en", &"he", &"ru"]:
 		if language != &"en":
 			_settings.call(&"set_language", language)
 			await _frames(4)
@@ -1979,6 +1985,18 @@ func _check_portrait(where: String, english: bool) -> void:
 	_check(tabs_ok and tab_panel.get_global_rect().position.y >= below, "%s: the tabs and the page are under the outcome" % where)
 	_check(view.grow(0.5).encloses(outcome_rect), "%s: the whole outcome is on screen %s" % [where, str(outcome_rect)])
 	_check(tab_panel.size.y >= UiStyle.SIZE_TARGET - 0.5, "%s: the page has room (%.0f px)" % [where, tab_panel.size.y])
+	# At large type the page shows at least three full lines of its text
+	# (LevelComplete.PAGE_FLOOR_LINES; owner, 2026-12-03).
+	if float(_settings.get(&"font_scale")) > 1.0:
+		var open_page: ScrollContainer = null
+		for page_name: String in ["SummaryScroll", "Scroll"]:
+			var candidate: ScrollContainer = _find(page_name) as ScrollContainer
+			if candidate != null and candidate.is_visible_in_tree():
+				open_page = candidate
+		var body_px: int = UiStyle.type_px(&"body")
+		var line: float = UiStyle.font_for(&"body").get_height(body_px) + float(screen.get_theme_constant(&"line_spacing", &"Label"))
+		var three: float = float(UiStyle.SPACE_2) + 3.0 * line
+		_check(open_page != null and open_page.size.y >= three - 0.5, "%s: the page shows three full lines (%.0f px of %.0f)" % [where, open_page.size.y if open_page != null else 0.0, three])
 	_check(buttons.get_global_rect().position.y >= tab_panel.get_global_rect().end.y - 0.5, "%s: the footer is under the page" % where)
 	var page: Control = _find("Margin") as Control
 	var need: Vector2 = page.get_combined_minimum_size()
