@@ -49,9 +49,9 @@ extends Control
 ##                  Haptics node of Main says so; a controller plugged in or
 ##                  out updates it) and vibration is not Off; when it hides
 ##                  while it has focus, focus moves to the option. Both controls
-##                  keep their own focus ring, as the row has two. In a
-##                  browser that has no navigator.vibrate, with no controller
-##                  (every iPhone and iPad browser;
+##                  keep their own focus ring, as the row has two. On a
+##                  touch device whose browser has no navigator.vibrate, with
+##                  no controller (every iPhone and iPad browser;
 ##                  Haptics.browser_cannot_vibrate()), the option stays as it
 ##                  is, never disabled or hidden, and the row's help text,
 ##                  the option's description and tooltip and the status line

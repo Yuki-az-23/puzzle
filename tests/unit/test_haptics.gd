@@ -77,8 +77,9 @@ class WebPhone:
 		scripts.append(code)
 		return 1 if has_vibrate else 0
 
-	func can_handheld() -> bool:
-		return touch and has_web_vibrate()
+	## The real can_handheld() and web_without_vibrate() run on this answer.
+	func has_touch() -> bool:
+		return touch
 
 	func joypads() -> Array[int]:
 		return pads
@@ -456,6 +457,15 @@ func test_browser_cannot_vibrate_is_about_the_browser_only() -> void:
 	var desktop: Haptics = _web_driver(HapticsPlan.LEVEL_SOFT, web)
 	assert_false(desktop.can_vibrate(), "no touch screen: the body does not count")
 	assert_false(desktop.browser_cannot_vibrate(), "the browser has navigator.vibrate")
+	# A desktop browser without navigator.vibrate (Safari on a Mac) is no
+	# phone: Settings keeps the usual help, which names the game controller.
+	var mac: WebPhone = WebPhone.new()
+	mac.touch = false
+	mac.has_vibrate = false
+	var mac_driver: Haptics = _web_driver(HapticsPlan.LEVEL_SOFT, mac)
+	assert_false(mac_driver.can_vibrate())
+	assert_false(mac_driver.browser_cannot_vibrate(), "no touch screen: not a phone or tablet")
+	assert_true(mac.vibrate_lengths().is_empty())
 	desktop.platform = null
 	assert_false(desktop.browser_cannot_vibrate())
 

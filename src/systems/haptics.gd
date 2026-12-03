@@ -56,8 +56,8 @@ extends Node
 ## Public: notify(event) -> bool (true when a pattern was started or queued),
 ## play_test() -> bool (the pulse pattern at the current level, for the
 ## settings screen's Test button; ignores the rate limit), can_vibrate(),
-## browser_cannot_vibrate() (a web build whose browser has no
-## navigator.vibrate, and no controller: Settings says so),
+## browser_cannot_vibrate() (a web build on a touch device whose browser has
+## no navigator.vibrate, and no controller: Settings says so),
 ## level(), step() (plays queued pulses that are due; _process calls it),
 ## and the signal availability_changed (a controller was plugged in or out).
 ## Tests set `platform`, `clock` (a Callable returning milliseconds) and
@@ -111,8 +111,12 @@ class Platform:
 	## iOS), or a touch device in a browser that has navigator.vibrate.
 	func can_handheld() -> bool:
 		if is_web():
-			return DisplayServer.is_touchscreen_available() and has_web_vibrate()
+			return has_touch() and has_web_vibrate()
 		return OS.has_feature("mobile")
+
+	## True when the device has a touch screen (a phone or a tablet).
+	func has_touch() -> bool:
+		return DisplayServer.is_touchscreen_available()
 
 	## True when the page has navigator.vibrate (asked once). Chrome and
 	## Firefox on Android have it; no browser on an iPhone or iPad does.
@@ -122,10 +126,12 @@ class Platform:
 			_web_vibrate = 1 if WebValue.truthy(answer) else 0
 		return _web_vibrate == 1
 
-	## True in a web build whose browser has no navigator.vibrate: the
-	## device's body can never vibrate there, whatever the setting.
+	## True in a web build on a touch device whose browser has no
+	## navigator.vibrate: the device's body can never vibrate there, whatever
+	## the setting. A desktop browser without it is not meant: nobody expects
+	## a desktop to vibrate, and its player can still plug in a controller.
 	func web_without_vibrate() -> bool:
-		return is_web() and not has_web_vibrate()
+		return is_web() and has_touch() and not has_web_vibrate()
 
 	## The device ids of the connected game controllers.
 	func joypads() -> Array[int]:
@@ -216,9 +222,10 @@ func can_vibrate() -> bool:
 	return platform.can_handheld() or not platform.joypads().is_empty()
 
 
-## True when this is a web build whose browser has no navigator.vibrate and
-## no controller is connected: nothing here can ever vibrate (every iPhone
-## and iPad browser). The settings screen says so instead of looking live.
+## True when this is a web build on a touch device whose browser has no
+## navigator.vibrate and no controller is connected: nothing here can ever
+## vibrate (every iPhone and iPad browser). The settings screen says so
+## instead of looking live. False on a desktop browser, whatever it has.
 func browser_cannot_vibrate() -> bool:
 	if platform == null:
 		return false
