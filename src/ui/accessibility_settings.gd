@@ -170,7 +170,9 @@ extends Control
 ## is built; Main reopens it when the form changes and calls
 ## focus_default()): side margins SPACE_4 (16) instead of 48, slimmer page
 ## and row padding. The header flows (the title on its own line when it does
-## not fit beside Back; title and readout wrap, never cut). The tab bar is a
+## not fit beside Back; title and readout wrap, never cut; a title whose
+## longest word is wider than the header gets a smaller font, down to the
+## heading step, _fit_header_portrait()). The tab bar is a
 ## grid of PORTRAIT_TAB_COLUMNS (two lines of three; five tabs on a touch
 ## phone) linked with Main.link_lines(): Left/Right along a line, stopping at
 ## its ends; Up/Down to the nearest tab of the other line; Up from the first
@@ -179,7 +181,8 @@ extends Control
 ## (_fit_tab_font()). A row whose control does not fit beside its text
 ## (_fit_row(): PORTRAIT_TEXT_MIN for the text plus the control's one-line
 ## width, _wanted_width()) puts the control under the text at the row's full
-## width; option buttons and row buttons wrap their text, sliders shrink to
+## width, and a wrapping button that stays beside the text keeps that
+## one-line width (_hold_width()); option buttons and row buttons wrap their text, sliders shrink to
 ## PORTRAIT_SLIDER_MIN, binding buttons are two lines of two (their text
 ## gets smaller when a long translation would make the two columns wider
 ## than the row, _fit_binding_font()), and the
@@ -820,9 +823,9 @@ func _fit_header_portrait() -> void:
 	# step. From the title's own size, not an override an earlier view left.
 	var title_px: int = Shell.font_px(int(_title.get_meta(Shell.META_FONT, _type_size(&"title"))))
 	var title_floor: int = mini(title_px, Shell.font_px(_type_size(&"heading")))
-	_title.add_theme_font_size_override(&"font_size", title_px)
-	while title_px > title_floor and _title_word_width() > room:
+	while title_px > title_floor and _title_word_width(title_px) > room:
 		title_px -= 1
+	if _title.get_theme_font_size(&"font_size") != title_px:
 		_title.add_theme_font_size_override(&"font_size", title_px)
 	var title_cap: float = minf(_label_natural_width(_title), room)
 	var readout_cap: float = minf(_label_natural_width(_readout), room)
@@ -832,15 +835,18 @@ func _fit_header_portrait() -> void:
 		_readout.custom_minimum_size = Vector2(readout_cap, 0.0)
 
 
-## The width the title's longest word needs at the title's font size now
-## (_label_natural_width() of that word alone).
-func _title_word_width() -> float:
-	var whole: String = _title.text
+## The width the title's longest word needs at the font size `px`, measured
+## as _label_natural_width() measures a whole text. It only measures: the
+## label's text and size are not touched.
+func _title_word_width(px: int) -> float:
+	var face: Font = _title.get_theme_font(&"font")
 	var widest: float = 0.0
-	for word: String in TranslationServer.translate(whole).split(" ", false):
-		_title.text = word
-		widest = maxf(widest, _label_natural_width(_title))
-	_title.text = whole
+	if face != null:
+		for word: String in TranslationServer.translate(_title.text).split(" ", false):
+			widest = maxf(widest, ceilf(face.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x) + 1.0)
+	var style: StyleBox = _title.get_theme_stylebox(&"normal")
+	if style != null:
+		widest += style.get_minimum_size().x
 	return widest
 
 
