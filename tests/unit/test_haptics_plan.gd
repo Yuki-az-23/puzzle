@@ -137,6 +137,57 @@ func test_caps_hold_for_every_pattern() -> void:
 	assert_near(HapticsPlan.MAX_SECONDS, 0.3)
 
 
+## The browser's own lengths (owner's decision 2026-12-03, spec 15.18).
+func test_web_ms_doubles_with_a_floor_and_a_cap() -> void:
+	assert_eq(HapticsPlan.web_ms(0), 0, "no pulse stays no pulse")
+	assert_eq(HapticsPlan.web_ms(-5), 0)
+	assert_eq(HapticsPlan.web_ms(1), 30, "the floor")
+	assert_eq(HapticsPlan.web_ms(10), 30)
+	assert_eq(HapticsPlan.web_ms(15), 30)
+	assert_eq(HapticsPlan.web_ms(16), 32)
+	assert_eq(HapticsPlan.web_ms(25), 50)
+	assert_eq(HapticsPlan.web_ms(60), 120)
+	assert_eq(HapticsPlan.web_ms(61), 120, "the cap")
+	assert_eq(HapticsPlan.web_ms(1000), 120)
+	assert_eq(HapticsPlan.MIN_WEB_MS, 30)
+	assert_eq(HapticsPlan.MAX_WEB_MS, 120)
+
+
+func test_web_lengths_of_every_pattern() -> void:
+	var expected: Dictionary = {
+		HapticsPlan.EVENT_COLLECT: [30, 30],
+		HapticsPlan.EVENT_REWIND: [40, 60],
+		HapticsPlan.EVENT_PULSE: [50, 76],
+		HapticsPlan.EVENT_PERFECT_TURN: [50, 76],
+		HapticsPlan.EVENT_COMBO: [70, 106],
+		HapticsPlan.EVENT_LEVEL_WON: [80, 120],
+	}
+	assert_eq(expected.size(), HapticsPlan.SOFT.size(), "every pattern is listed")
+	var levels: Array[StringName] = [HapticsPlan.LEVEL_SOFT, HapticsPlan.LEVEL_STRONG]
+	for event: StringName in expected:
+		for i: int in levels.size():
+			var pattern: Dictionary = HapticsPlan.pattern(event, levels[i])
+			var what: String = "%s at %s" % [event, levels[i]]
+			var ms: int = HapticsPlan.web_ms(int(pattern["handheld_ms"]))
+			assert_eq(ms, int(expected[event][i]), what)
+			# A web pulse ends inside one pulse of the pattern, so the two
+			# pulses of a perfect turn and two patterns in a row never overlap.
+			assert_true(ms <= roundi(float(pattern["seconds"]) * 1000.0), what + ": inside its own pulse")
+			# The web bound of a whole pattern.
+			var total: int = ms * int(pattern["pulses"])
+			assert_true(total <= 2 * HapticsPlan.MAX_WEB_MS, what)
+			assert_true(float(total) / 1000.0 <= HapticsPlan.MAX_SECONDS, what + ": under MAX_SECONDS")
+	# The collect tick still leaves silence inside its rate limit.
+	assert_true(HapticsPlan.web_ms(15) < HapticsPlan.min_interval_msec(HapticsPlan.EVENT_COLLECT))
+
+
+func test_a_quiet_event_has_no_web_length_either() -> void:
+	for event: StringName in HapticsPlan.QUIET_EVENTS:
+		var pattern: Dictionary = HapticsPlan.pattern(event, HapticsPlan.LEVEL_STRONG)
+		assert_true(pattern.is_empty(), str(event))
+		assert_eq(HapticsPlan.web_ms(int(pattern.get("handheld_ms", 0))), 0, str(event))
+
+
 func test_pattern_is_a_fresh_dictionary() -> void:
 	var first: Dictionary = HapticsPlan.pattern(HapticsPlan.EVENT_PULSE, HapticsPlan.LEVEL_SOFT)
 	first["weak"] = 1.0

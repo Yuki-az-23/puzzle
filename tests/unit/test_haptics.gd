@@ -55,6 +55,46 @@ class FakeWeb:
 		return [0]
 
 
+## A phone's browser: the real web path of Platform.vibrate_handheld(), with
+## the page replaced by a list. `has_vibrate` says whether the page has
+## navigator.vibrate; the answer comes back as the web gives it, the int 1
+## or 0 and never a bool. Nothing reaches a page and nothing vibrates.
+class WebPhone:
+	extends Haptics.Platform
+	var has_vibrate: bool = true
+	var touch: bool = true
+	var pads: Array[int] = []
+	## Every script the driver ran in the "page", in order.
+	var scripts: Array[String] = []
+
+	func is_web() -> bool:
+		return true
+
+	func has_web_interface() -> bool:
+		return true
+
+	func web_eval(code: String) -> Variant:
+		scripts.append(code)
+		return 1 if has_vibrate else 0
+
+	func can_handheld() -> bool:
+		return touch and has_web_vibrate()
+
+	func joypads() -> Array[int]:
+		return pads
+
+	## The lengths asked of navigator.vibrate, in order.
+	func vibrate_lengths() -> Array[int]:
+		var out: Array[int] = []
+		var mark: String = "navigator.vibrate("
+		for code: String in scripts:
+			var at: int = code.find(mark)
+			if at >= 0:
+				at += mark.length()
+				out.append(int(code.substr(at, code.find(")", at) - at)))
+		return out
+
+
 class FakeResult:
 	extends RefCounted
 	var perfect: bool = false
@@ -311,6 +351,113 @@ func test_a_missing_web_api_does_not_error() -> void:
 	_now += 1000
 	driver.step()
 	assert_eq(driver.queued_count(), 0)
+
+
+func _web_driver(level: StringName, web: WebPhone) -> Haptics:
+	var driver: Haptics = Haptics.new()
+	driver.platform = web
+	driver.clock = _clock
+	driver.forced_level = level
+	_nodes.append(driver)
+	return driver
+
+
+## The Android chain, by a recorded page (no real device): a game event
+## reaches navigator.vibrate with the longer web length (spec 15.18 as
+## amended 2026-12-03), not the native 10-60 ms.
+func test_the_web_asks_for_the_longer_lengths() -> void:
+	var web: WebPhone = WebPhone.new()
+	var driver: Haptics = _web_driver(HapticsPlan.LEVEL_SOFT, web)
+	assert_true(driver.can_vibrate(), "a touch browser with navigator.vibrate")
+	assert_false(driver.browser_cannot_vibrate())
+	driver._on_pulse_started(0)
+	_now += 200
+	driver._on_cascade_event(_collect())
+	_now += 200
+	driver._on_cascade_event({"t": &"combo"})
+	_now += 400
+	driver._on_wave_rewound(0, false)
+	_now += 400
+	driver._on_level_finished({"outcome": &"win"})
+	assert_eq(web.vibrate_lengths(), [50, 30, 70, 40, 80] as Array[int], "pulse, collect, combo, rewind, win at Soft")
+	assert_true(web.scripts.has(Haptics.Platform.WEB_VIBRATE % 50), "the guarded script, filled with the web length")
+
+
+func test_the_web_lengths_at_strong_stop_at_the_web_cap() -> void:
+	var web: WebPhone = WebPhone.new()
+	var driver: Haptics = _web_driver(HapticsPlan.LEVEL_STRONG, web)
+	assert_true(driver.play_test())
+	_now += 400
+	driver._on_level_finished({"outcome": &"win"})
+	_now += 400
+	var perfect: FakeResult = FakeResult.new()
+	perfect.perfect = true
+	driver._on_turn_finished(perfect)
+	_now += 1000
+	driver.step()
+	assert_eq(web.vibrate_lengths(), [76, 120, 76, 76] as Array[int], "Test, win, the two pulses of a perfect turn")
+	for ms: int in web.vibrate_lengths():
+		assert_true(ms >= HapticsPlan.MIN_WEB_MS and ms <= HapticsPlan.MAX_WEB_MS)
+
+
+func test_the_web_keeps_the_rate_limit_and_the_quiet_events() -> void:
+	var web: WebPhone = WebPhone.new()
+	var driver: Haptics = _web_driver(HapticsPlan.LEVEL_STRONG, web)
+	for i: int in 10:
+		driver._on_cascade_event(_collect())
+		_now += 30
+	assert_eq(web.vibrate_lengths(), [30, 30, 30] as Array[int], "0, 120 and 240 ms: one tick per 120 ms")
+	_now += 1000
+	web.scripts.clear()
+	driver._on_cascade_event({"t": &"lost"})
+	driver._on_level_finished({"outcome": &"overload"})
+	driver._on_level_finished({"outcome": &"stasis"})
+	driver._on_level_finished({"outcome": &"incomplete"})
+	assert_true(web.vibrate_lengths().is_empty(), "a bad result never vibrates on the web either")
+
+
+func test_a_native_phone_keeps_the_plan_s_lengths() -> void:
+	var driver: Haptics = _driver(HapticsPlan.LEVEL_SOFT)
+	_recorder(driver).pads = []
+	driver._on_pulse_started(0)
+	assert_eq(_recorder(driver).calls, [["handheld", 25]] as Array[Array], "the web lengths are the browser's only")
+	# The real native branch never goes through web_ms: checked in the source,
+	# because calling it would vibrate a real device.
+	var source: String = FileAccess.get_file_as_string("res://src/systems/haptics.gd")
+	assert_true(source.contains("web_eval(WEB_VIBRATE % HapticsPlan.web_ms(ms))"))
+	assert_true(source.contains("Input.vibrate_handheld(ms, clampf(amplitude, 0.0, 1.0))"))
+
+
+## iPhone and iPad: no browser there has navigator.vibrate.
+func test_a_browser_without_vibrate_sends_nothing_and_says_so() -> void:
+	var web: WebPhone = WebPhone.new()
+	web.has_vibrate = false
+	var driver: Haptics = _web_driver(HapticsPlan.LEVEL_STRONG, web)
+	assert_false(driver.can_vibrate())
+	assert_true(driver.browser_cannot_vibrate())
+	assert_false(driver.notify(HapticsPlan.EVENT_PULSE))
+	assert_false(driver.play_test())
+	assert_true(web.vibrate_lengths().is_empty(), "no navigator.vibrate call at all")
+	assert_eq(web.scripts, [Haptics.Platform.WEB_CAN_VIBRATE] as Array[String], "the page is asked once")
+	# A controller can still rumble, so the device is not "cannot vibrate".
+	web.pads = [0]
+	assert_true(driver.can_vibrate())
+	assert_false(driver.browser_cannot_vibrate())
+
+
+func test_browser_cannot_vibrate_is_about_the_browser_only() -> void:
+	var native: Haptics = _driver()
+	_recorder(native).handheld = false
+	_recorder(native).pads = []
+	assert_false(native.can_vibrate())
+	assert_false(native.browser_cannot_vibrate(), "a desktop build: not a browser")
+	var web: WebPhone = WebPhone.new()
+	web.touch = false
+	var desktop: Haptics = _web_driver(HapticsPlan.LEVEL_SOFT, web)
+	assert_false(desktop.can_vibrate(), "no touch screen: the body does not count")
+	assert_false(desktop.browser_cannot_vibrate(), "the browser has navigator.vibrate")
+	desktop.platform = null
+	assert_false(desktop.browser_cannot_vibrate())
 
 
 func test_the_web_scripts_are_guarded() -> void:
