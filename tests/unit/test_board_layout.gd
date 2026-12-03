@@ -22,6 +22,7 @@ const BoardLayout := preload("res://src/ui/board_layout.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const GameBoard := preload("res://src/main/game_board.gd")
 const Hud := preload("res://src/ui/hud.gd")
+const RewindControl := preload("res://src/ui/rewind_control.gd")
 
 const PARTS_LANDSCAPE: Dictionary = {
 	&"corners": Vector2(61, 44), &"level_line": Vector2(190, 29), &"count_line": Vector2(549, 48),
@@ -442,82 +443,60 @@ func test_board_centred_in_width() -> void:
 			assert_true(absf(board.get_center().x - view.x / 2.0) <= 1.0, "%s %s: the board is centred (%s)" % [case[0], str(grid), str(board)])
 
 
-## THE TEXT COLUMN (owner 2026-12-02): stacked, the level line, the count
-## and combo lines and the help sentence share one leading edge: the
-## board's when none is wider than the board, else the block is centred on
-## the view (equal margins, never past the form's edge); mirrored() turns it
-## to the right.
-func test_header_lines_lead_on_the_board_edge() -> void:
+## THE HEADER LINES (owner 2026-12-03): stacked, the level line, the count
+## and combo lines and the help sentence are each centred on the view's
+## middle, as the gauge, the board and the control row are, so the screen
+## has one axis; mirrored() keeps them there.
+func test_header_lines_are_centred_on_the_view() -> void:
 	var checked: int = 0
 	for case: Array in _cases():
 		for grid: Vector2i in GRIDS:
 			var view: Vector2 = case[1]
-			if _check_text_column(BoardLayout.plan(view, case[2], grid, 9, 1.0, _parts_for(view, case[2])), view, "%s %s" % [case[0], str(grid)]):
+			if _check_header_centred(BoardLayout.plan(view, case[2], grid, 9, 1.0, _parts_for(view, case[2])), view, "%s %s" % [case[0], str(grid)]):
 				checked += 1
 	assert_true(checked > 0, "some stacked plans were checked")
 
 
-## The count line wider than the help sentence (levels 3-10 at 960x540):
-## it, not the help sentence, decides where the centred block starts, and every
-## size stays as measured (only x moves).
-func test_wide_count_line_moves_the_whole_column() -> void:
+## A count line wider than the board (levels 3-10 at 960x540) is centred
+## like every other line and moves none of them; every size stays as
+## measured.
+func test_wide_count_line_moves_no_other_line() -> void:
 	var view: Vector2 = _view(Vector2(960, 540), UiStyle.FORM_LANDSCAPE)
 	var parts: Dictionary = PARTS_COMPACT.duplicate()
 	var narrow: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(5, 5), 9, 1.0, parts)
 	parts[&"count_line"] = Vector2(700, 40)
 	var wide: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(5, 5), 9, 1.0, parts)
 	assert_eq(wide[&"arrangement"], BoardLayout.STACKED, "960x540 5x5 stays stacked")
-	assert_true(_check_text_column(wide, view, "wide count line"), "the plan was checked")
+	assert_true(_check_header_centred(wide, view, "wide count line"), "the plan was checked")
 	var rects: Dictionary = wide[&"rects"]
 	var count: Rect2 = rects[&"count_line"]
-	assert_true(count.position.x < (rects[&"board"] as Rect2).position.x, "the column left the board's edge (%s)" % str(count))
-	assert_near(count.position.x, floorf((view.x - 700.0) * 0.5), "the block is centred on the view", 0.5)
-	assert_near((rects[&"help"] as Rect2).position.x, count.position.x, "the help sentence follows the count line's column", 0.5)
-	for id: StringName in BoardLayout.LEAD_LINES:
+	assert_true(count.position.x < (rects[&"board"] as Rect2).position.x, "the count line is wider than the board (%s)" % str(count))
+	for id: StringName in BoardLayout.HEADER_LINES:
 		if (narrow[&"rects"] as Dictionary).has(id) and id != &"count_line":
-			assert_eq(((narrow[&"rects"] as Dictionary)[id] as Rect2).size, (rects[id] as Rect2).size, "%s keeps its size" % id)
+			var before: Rect2 = (narrow[&"rects"] as Dictionary)[id]
+			var after: Rect2 = rects[id]
+			assert_eq(before.size, after.size, "%s keeps its size" % id)
+			assert_near(after.position.x, before.position.x, "%s keeps its place" % id, 0.5)
 
 
-## Checks one plan's text column; false when it is not a stacked plan with help.
-## The lines other than help share one column (decided by the widest of them);
-## help starts on it, or as near as the view allows.
-func _check_text_column(result: Dictionary, view: Vector2, where: String) -> bool:
+## Checks one plan's header lines; false when it is not a stacked plan with
+## help. Each line outside the corner row is centred on the view's middle
+## and stays so mirrored; none leaves the view.
+func _check_header_centred(result: Dictionary, view: Vector2, where: String) -> bool:
 	if result[&"arrangement"] != BoardLayout.STACKED:
 		return false
 	var rects: Dictionary = result[&"rects"]
 	if not rects.has(&"help"):
 		return false
-	var board: Rect2 = rects[&"board"]
-	var help: Rect2 = rects[&"help"]
-	var column: float = NAN
-	var widest: Rect2 = Rect2()
-	for id: StringName in BoardLayout.LEAD_LINES:
-		if id == &"help" or not rects.has(id) or _in_corner_row(rects, id):
+	var mirrored: Dictionary = BoardLayout.mirrored(result, view.x)
+	for id: StringName in BoardLayout.HEADER_LINES:
+		if not rects.has(id) or _in_corner_row(rects, id):
 			continue
 		var r: Rect2 = rects[id]
-		if is_nan(column):
-			column = r.position.x
-		assert_near(r.position.x, column, "%s: %s shares the column" % [where, id], 0.5)
-		if r.size.x > widest.size.x:
-			widest = r
-	if is_nan(column):
-		column = board.position.x
-	# On the board's edge, or on the form's margin where the board spills
-	# past it (upright with no margin left).
-	var on_board: bool = absf(column - board.position.x) <= 0.5 \
-		or (board.position.x < float(BoardLayout.EDGE) and column > board.position.x and column <= float(BoardLayout.EDGE) + 0.5)
-	# The form's edge is EDGE at most (upright and sideways it is smaller), so
-	# a line that fits at EDGE must stay on the board, and one that does not
-	# fit even at the smallest edge must start at the form's edge.
-	var centred: bool = absf(column - floorf((view.x - widest.size.x) * 0.5)) <= 0.5
-	var at_edge: bool = column <= float(BoardLayout.EDGE) + 0.5 and widest.size.x > view.x - 2.0 * float(BoardLayout.EDGE_SIDEWAYS)
-	assert_true(on_board if widest.size.x <= board.size.x + 0.5 else (centred or at_edge),
-		"%s: the column starts on the board's leading edge, or the block is centred when a line is wider than the board (column %.1f, widest %s, board %s)" % [where, column, str(widest), str(board)])
-	var help_ok: bool = absf(help.position.x - column) <= 0.5 or (help.position.x < column and help.end.x >= view.x - float(BoardLayout.EDGE) - 0.5)
-	assert_true(help_ok, "%s: the help sentence starts on the column or as near as the view allows (help %s, column %.1f)" % [where, str(help), column])
-	var mirrored: Dictionary = BoardLayout.mirrored(result, view.x)
-	if absf(column - board.position.x) <= 0.5 and absf(help.position.x - column) <= 0.5:
-		assert_near((mirrored[&"rects"][&"help"] as Rect2).end.x, (mirrored[&"rects"][&"board"] as Rect2).end.x, "%s: right to left the help sentence ends on the board's right edge" % where, 0.5)
+		assert_near(r.get_center().x, view.x * 0.5, "%s: %s is centred on the view (%s)" % [where, id, str(r)], 0.5)
+		assert_true(r.position.x >= -0.5 and r.end.x <= view.x + 0.5, "%s: %s stays in the view (%s)" % [where, id, str(r)])
+		assert_near((mirrored[&"rects"][id] as Rect2).get_center().x, view.x * 0.5, "%s: %s stays centred right to left" % [where, id], 0.5)
+	assert_near((rects[&"board"] as Rect2).get_center().x, view.x * 0.5, "%s: the board shares the axis" % where, 1.0)
 	return true
 
 
@@ -530,9 +509,9 @@ static func _in_corner_row(rects: Dictionary, id: StringName) -> bool:
 
 
 ## A small board at 1280x720 (level 1's 3x3): the header lines are narrower
-## than the board, so they sit on its edge, and the help sentence's wide box
-## does not pull the column off it.
-func test_small_board_keeps_the_lines_on_its_edge() -> void:
+## than the board and the help sentence's box is wider; each is centred on
+## the board's own axis, so none hangs off one of its edges.
+func test_small_board_keeps_the_lines_on_its_axis() -> void:
 	var view: Vector2 = _view(Vector2(1280, 720), UiStyle.FORM_LANDSCAPE)
 	var parts: Dictionary = PARTS_COMPACT.duplicate()
 	parts[&"level_line"] = Vector2(200, 30)
@@ -542,10 +521,27 @@ func test_small_board_keeps_the_lines_on_its_edge() -> void:
 	var rects: Dictionary = result[&"rects"]
 	var board: Rect2 = rects[&"board"]
 	assert_true((rects[&"help"] as Rect2).size.x > board.size.x, "the help box is wider than the board (%s, %s)" % [str(rects[&"help"]), str(board)])
-	for id: StringName in [&"level_line", &"count_line"]:
+	for id: StringName in [&"level_line", &"count_line", &"help"]:
 		if rects.has(id):
-			assert_near((rects[id] as Rect2).position.x, board.position.x, "%s sits on the board's edge" % id, 0.5)
-	assert_true(_check_text_column(result, view, "1280x720 3x3"), "the plan was checked")
+			assert_near((rects[id] as Rect2).get_center().x, board.get_center().x, "%s sits on the board's axis" % id, 0.5)
+	assert_true(_check_header_centred(result, view, "1280x720 3x3"), "the plan was checked")
+
+
+## ONE GAP IN THE ROW: the rewind control's two buttons, the row's buttons
+## and Pulse (landscape stacked) all stand the same gap apart.
+func test_control_row_has_one_gap() -> void:
+	assert_eq(RewindControl.BUTTON_GAP, Hud.ROW_GAP, "the rewind control's buttons stand the row's gap apart")
+	assert_eq(BoardLayout.ROW_PULSE_GAP, Hud.ROW_GAP, "Pulse stands the row's gap from the row")
+	for size: Vector2 in [Vector2(1280, 720), Vector2(960, 540), Vector2(1024, 768)]:
+		var view: Vector2 = _view(size, UiStyle.FORM_LANDSCAPE)
+		var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(5, 5), 9, 1.0, PARTS_COMPACT.duplicate())
+		if result[&"arrangement"] != BoardLayout.STACKED:
+			continue
+		var rects: Dictionary = result[&"rects"]
+		var row: Rect2 = rects[&"row"]
+		var pulse: Rect2 = rects[&"pulse"]
+		assert_near(pulse.position.x - row.end.x, float(Hud.ROW_GAP), "%s: Pulse is the row's gap from the row" % str(size), 0.5)
+		assert_near((row.position.x + pulse.end.x) * 0.5, view.x * 0.5, "%s: the row and Pulse are centred together" % str(size), 0.5)
 
 
 func test_give_way_order_stacked() -> void:

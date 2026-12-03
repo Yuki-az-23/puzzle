@@ -30,12 +30,15 @@ extends Control
 ##                  under them and the score with its last gain
 ##                  (ScoreDisplay; owner 2026-12-02: its reserved room is at
 ##                  the line's trailing end, not a gap in the middle)
+##                  All four stand on one text baseline, the score's
+##                  (_share_count_baseline(), src/ui/row_baseline.gd)
 ##   ComboLine      (an HFlowContainer) the combo row: the required combos
 ##                  (ComboGoals, "Needs: Full Spectrum ○"). The wave per
 ##                  source is not drawn: the Emitters' plates show the
 ##                  counts and the WaveIndicator speaks the wave (spec 15.34)
 ##   Status         the help sentence (help_label()), above the board on
-##                  its leading edge (LEADING TEXT), at most two lines, cut with "..." after that (one
+##                  its axis (HEADER TEXT), at most two lines (its line spacing is 0, so two
+##                  lines are the two line heights the plan reserves), cut with "..." after that (one
 ##                  line when the plan takes help_one_line); its tooltip and
 ##                  accessible name keep it whole
 ##   EntropyGauge   the thin gauge under the board, hidden on levels without
@@ -114,23 +117,21 @@ extends Control
 ##   the Tab order again (the links are paths). In right to left the wings
 ##   swap sides (BoardLayout.mirrored()); the grid stays left to right.
 ##
-## LEADING TEXT (owner 2026-12-02: the help sentence, the level title and
-##   the count and combo lines lead). The level line and the help sentence are HORIZONTAL_ALIGNMENT_LEFT
-##   in every form (stacked, upright, sideways, wings). A Label whose
+## HEADER TEXT (owner 2026-12-03, replacing the leading column of
+##   2026-12-02 in the stacked arrangement). Stacked (landscape and
+##   upright), BoardLayout centres each header line's rect on the view's
+##   middle, the axis of the gauge, the board and the control row, and the
+##   text inside is centred too: the level line and the help sentence are
+##   HORIZONTAL_ALIGNMENT_CENTER and the count and combo lines' flows are
+##   ALIGNMENT_CENTER (the help box is a fixed reading width, HELP_MAX_W,
+##   wider than a small board, so its text must be centred in it to sit on
+##   the board's axis). In the wings the lines lead: LEFT and
+##   ALIGNMENT_BEGIN, on the wing's leading edge. A Label whose
 ##   is_layout_rtl() is true draws LEFT on its right edge (checked headless
-##   on Godot 4.6: a LEFT label 600 px wide put its ink at 537..600 under
-##   right to left, 0..62 left to right), and both labels follow the
-##   application locale, so Hebrew leads from the right with no extra code.
-##   Their rects come from BoardLayout: stacked, the help box is wider than a
-##   small board (HELP_MAX_W) and centring that box would leave leading text
-##   far from the board, so BoardLayout puts both rects on the board's
-##   leading edge (THE TEXT COLUMN, BoardLayout._lead_text(); widths and
-##   heights unchanged, so no wrap and no give-way step changes). The count
-##   and combo lines join that column: their HFlowContainers are
-##   ALIGNMENT_BEGIN in every form and follow the locale, so a wrapped line
-##   also starts at the leading edge. In the wings the rects already start
-##   at the wing's leading edge. The control rows keep their places
-##   (centred stacked).
+##   on Godot 4.6), and the labels and flows follow the application locale,
+##   so Hebrew leads from the right with no extra code. _align_header()
+##   sets both, at the build and whenever _arrange() changes the
+##   arrangement.
 ##
 ## REVEAL (simpler start, src/systems/hud_reveal.gd): the board calls
 ## apply_reveal(HudReveal.shown_controls(level, show_all, timer_off)) with the ids
@@ -403,7 +404,9 @@ const SEPARATION: int = 6
 ## Below this view width (points) Pulse and Skip show their icon only
 ## (PULSE WORD in the header; PulseFace.drop_word()).
 const PULSE_WORD_MIN_WIDTH: float = PulseFace.WORD_MIN_WIDTH
-## Gap between the buttons of the button row.
+## Gap between the buttons of the button row; the rewind control's two
+## buttons (RewindControl.BUTTON_GAP) and, landscape stacked, Pulse
+## (BoardLayout.ROW_PULSE_GAP) stand the same gap apart.
 const ROW_GAP: int = 8
 ## Redraws of the Pulse button's halo per second (it breathes slowly).
 const GLOW_FPS: float = 20.0
@@ -639,7 +642,7 @@ func arrangement() -> StringName:
 
 
 ## The help sentence (the board's status line, "Status"): above the board
-## on its leading edge (LEADING TEXT), at most two lines (one when the plan takes help_one_line), cut
+## on its axis (HEADER TEXT), at most two lines (one when the plan takes help_one_line), cut
 ## with "..." after that; its tooltip and accessible name keep it whole.
 func help_label() -> Label:
 	return _status_label
@@ -957,13 +960,14 @@ func set_edit_enabled(enabled: bool) -> void:
 
 ## CONTEXT BUTTONS: shows Turn and Remove beside `op`, the operator's cell
 ## (HUD coordinates), inside `board` (the board's area) and this HUD, apart
-## from `blocked` (the other operators' cells). Only while planning; with no
-## button revealed nothing shows.
-func show_context(op: Rect2, board: Rect2, blocked: Array[Rect2]) -> void:
+## from `blocked` (the other operators' cells) and, where a side allows it,
+## from `pieces` (the Emitter, Observer and Barrier cells). Only while
+## planning; with no button revealed nothing shows.
+func show_context(op: Rect2, board: Rect2, blocked: Array[Rect2], pieces: Array[Rect2] = []) -> void:
 	if _mode != MODE_PLAN:
 		hide_context()
 		return
-	context_buttons.place(op, board, Rect2(Vector2.ZERO, size), blocked)
+	context_buttons.place(op, board, Rect2(Vector2.ZERO, size), blocked, pieces)
 
 
 ## CONTEXT BUTTONS: hides the pair.
@@ -1244,9 +1248,8 @@ func _build() -> void:
 	_level_label.text = I18n.t("Level")
 	_level_label.theme_type_variation = UiStyle.HEADER_LARGE
 	_level_label.name = "LevelLabel"
-	# LEADING TEXT: LEFT is the leading edge (a right-to-left Label draws it
-	# on the right).
-	_level_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	# HEADER TEXT: centred stacked, leading in the wings (_align_header()).
+	_level_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_level_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_level_label.clip_text = true
 	_level_label.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -1283,12 +1286,16 @@ func _build() -> void:
 	_status_label = Label.new()
 	_status_label.theme_type_variation = UiStyle.LABEL_STATUS
 	_status_label.name = "Status"
-	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_status_label.max_lines_visible = 2
 	_status_label.clip_text = true
 	_status_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	# Two lines are exactly two line heights (_status_line_height() * 2, what
+	# the plan reserves): with the theme's line spacing they need 2 px more
+	# and the second line is cut to "...".
+	_status_label.add_theme_constant_override(&"line_spacing", 0)
 	_status_label.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
 	add_child(_status_label)
 
@@ -1406,13 +1413,12 @@ func _build() -> void:
 	add_child(context_buttons)
 
 
-## A leading header line that wraps (the count line, the combo line; LEADING
-## TEXT).
+## A header line that wraps (the count line, the combo line; HEADER TEXT).
 func _header_flow(node_name: String) -> HFlowContainer:
 	var flow: HFlowContainer = HFlowContainer.new()
 	flow.name = node_name
-	# LEADING TEXT: BEGIN is the leading edge (the line follows the locale).
-	flow.alignment = FlowContainer.ALIGNMENT_BEGIN
+	# HEADER TEXT: centred stacked, leading in the wings (_align_header()).
+	flow.alignment = FlowContainer.ALIGNMENT_CENTER
 	flow.add_theme_constant_override(&"h_separation", HEADER_GAP)
 	flow.add_theme_constant_override(&"v_separation", 4)
 	flow.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1781,6 +1787,7 @@ func _measure_parts(view: Vector2, form: StringName, fs: float) -> Dictionary:
 	if language_picker.visible:
 		parts[&"corners"] = language_picker.get_combined_minimum_size()
 	parts[&"level_line"] = _level_line_size()
+	_share_count_baseline()
 	score_display.gain_under = false
 	entropy_gauge.slim_height = 0.0
 	if upright and score_display.visible:
@@ -1828,7 +1835,7 @@ func _measure_parts(view: Vector2, form: StringName, fs: float) -> Dictionary:
 		inner = maxf(1.0, view.x - 2.0 * _bpx(BoardLayout.EDGE, fs))
 		var row: Array[Control] = [operator_tray, rewind_control, hint_button, tutorial_button, restart_button, mistakes_button]
 		var sizes: Dictionary = {operator_tray: operator_tray.grid_size(GameTypes.OP_TYPE_COUNT, false)}
-		var room: float = maxf(1.0, inner - gap - _bpx(BoardLayout.PULSE_MAX_W, fs))
+		var room: float = maxf(1.0, inner - _bpx(BoardLayout.ROW_PULSE_GAP, fs) - _bpx(BoardLayout.PULSE_MAX_W, fs))
 		parts[&"row"] = _line_size(row, room, float(ROW_GAP), float(SEPARATION), sizes)
 		# The tray alone wider than the room beside Pulse on a phone held
 		# sideways: the row on its own line (BoardLayout's row_alone, the
@@ -1859,6 +1866,17 @@ func _level_line_size() -> Vector2:
 	var width: float = font.get_string_size(I18n.t(LEVEL_PREFIX_FULL) % [_level_number, _level_name] if _level_number > 0 else _level_label.text,
 		HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
 	return Vector2(ceilf(width + pad.x + 2.0), ceilf(maxf(font.get_height(px) + pad.y, _level_label.get_combined_minimum_size().y)))
+
+
+## ONE BASELINE on the count line: the wave readout, the Observers readout
+## and the par chip draw their text on the score's baseline
+## (src/ui/row_baseline.gd), in every form and whether or not the score is
+## shown on this level.
+func _share_count_baseline() -> void:
+	var baseline: float = score_display.text_baseline()
+	wave_indicator.row_baseline = baseline
+	observers_readout.row_baseline = baseline
+	par_chip.row_baseline = baseline
 
 
 ## One line of the help sentence (its font and padding).
@@ -2312,7 +2330,8 @@ func _draw_wing_bar(bar: Control, id: StringName) -> void:
 ## child, two tiles a line, just before the control row (so Tab still goes
 ## tray -> buttons) and the rewind control ends the row; stacked, the tray
 ## is back at the row's start on one line with the rewind control after it.
-## The header lines lead in both (LEADING TEXT). A tile
+## The header lines are centred stacked and lead in the wings (HEADER
+## TEXT, _align_header()). A tile
 ## that had the keyboard focus keeps it, and focus_order_changed tells the
 ## board its Tab links are stale. Never called while a press of a tray tile
 ## or the rewind control is down (_relayout() waits).
@@ -2336,9 +2355,23 @@ func _arrange(wings: bool) -> void:
 		_button_row.move_child(operator_tray, 0)
 		_button_row.move_child(rewind_control, 1)
 	_button_row.alignment = FlowContainer.ALIGNMENT_END if wings else FlowContainer.ALIGNMENT_CENTER
+	_align_header()
 	if had_focus and focus.is_inside_tree():
 		focus.grab_focus.call_deferred()
 	focus_order_changed.emit.call_deferred()
+
+
+## HEADER TEXT: the level title, the help sentence and the count and combo
+## lines are centred in the stacked arrangement and lead in the wings.
+func _align_header() -> void:
+	var text: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT if _wings else HORIZONTAL_ALIGNMENT_CENTER
+	var flow: FlowContainer.AlignmentMode = FlowContainer.ALIGNMENT_BEGIN if _wings else FlowContainer.ALIGNMENT_CENTER
+	for label: Label in [_level_label, _status_label]:
+		if label != null:
+			label.horizontal_alignment = text
+	for line: HFlowContainer in [_count_line, _combo_line]:
+		if line != null:
+			line.alignment = flow
 
 
 ## Moves `control` to `rect` (a Rect2 or null: left where it is).

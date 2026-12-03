@@ -103,9 +103,11 @@ extends RefCounted
 ## STACKED, top to bottom: the corner row (Levels left; flag and Settings
 ## right; ROUND tall, EDGE from the edges, EDGE_UPRIGHT upright), GAP, the
 ## level line, the count line, the combo line and the help sentence
-## (LINE_GAP apart, on one leading edge: the board's, or centred when a
-## line other than help is wider than the board; help keeps to that edge
-## as near as the view allows; THE TEXT COLUMN at _lead_text()), GAP, the gauge, the board with its margin()
+## (LINE_GAP apart; THE HEADER LINES: each is centred on the view's middle,
+## as the gauge, the board and the control row are, so the stacked screen
+## has one axis, owner 2026-12-03; a line in the corner row is centred too,
+## kept inside the row's free span; mirrored() keeps a centred rect where
+## it is), GAP, the gauge, the board with its margin()
 ## on every side, ROW_GAP, the control rows, GAP, the key line, EDGE. The
 ## board is centred in the whole width, and the block gauge + board is
 ## centred in the height the header and rows leave (SPARE HEIGHT: the
@@ -187,6 +189,10 @@ const EDGE_SIDEWAYS: int = 8
 const GAP: int = 12
 const GAP_TIGHT: int = 8
 const ROW_GAP: int = 16
+## Between the landscape stacked control row and Pulse: the gap between the
+## row's own buttons (Hud.ROW_GAP, RewindControl's separation), so the whole
+## row has one gap.
+const ROW_PULSE_GAP: int = GAP_TIGHT
 ## Between the header's text lines (mock: 6).
 const LINE_GAP: int = 6
 const ROUND: int = 44
@@ -210,8 +216,8 @@ const WING_W_WIDE_MAX: int = 300
 ## Landscape wings leave the board's column between them at least this wide
 ## (scaled with the font): the hint chip and the context buttons need it.
 const WINGS_MIDDLE_MIN: int = 128
-## The header lines that share THE TEXT COLUMN, top to bottom.
-const LEAD_LINES: Array[StringName] = [&"level_line", &"count_line", &"combo_line", &"help"]
+## The stacked header's text lines, top to bottom (THE HEADER LINES).
+const HEADER_LINES: Array[StringName] = [&"level_line", &"count_line", &"combo_line", &"help"]
 ## The left wing item each give-way step gives its tight size.
 const WING_ITEM_STEP: Dictionary = {&"help": &"help_one_line", &"tray": &"tray_44", &"combo_line": &"combo_icons"}
 ## Board sizes (never scaled with the font).
@@ -677,59 +683,6 @@ static func _level_fits_corners(view: Vector2, edge: float, font_scale: float, p
 	return size.x <= span.y - span.x and size.y <= round_size(font_scale)
 
 
-## THE TEXT COLUMN (owner 2026-12-02: the header lines lead). Stacked, the
-## level line, the count line, the combo line and the help sentence share one
-## leading edge: the board's (its grid, as the gauge), so the header starts
-## where the board starts instead of floating centred over it (never
-## closer to the side than `edge`, where the board spills past it). When the
-## widest line is wider than the board, the block of lines is centred on
-## the view instead (owner 2026-12-02, "tidy the margins": equal margins on
-## both sides; never closer than `edge`), so all lines keep one edge (upright a line is often the whole
-## inner width, so the column starts at the form's edge, the edge of Levels
-## and the control rows). Only x moves: every width, so every wrap and
-## height, and every give-way step stay as measured. A line in the corner
-## row (level_in_corners, combo_in_corners) starts at that edge too, kept
-## inside the row's free span. The help sentence's box is a fixed reading
-## width (not its text), so it never decides the column: it starts on the
-## column, or as near as the view allows (kept `edge` from the far side).
-## Rects are left to right; mirrored() turns the edge into the right one.
-static func _lead_text(rects: Dictionary, view: Vector2, edge: float, font_scale: float, parts: Dictionary, board: Rect2, opts: Dictionary) -> void:
-	var widest: float = 0.0
-	for id: StringName in LEAD_LINES:
-		# The help sentence's box is a fixed reading width, not its text, so
-		# it never decides the column; it is kept inside the view below.
-		if id != &"help" and rects.has(id) and not _lead_in_corners(id, opts):
-			widest = maxf(widest, (rects[id] as Rect2).size.x)
-	# On the board's edge, but never outside the form's margin (a board
-	# with no margin left can be wider than the inner width, upright).
-	var column: float = clampf(board.position.x, edge, maxf(edge, view.x - edge - widest))
-	if widest > board.size.x:
-		# Wider than the board: the block is centred on the view, so its
-		# margins are equal on both sides (never past `edge`).
-		column = clampf(floorf((view.x - widest) * 0.5), edge, maxf(edge, view.x - edge - widest))
-	var corner_span: Vector2 = _corner_span(view, edge, font_scale, parts)
-	for id: StringName in LEAD_LINES:
-		if not rects.has(id):
-			continue
-		var rect: Rect2 = rects[id]
-		if _lead_in_corners(id, opts):
-			rect.position.x = clampf(column, corner_span.x, maxf(corner_span.x, corner_span.y - rect.size.x))
-		elif id == &"help":
-			rect.position.x = clampf(column, edge, maxf(edge, view.x - edge - rect.size.x))
-		else:
-			rect.position.x = column
-		rects[id] = rect
-
-
-## True when `id` is a header line the plan put in the corner row.
-static func _lead_in_corners(id: StringName, opts: Dictionary) -> bool:
-	if id == &"level_line":
-		return bool(opts.get(&"level_in_corners", false))
-	if id == &"combo_line":
-		return bool(opts.get(&"combo_in_corners", false))
-	return false
-
-
 static func _stacked_rects(view: Vector2, window_form: StringName, g: Vector2i, cell: float, font_scale: float, parts: Dictionary, rows: Dictionary, opts: Dictionary, edge: float, scroll: bool) -> Dictionary:
 	var upright: bool = window_form == UiStyle.FORM_UPRIGHT
 	var rects: Dictionary = {}
@@ -785,7 +738,6 @@ static func _stacked_rects(view: Vector2, window_form: StringName, g: Vector2i, 
 		block_top = free_top
 	var board: Rect2 = Rect2((view.x - board_size.x) / 2.0, block_top + gauge_h + m, board_size.x, board_size.y)
 	rects[&"board"] = board
-	_lead_text(rects, view, edge, font_scale, parts, board, opts)
 	if gauge_h > 0.0:
 		rects[&"gauge"] = Rect2(board.position.x, block_top, board.size.x, gauge_h)
 	# The bottom: pinned to the view's bottom (after the block when the page
@@ -813,10 +765,13 @@ static func _stacked_rects(view: Vector2, window_form: StringName, g: Vector2i, 
 		var row: Vector2 = _size(parts, &"row")
 		var pulse: Vector2 = Vector2(_px(PULSE_MAX_W, font_scale), _px(TRAY_TILE, font_scale))
 		var line_h: float = maxf(row.y, pulse.y)
-		var group_w: float = minf((row.x + gap if row.x > 0.0 else 0.0) + pulse.x, inner)
+		# ONE GAP IN THE ROW: Pulse stands ROW_PULSE_GAP from the row, the
+		# gap between the row's own buttons (never the vertical GAP).
+		var beside: float = _px(ROW_PULSE_GAP, font_scale)
+		var group_w: float = minf((row.x + beside if row.x > 0.0 else 0.0) + pulse.x, inner)
 		var x0: float = maxf(edge, (view.x - group_w) / 2.0)
 		if row != Vector2.ZERO:
-			var row_w: float = maxf(0.0, group_w - gap - pulse.x)
+			var row_w: float = maxf(0.0, group_w - beside - pulse.x)
 			rects[&"row"] = Rect2(x0, at + (line_h - row.y) / 2.0, row_w, row.y)
 			holds[&"row"] = &"all"
 		rects[&"pulse"] = Rect2(x0 + group_w - pulse.x, at + (line_h - pulse.y) / 2.0, pulse.x, pulse.y)

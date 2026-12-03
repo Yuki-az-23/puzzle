@@ -69,6 +69,7 @@ const LevelData := preload("res://src/levels/level_data.gd")
 const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const LanguagePicker := preload("res://src/ui/language_picker.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const BoardLayout := preload("res://src/ui/board_layout.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_language_smoke_save.cfg"
@@ -726,12 +727,14 @@ func _test_hud_picker() -> void:
 	await _check_leading_rtl(reloaded, new_hud, grid_rect)
 
 
-## LEADING TEXT (owner 2026-12-02): in Hebrew the help sentence and the
-## level title lead from the right (their text ends on the label's right
-## edge; the help sentence on the grid's right edge, or the block centred
-## when a header line is wider than the grid), and so do the tutorial's caption lines and
-## its pips and step line.
+## HEADER TEXT (owner 2026-12-03) in Hebrew: stacked, the help sentence, the
+## level title and the count line are centred on the view's middle (the
+## grid's axis), so right to left changes nothing there; in the wings they
+## lead from the right (their text ends on the label's right edge). The
+## tutorial's caption lines and its pips and step line lead from the right.
 func _check_leading_rtl(board: Control, hud: Control, grid_rect: Rect2) -> void:
+	var stacked: bool = hud != null and (hud.call("layout_plan") as Dictionary).get(&"arrangement", &"") == BoardLayout.STACKED
+	var view_w: float = board.get_viewport_rect().size.x
 	for node_name: String in ["LevelLabel", "Status"]:
 		var text_label: Label = hud.find_child(node_name, true, false) as Label if hud != null else null
 		if not _check(text_label != null and text_label.is_visible_in_tree(), "Hebrew: %s is shown" % node_name):
@@ -741,27 +744,23 @@ func _check_leading_rtl(board: Control, hud: Control, grid_rect: Rect2) -> void:
 			var r: Rect2 = text_label.get_character_bounds(i)
 			if r.size.x > 0.0:
 				ink = r if ink.size.x <= 0.0 else ink.merge(r)
-		_check(text_label.is_layout_rtl() and text_label.horizontal_alignment == HORIZONTAL_ALIGNMENT_LEFT and ink.size.x > 0.0
-			and text_label.size.x - ink.end.x <= 8.0,
-			"Hebrew: %s leads from the right (ink %s in %.0f)" % [node_name, str(ink), text_label.size.x])
-	var status: Control = hud.find_child("Status", true, false) as Control if hud != null else null
-	if status != null:
-		var box: Rect2 = status.get_global_rect()
-		var view_w: float = board.get_viewport_rect().size.x
-		# The header lines lead from the grid's right edge, or, when one is
-		# wider than the grid, the block is centred on the view; the help
-		# sentence (a fixed reading width) ends on that column or as near
-		# as the view allows.
-		var count: Control = hud.find_child("CountLine", true, false) as Control
-		var column_end: float = grid_rect.end.x
-		if count != null and count.is_visible_in_tree():
-			var c: Rect2 = count.get_global_rect()
-			column_end = c.end.x
-			var centred: bool = absf(c.get_center().x - view_w * 0.5) <= 1.0 or c.position.x <= 17.0
-			_check(absf(c.end.x - grid_rect.end.x) <= 1.0 or (c.size.x > grid_rect.size.x and centred),
-				"Hebrew: the count line ends on the grid's right edge, or the block is centred (%s, grid %s)" % [c, grid_rect])
-		_check(absf(box.end.x - column_end) <= 1.0 or (box.end.x > column_end and box.position.x <= 17.0),
-			"Hebrew: the help sentence ends on the header column or as near as the view allows (%s, column end %.1f)" % [box, column_end])
+		if stacked:
+			var slack: float = maxf(8.0, float(text_label.get_theme_font_size(&"font_size")))
+			_check(text_label.is_layout_rtl() and text_label.horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER and ink.size.x > 0.0
+				and (absf(ink.get_center().x - text_label.size.x * 0.5) <= slack or ink.size.x >= text_label.size.x - slack),
+				"Hebrew: %s is centred in its box (ink %s in %.0f)" % [node_name, str(ink), text_label.size.x])
+		else:
+			_check(text_label.is_layout_rtl() and text_label.horizontal_alignment == HORIZONTAL_ALIGNMENT_LEFT and ink.size.x > 0.0
+				and text_label.size.x - ink.end.x <= 8.0,
+				"Hebrew: %s leads from the right (ink %s in %.0f)" % [node_name, str(ink), text_label.size.x])
+	if stacked:
+		for node_name: String in ["Status", "CountLine"]:
+			var line: Control = hud.find_child(node_name, true, false) as Control
+			if line == null or not line.is_visible_in_tree():
+				continue
+			var box: Rect2 = line.get_global_rect()
+			_check(absf(box.get_center().x - view_w * 0.5) <= 1.0 and absf(grid_rect.get_center().x - view_w * 0.5) <= 1.0,
+				"Hebrew: %s is centred on the grid's axis (%s, grid %s)" % [node_name, box, grid_rect])
 	# The tutorial: caption lines end on the caption's right edge, the pips
 	# and "Step 1 of N" start from the panel's right.
 	board.call("open_tutorial")

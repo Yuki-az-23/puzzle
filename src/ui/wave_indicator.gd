@@ -44,6 +44,8 @@ extends Control
 ## height follows the width it is given (the pips wrap). STRIP: the HUD's
 ## count line gives it the width of strip_size() (the same all level long;
 ## total_changed tells the HUD when it changes).
+## BASELINE: in the count line the heading and the readout are drawn on the
+## row's baseline (row_baseline, the score's), see text_baseline().
 ## Every text (heading, readout, speech) is in the active language (I18n,
 ## spec 15.22); `extra_speech` is read as given, so pass it translated.
 ## Right to left (is_layout_rtl(), Hebrew) the line is mirrored: heading at
@@ -58,6 +60,7 @@ const GameSession := preload("res://src/systems/game_session.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const RowBaseline := preload("res://src/ui/row_baseline.gd")
 const StepProgress := preload("res://src/ui/step_progress.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const Names := preload("res://src/systems/names.gd")
@@ -89,6 +92,16 @@ var extra_speech: String = "":
 		if extra_speech != value:
 			extra_speech = value
 			_update_speech()
+
+## ROW BASELINE (src/ui/row_baseline.gd): where the row this indicator sits
+## in draws its text, from the indicator's top; below 0 (the default) the
+## text is centred on its own first line. The HUD sets it for the count line.
+var row_baseline: float = -1.0:
+	set(value):
+		if is_equal_approx(row_baseline, value):
+			return
+		row_baseline = value
+		queue_redraw()
 
 var _layout_width: float = -1.0
 ## The wave the description reads (set_wave_particles()).
@@ -399,12 +412,23 @@ static func _number_face() -> Font:
 	return UiStyle.mono_font(UiStyle.WEIGHT_MEDIUM)
 
 
+## The baseline the heading and the readout are drawn on (ROW BASELINE):
+## the row's, or centred on the indicator's own first line. The pips keep
+## their place on that line.
+func text_baseline() -> float:
+	var face: Font = _number_face()
+	var font_px: int = _font_px()
+	var own: float = RowBaseline.centred(face.get_height(font_px), face, font_px)
+	if row_baseline < 0.0 or row_baseline + face.get_descent(font_px) > size.y + 0.5:
+		return own
+	return row_baseline
+
+
 func _draw() -> void:
 	var face: Font = _number_face()
 	var layout: Dictionary = _layout(size.x)
 	var font_px: int = _font_px()
-	var line_h: float = float(layout["line_h"])
-	var baseline: float = line_h * 0.5 + (face.get_ascent(font_px) - face.get_descent(font_px)) * 0.5
+	var baseline: float = text_baseline()
 	# Heading (mono capitals, "section" step, text.secondary), then the readout.
 	var heading_w: float = float(layout["heading_w"])
 	var heading_x: float = 0.0

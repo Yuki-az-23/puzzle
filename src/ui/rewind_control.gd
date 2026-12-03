@@ -112,6 +112,9 @@ const NUMBER_PX: int = 12
 const PIP_WIDTH: float = 8.0
 const PIP_HEIGHT: float = 6.0
 const PIP_GAP: float = 3.0
+## Between the two buttons: the gap between the buttons of the HUD's control
+## row (Hud.ROW_GAP), so the row has one gap.
+const BUTTON_GAP: int = UiStyle.SPACE_2
 ## Padding inside the narrow button (the button box draws its own edge):
 ## the rail buttons' side padding, so the word never touches the edge.
 const PAD_X: float = 12.0
@@ -150,7 +153,7 @@ var _swallow: bool = false
 func _init() -> void:
 	name = "RewindControl"
 	mouse_filter = Control.MOUSE_FILTER_PASS
-	add_theme_constant_override(&"separation", UiStyle.SPACE_1)
+	add_theme_constant_override(&"separation", BUTTON_GAP)
 	rewind_button = Keycap.KeyButton.new()
 	rewind_button.name = "RewindButton"
 	_setup_button(rewind_button)

@@ -965,7 +965,7 @@ func _check_clean(board: Control, label: String, n: int, window: Vector2) -> voi
 		if rich.is_visible_in_tree() and not rich.text.is_empty() and rich.get_theme_font_size(&"normal_font_size") < 12:
 			tiny.append("%s %d" % [rich.name, rich.get_theme_font_size(&"normal_font_size")])
 	_check(tiny.is_empty(), "%s: every visible text is at least 12 px %s" % [label, str(tiny)])
-	_check_leading_text(hud, label, rects, rtl)
+	_check_header_text(hud, label, rects, rtl)
 	# Each part in its rect.
 	var wrong: PackedStringArray = PackedStringArray()
 	for id: StringName in PART_OF_RECT:
@@ -1067,18 +1067,21 @@ func _check_clean(board: Control, label: String, n: int, window: Vector2) -> voi
 		_check(after == tutorial, "%s: the Tutorial pill comes right after Hint (%s)" % [label, after.name if after != null else "nothing"])
 
 
-## LEADING TEXT (owner 2026-12-02): the level line, the count and combo
-## lines and the help sentence lead in every form: LEFT alignment, ink on the leading side of the label
-## (left, or right in right to left), and stacked all of them on one
-## column: the board's leading edge, unless one is wider than the board,
-## when the block is centred on the view.
-func _check_leading_text(hud: Control, label: String, rects: Dictionary, rtl: bool) -> void:
+## HEADER TEXT (owner 2026-12-03): stacked, the level line, the count and
+## combo lines and the help sentence are each centred on the view's middle
+## (the board's axis), rect and text alike; in the wings they lead: LEFT
+## alignment and ink on the leading side of the label (left, or right in
+## right to left), flows from their leading edge.
+func _check_header_text(hud: Control, label: String, rects: Dictionary, rtl: bool) -> void:
+	var plan: Dictionary = hud.call("layout_plan") as Dictionary
+	var stacked: bool = plan.get(&"arrangement", &"") == BoardLayout.STACKED
 	for node_name: String in ["LevelLabel", "Status"]:
 		var text_label: Label = _part(hud, node_name) as Label
 		if text_label == null or not text_label.is_visible_in_tree() or text_label.text.is_empty():
 			continue
-		_check(text_label.horizontal_alignment == HORIZONTAL_ALIGNMENT_LEFT and text_label.is_layout_rtl() == rtl,
-			"%s: %s is aligned to its leading edge (%s)" % [label, node_name, "right to left" if rtl else "left to right"])
+		var wanted: HorizontalAlignment = HORIZONTAL_ALIGNMENT_CENTER if stacked else HORIZONTAL_ALIGNMENT_LEFT
+		_check(text_label.horizontal_alignment == wanted and text_label.is_layout_rtl() == rtl,
+			"%s: %s is %s (%s)" % [label, node_name, "centred" if stacked else "aligned to its leading edge", "right to left" if rtl else "left to right"])
 		var ink: Rect2 = Rect2()
 		for i: int in mini(text_label.text.length(), 400):
 			var r: Rect2 = text_label.get_character_bounds(i)
@@ -1088,59 +1091,34 @@ func _check_leading_text(hud: Control, label: String, rects: Dictionary, rtl: bo
 			continue
 		# A wrapped line keeps its trailing space inside the label's width (it
 		# can sit on the leading side right to left), so allow one font size.
-		var lead_gap: float = text_label.size.x - ink.end.x if rtl else ink.position.x
 		var slack: float = maxf(8.0, float(text_label.get_theme_font_size(&"font_size")))
-		_check(lead_gap <= slack, "%s: %s's text starts at its leading edge (gap %.1f, ink %s, width %.0f)" % [label, node_name, lead_gap, str(ink), text_label.size.x])
-	# The count and combo lines lead too: their flows start at the leading
-	# edge, and stacked their rects share the help sentence's edge.
+		if stacked:
+			var off: float = absf(ink.get_center().x - text_label.size.x * 0.5)
+			_check(off <= slack or ink.size.x >= text_label.size.x - slack,
+				"%s: %s's text is centred in its box (off by %.1f, ink %s, width %.0f)" % [label, node_name, off, str(ink), text_label.size.x])
+		else:
+			var lead_gap: float = text_label.size.x - ink.end.x if rtl else ink.position.x
+			_check(lead_gap <= slack, "%s: %s's text starts at its leading edge (gap %.1f, ink %s, width %.0f)" % [label, node_name, lead_gap, str(ink), text_label.size.x])
 	for node_name: String in ["CountLine", "ComboLine"]:
 		var flow: FlowContainer = _part(hud, node_name) as FlowContainer
 		if flow == null or not flow.is_visible_in_tree():
 			continue
-		_check(flow.alignment == FlowContainer.ALIGNMENT_BEGIN and flow.is_layout_rtl() == rtl,
-			"%s: %s starts at its leading edge" % [label, node_name])
-	var plan: Dictionary = hud.call("layout_plan") as Dictionary
-	if plan.get(&"arrangement", &"") != BoardLayout.STACKED or not rects.has(&"help") or not rects.has(&"board"):
+		_check(flow.alignment == (FlowContainer.ALIGNMENT_CENTER if stacked else FlowContainer.ALIGNMENT_BEGIN) and flow.is_layout_rtl() == rtl,
+			"%s: %s %s" % [label, node_name, "is centred" if stacked else "starts at its leading edge"])
+	if not stacked or not rects.has(&"board"):
 		return
-	# Measured from the leading side (the right one right to left): the lines
-	# other than help share one column, decided by the widest of them; help
-	# (a fixed reading width) starts on it or as near as the view allows.
+	# One axis: every header line outside the corner row is centred on the
+	# view's middle, where the board is.
 	var view_w: float = (hud.get("_plan_for") as Vector2).x
-	var help: Rect2 = rects[&"help"]
-	var board: Rect2 = rects[&"board"]
-	var column: float = NAN
-	var widest: Rect2 = Rect2()
-	for id: StringName in BoardLayout.LEAD_LINES:
+	for id: StringName in BoardLayout.HEADER_LINES:
 		# A line in the corner row is placed by that row (a step is listed
 		# when tried, also when the line was too wide to join the row).
-		if id == &"help" or not rects.has(id) or ((id == &"level_line" or id == &"combo_line") and rects.has(&"levels")
+		if not rects.has(id) or ((id == &"level_line" or id == &"combo_line") and rects.has(&"levels")
 				and (rects[id] as Rect2).position.y < (rects[&"levels"] as Rect2).end.y):
 			continue
 		var r: Rect2 = rects[id]
-		if is_nan(column):
-			column = _lead_of(r, view_w, rtl)
-		_check(absf(_lead_of(r, view_w, rtl) - column) <= 0.5, "%s: the %s shares the header column (%s, column %.1f)" % [label, id, str(r), column])
-		if r.size.x > widest.size.x:
-			widest = r
-	var board_lead: float = _lead_of(board, view_w, rtl)
-	if is_nan(column):
-		column = board_lead
-	var edge: float = ceilf(float(BoardLayout.EDGE) * ThemePalette.font_scale())
-	# On the board's edge, or on the form's margin where the board spills
-	# past it (upright with no margin left).
-	var on_board: bool = absf(column - board_lead) <= 0.5 or (board_lead < edge and column > board_lead and column <= edge + 0.5)
-	var centred: bool = absf(widest.get_center().x - view_w * 0.5) <= 1.0
-	var at_edge: bool = column <= edge + 0.5
-	_check(on_board if widest.size.x <= board.size.x + 0.5 else (centred or at_edge),
-		"%s: the header column starts on the board's leading edge, or the block is centred when a line is wider than the board (column %.1f, widest %s, board %s)" % [label, column, str(widest), str(board)])
-	var help_lead: float = _lead_of(help, view_w, rtl)
-	_check(absf(help_lead - column) <= 0.5 or (help_lead < column and help_lead + help.size.x >= view_w - edge - 0.5),
-		"%s: the help sentence starts on the header column or as near as the view allows (help %s, column %.1f)" % [label, str(help), column])
-
-
-## The distance of a rect's leading edge from the view's leading side.
-static func _lead_of(r: Rect2, view_w: float, rtl: bool) -> float:
-	return view_w - r.end.x if rtl else r.position.x
+		_check(absf(r.get_center().x - view_w * 0.5) <= 1.0, "%s: the %s is centred on the view (%s, view %.0f)" % [label, id, str(r), view_w])
+	_check(absf((rects[&"board"] as Rect2).get_center().x - view_w * 0.5) <= 1.0, "%s: the board is on the same axis (%s)" % [label, str(rects[&"board"])])
 
 
 ## WINGS (design B.2): level `n` for a window of `window` takes the wings;

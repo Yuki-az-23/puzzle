@@ -1205,6 +1205,24 @@ each line at the leading edge too. The control rows stay centred. The tutorial's
 ("Step 2 of 5" with its pips) lead the same way (amends 15.10); its picture
 stays centred and its buttons stay where they are.
 
+Amendment (owner 2026-12-03, after the HUD audit; replaces the stacked part
+of the amendment above). Stacked (landscape and upright), the level line,
+the count line, the combo line and the help sentence are each centred on the
+screen's middle, rect and text alike, so the header, the gauge, the board
+and the control row share one axis (the leading column gave the screen three
+left edges). In the wings the lines still lead from the wing's leading edge,
+and the tutorial's caption and step line still lead. The order on the count
+line is unchanged. On the count line the wave readout, the Observers
+readout, the par chip and the score stand on one text baseline (the
+score's); the three stars stand an equal distance apart, each mark centred
+under its star. The help sentence's two lines have no extra line spacing, so
+both fit the two line heights the plan reserves. In the landscape stacked
+control row every gap is 8: between the two rewind buttons, between the
+buttons, and before Pulse. The context buttons (Turn, Remove) also keep off
+Emitter, Observer and Barrier cells where a side allows it (trailing,
+leading, above, then below; the pieces give way before another operator
+does), and stand on an opaque ground so the stream is not seen through them.
+
 ### 15.35 Phones, old to new
 
 An addition (2026-11-30, Part C). Amends 15.16 and 15.25.
