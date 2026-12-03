@@ -19,20 +19,19 @@ extends "res://tests/test_base.gd"
 ##   centre  the middle of the box round the centre lines and the dots is
 ##           within CENTRE_REACH of (0.5, 0.5).
 ##   extent  that box's longer side is EXTENT_MIN to EXTENT_MAX.
-## PENDING_REDESIGN lists the ids that do not hold it yet.
+## BOX_EXCEPTIONS lists the one id that does not hold it, on purpose.
 
 const HudIcons := preload("res://src/ui/hud_icons.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 
-## Icons that break THE BOX and wait for a new drawing. The owner wants to
-## see a mock of each before it changes (audit of 2026-12-03):
-##   settings  the gear's teeth and hub are finer than the stroke, and it is
-##             larger than the other icons;
-##   hint      the bulb's two base lines and its neck run together.
-## test_pending_redesign_is_exactly_the_two fails when this list changes, and
-## test_pending_icons_still_break_the_box fails when one of them is redrawn
-## and left here. Every other id must hold THE BOX.
-const PENDING_REDESIGN: Array[StringName] = [&"settings", &"hint"]
+## The icon that breaks THE BOX on purpose: hint, the bulb, whose two base
+## lines and neck run together. The owner keeps the bulb as it is
+## (2026-12-03), so it is the one deliberate exception; settings, the gear
+## of the same audit, was redrawn as two slider tracks the same day and
+## holds THE BOX. test_box_exceptions_are_exactly_hint fails when this list
+## changes, and test_exceptions_still_break_the_box fails when the bulb is
+## redrawn and left here. Every other id must hold THE BOX.
+const BOX_EXCEPTIONS: Array[StringName] = [&"hint"]
 
 const STROKE: float = 0.09
 const MIN_GAP_STROKES: float = 2.2
@@ -84,25 +83,42 @@ func test_dots_move_with_the_rect_and_are_never_flipped() -> void:
 
 func test_every_icon_holds_the_box() -> void:
 	for id: StringName in HudIcons.IDS:
-		if PENDING_REDESIGN.has(id):
+		if BOX_EXCEPTIONS.has(id):
 			continue
 		var faults: PackedStringArray = box_faults(id)
 		assert_true(faults.is_empty(), "%s holds THE BOX: %s" % [id, ", ".join(faults)])
 
 
-func test_pending_redesign_is_exactly_the_two() -> void:
+func test_box_exceptions_are_exactly_hint() -> void:
 	# Nothing joins this list silently: a new icon holds THE BOX.
-	assert_eq(PENDING_REDESIGN.size(), 2)
-	assert_true(PENDING_REDESIGN.has(&"settings"), "settings waits for its mock")
-	assert_true(PENDING_REDESIGN.has(&"hint"), "hint waits for its mock")
-	for id: StringName in PENDING_REDESIGN:
+	assert_eq(BOX_EXCEPTIONS, [&"hint"] as Array[StringName], "the bulb is the one exception (owner 2026-12-03)")
+	for id: StringName in BOX_EXCEPTIONS:
 		assert_true(HudIcons.IDS.has(id), "%s is an icon" % id)
 
 
-func test_pending_icons_still_break_the_box() -> void:
-	# Once one of them is redrawn, take it off the list.
-	for id: StringName in PENDING_REDESIGN:
+func test_exceptions_still_break_the_box() -> void:
+	# Once the bulb is redrawn to hold THE BOX, take it off the list.
+	for id: StringName in BOX_EXCEPTIONS:
 		assert_false(box_faults(id).is_empty(), "%s is on the list because it breaks THE BOX" % id)
+
+
+## settings (owner 2026-12-03): two horizontal tracks, each with one filled
+## knob on it, the knobs at different places along them.
+func test_settings_is_two_slider_tracks() -> void:
+	var lines: Array[PackedVector2Array] = HudIcons.strokes(&"settings", UNIT)
+	var dots: Array[Vector3] = HudIcons.dots(&"settings", UNIT)
+	assert_eq(lines.size(), 2, "two tracks")
+	assert_eq(dots.size(), 2, "two knobs")
+	for index: int in mini(lines.size(), dots.size()):
+		var track: PackedVector2Array = lines[index]
+		assert_eq(track.size(), 2, "a track is one straight line")
+		assert_near(track[0].y, track[1].y, "track %d is horizontal" % index)
+		assert_near(dots[index].y, track[0].y, "knob %d sits on its track" % index)
+		assert_true(dots[index].x > track[0].x and dots[index].x < track[1].x, "knob %d inside its track" % index)
+		assert_true(dots[index].z >= STROKE, "knob %d is at least two strokes across" % index)
+	if dots.size() == 2:
+		assert_true(absf(dots[0].x - dots[1].x) >= 0.2, "the knobs stand at different places")
+	assert_true(box_faults(&"settings").is_empty(), "settings holds THE BOX: %s" % ", ".join(box_faults(&"settings")))
 
 
 func test_stroke_is_the_brand_weight() -> void:

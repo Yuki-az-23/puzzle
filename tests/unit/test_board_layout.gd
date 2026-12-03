@@ -111,12 +111,19 @@ func test_stacked_when_the_wings_are_no_larger() -> void:
 func test_prefers_wings() -> void:
 	assert_eq(BoardLayout.WINGS_CELL_SHARE, 0.8)
 	assert_eq(BoardLayout.WINGS_AFTER_STEPS, [&"key_line", &"gaps"] as Array[StringName])
+	assert_eq(BoardLayout.WINGS_STEP_GAIN, 1.15)
 	var none: Array = []
 	var gaps: Array = [&"key_line", &"gaps"]
 	var past: Array = [&"key_line", &"gaps", &"level_line_in_corners"]
 	assert_true(BoardLayout.prefers_wings(45.0, 62.0, 44.0, none), "level 13 at 1024x768: 45 is under 0.8 x 62")
 	assert_true(BoardLayout.prefers_wings(45.0, 56.0, 44.0, [&"key_line", &"gaps", &"level_line_in_corners", &"help_one_line"]), "level 18 at 1024x768: steps past gaps")
-	assert_true(BoardLayout.prefers_wings(45.0, 48.0, 44.0, past), "one step past gaps is enough, whatever the share")
+	assert_false(BoardLayout.prefers_wings(45.0, 48.0, 44.0, past), "a step past gaps with a gain under 1.15 stays stacked")
+	assert_false(BoardLayout.prefers_wings(45.0, 46.0, 44.0, past), "1024x768 font 1.5 level 11: 46 against 45 after a step stays stacked")
+	assert_true(BoardLayout.prefers_wings(50.0, 60.0, 44.0, past), "a 1.2x gain after a step past gaps: wings")
+	assert_false(BoardLayout.prefers_wings(50.0, 60.0, 44.0, gaps), "the same 1.2x gain with key_line and gaps only: stacked")
+	assert_true(BoardLayout.prefers_wings(50.0, 57.5, 44.0, past), "exactly 1.15x after a step: wings")
+	assert_false(BoardLayout.prefers_wings(50.0, 57.4, 44.0, past), "just under 1.15x after a step: stacked")
+	assert_true(BoardLayout.prefers_wings(79.0, 100.0, 44.0, none), "a 0.79 share: wings, no step needed")
 	assert_false(BoardLayout.prefers_wings(45.0, 48.0, 44.0, gaps), "key_line and gaps alone do not send it to the wings")
 	assert_false(BoardLayout.prefers_wings(55.0, 66.0, 44.0, none), "55 is over 0.8 x 66 (52.8): stacked")
 	assert_true(BoardLayout.prefers_wings(52.0, 66.0, 44.0, none), "52 is under 52.8: wings")

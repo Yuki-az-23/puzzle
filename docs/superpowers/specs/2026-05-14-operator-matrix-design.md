@@ -1241,6 +1241,19 @@ wings give 62, level 18 45 against 56. `WINGS_MIDDLE_MIN` and the step
 `wings_refused` stay; upright never takes the wings; the sideways phone form
 is unchanged (always wings, the same wing widths and cells).
 
+Settled the same day to the owner's words, "use the side layout when the
+board comes out clearly larger": a step past "gaps" sends the plan to the
+wings only when the wings cell is at least 1.15 times the stacked cell
+(`WINGS_STEP_GAIN`). The floor and the 0.8 share are unchanged and need no
+gain beyond theirs. A smaller gain never takes the wings: the first reading
+also flipped on a 1 px gain (level 11 at 1024x768, font 1.5: 46 against
+45), and the wings never show the key line and cut the cue's "Press T for
+the tutorial." Against that reading, 1024x768 levels 23 and 24 (45 against
+48) and, at font 1.5, levels 11 and 12 (45 against 46) are stacked again;
+every other level at 960x540, 1024x600, 1024x768, 1280x720, 1366x1024 and
+1180x820, at font 1.0 and 1.5, keeps its arrangement (most of them are
+wings by the 0.8 share alone, levels 7-10 at 1280x720 among them).
+
 The same day, the wing itself:
 - The level line may take two lines in a landscape wing, when even its short
   form ("Lv 25: ...") would be cut at the wing's width. It gives the second

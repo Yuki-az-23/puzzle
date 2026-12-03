@@ -88,11 +88,15 @@ extends RefCounted
 ## THE RULE. Compute the cell for both arrangements. Stacked is kept when
 ## its cell is at least the wings cell (a tie is stacked). Else landscape
 ## takes the wings when the stacked plan is cramped (prefers_wings(), spec
-## 15.34 as amended 2026-12-03, owner): its cell is under the level's floor,
-## or it took a give-way step past "gaps" (WINGS_AFTER_STEPS), or its cell
-## is under WINGS_CELL_SHARE (0.8) of the wings cell (before: stacked was
-## kept whenever its cell reached the floor, so level 13 at 1024x768 had a
-## 45 px board where the wings give 62). Upright never uses wings; the
+## 15.34 as amended 2026-12-03, owner: "use the side layout when the board
+## comes out clearly larger"): its cell is under the level's floor, or its
+## cell is under WINGS_CELL_SHARE (0.8) of the wings cell, or it took a
+## give-way step past "gaps" (WINGS_AFTER_STEPS) AND the wings cell is at
+## least WINGS_STEP_GAIN (1.15) times its cell. A smaller gain never takes
+## the wings, step or no step (1024x768 at font 1.5, level 11: 46 against
+## 45 stays stacked, with its key line). Before: stacked was kept whenever
+## its cell reached the floor, so level 13 at 1024x768 had a 45 px board
+## where the wings give 62. Upright never uses wings; the
 ## sideways phone form always does. Landscape takes no wings plan whose
 ## wings leave the board's column narrower than WINGS_MIDDLE_MIN (the hint chip needs it: a large
 ## font scale on a small window); it stays stacked. A wing that scrolls
@@ -231,9 +235,15 @@ const WINGS_MIDDLE_MIN: int = 128
 ## THE RULE: a landscape stacked plan whose cell is under this share of the
 ## wings cell gives way to the wings (owner 2026-12-03).
 const WINGS_CELL_SHARE: float = 0.8
-## THE RULE: the stacked give-way steps that do not by themselves send a
-## landscape plan to the wings; any other step taken does.
+## THE RULE: the stacked give-way steps that do not count as cramped; any
+## other step taken sends a landscape plan to the wings, but only with a gain
+## of at least WINGS_STEP_GAIN.
 const WINGS_AFTER_STEPS: Array[StringName] = [&"key_line", &"gaps"]
+## THE RULE: a stacked plan that took a step past WINGS_AFTER_STEPS gives way
+## to the wings only when the wings cell is at least this many times its
+## cell ("clearly larger", owner 2026-12-03): a 1 px gain is not worth the
+## key line and the whole cue that only the stacked form shows.
+const WINGS_STEP_GAIN: float = 1.15
 ## The stacked header's text lines, top to bottom (THE HEADER LINES).
 const HEADER_LINES: Array[StringName] = [&"level_line", &"count_line", &"combo_line", &"help"]
 ## The left wing item each give-way step gives its tight size.
@@ -376,14 +386,17 @@ static func plan(view: Vector2, window_form: StringName, grid: Vector2i, level_n
 ## THE RULE (pure): whether a landscape plan takes the wings, given the
 ## stacked plan's cell and steps, the wings plan's cell and the level's
 ## floor. Never when the wings cell is no larger (a tie is stacked); else
-## when the stacked cell is under the floor, or the stacked plan took a step
-## that is not in WINGS_AFTER_STEPS, or its cell is under WINGS_CELL_SHARE of
-## the wings cell.
+## when the stacked cell is under the floor, or under WINGS_CELL_SHARE of
+## the wings cell, or when the stacked plan took a step that is not in
+## WINGS_AFTER_STEPS and the wings cell is at least WINGS_STEP_GAIN times
+## the stacked cell.
 static func prefers_wings(stacked_cell: float, wings_cell: float, floor_px: float, stacked_steps: Array) -> bool:
 	if stacked_cell >= wings_cell:
 		return false
 	if stacked_cell < floor_px or stacked_cell < WINGS_CELL_SHARE * wings_cell:
 		return true
+	if wings_cell < WINGS_STEP_GAIN * stacked_cell:
+		return false
 	for step: Variant in stacked_steps:
 		if not WINGS_AFTER_STEPS.has(StringName(step)):
 			return true

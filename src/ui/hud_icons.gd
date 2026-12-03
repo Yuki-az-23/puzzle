@@ -11,8 +11,9 @@ extends RefCounted
 ##     HudIcons.attach_labelled(levels_button, &"levels", I18n.t("Levels"))
 ##
 ## IDS        menu (three lines), restart (a ring open on the right that
-##            turns clockwise into an arrowhead), settings (a gear with six
-##            teeth), hint (a bulb), tutorial (a "?": hook, stem and a dot;
+##            turns clockwise into an arrowhead), settings (two slider
+##            tracks, each with a filled knob at a different place; the
+##            owner's choice over the gear, 2026-12-03), hint (a bulb), tutorial (a "?": hook, stem and a dot;
 ##            no ring, the pill is one), rewind (an arrow up, over the top
 ##            and down on the left), to_first (a bar and a triangle pointing
 ##            back), rotate (restart's ring turned half way round, round a
@@ -29,9 +30,9 @@ extends RefCounted
 ##            an icon may be dots only (levels).
 ## draw_icon() draws both: each polyline with round ends and round joints
 ##            (round_points()), each dot filled.
-## THE BOX (tests/unit/test_hud_icons.gd holds it for every id but the two
-##            in its PENDING_REDESIGN, settings and hint, which wait for a
-##            mock): a stroke is STROKE_SHARE (9%) of the side. No detail is
+## THE BOX (tests/unit/test_hud_icons.gd holds it for every id but the one
+##            in its BOX_EXCEPTIONS, hint: the owner keeps the bulb as it
+##            is, 2026-12-03): a stroke is STROKE_SHARE (9%) of the side. No detail is
 ##            finer than the stroke: two strokes that do not meet keep 2.2
 ##            strokes between their centre lines, and strokes that meet do
 ##            so at 37 degrees or more. Every icon is the same optical size:
@@ -70,6 +71,11 @@ const UiStyle := preload("res://src/ui/ui_style.gd")
 
 ## The ids, in the order of the brief.
 const IDS: Array[StringName] = [&"menu", &"restart", &"settings", &"hint", &"tutorial", &"rewind", &"to_first", &"rotate", &"remove", &"skip", &"play", &"levels", &"quit", &"notes"]
+## settings: the two tracks' heights, each knob's place along its track
+## and the knobs' radius (unit square; a knob is filled, over its track).
+const SETTINGS_TRACKS: Array[float] = [0.34, 0.66]
+const SETTINGS_KNOBS: Array[float] = [0.37, 0.63]
+const SETTINGS_KNOB_R: float = 0.13
 ## The meta that marks an icon button (it holds the button's Painter).
 const META: StringName = &"hud_icon"
 ## The part of an icon button's smaller side the icon takes.
@@ -225,22 +231,15 @@ static func _unit_strokes(id: StringName) -> Array[PackedVector2Array]:
 			# A ring open on the right, turning clockwise into its arrowhead.
 			out.append_array(_turning_arrow(0.0))
 		&"settings":
-			# Six teeth: each a flat top on the outer circle between two
-			# notches on the inner one, and a hub. (Waits for a mock: it is
-			# finer than THE BOX allows.)
-			var gear: PackedVector2Array = PackedVector2Array()
-			for tooth: int in 6:
-				var a: float = float(tooth) * 60.0
-				gear.append(_polar(Vector2(0.5, 0.5), 0.29, a - 22.0))
-				gear.append(_polar(Vector2(0.5, 0.5), 0.41, a - 13.0))
-				gear.append(_polar(Vector2(0.5, 0.5), 0.41, a + 13.0))
-				gear.append(_polar(Vector2(0.5, 0.5), 0.29, a + 22.0))
-			gear.append(gear[0])
-			out.append(gear)
-			out.append(_arc(Vector2(0.5, 0.5), 0.12, 0.0, 360.0))
+			# Two slider tracks, edge to edge; their knobs are dots
+			# (_unit_dots()) at different places, so it reads as settings
+			# and not as the menu's lines.
+			for y: float in SETTINGS_TRACKS:
+				out.append(PackedVector2Array([Vector2(0.18, y), Vector2(0.82, y)]))
 		&"hint":
 			# A bulb: a round top open at the bottom, its neck, two base
-			# lines. (Waits for a mock: it is finer than THE BOX allows.)
+			# lines. Its neck and base lines are finer than THE BOX allows;
+			# the owner keeps it as it is (2026-12-03).
 			var bulb: PackedVector2Array = _arc(Vector2(0.5, 0.4), 0.27, 135.0, 405.0)
 			var glass: PackedVector2Array = PackedVector2Array([Vector2(0.4, 0.68)])
 			glass.append_array(bulb)
@@ -308,6 +307,9 @@ static func _unit_dots(id: StringName) -> Array[Vector3]:
 			out.append(Vector3(0.5, 0.8, 0.055))
 		&"rotate":
 			out.append(Vector3(0.5, 0.5, 0.055))
+		&"settings":
+			for index: int in SETTINGS_TRACKS.size():
+				out.append(Vector3(SETTINGS_KNOBS[index], SETTINGS_TRACKS[index], SETTINGS_KNOB_R))
 	return out
 
 

@@ -141,9 +141,10 @@ const GONE: Array[String] = ["Panel", "ControlPanel", "InfoStrip", "StripFlow", 
 ## refuses the wings in every case (wings_refused): two 372 px wings leave
 ## no 256 px column for the board. Since spec 15.34's amendment of
 ## 2026-12-03 a landscape plan that would take a stacked step past gaps
-## takes the wings instead when they give the larger cell, so the stacked
-## steps left here in landscape are those of plans whose wings were refused
-## or no larger.
+## takes the wings instead when they give a clearly larger cell (at least
+## BoardLayout.WINGS_STEP_GAIN, 1.15x), so the stacked steps left here in
+## landscape are those of plans whose wings were refused, no larger, or
+## larger by less than that gain (1024x768 level 23: 48 against 45).
 ## PAR CHIP (spec 15.38, ruling Task 24): the chip gives way inside the
 ## count line (full, "2 · best 1", "2/1", at the end or after an earlier
 ## part) and never adds a line: where the other parts fill one whole line
@@ -277,6 +278,8 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"870x350 9,11,13,18,23,25 tray_44 sideways wings: the tray tiles go to 44 px",
 	"870x350 13,18,23,25 combo_icons sideways wings: the combo goals show their icons",
 	"870x350 13,18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
+	"1024x768 23 level_line_in_corners landscape stacked: the wings would give 48 px against 45, under the 1.15x gain (spec 15.34, 2026-12-03); the level line joins the corner row before the board shrinks",
+	"1024x768 23 help_one_line landscape stacked: the wings would give 48 px against 45, under the 1.15x gain; the help sentence keeps one line before the board shrinks",
 	"960x540@1.5 9,13,18,23,25 help_one_line font 1.5 wings: the left wing is taller than the view; the help keeps one line (level 11 fits since its count line is measured as the flow lays it, the gain under the score beside the stars, 2026-12-03)",
 	"960x540@1.5 9,13,18,23,25 tray_44 font 1.5 wings: the left wing is still too tall; the tray tiles go to 44 px",
 	"960x540@1.5 13,18,23,25 combo_icons font 1.5 wings: the left wing is still too tall; the combo goals show their icons",
