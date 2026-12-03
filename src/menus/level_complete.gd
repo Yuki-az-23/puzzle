@@ -237,7 +237,8 @@ extends Control
 ## RESCUE_STEPS, one a frame and only while the floor is not met, before any
 ## type is squeezed: `heading_step` (the heading one type step down, to the
 ## heading step), `score_line` (a failure's "Score 140. Best score 140."
-## shrinks until it is one line; a win's score stands beside its stars),
+## shrinks until it is one line; a win's score stands beside its stars, on
+## one line or as the word over the number, whichever is the larger type),
 ## `short_label` ("Retry with notes on the board" reads "Retry with notes";
 ## its accessible name and tooltip keep the long words). rescue_steps()
 ## says which were taken. Then the squeeze above runs against the same
@@ -458,6 +459,9 @@ var _squeeze_checks: int = 0
 var _rescue: int = 0
 ## Upright, RESCUE_SCORE on a win: the row the stars and the score share.
 var _score_row: HBoxContainer = null
+## Upright, RESCUE_SCORE on a win: the score is written in two lines, the
+## word over the number (_set_score_stacked()).
+var _score_stacked: bool = false
 var _panel: PanelContainer = null
 var _page: MarginContainer = null
 ## An HBoxContainer (landscape: outcome | tabs) or, upright, a VBoxContainer.
@@ -2677,6 +2681,7 @@ func _apply_upright_type() -> void:
 	if _score_label != null:
 		squeezable.append(_score_label)
 	squeezable.append_array(_side_buttons)
+	var stacked: bool = false
 	for control: Control in squeezable:
 		if control != null:
 			control.remove_theme_font_size_override(&"font_size")
@@ -2685,13 +2690,22 @@ func _apply_upright_type() -> void:
 				px = UiStyle.type_px(&"title")
 			var squeezed: int = _squeezed_px(px)
 			if control == _score_label and _rescued(RESCUE_SCORE):
-				# One line: beside the stars on a win, the whole width else.
-				var room: float = _portrait_inner
 				if is_win() and _star_row != null:
-					room -= _star_row.get_combined_minimum_size().x + float(UiStyle.SPACE_3)
-				squeezed = _one_line_px(_score_label, squeezed, room)
+					# Beside the stars: on one line, or the word over the
+					# number where that is the larger type. Measured with
+					# the final score, not the one the intro is counting.
+					var stars_size: Vector2 = _star_row.get_combined_minimum_size()
+					var room: float = _portrait_inner - stars_size.x - float(UiStyle.SPACE_3)
+					var one: int = _one_line_px(_score_label, _score_text(score), squeezed, room)
+					var two: int = _two_line_px(_score_label, _score_lines(score), squeezed, room, stars_size.y)
+					stacked = two > one
+					squeezed = maxi(one, two)
+				else:
+					# A failure's sentence: one line of the whole width.
+					squeezed = _one_line_px(_score_label, TranslationServer.translate(_score_label.text), squeezed, _portrait_inner)
 			if squeezed != px or (is_win() and control == _score_label):
 				control.add_theme_font_size_override(&"font_size", squeezed)
+	_set_score_stacked(stacked)
 	if _primary_button != null:
 		_primary_button.add_theme_font_size_override(&"font_size", _squeezed_px(UiStyle.type_px(&"heading")))
 	_fit_portrait_tabs(_portrait_inner)
@@ -2707,16 +2721,70 @@ func _squeezed_px(px: int) -> int:
 
 
 ## Upright, RESCUE_SCORE: the largest size from `px` down to MIN_TEXT_PX at
-## which `label`'s text is one line of `width` px.
-func _one_line_px(label: Label, px: int, width: float) -> int:
+## which `text`, in `label`'s font, is one line of `width` px.
+func _one_line_px(label: Label, text: String, px: int, width: float) -> int:
 	var face: Font = label.get_theme_font(&"font")
 	if face == null or width <= 0.0:
 		return px
-	var text: String = TranslationServer.translate(label.text)
 	var fitted: int = px
 	while fitted > UiStyle.MIN_TEXT_PX and face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fitted).x > width:
 		fitted -= 1
 	return fitted
+
+
+## Upright, RESCUE_SCORE on a win: the largest size from `px` down at which
+## the two lines of `text` ("Score" over "4,210", _score_lines()) are each
+## at most `width` px wide and together no higher than `height` (the stars
+## beside them, so the row does not grow). 0 when `text` is not two lines or
+## they fit at no size from MIN_TEXT_PX up.
+func _two_line_px(label: Label, text: String, px: int, width: float, height: float) -> int:
+	var face: Font = label.get_theme_font(&"font")
+	var lines: PackedStringArray = text.split("\n")
+	if face == null or width <= 0.0 or lines.size() != 2:
+		return 0
+	var spacing: float = float(label.get_theme_constant(&"line_spacing"))
+	var fitted: int = px
+	while fitted >= UiStyle.MIN_TEXT_PX:
+		var widest: float = 0.0
+		# Each line's own height: a fallback font's (Hebrew, Cyrillic) may
+		# be more than the face's.
+		var tall: float = spacing
+		for line: String in lines:
+			var line_size: Vector2 = face.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fitted)
+			widest = maxf(widest, line_size.x)
+			tall += maxf(line_size.y, face.get_height(fitted))
+		if widest <= width and tall <= height + 0.5:
+			return fitted
+		fitted -= 1
+	return 0
+
+
+## The win's score in two lines, the word over the number ("Score" over
+## "4,210"): the template's break is where its number begins or ends.
+func _score_lines(value: int) -> String:
+	var template: String = I18n.t("Score %s")
+	if template.contains(" %s"):
+		template = template.replace(" %s", "\n%s")
+	else:
+		template = template.replace("%s ", "%s\n")
+	return template % Shell.format_score(value)
+
+
+## The win's score as it is written now: _score_text(), or its two lines
+## while the score stands stacked beside the stars (RESCUE_SCORE).
+func _shown_score(value: int) -> String:
+	return _score_lines(value) if _score_stacked else _score_text(value)
+
+
+## Upright, RESCUE_SCORE on a win: whether the score is written in two lines.
+## The label is rewritten at once unless the intro is counting (its next
+## frame writes it).
+func _set_score_stacked(on: bool) -> void:
+	if on == _score_stacked:
+		return
+	_score_stacked = on
+	if _score_label != null and is_win() and not (_tween != null and _tween.is_valid() and _tween.is_running()):
+		_score_label.text = _shown_score(score)
 
 
 ## Upright, at font scales above 1.0: while the screen does not fit the
@@ -2845,6 +2913,7 @@ func _apply_rescue() -> void:
 		_star_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		_score_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_score_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	else:
 		var at: int = _score_row.get_index()
 		AriaSupport.move_subtree(_star_row, _outcome_box, false)
@@ -2853,6 +2922,8 @@ func _apply_rescue() -> void:
 		_outcome_box.move_child(_score_label, at + 1)
 		_score_label.size_flags_horizontal = Control.SIZE_FILL
 		_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_score_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+		_set_score_stacked(false)
 		_score_row.queue_free()
 		_score_row = null
 
@@ -3085,11 +3156,11 @@ func _play_intro() -> void:
 	if not is_win():
 		return
 	_star_row.reveal = 3.0
-	_score_label.text = _score_text(score)
+	_score_label.text = _shown_score(score)
 	if Shell.is_reduced_motion() or stars <= 0:
 		return
 	_star_row.reveal = 0.0
-	_score_label.text = _score_text(0)
+	_score_label.text = _shown_score(0)
 	_tween = create_tween()
 	_tween.set_parallel(true)
 	_tween.tween_property(_star_row, ^"reveal", float(stars), STAR_SEC * float(stars)).set_delay(0.15)
@@ -3097,7 +3168,7 @@ func _play_intro() -> void:
 
 
 func _set_counted_score(value: float) -> void:
-	_score_label.text = _score_text(roundi(value))
+	_score_label.text = _shown_score(roundi(value))
 
 
 func _finish_intro() -> void:
@@ -3106,7 +3177,7 @@ func _finish_intro() -> void:
 	_tween = null
 	if is_win():
 		_star_row.reveal = 3.0
-		_score_label.text = _score_text(score)
+		_score_label.text = _shown_score(score)
 
 
 func _find_next_level() -> int:

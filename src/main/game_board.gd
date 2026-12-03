@@ -4502,6 +4502,9 @@ func _mark_preview_dirty() -> void:
 	_preview_dirty = true
 	if _path_layer != null:
 		_path_layer.queue_redraw()
+	if _overlay != null:
+		# The stream badges are drawn there (THE STREAM).
+		_overlay.queue_redraw()
 
 
 func _ensure_preview() -> void:
