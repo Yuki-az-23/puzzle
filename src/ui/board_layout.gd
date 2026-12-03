@@ -92,9 +92,11 @@ extends RefCounted
 ## comes out clearly larger"): its cell is under the level's floor, or its
 ## cell is under WINGS_CELL_SHARE (0.8) of the wings cell, or it took a
 ## give-way step past "gaps" (WINGS_AFTER_STEPS) AND the wings cell is at
-## least WINGS_STEP_GAIN (1.15) times its cell. A smaller gain never takes
-## the wings, step or no step (1024x768 at font 1.5, level 11: 46 against
-## 45 stays stacked, with its key line). Before: stacked was kept whenever
+## least WINGS_STEP_GAIN (1.15) times its cell. A step with a smaller gain
+## does not take the wings (1024x768 at font 1.5, level 11: 46 against 45
+## stays stacked, with the whole cue). The floor asks for no gain: a stacked
+## cell under the floor takes the wings for any larger cell (1024x768 at
+## font 1.5, levels 13-17: 41 against 42). Before: stacked was kept whenever
 ## its cell reached the floor, so level 13 at 1024x768 had a 45 px board
 ## where the wings give 62. Upright never uses wings; the
 ## sideways phone form always does. Landscape takes no wings plan whose

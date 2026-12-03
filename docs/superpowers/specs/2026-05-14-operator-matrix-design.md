@@ -1245,7 +1245,9 @@ Settled the same day to the owner's words, "use the side layout when the
 board comes out clearly larger": a step past "gaps" sends the plan to the
 wings only when the wings cell is at least 1.15 times the stacked cell
 (`WINGS_STEP_GAIN`). The floor and the 0.8 share are unchanged and need no
-gain beyond theirs. A smaller gain never takes the wings: the first reading
+gain beyond theirs (a stacked cell under the floor still takes the wings
+for any larger cell: 1024x768 at font 1.5, levels 13-17, 41 against 42).
+After a step, a smaller gain never takes the wings: the first reading
 also flipped on a 1 px gain (level 11 at 1024x768, font 1.5: 46 against
 45), and the wings never show the key line and cut the cue's "Press T for
 the tutorial." Against that reading, 1024x768 levels 23 and 24 (45 against

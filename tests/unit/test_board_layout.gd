@@ -129,6 +129,7 @@ func test_prefers_wings() -> void:
 	assert_true(BoardLayout.prefers_wings(52.0, 66.0, 44.0, none), "52 is under 52.8: wings")
 	assert_false(BoardLayout.prefers_wings(48.0, 60.0, 44.0, none), "exactly 0.8 of the wings cell: stacked")
 	assert_true(BoardLayout.prefers_wings(40.0, 42.0, 44.0, none), "under the floor the larger cell wins, as before")
+	assert_true(BoardLayout.prefers_wings(41.0, 42.0, 44.0, past), "under the floor no gain is asked, after a step too (1024x768 font 1.5, levels 13-17)")
 	assert_false(BoardLayout.prefers_wings(50.0, 50.0, 44.0, past), "a tie is stacked, steps or not")
 	assert_false(BoardLayout.prefers_wings(60.0, 50.0, 44.0, [&"key_line", &"gaps", &"level_line_in_corners", &"help_one_line"]), "wings that are smaller are never taken")
 	assert_false(BoardLayout.prefers_wings(30.0, 30.0, 44.0, none), "a tie under the floor is stacked")
