@@ -1215,7 +1215,10 @@ and the tutorial's caption and step line still lead. The order on the count
 line is unchanged. On the count line the wave readout, the Observers
 readout, the par chip and the score stand on one text baseline (the
 score's); the three stars stand an equal distance apart, each mark centred
-under its star. The help sentence's two lines have no extra line spacing, so
+under its star. A count line on one line is centred by what is seen: the
+score keeps room at its end for a longer score and the gain, and the line
+moves by half of that room toward its end (never past the screen's edge), so
+its ink, not its box, is on the axis. The help sentence's two lines have no extra line spacing, so
 both fit the two line heights the plan reserves. In the landscape stacked
 control row every gap is 8: between the two rewind buttons, between the
 buttons, and before Pulse. The context buttons (Turn, Remove) also keep off
@@ -1254,9 +1257,11 @@ The same day, the wing itself:
   widens.
 - The par chip may take a line of its own, in its widest form that fits, in
   two cases: in a wing, when that costs the board nothing (the same cell, no
-  new give-way step); and wherever the wave readout dropped its heading, where
-  the chip takes the row that saved (it stood beside the Observers readout
-  under the wrapped pips before). Otherwise it never adds a line (15.38).
+  new give-way step); and wherever the wave readout dropped its heading and
+  no form of the chip fits on the other parts' lines, where the chip takes
+  the row that saved (it stood beside the Observers readout under the wrapped
+  pips before). A form that fits on the other parts' lines always comes
+  before a line of its own. Otherwise it never adds a line (15.38).
 - A required combo whose name is too wide to stand beside "Needs:" goes
   under it, so it stays inside the wing.
 

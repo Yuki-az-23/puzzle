@@ -759,6 +759,12 @@ func _check_leading_rtl(board: Control, hud: Control, grid_rect: Rect2) -> void:
 			if line == null or not line.is_visible_in_tree():
 				continue
 			var box: Rect2 = line.get_global_rect()
+			if node_name == "CountLine":
+				# THE SCORE'S ROOM (Hud's HEADER TEXT): the line stands its
+				# ink shift from the axis, toward the left in Hebrew.
+				var shift: float = float(hud.call("count_line_shift"))
+				_check(shift <= 0.0, "Hebrew: the count line's ink shift is toward the left (%.0f)" % shift)
+				box.position.x -= shift
 			_check(absf(box.get_center().x - view_w * 0.5) <= 1.0 and absf(grid_rect.get_center().x - view_w * 0.5) <= 1.0,
 				"Hebrew: %s is centred on the grid's axis (%s, grid %s)" % [node_name, box, grid_rect])
 	# The tutorial: caption lines end on the caption's right edge, the pips

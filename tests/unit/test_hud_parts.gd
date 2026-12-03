@@ -169,7 +169,7 @@ func test_glass_flag_stays_inside_the_pill() -> void:
 	# A glass language button: a 30 x 20 flag and its chevron (14 px), 44
 	# high. `full`: the HUD's opener, whose pill is the whole button; else
 	# the title's toggle, inset by GLASS_INSET. The rim checked is the one
-	# the button draws (glass_rim_width()), in both contrast modes.
+	# the button draws (glass_rim_reach()), in both contrast modes.
 	var content: Vector2 = Vector2(44.0, 20.0)
 	var height: float = 44.0
 	for full: bool in [true, false]:
@@ -178,17 +178,17 @@ func test_glass_flag_stays_inside_the_pill() -> void:
 		var size: Vector2 = Vector2(width, height)
 		var pill: Rect2 = LanguagePicker.FlagButton.pill_rect_in(size, full)
 		assert_eq(pill.size.y, 44.0 if full else 44.0 - 2.0 * LanguagePicker.FlagButton.GLASS_INSET, "full %s: the pill's height" % str(full))
-		# Normal contrast: the rim's corners clear the pill's 1 px edge. High
-		# contrast (a 2 px rim, a 2 px edge, both white): inside the pill.
-		var shape: PackedVector2Array = GlassPillBox.capsule_points(pill)
-		var inside_edge: PackedVector2Array = GlassPillBox.capsule_points(pill.grow(-1.0))
+		# The rim's corners clear the pill's edge in both contrast modes (1 px
+		# wide, 2 px in high contrast).
 		var origin: Vector2 = ((size - content) * 0.5).round()
 		for hc: bool in [false, true]:
-			var reach: float = LanguagePicker.FlagButton.glass_rim_width(hc)
+			var reach: float = LanguagePicker.FlagButton.glass_rim_reach(hc)
 			assert_true(reach <= LanguagePicker.FlagButton.GLASS_RIM, "the drawn rim is within the reach glass_width() keeps room for")
 			var rim: Rect2 = Rect2(origin, Vector2(30.0, 20.0)).grow(reach)
+			var edge_px: float = UiStyle.pill_box_for(&"normal", hc, false).edge_width
+			var inside_edge: PackedVector2Array = GlassPillBox.capsule_points(pill.grow(-edge_px))
 			for corner: Vector2 in [rim.position, Vector2(rim.end.x, rim.position.y), Vector2(rim.position.x, rim.end.y)]:
-				assert_true(Geometry2D.is_point_in_polygon(corner, shape if hc else inside_edge), "full %s hc %s: rim corner %s inside the pill's edge %s" % [str(full), str(hc), str(corner), str(pill)])
+				assert_true(Geometry2D.is_point_in_polygon(corner, inside_edge), "full %s hc %s: rim corner %s inside the pill's edge %s" % [str(full), str(hc), str(corner), str(pill)])
 	assert_true(LanguagePicker.FlagButton.glass_width(content, height) > 58.0, "the inset pill is wider than the old 58 px button")
 
 
@@ -285,3 +285,14 @@ func test_level_title_shortens_only_when_it_does_not_fit() -> void:
 	assert_eq(Hud.short_level_title(3, "Two Gaps", null, px, 10.0), "Level 3: Two Gaps", "no font yet: full form")
 	assert_eq(Hud.short_level_title(3, "Two Gaps", font, px, 0.0), "Level 3: Two Gaps", "not laid out yet: full form")
 
+
+
+## THE SCORE'S ROOM (Hud's HEADER TEXT): a centred one-line count line
+## moves by half the score's trailing room, never past the view's edge and
+## never backwards, by whole pixels.
+func test_count_line_ink_shift() -> void:
+	assert_eq(Hud.ink_shift(98.0, 400.0), 49.0, "half the room")
+	assert_eq(Hud.ink_shift(99.0, 400.0), 49.0, "whole pixels")
+	assert_eq(Hud.ink_shift(98.0, 20.0), 20.0, "at most the room to the view's edge")
+	assert_eq(Hud.ink_shift(98.0, -5.0), 0.0, "none when the line is at the edge")
+	assert_eq(Hud.ink_shift(0.0, 400.0), 0.0, "none without trailing room")

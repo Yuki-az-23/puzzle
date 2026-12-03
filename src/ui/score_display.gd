@@ -300,10 +300,14 @@ func _gain_width() -> float:
 
 
 ## Size the display needs in a row at most `max_width` wide (STRIP in the
-## header): the score column beside the stars, or the stars under it; on a
-## line narrower than stable_width() the gain under the score too. With
-## `gain_under` the gain is under the score at every width, and the score
-## column is as wide as the wider of the two.
+## header), the three forms this flow takes: the score with its gain beside
+## the stars; in a row too narrow for that but wide enough for the stars
+## beside the wider of the score and the gain, the gain under the score and
+## both beside the stars (the score row is a flow of its own, so that is
+## what the container does; measured as the taller "stars under the score"
+## it left an empty row under the count line of a wide wing); else the
+## stars under the score. With `gain_under` the gain is under the score at
+## every width, and the score column is as wide as the wider of the two.
 func strip_size(max_width: float) -> Vector2:
 	if _stars == null:
 		return Vector2.ZERO
@@ -318,7 +322,28 @@ func strip_size(max_width: float) -> Vector2:
 	var one_line: float = column_w + gap + stars.x
 	if one_line <= max_width + 0.5:
 		return Vector2(one_line, maxf(column_h, stars.y))
+	var two_lines: float = _score_label.get_combined_minimum_size().y + _gain_label.get_combined_minimum_size().y
+	if ceilf(maxf(_score_width(), _gain_width())) + gap + stars.x <= max_width + 0.5:
+		return Vector2(max_width, maxf(two_lines, stars.y))
 	return Vector2(max_width, column_h + float(get_theme_constant(&"v_separation")) + stars.y)
+
+
+## TRAILING ROOM: the width a display `width` wide keeps free at its
+## trailing end for a longer score and the gain, beyond the level's 3-star
+## score ("Score 680"), while the gain is beside the score on the stars'
+## line; 0 in the other forms. A row that centres its ink (the HUD's stacked
+## count line) moves by half of it. It depends on the level and the font
+## only, never on the score, so nothing moves while the score counts.
+func trailing_room(width: float) -> float:
+	if _score_label == null or _stars == null or gain_under:
+		return 0.0
+	var gap: float = float(get_theme_constant(&"h_separation"))
+	if stable_width() + gap + _stars_size().x > width + 0.5:
+		return 0.0
+	var face: Font = _score_label.get_theme_font(&"font")
+	var px: int = _score_label.get_theme_font_size(&"font_size")
+	var typical: float = ceilf(face.get_string_size(I18n.t("Score %s") % I18n.group_digits(maxi(0, _star_3)), HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x)
+	return maxf(0.0, stable_width() - minf(typical, _score_width()))
 
 
 ## Size of the stars with their marks (EQUAL PITCH): half the first slot,

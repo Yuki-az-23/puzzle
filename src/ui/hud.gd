@@ -144,6 +144,15 @@ extends Control
 ##   so Hebrew leads from the right with no extra code. _align_header()
 ##   sets both, at the build and whenever _arrange() changes the
 ##   arrangement.
+##   THE SCORE'S ROOM. The count line ends in the score's reserved room (a
+##   longer score and the gain, ScoreDisplay.trailing_room()), which is not
+##   seen; centred as a box, the line's ink stood half that room left of
+##   the axis (49 px on level 5 at 1024x768). So a centred count line that
+##   is on one line is moved by half the room toward its trailing side
+##   (_balance_count_line(), after every sort of the line; ink_shift()):
+##   the line itself stands that far from its plan rect (count_line_shift()),
+##   its parts stay inside it, and it never passes the view's edge.
+##   A wrapped count line and the wings stay on the plan's rect.
 ##
 ## REVEAL (simpler start, src/systems/hud_reveal.gd): the board calls
 ## apply_reveal(HudReveal.shown_controls(level, show_all, timer_off)) with the ids
@@ -553,6 +562,10 @@ var _board_area: Rect2 = Rect2()
 var _laying_out: bool = false
 ## LAYOUT: the header's count line and combo line (HFlowContainers).
 var _count_line: HFlowContainer = null
+## The count line's planned x (NAN before the first plan) and how far it
+## stands from it now (THE SCORE'S ROOM).
+var _count_line_x: float = NAN
+var _count_line_shift: float = 0.0
 var _combo_line: HFlowContainer = null
 ## LAYOUT: the last plan, the view it was made for, the page height it
 ## asks for (page_min_height()) and whether a layout is queued.
@@ -1307,6 +1320,7 @@ func _build() -> void:
 	score_display = ScoreDisplay.new()
 	score_display.name = "ScoreDisplay"
 	_count_line.add_child(score_display)
+	_count_line.sort_children.connect(_balance_count_line)
 
 	# The combo row: the required combos.
 	_combo_line = _header_flow("ComboLine")
@@ -1750,7 +1764,9 @@ static func _wide_costs_nothing(least: Dictionary, wide: Dictionary) -> bool:
 ## Whether the count line laid `width` wide puts the par chip away (it
 ## measures the line at that width; _apply_plan() measures it again).
 func _par_chip_away_at(width: float) -> bool:
+	_chip_line_ok = _wing_chip_line
 	_line_size(_count_parts(), width, float(HEADER_GAP))
+	_chip_line_ok = false
 	return par_chip_put_away()
 
 
@@ -1768,13 +1784,16 @@ func _count_parts() -> Array[Control]:
 ## keeps the line count (the other parts fill one whole line), the chip is
 ## put away: hidden at this size, so it adds no line (par_chip_put_away();
 ## the next fit with room shows it again). Appends the chip's size where it
-## goes. A LINE OF ITS OWN (owner 2026-12-03), two cases only: where the
+## goes. A LINE OF ITS OWN (owner 2026-12-03), two cases only. Where the
 ## wave readout dropped its heading to stay on one line (a narrow wing, a
-## phone at font 2.0) the chip may take the row that saved; and the left
-## wing's chip may take one more line when _relayout() found that it costs
-## the board nothing (_chip_line_ok: the same cell, no give-way step the
-## plan did not take already). The chip then keeps its widest form that
-## fits the width. Otherwise the chip never adds a line.
+## phone at font 2.0) and no form of the chip fits on the others' lines, the
+## chip takes the row that saved, in its widest form that fits the width
+## (a form that fits on the others' lines always comes first: taking the
+## line for the full form made level 13's wing at 1024x600, font 1.5,
+## taller than before and it scrolled). And the left wing's chip takes one
+## more line, widest form first, when _relayout() found that it costs the
+## board nothing (_chip_line_ok: the same cell, no give-way step the plan
+## did not take already). Otherwise the chip never adds a line.
 func _fit_par_chip(others: Array[Control], widths: Array[float], heights: Array[float], max_w: float, gap: float) -> void:
 	var alone: int = _line_count(widths, max_w, gap)
 	var chosen_form: int = ParChip.FORM_SHORT
@@ -1785,15 +1804,9 @@ func _fit_par_chip(others: Array[Control], widths: Array[float], heights: Array[
 	var last: int = widths.size()
 	if not others.is_empty() and others.back() == score_display:
 		last = widths.size() - 1
-	# A LINE OF ITS OWN: where the wave readout dropped its heading to stay
-	# on one line (WaveIndicator's NARROW form "bare") the chip may take the
-	# row that saved, or it would lose the place it had beside the Observers
-	# readout; and the left wing's chip, when _relayout() found the line
-	# free (_chip_line_ok). Then the widest form that fits the width wins,
-	# on the others' lines or on one more.
-	var own_line: bool = _chip_line_ok
-	if not own_line and others.has(wave_indicator):
-		own_line = wave_indicator.narrow_form(minf(wave_indicator.strip_size(INF).x, max_w)) == &"bare"
+	# A LINE OF ITS OWN (see above). `bare`: the wave readout dropped its
+	# heading to stay on one line (WaveIndicator's NARROW form "bare").
+	var bare: bool = others.has(wave_indicator) and wave_indicator.narrow_form(minf(wave_indicator.strip_size(INF).x, max_w)) == &"bare"
 	for form: int in ParChip.FORMS:
 		var chip_w: float = minf(ceilf(par_chip.width_for(form)), max_w)
 		var at: int = last
@@ -1806,12 +1819,21 @@ func _fit_par_chip(others: Array[Control], widths: Array[float], heights: Array[
 				found = true
 				break
 			at -= 1
-		if not found and own_line and par_chip.width_for(form) <= max_w + 0.5:
+		if not found and _chip_line_ok and par_chip.width_for(form) <= max_w + 0.5:
+			# The wing's free line: the widest form wins.
 			chosen_form = form
 			chosen_at = last
 			found = true
 		if found:
 			break
+	if not found and bare:
+		# No form fits on the others' lines: the row the heading saved.
+		for form: int in ParChip.FORMS:
+			if par_chip.width_for(form) <= max_w + 0.5:
+				chosen_form = form
+				chosen_at = last
+				found = true
+				break
 	_par_chip_away = not found and par_chip.width_for(ParChip.FORM_SHORT) > 0.0
 	par_chip.visible = not _par_chip_away
 	if _par_chip_away:
@@ -2121,6 +2143,12 @@ func _apply_plan(plan: Dictionary, fs: float) -> void:
 	_level_label.visible = rects.has(&"level_line")
 	_count_line.visible = rects.has(&"count_line")
 	_put(_count_line, rects.get(&"count_line"))
+	if rects.has(&"count_line"):
+		_count_line_x = floorf((rects[&"count_line"] as Rect2).position.x)
+		_count_line_shift = 0.0
+	# THE SCORE'S ROOM: the line's place bounds its move, so it is sorted
+	# (and balanced) again where it now stands.
+	_count_line.queue_sort()
 	_combo_line.visible = rects.has(&"combo_line")
 	_put(_combo_line, rects.get(&"combo_line"))
 	_status_label.max_lines_visible = 1 if steps.has(&"help_one_line") else 2
@@ -2252,6 +2280,9 @@ func _apply_wings(plan: Dictionary, fs: float) -> void:
 	_fit_level_title()
 	_count_line.visible = parts.has(&"count_line")
 	_put(_count_line, parts.get(&"count_line"))
+	if parts.has(&"count_line"):
+		_count_line_x = floorf((parts[&"count_line"] as Rect2).position.x)
+		_count_line_shift = 0.0
 	_combo_line.visible = parts.has(&"combo_line")
 	_put(_combo_line, parts.get(&"combo_line"))
 	_status_label.max_lines_visible = 1 if steps.has(&"help_one_line") else 2
@@ -2517,6 +2548,58 @@ func _align_header() -> void:
 	for line: HFlowContainer in [_count_line, _combo_line]:
 		if line != null:
 			line.alignment = flow
+
+
+## HEADER TEXT, THE SCORE'S ROOM (pure): how far a centred one-line count
+## line moves toward its trailing side: half the score's trailing `room`,
+## at most `outer_free`, the distance from the line's trailing end to the
+## view's edge; never backwards.
+static func ink_shift(room: float, outer_free: float) -> float:
+	return floorf(clampf(room * 0.5, 0.0, maxf(0.0, outer_free)))
+
+
+## HEADER TEXT, THE SCORE'S ROOM: after the count line sorted its parts,
+## stands the line ink_shift() from its plan rect when it is centred and on
+## one line (see the header), and on the plan rect otherwise. It starts
+## from the planned place (_count_line_x) every time, so nothing adds up.
+func _balance_count_line() -> void:
+	if _count_line == null or is_nan(_count_line_x):
+		return
+	_count_line_shift = _count_line_ink_shift()
+	_count_line.position.x = _count_line_x + _count_line_shift
+
+
+## How far the count line stands from its plan rect now, in px (negative:
+## toward the left, right to left); 0 when it is on it.
+func count_line_shift() -> float:
+	return _count_line_shift
+
+
+## The signed shift _balance_count_line() gives the line as its parts lie now.
+func _count_line_ink_shift() -> float:
+	if score_display == null or not score_display.visible:
+		return 0.0
+	if _count_line.alignment != FlowContainer.ALIGNMENT_CENTER:
+		return 0.0
+	var room: float = score_display.trailing_room(score_display.size.x)
+	if room <= 0.0:
+		return 0.0
+	var first: float = INF
+	var last: float = -INF
+	for child: Node in _count_line.get_children():
+		var part: Control = child as Control
+		if part == null or not part.visible or part.top_level:
+			continue
+		if part.position.y >= score_display.position.y + score_display.size.y or part.position.y + part.size.y <= score_display.position.y:
+			# A part on another line: a wrapped count line stays as it is.
+			return 0.0
+		first = minf(first, part.position.x)
+		last = maxf(last, part.position.x + part.size.x)
+	var rtl: bool = _count_line.is_layout_rtl()
+	var edge: float = _bpx(BoardLayout.EDGE_UPRIGHT if _plan_form() == UiStyle.FORM_UPRIGHT else BoardLayout.EDGE, ThemePalette.font_scale())
+	var outer_free: float = _count_line_x + first - edge if rtl else _view_size().x - edge - (_count_line_x + last)
+	var shift: float = ink_shift(room, outer_free)
+	return -shift if rtl else shift
 
 
 ## Moves `control` to `rect` (a Rect2 or null: left where it is).

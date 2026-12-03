@@ -138,9 +138,10 @@ class FlagButton:
 	const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
 
 	## The glass pill's inset from the button's top and bottom and from its
-	## sides (none of either when full_pill), the most a glass flag's rim
-	## reaches past the flag (glass_rim_width(); 2 px in high contrast), and
-	## the room kept between the rim and the pill's edge (glass_width()).
+	## sides (none of either when full_pill), the reach past the flag that
+	## glass_width() keeps room for (a glass flag's rim, glass_rim_reach(),
+	## reaches less), and the room kept between that reach and the pill's
+	## outline (glass_width()).
 	const GLASS_INSET: float = 4.0
 	const GLASS_SIDE: float = 2.0
 	const GLASS_RIM: float = 2.0
@@ -272,12 +273,18 @@ class FlagButton:
 			return Rect2(Vector2.ZERO, button_size)
 		return Rect2(Vector2(GLASS_SIDE, GLASS_INSET), button_size - Vector2(GLASS_SIDE, GLASS_INSET) * 2.0)
 
-	## The width of the rim drawn round a glass button's flag: a thin line
-	## in edge_token (the pill and the chevron already say what the button
-	## is, so the active language gets no heavy rim there; a 3 px one stuck
-	## out of the pill's round end). Never more than GLASS_RIM.
-	static func glass_rim_width(hc: bool) -> float:
-		return 2.0 if hc else 1.0
+	## The width of the rim drawn round a glass button's flag: a thin 1 px
+	## line in edge_token in both contrast modes (the pill and the chevron
+	## already say what the button is, so the active language gets no heavy
+	## rim there; a 3 px one stuck out of the pill's round end).
+	const GLASS_RIM_WIDTH: float = 1.0
+
+	## How far that rim reaches past the flag: its own width, and nothing in
+	## high contrast, where the pill's edge is 2 px and a rim outside the
+	## flag ran its corners into it (the rim is then drawn on the flag's
+	## outermost pixel). Never more than GLASS_RIM.
+	static func glass_rim_reach(hc: bool) -> float:
+		return 0.0 if hc else GLASS_RIM_WIDTH
 
 	## The least width of a glass button `height` tall around content
 	## `content` (the flag and the chevron, centred), a whole number: the
@@ -318,10 +325,12 @@ class FlagButton:
 		# light round the active flag of a row; thin on a glass button.
 		var rim_width: float = 3.0 if active else 1.0
 		var rim: Color = UiStyleRef.color(&"text.primary") if active else UiStyleRef.color(edge_token)
+		var rim_rect: Rect2 = rect.grow(rim_width * 0.5)
 		if glass:
-			rim_width = glass_rim_width(UiStyleRef.high_contrast())
+			rim_width = GLASS_RIM_WIDTH
 			rim = UiStyleRef.color(edge_token)
-		draw_rect(rect.grow(rim_width * 0.5), rim, false, rim_width)
+			rim_rect = rect.grow(glass_rim_reach(UiStyleRef.high_contrast()) - rim_width * 0.5)
+		draw_rect(rim_rect, rim, false, rim_width)
 		if active and not chevron:
 			var bar: Rect2 = Rect2(rect.position.x + rect.size.x * 0.2, rect.end.y + 4.0, rect.size.x * 0.6, maxf(3.0, rect.size.y * 0.16))
 			UiStyleRef.box(UiStyleRef.color(&"signal"), UiStyleRef.color(&"text.primary"),

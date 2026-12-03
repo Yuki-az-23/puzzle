@@ -271,14 +271,14 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"800x360 13,18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
 	"844x390 13,18,23,25 help_one_line sideways wings: the help sentence keeps one line",
 	"844x390 13,18,23,25 tray_44 sideways wings: the tray tiles go to 44 px",
-	"844x390 13,18,23,25 combo_icons sideways wings: the combo goals show their icons",
+	"844x390 18,23,25 combo_icons sideways wings: the combo goals show their icons",
 	"844x390 18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
 	"870x350 9,11,13,18,23,25 help_one_line sideways wings: the help sentence keeps one line",
 	"870x350 9,11,13,18,23,25 tray_44 sideways wings: the tray tiles go to 44 px",
 	"870x350 13,18,23,25 combo_icons sideways wings: the combo goals show their icons",
 	"870x350 13,18,23,25 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
-	"960x540@1.5 9,11,13,18,23,25 help_one_line font 1.5 wings: the left wing is taller than the view; the help keeps one line",
-	"960x540@1.5 9,11,13,18,23,25 tray_44 font 1.5 wings: the left wing is still too tall; the tray tiles go to 44 px",
+	"960x540@1.5 9,13,18,23,25 help_one_line font 1.5 wings: the left wing is taller than the view; the help keeps one line (level 11 fits since its count line is measured as the flow lays it, the gain under the score beside the stars, 2026-12-03)",
+	"960x540@1.5 9,13,18,23,25 tray_44 font 1.5 wings: the left wing is still too tall; the tray tiles go to 44 px",
 	"960x540@1.5 13,18,23,25 combo_icons font 1.5 wings: the left wing is still too tall; the combo goals show their icons",
 	"960x540@1.5 13,18,23,25 wing_scroll font 1.5 wings: a wing is taller than the view even when tight; it scrolls",
 	"1024x600@1.5 13,18,23,25 help_one_line font 1.5 wings: the left wing is taller than the view; the help keeps one line",
@@ -462,7 +462,6 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"752x290@2.0/he 1,5,9,11,13,18,23,25 cell_to_floor font 2.0 sideways, wings refused: the cell gives way under 44",
 	"752x290@2.0/he 1,5,9,11,13,18,23,25 page_scroll font 2.0 sideways, wings refused: the page scrolls and the board asks for the phone upright",
 	"1024x600@1.5 13,18,25 level_one_line font 1.5 wings: the left wing is taller than the view; the two-line level title gives its second line back first",
-	"1024x600@1.5 13 wing_scroll font 1.5 wings: a wing is taller than the view even when tight; it scrolls",
 	"1280x720@1.5 13,18,25 level_one_line font 1.5 wings: the left wing is taller than the view; the two-line level title gives its second line back first",
 	"1280x720@1.5 18 tray_44 font 1.5 wings: the left wing is still too tall; the tray tiles go to 44 px",
 	"1280x720@2.0 13,18,23,25 level_one_line font 2.0 wings: the left wing is taller than the view; the two-line level title gives its second line back first",
@@ -981,7 +980,12 @@ func _check_clean(board: Control, label: String, n: int, window: Vector2) -> voi
 		var part: Control = hud.get(PART_OF_RECT[id]) as Control
 		if not rects.has(id) or part == null or not part.is_visible_in_tree():
 			continue
-		_compare(wrong, String(id), part, rects[id], origin)
+		var want: Rect2 = rects[id]
+		if id == &"count_line":
+			# THE SCORE'S ROOM: the line stands its ink shift from the plan
+			# rect (_check_count_ink() checks where that puts the ink).
+			want.position.x += float(hud.call("count_line_shift"))
+		_compare(wrong, String(id), part, want, origin)
 	var holds: Dictionary = plan.get(&"row_holds", {}) as Dictionary
 	for id: StringName in [&"row", &"row_2", &"row_3"]:
 		if not rects.has(id):
@@ -1114,11 +1118,18 @@ func _check_header_text(hud: Control, label: String, rects: Dictionary, rtl: boo
 			continue
 		_check(flow.alignment == (FlowContainer.ALIGNMENT_CENTER if stacked else FlowContainer.ALIGNMENT_BEGIN) and flow.is_layout_rtl() == rtl,
 			"%s: %s %s" % [label, node_name, "is centred" if stacked else "starts at its leading edge"])
+	# The count line is as tall as its parts (the plan's measure and the
+	# flow agree: a taller rect was an empty row in a wide wing).
+	var count: FlowContainer = _part(hud, "CountLine") as FlowContainer
+	if count != null and count.is_visible_in_tree() and not (plan.get(&"steps", []) as Array).has(&"wing_scroll"):
+		_check(count.size.y <= count.get_combined_minimum_size().y + 1.0,
+			"%s: the count line is as tall as its parts (%.0f, parts %.0f)" % [label, count.size.y, count.get_combined_minimum_size().y])
 	if not stacked or not rects.has(&"board"):
 		return
 	# One axis: every header line outside the corner row is centred on the
 	# view's middle, where the board is.
 	var view_w: float = (hud.get("_plan_for") as Vector2).x
+	_check_count_ink(hud, label, view_w, rtl)
 	for id: StringName in BoardLayout.HEADER_LINES:
 		# A line in the corner row is placed by that row (a step is listed
 		# when tried, also when the line was too wide to join the row).
@@ -1128,6 +1139,34 @@ func _check_header_text(hud: Control, label: String, rects: Dictionary, rtl: boo
 		var r: Rect2 = rects[id]
 		_check(absf(r.get_center().x - view_w * 0.5) <= 1.0, "%s: the %s is centred on the view (%s, view %.0f)" % [label, id, str(r), view_w])
 	_check(absf((rects[&"board"] as Rect2).get_center().x - view_w * 0.5) <= 1.0, "%s: the board is on the same axis (%s)" % [label, str(rects[&"board"])])
+
+
+## THE SCORE'S ROOM (Hud's HEADER TEXT): a stacked count line on one line
+## is centred by its ink, the score's unseen trailing room left out: the
+## ink's middle is on the view's, or the line stands at the view's edge.
+func _check_count_ink(hud: Control, label: String, view_w: float, rtl: bool) -> void:
+	var flow: FlowContainer = _part(hud, "CountLine") as FlowContainer
+	var score: Control = _part(hud, "ScoreDisplay") as Control
+	if flow == null or score == null or not flow.is_visible_in_tree() or not score.is_visible_in_tree():
+		return
+	var room: float = float(score.call("trailing_room", score.size.x))
+	var first: float = INF
+	var last: float = -INF
+	for child: Node in flow.get_children():
+		var part: Control = child as Control
+		if part == null or not part.visible:
+			continue
+		if part.position.y >= score.position.y + score.size.y or part.position.y + part.size.y <= score.position.y:
+			return
+		first = minf(first, flow.position.x + part.position.x)
+		last = maxf(last, flow.position.x + part.position.x + part.size.x)
+	if room <= 0.0:
+		return
+	var ink_middle: float = (first + room + last) * 0.5 if rtl else (first + last - room) * 0.5
+	var edge: float = ceilf(float(BoardLayout.EDGE_UPRIGHT if UiStyle.form() == UiStyle.FORM_UPRIGHT else BoardLayout.EDGE) * ThemePalette.font_scale())
+	var at_edge: bool = first <= edge + 1.0 if rtl else last >= view_w - edge - 1.0
+	_check(absf(ink_middle - view_w * 0.5) <= 1.5 or at_edge,
+		"%s: the count line's ink is centred on the view (ink middle %.1f, view %.0f, room %.0f, line %.0f..%.0f)" % [label, ink_middle, view_w, room, first, last])
 
 
 ## WINGS (design B.2): level `n` for a window of `window` takes the wings;

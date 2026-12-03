@@ -45,3 +45,41 @@ func test_stars_stand_an_equal_pitch_apart() -> void:
 				else:
 					assert_near(high, area, "%s: the block ends on the right edge" % where, 1.0)
 		score.queue_free()
+
+
+## STRIP: the three forms. A row too narrow for the gain beside the score
+## but wide enough for the stars beside the wider of the two is measured
+## as what the flow does there: the gain under the score, both beside the
+## stars (not the taller "stars under the score"). That the container
+## agrees is checked on the real HUD (test_hud_layout_smoke: the count line
+## is as tall as its parts).
+func test_strip_size_follows_the_three_forms() -> void:
+	var score: ScoreDisplay = _built(7750, 11550)
+	var stars: Vector2 = score._stars_size()
+	var gap: float = float(score.get_theme_constant(&"h_separation"))
+	var one_line: float = score.stable_width() + gap + stars.x
+	var narrow: float = ceilf(maxf(score._score_width(), score._gain_width())) + gap + stars.x
+	var score_h: float = score._score_label.get_combined_minimum_size().y
+	var gain_h: float = score._gain_label.get_combined_minimum_size().y
+	assert_true(narrow < one_line, "the gain under the score needs less width (%.0f < %.0f)" % [narrow, one_line])
+	assert_eq(score.strip_size(one_line), Vector2(one_line, maxf(maxf(score_h, gain_h), stars.y)), "wide: one line")
+	assert_eq(score.strip_size(narrow), Vector2(narrow, maxf(score_h + gain_h, stars.y)), "between: the gain under the score, beside the stars")
+	assert_eq(score.strip_size(one_line - 1.0).y, maxf(score_h + gain_h, stars.y), "just under one line: the same form")
+	assert_true(score.strip_size(narrow - 1.0).y >= score_h + stars.y, "narrower: the stars under the score")
+	score.queue_free()
+
+
+## TRAILING ROOM: the reserve beyond the 3-star score while the gain is
+## beside the score; none in the other forms; the same whatever the score.
+func test_trailing_room() -> void:
+	var score: ScoreDisplay = _built(440, 680)
+	var stars: Vector2 = score._stars_size()
+	var one_line: float = score.stable_width() + float(score.get_theme_constant(&"h_separation")) + stars.x
+	var room: float = score.trailing_room(one_line)
+	assert_true(room >= score._gain_width() and room < score.stable_width(), "the gain's slot and the digits a longer score needs (%.0f of %.0f)" % [room, score.stable_width()])
+	score.set_score(9999)
+	assert_eq(score.trailing_room(one_line), room, "the score does not change it")
+	assert_eq(score.trailing_room(one_line - 1.0), 0.0, "none when the gain is not beside the score")
+	score.gain_under = true
+	assert_eq(score.trailing_room(one_line), 0.0, "none with the gain under the score")
+	score.queue_free()
