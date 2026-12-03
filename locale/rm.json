@@ -306,6 +306,7 @@
 		"Tut las %d rundas èn vegnidas giugadas, ma betg mintga finamira è cuntanschida."
 	],
 	"The last turn was played, but not every goal was met.": "L'ultima runda è vegnida giugada, ma betg mintga finamira è cuntanschida.",
+	"The one turn was played, but not every goal was met.": "L'unica runda è vegnida giugada, ma betg mintga finamira è cuntanschida.",
 	"The required combo \"%s\" was not triggered.": "La combo necessaria \"%s\" n'è betg vegnida activada.",
 	"The required combo %s was not triggered.": "La combo necessaria %s n'è betg vegnida activada.",
 	"For %s, one particle has to pass these operators in this order: %s.": "Per %s sto ina particla passar quests operaturs en quest urden: %s.",
@@ -365,6 +366,7 @@
 	"Retry": "Repeter",
 	"Plays level %d again.": "Giuga anc ina giada il nivel %d.",
 	"Retry with notes on the board": "Repeter cun remartgas sin la tavla",
+	"Retry with notes": "Repeter cun remartgas",
 	"Plays level %d again and shows the notes from your last try on the cells.": "Giuga anc ina giada il nivel %d e mussa en las cellas las remartgas da tes davos emprov.",
 	"Level select": "Nivels",
 	"Levels": "Nivels",
@@ -1049,6 +1051,7 @@
 	"Not available on this level. %s": "Betg disponibel en quest nivel. %s",
 	"%s: %s (operator name, what it does)": "%s: %s",
 	"%s: %s (button name, what it does)": "%s: %s",
+	"%s: %s (the tag of a cell, what the cell is)": "%s: %s",
 	"%s (%s): %s (operator name, key, what it does)": "%s (%s): %s",
 	"%s {key:%s}: %s": "%s {key:%s}: %s",
 	"Share results only": "Parter mo resultats",

@@ -209,6 +209,11 @@ func _run() -> void:
 	root.add_child(_main)
 	await _frames(4)
 
+	if OS.get_cmdline_user_args().has("--portrait"):
+		# Only the upright pass (-- --portrait).
+		await _test_portrait()
+		_finish()
+		return
 	await _test_failure_with_analysis()
 	await _test_cards()
 	await _test_card_click_announcement()
@@ -1825,7 +1830,8 @@ func _resize(frame: Vector2i) -> void:
 	await _frames(5)
 
 
-## The result screen upright (see the header).
+## The result screen upright (see the header). `-- --portrait` runs this
+## pass alone.
 func _test_portrait() -> void:
 	_section("portrait (spec 15.25)")
 	_compact = false
@@ -1893,7 +1899,7 @@ func _test_portrait() -> void:
 	var two_long: Dictionary = two.duplicate(true)
 	(two_long["analysis"] as Dictionary)["pattern"] = long_pattern
 	var kinds: Array = [["failure", params], ["2-star win", two], ["2-star win, four-operator pattern", two_long], ["3-star win", three]]
-	for language: StringName in [&"en", &"he"]:
+	for language: StringName in [&"en", &"he", &"ru"]:
 		if language != &"en":
 			_settings.call(&"set_language", language)
 			await _frames(4)
@@ -1960,12 +1966,17 @@ func _in_scroll(control: Control) -> bool:
 	return false
 
 
-## The width the text of `label` needs on one line.
+## The width the text of `label` needs with no wrapping: its one line, or
+## the widest of the lines it is written in (a win's score as the word over
+## the number, LevelComplete RESCUE_SCORE).
 static func _one_line_width(label: Label) -> float:
 	var face: Font = label.get_theme_font(&"font")
 	if face == null:
 		return 0.0
-	return face.get_string_size(TranslationServer.translate(label.text), HORIZONTAL_ALIGNMENT_LEFT, -1.0, label.get_theme_font_size(&"font_size")).x
+	var widest: float = 0.0
+	for line: String in TranslationServer.translate(label.text).split("\n"):
+		widest = maxf(widest, face.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1.0, label.get_theme_font_size(&"font_size")).x)
+	return widest
 
 
 ## The stacked result screen at the current size and settings.
@@ -1989,6 +2000,41 @@ func _check_portrait(where: String, english: bool) -> void:
 	_check(tabs_ok and tab_panel.get_global_rect().position.y >= below, "%s: the tabs and the page are under the outcome" % where)
 	_check(view.grow(0.5).encloses(outcome_rect), "%s: the whole outcome is on screen %s" % [where, str(outcome_rect)])
 	_check(tab_panel.size.y >= UiStyle.SIZE_TARGET - 0.5, "%s: the page has room (%.0f px)" % [where, tab_panel.size.y])
+	# At large type the page shows at least three full lines of its text
+	# (LevelComplete.PAGE_FLOOR_LINES; owner, 2026-12-03).
+	if float(_settings.get(&"font_scale")) > 1.0:
+		var open_page: ScrollContainer = null
+		for page_name: String in ["SummaryScroll", "Scroll"]:
+			var candidate: ScrollContainer = _find(page_name) as ScrollContainer
+			if candidate != null and candidate.is_visible_in_tree():
+				open_page = candidate
+		var body_px: int = UiStyle.type_px(&"body")
+		var line: float = UiStyle.font_for(&"body").get_height(body_px) + float(screen.get_theme_constant(&"line_spacing", &"Label"))
+		var three: float = float(UiStyle.SPACE_2) + 3.0 * line
+		_check(open_page != null and open_page.size.y >= three - 0.5, "%s: the page shows three full lines (%.0f px of %.0f)" % [where, open_page.size.y if open_page != null else 0.0, three])
+	# A win's score beside its stars (LevelComplete RESCUE_SCORE): the final
+	# score fits the row on one line or as the word over the number (two
+	# lines no higher than the stars), and the type is the larger of the two
+	# forms' (never the count-up's "Score 0" measured in its place).
+	var score_row: Control = _find("ScoreRow") as Control
+	if score_row != null and score_row.is_visible_in_tree():
+		var score_label: Label = score_row.get_node_or_null("Score") as Label
+		var stars_row: Control = score_row.get_node_or_null("Stars") as Control
+		var face: Font = score_label.get_theme_font(&"font")
+		var px: int = score_label.get_theme_font_size(&"font_size")
+		var widest: float = 0.0
+		for line: String in score_label.text.split("\n"):
+			widest = maxf(widest, face.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x)
+		_check(widest <= score_label.size.x + 0.5 and view.grow(0.5).encloses(score_row.get_global_rect()), "%s: the score fits beside the stars (%.0f px in %.0f)" % [where, widest, score_label.size.x])
+		if score_label.text.contains("\n"):
+			_check(score_row.size.y <= stars_row.size.y + 1.0, "%s: the score in two lines makes its row no higher than the stars (%.0f, %.0f)" % [where, score_row.size.y, stars_row.size.y])
+		_check(px >= UiStyle.MIN_TEXT_PX, "%s: the score is at least 12 px (%d)" % [where, px])
+		var one_line: String = score_label.text.replace("\n", " ")
+		var one_px: int = px
+		while one_px > UiStyle.MIN_TEXT_PX and face.get_string_size(one_line, HORIZONTAL_ALIGNMENT_LEFT, -1.0, one_px).x > score_label.size.x:
+			one_px -= 1
+		if score_label.text.contains("\n"):
+			_check(px > one_px, "%s: the score stands in two lines only where that is the larger type (%d px, one line %d px)" % [where, px, one_px])
 	_check(buttons.get_global_rect().position.y >= tab_panel.get_global_rect().end.y - 0.5, "%s: the footer is under the page" % where)
 	var page: Control = _find("Margin") as Control
 	var need: Vector2 = page.get_combined_minimum_size()

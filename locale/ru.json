@@ -285,6 +285,7 @@
 		"Сыграны все %d волн, но не все цели выполнены."
 	],
 	"The last turn was played, but not every goal was met.": "Последняя волна сыграна, но не все цели выполнены.",
+	"The one turn was played, but not every goal was met.": "Единственная волна сыграна, но не все цели выполнены.",
 	"The required combo \"%s\" was not triggered.": "Обязательное комбо «%s» не сработало.",
 	"The required combo %s was not triggered.": "Обязательное комбо «%s» не сработало.",
 	"For %s, one particle has to pass these operators in this order: %s.": "Для комбо «%s» одна частица должна пройти эти операторы в таком порядке: %s.",
@@ -345,6 +346,7 @@
 	"Retry": "Ещё раз",
 	"Plays level %d again.": "Запускает уровень %d заново.",
 	"Retry with notes on the board": "Ещё раз с заметками на поле",
+	"Retry with notes": "Ещё раз с заметками",
 	"Plays level %d again and shows the notes from your last try on the cells.": "Запускает уровень %d заново и показывает в клетках заметки о прошлой попытке.",
 	"Level select": "Уровни",
 	"Levels": "Уровни",
@@ -1071,6 +1073,7 @@
 	"Not available on this level. %s": "Недоступен на этом уровне. %s",
 	"%s: %s (operator name, what it does)": "%s: %s",
 	"%s: %s (button name, what it does)": "%s: %s",
+	"%s: %s (the tag of a cell, what the cell is)": "%s: %s",
 	"%s (%s): %s (operator name, key, what it does)": "%s (%s): %s",
 	"%s {key:%s}: %s": "%s {key:%s}: %s",
 	"Share results only": "Делиться итогами",

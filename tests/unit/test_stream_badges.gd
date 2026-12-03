@@ -80,3 +80,61 @@ func test_the_stream_is_easier_to_see_than_before() -> void:
 	assert_true(GameBoard.STREAM_WIDTH >= 3.0 and GameBoard.STREAM_WIDTH_HC > GameBoard.STREAM_WIDTH)
 	assert_true(GameBoard.STREAM_ALPHA >= 0.85, "the stream's colour is nearly solid")
 	assert_true(GameBoard.STREAM_UNDER_ALPHA >= 0.5, "a dark line lies under it")
+
+
+## LOST MARKS (GameBoard's header): on an Emitter or Observer the cross sits
+## on the entry edge, half a cell back along the stream; elsewhere, and for
+## a particle that never moved, on the cell's centre.
+func test_a_lost_mark_on_a_piece_sits_on_its_entry_edge() -> void:
+	var cell: float = 40.0
+	var center: Vector2 = Vector2(100.0, 60.0)
+	for dir: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
+		var from: Vector2 = center - dir * cell
+		assert_true(GameBoard.lost_mark_at(center, from, cell, true).is_equal_approx(center - dir * cell * 0.5), "entering towards %s: half a cell back" % dir)
+		assert_true(GameBoard.lost_mark_at(center, from, cell, false).is_equal_approx(center), "an empty cell or a Barrier keeps the centre")
+	# A fast particle that came from two cells away: still this cell's edge.
+	assert_true(GameBoard.lost_mark_at(center, center - Vector2(80.0, 0.0), cell, true).is_equal_approx(center - Vector2(20.0, 0.0)), "the edge of this cell, whatever the distance")
+	assert_true(GameBoard.lost_mark_at(center, center, cell, true).is_equal_approx(center), "a particle that never moved keeps the centre")
+	# The cross (LOST_MARK_ARM) stays clear of the middle of the cell, where
+	# an Observer's count is written.
+	assert_true(0.5 - GameBoard.LOST_MARK_ARM >= 0.36, "the cross ends well before the cell's middle")
+
+
+## LOST MARKS: a cross is moved the least way that keeps it whole in its room.
+func test_a_lost_mark_is_kept_whole_in_its_room() -> void:
+	var room: Rect2 = Rect2(0.0, 10.0, 300.0, 200.0)
+	assert_eq(GameBoard.keep_mark_in(Vector2(150.0, 100.0), 6.0, room), Vector2(150.0, 100.0), "a cross inside stays")
+	assert_eq(GameBoard.keep_mark_in(Vector2(150.0, 4.0), 6.0, room), Vector2(150.0, 16.0), "above the room: down, whole")
+	assert_eq(GameBoard.keep_mark_in(Vector2(303.0, 214.0), 6.0, room), Vector2(294.0, 204.0), "past a corner: both ways")
+	assert_eq(GameBoard.keep_mark_in(Vector2(-20.0, 100.0), 6.0, room), Vector2(6.0, 100.0), "left of the room")
+	assert_eq(GameBoard.keep_mark_in(Vector2(5.0, 100.0), 6.0, Rect2(0.0, 0.0, 8.0, 200.0)), Vector2(4.0, 100.0), "a room too small: its middle")
+
+
+
+## LOST MARKS: a cross that would touch a cell's text steps back along its
+## stream first, then beside it; with nothing in the way it stays.
+func test_a_lost_mark_steps_off_a_cells_text() -> void:
+	var at: Vector2 = Vector2(100.0, 100.0)
+	var room: Rect2 = Rect2(0.0, 0.0, 400.0, 400.0)
+	var none: Array[Rect2] = []
+	assert_eq(GameBoard.clear_mark_at(at, Vector2.UP, 6.0, none, room), at, "nothing in the way")
+	# A plate that starts 3 px below the edge the cross sits on.
+	var below: Array[Rect2] = [Rect2(90.0, 103.0, 20.0, 20.0)]
+	assert_eq(GameBoard.clear_mark_at(at, Vector2.UP, 6.0, below, room), Vector2(100.0, 97.0), "half a step back along the stream")
+	# Texts on both sides of the edge: the cross goes beside the stream.
+	var both: Array[Rect2] = [Rect2(96.0, 103.0, 20.0, 20.0), Rect2(96.0, 80.0, 20.0, 15.0)]
+	var beside: Vector2 = GameBoard.clear_mark_at(at, Vector2.UP, 6.0, both, room)
+	assert_true(beside != at, "a free place is found")
+	for rect: Rect2 in both:
+		assert_true(not Rect2(beside - Vector2(6.0, 6.0), Vector2(12.0, 12.0)).intersects(rect), "and it touches no text")
+	var all_over: Array[Rect2] = [Rect2(0.0, 0.0, 300.0, 300.0)]
+	assert_eq(GameBoard.clear_mark_at(at, Vector2.UP, 6.0, all_over, room), at, "no free place: it stays")
+	assert_eq(GameBoard.clear_mark_at(at, Vector2.ZERO, 6.0, below, room), at, "a particle that never moved: it stays")
+	# A cross just outside the grid, beside an Emitter whose plate reaches
+	# the edge: back is into the grid and onto the plate, so it goes on.
+	var edge: Array[Rect2] = [Rect2(70.0, 80.0, 27.0, 40.0)]
+	assert_eq(GameBoard.clear_mark_at(at, Vector2.LEFT, 6.0, edge, room), Vector2(103.0, 100.0), "on along the stream")
+	# ... but never out of its room.
+	var tight: Rect2 = Rect2(0.0, 0.0, 108.0, 400.0)
+	var kept: Vector2 = GameBoard.clear_mark_at(at, Vector2.LEFT, 6.0, edge, tight)
+	assert_true(tight.encloses(Rect2(kept - Vector2(6.0, 6.0), Vector2(12.0, 12.0))), "kept whole in the room (%s)" % kept)

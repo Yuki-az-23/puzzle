@@ -284,6 +284,7 @@
 		"כל %d התורות שוחקו, אבל לא כל היעדים הושגו."
 	],
 	"The last turn was played, but not every goal was met.": "התור האחרון שוחק, אבל לא כל היעדים הושגו.",
+	"The one turn was played, but not every goal was met.": "התור היחיד שוחק, אבל לא כל היעדים הושגו.",
 	"The required combo \"%s\" was not triggered.": "הקומבו הנדרש \"%s\" לא הופעל.",
 	"The required combo %s was not triggered.": "הקומבו הנדרש %s לא הופעל.",
 	"For %s, one particle has to pass these operators in this order: %s.": "בשביל %s, חלקיק אחד צריך לעבור את האופרטורים האלה בסדר הזה: %s.",
@@ -343,6 +344,7 @@
 	"Retry": "לנסות שוב",
 	"Plays level %d again.": "משחק שוב את שלב %d.",
 	"Retry with notes on the board": "לנסות שוב עם הערות על הלוח",
+	"Retry with notes": "לנסות שוב עם הערות",
 	"Plays level %d again and shows the notes from your last try on the cells.": "משחק שוב את שלב %d ומציג בתאים את ההערות מהניסיון האחרון שלך.",
 	"Level select": "בחירת שלב",
 	"Levels": "שלבים",
@@ -1027,6 +1029,7 @@
 	"Not available on this level. %s": "לא זמין בשלב הזה. %s",
 	"%s: %s (operator name, what it does)": "%s: %s",
 	"%s: %s (button name, what it does)": "%s: %s",
+	"%s: %s (the tag of a cell, what the cell is)": "%s: %s",
 	"%s (%s): %s (operator name, key, what it does)": "%s (%s): %s",
 	"%s {key:%s}: %s": "%s {key:%s}: %s",
 	"Share results only": "לשתף תוצאות בלבד",

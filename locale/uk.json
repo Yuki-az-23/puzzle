@@ -309,6 +309,7 @@
 		"Зіграно всі %d хвиль, але не всі цілі виконано."
 	],
 	"The last turn was played, but not every goal was met.": "Останню хвилю зіграно, але не всі цілі виконано.",
+	"The one turn was played, but not every goal was met.": "Єдину хвилю зіграно, але не всі цілі виконано.",
 	"The %s in %s received %d of %d density.": "%s (%s) отримав щільність %d з %d.",
 	"Check that particles reach each %s and that it accepts their type. An %s counts density, so merging particles with %s before they arrive loses nothing while the sum is %d or less; density over %d is destroyed.": "Перевірте, що частинки доходять до кожного %s і що він приймає їхній тип. %s рахує щільність, тож злиття частинок оператором %s дорогою нічого не відбирає, поки сума не більша за %d; щільність понад %d зникає.",
 	"The required combo \"%s\" was not triggered.": "Обов'язкове комбо «%s» не спрацювало.",
@@ -372,6 +373,7 @@
 	"Retry": "Ще раз",
 	"Plays level %d again.": "Запускає рівень %d знову.",
 	"Retry with notes on the board": "Ще раз із нотатками на полі",
+	"Retry with notes": "Ще раз із нотатками",
 	"Plays level %d again and shows the notes from your last try on the cells.": "Запускає рівень %d знову й показує в клітинках нотатки про останню спробу.",
 	"Level select": "Рівні",
 	"Levels": "Рівні",
@@ -1197,6 +1199,7 @@
 	"Not available on this level. %s": "Недоступний на цьому рівні. %s",
 	"%s: %s (operator name, what it does)": "%s: %s",
 	"%s: %s (button name, what it does)": "%s: %s",
+	"%s: %s (the tag of a cell, what the cell is)": "%s: %s",
 	"%s (%s): %s (operator name, key, what it does)": "%s (%s): %s",
 	"%s {key:%s}: %s": "%s {key:%s}: %s",
 	"Share results only": "Ділитися підсумками",
