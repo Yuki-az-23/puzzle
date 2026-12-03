@@ -37,6 +37,15 @@ extends RefCounted
 ##     name on its card, spec 15.16) and is not counted, except the settings
 ##     help texts (HELP_LABEL_NAMES) above font scale 1.0: spec 5.4 says
 ##     those rows wrap their help text instead of eliding it.
+##   - "collapsed": every visible Button or OptionButton with a text, outside
+##     or inside a scroll, must be at least as wide as its own text needs
+##     (button_need()): its widest line, or, when it wraps, its longest word
+##     (an option's shown item), plus its style margins, its icon and an
+##     option's arrow. A wrapping button has no minimum width of its own, so
+##     a container can give it only its margins: a strip with one letter per
+##     line that "squeeze" and "text" both pass (the settings rows on an
+##     upright tablet). short_by is the widest such lack. A button that clips
+##     or trims its text is the "text" row's and is not counted here.
 ## `scrolled` lists controls that scroll inside a region their parent draws
 ## itself, not a ScrollContainer (the HUD's wing scroll, spec 15.35, which the
 ## caller passes only where the layout plan took it): each, with what is
@@ -58,6 +67,9 @@ const SLACK: float = 0.5
 ## children whose minimum size has a fraction (a 35.7 px collector row) in a
 ## parent laid out on whole pixels, which no pixel on screen shows.
 const PARENT_SLACK: float = 1.0
+## The "collapsed" row ignores a lack up to this many px (rounding of the
+## text's width and of a container's whole-pixel placement).
+const COLLAPSE_SLACK: float = 1.0
 ## How many parents up a tooltip may carry an elided label's full text.
 const TOOLTIP_DEPTH: int = 5
 ## Settings help labels (accessibility_settings.gd): above font scale 1.0 a
@@ -75,6 +87,7 @@ static func measure(screen: Control, view: Rect2, scroll_ok: PackedStringArray, 
 		"squeeze": _new_row("squeeze"),
 		"parent": _new_row("parent"),
 		"text": _new_row("text"),
+		"collapsed": _new_row("collapsed"),
 	}
 	var scrolls: Array[ScrollContainer] = []
 	_walk(screen, screen, false, view, font_scale, found, scrolls, scrolled)
@@ -84,6 +97,7 @@ static func measure(screen: Control, view: Rect2, scroll_ok: PackedStringArray, 
 	for scroll: ScrollContainer in scrolls:
 		rows.append(_measure_scroll(scroll, scroll_ok))
 	rows.append(_finish(found["text"]))
+	rows.append(_finish(found["collapsed"]))
 	return rows
 
 
@@ -183,6 +197,41 @@ static func button_cut(button: Button) -> float:
 	if button.icon != null and not button.expand_icon and button.icon_alignment != HORIZONTAL_ALIGNMENT_CENTER:
 		room -= float(button.icon.get_width()) + float(button.get_theme_constant(&"h_separation"))
 	return maxf(0.0, widest - room - 1.0)
+
+
+## The least width `button` needs to show its text: the widest line, or the
+## longest word when it wraps (words end at spaces, line breaks and hyphens),
+## plus the style margins, an icon beside the text with its h_separation, and
+## an OptionButton's arrow with its arrow_margin. 0 for a button with no text.
+static func button_need(button: Button) -> float:
+	var full: String = TranslationServer.translate(button.text).strip_edges()
+	var font: Font = button.get_theme_font(&"font")
+	if full.is_empty() or font == null:
+		return 0.0
+	var font_size: int = button.get_theme_font_size(&"font_size")
+	var parts: PackedStringArray = full.split("\n", false)
+	if button.autowrap_mode != TextServer.AUTOWRAP_OFF:
+		parts = full.replace("\n", " ").replace("-", "- ").split(" ", false)
+	var widest: float = 0.0
+	for part: String in parts:
+		widest = maxf(widest, font.get_string_size(part, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x)
+	var style: StyleBox = button.get_theme_stylebox(&"normal")
+	var need: float = widest + (style.get_minimum_size().x if style != null else 0.0)
+	if button.icon != null and not button.expand_icon and button.icon_alignment != HORIZONTAL_ALIGNMENT_CENTER:
+		need += float(button.icon.get_width()) + float(button.get_theme_constant(&"h_separation"))
+	if button is OptionButton:
+		var arrow: Texture2D = button.get_theme_icon(&"arrow")
+		need += (float(arrow.get_width()) if arrow != null else 0.0) + float(button.get_theme_constant(&"arrow_margin"))
+	return need
+
+
+## How many pixels `button` is narrower than button_need(). 0 for a button
+## that clips or trims its text (button_cut() measures those) and for one
+## with no width yet.
+static func button_collapse(button: Button) -> float:
+	if button.size.x < 1.0 or button.clip_text or button.text_overrun_behavior != TextServer.OVERRUN_NO_TRIMMING:
+		return 0.0
+	return maxf(0.0, button_need(button) - button.size.x)
 
 
 ## How many pixels a RichTextLabel cuts. One that is fit_content grows with
@@ -290,6 +339,11 @@ static func _walk(node: Node, screen: Control, in_scroll: bool, view: Rect2, fon
 			var cut: float = text_cut(control, font_scale)
 			if cut > SLACK:
 				_note(found["text"], cut, "%s '%s'" % [_path(control), _shown_text(control).left(40)])
+			if control is Button:
+				var lack: float = button_collapse(control as Button)
+				if lack > COLLAPSE_SLACK:
+					_note(found["collapsed"], lack, "%s '%s' is %.0f wide, needs %.0f" % [
+						_path(control), _shown_text(control).left(40), control.size.x, button_need(control as Button)])
 		if control is ScrollContainer:
 			scrolls.append(control as ScrollContainer)
 			inside = true

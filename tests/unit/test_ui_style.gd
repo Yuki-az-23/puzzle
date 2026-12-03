@@ -438,6 +438,35 @@ func test_theme_builds_with_every_type_variation() -> void:
 	assert_eq(UiStyle.theme(), UiStyle.theme(), "cached while settings are unchanged")
 
 
+func test_option_button_boxes_have_their_mirrored_twins() -> void:
+	# Right to left (Hebrew) an OptionButton draws "<state>_mirrored"; a
+	# state with no twin shows the engine's grey box with no outline.
+	var theme: Theme = UiStyle.build_theme()
+	var states: PackedStringArray = PackedStringArray()
+	for item: String in theme.get_stylebox_list(&"OptionButton"):
+		if not item.ends_with("_mirrored") and item != "focus":
+			states.append(item)
+	assert_true(states.has("normal") and states.has("hover") and states.has("pressed") and states.has("disabled") and states.has("hover_pressed"), "the theme sets the option's state boxes (%s)" % str(states))
+	for state: String in states:
+		var twin: StringName = UiStyle.mirrored_state(StringName(state))
+		assert_true(UiStyle.MIRRORED_BUTTON_STATES.has(StringName(state)), "%s is a mirrored state" % state)
+		assert_true(theme.has_stylebox(twin, &"OptionButton"), "OptionButton has %s" % twin)
+		if not theme.has_stylebox(twin, &"OptionButton"):
+			continue
+		var box: ChamferStyleBox = theme.get_stylebox(StringName(state), &"OptionButton") as ChamferStyleBox
+		var mirrored: ChamferStyleBox = theme.get_stylebox(twin, &"OptionButton") as ChamferStyleBox
+		assert_not_null(mirrored, "%s is a chamfered box" % twin)
+		if mirrored != null and box != null:
+			assert_eq(mirrored.border_color, box.border_color, "%s edge" % twin)
+			assert_eq(mirrored.bg_color, box.bg_color, "%s fill" % twin)
+			assert_eq(mirrored.get_minimum_size(), box.get_minimum_size(), "%s size" % twin)
+	# The engine's own names: every *_mirrored box its OptionButton has.
+	var stock: Theme = ThemeDB.get_default_theme()
+	for item: String in stock.get_stylebox_list(&"OptionButton"):
+		if item.ends_with("_mirrored"):
+			assert_true(theme.has_stylebox(StringName(item), &"OptionButton"), "the engine's %s is set" % item)
+
+
 func test_theme_values_come_from_the_tokens() -> void:
 	# Control lookups need a running main loop (this runner has none), so the
 	# Theme is read directly; tests/ui/test_full_game.gd checks real screens.

@@ -4,7 +4,7 @@ extends "res://tests/test_base.gd"
 ## squeezed controls, children outside their parent, scroll regions (allowed
 ## to scroll down or not, never sideways), cut text (labels with uppercase,
 ## buttons, rich text; tooltips that carry the whole text; settings help text
-## above font scale 1.0).
+## above font scale 1.0), buttons collapsed under the width their text needs.
 ## Plain Controls with set rects are added to the test tree and freed again.
 
 const LayoutMeasurer := preload("res://screens/layout_measurer.gd")
@@ -284,3 +284,57 @@ func test_a_rich_text_label_that_does_not_fit_its_content_is_cut() -> void:
 	rich.size = Vector2(300, 10)
 	assert_eq(LayoutMeasurer.rich_cut(rich), 0.0, "fit_content grows with its text")
 
+
+
+func test_a_wrapping_button_narrower_than_its_longest_word_is_collapsed() -> void:
+	# The settings rows on an upright tablet: a wrapping button beside its
+	# row's text got only its margins, one letter per line.
+	var button: Button = Button.new()
+	button.name = "ResetButton"
+	button.text = "Reset progress"
+	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_screen.add_child(button)
+	button.size = Vector2(27, 380)
+	var font: Font = button.get_theme_font(&"font")
+	var px: int = button.get_theme_font_size(&"font_size")
+	var margins: float = button.get_theme_stylebox(&"normal").get_minimum_size().x
+	var word: float = font.get_string_size("progress", HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
+	assert_near(LayoutMeasurer.button_need(button), word + margins, "a wrapping button needs its longest word", 0.01)
+	assert_near(LayoutMeasurer.button_collapse(button), word + margins - 27.0, "", 0.01)
+	var rows: Array[Dictionary] = LayoutMeasurer.measure(_screen, VIEW, PackedStringArray())
+	assert_true(float(_row(rows, "collapsed")["short_by"]) > 20.0, "the collapsed row reports it")
+	assert_true(String(_row(rows, "collapsed")["detail"]).contains("ResetButton"), "and names the button")
+	assert_eq(_row(rows, "squeeze")["short_by"], 0.0, "which squeeze cannot see")
+	assert_eq(_row(rows, "text")["short_by"], 0.0, "nor text")
+	button.size = Vector2(ceilf(word + margins), 80)
+	assert_eq(LayoutMeasurer.button_collapse(button), 0.0, "wide enough for its longest word: wrapped, not collapsed")
+	rows = LayoutMeasurer.measure(_screen, VIEW, PackedStringArray())
+	assert_eq(_row(rows, "collapsed")["short_by"], 0.0)
+	button.autowrap_mode = TextServer.AUTOWRAP_OFF
+	assert_true(LayoutMeasurer.button_need(button) > word + margins + 10.0, "without wrapping it needs the whole line")
+	button.text = ""
+	assert_eq(LayoutMeasurer.button_need(button), 0.0, "no text needs nothing")
+
+
+func test_an_option_button_showing_only_its_arrow_is_collapsed() -> void:
+	var option: OptionButton = OptionButton.new()
+	option.name = "VibrationOption"
+	option.fit_to_longest_item = false
+	option.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	option.add_item("Soft")
+	option.add_item("Strong")
+	option.select(0)
+	_screen.add_child(option)
+	var font: Font = option.get_theme_font(&"font")
+	var px: int = option.get_theme_font_size(&"font_size")
+	var word: float = font.get_string_size("Soft", HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
+	var arrow: float = float(option.get_theme_icon(&"arrow").get_width()) + float(option.get_theme_constant(&"arrow_margin"))
+	var need: float = word + option.get_theme_stylebox(&"normal").get_minimum_size().x + arrow
+	assert_near(LayoutMeasurer.button_need(option), need, "the shown item, the margins and the arrow", 0.01)
+	option.size = Vector2(need - 20.0, 44)
+	assert_near(LayoutMeasurer.button_collapse(option), 20.0, "", 0.01)
+	option.size = Vector2(need + 1.0, 44)
+	assert_eq(LayoutMeasurer.button_collapse(option), 0.0)
+	option.size = Vector2(need - 20.0, 44)
+	option.clip_text = true
+	assert_eq(LayoutMeasurer.button_collapse(option), 0.0, "a clipping button is the text row's")

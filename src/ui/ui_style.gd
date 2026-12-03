@@ -1485,6 +1485,17 @@ static func _build_labels(t: Theme) -> void:
 	t.set_color(&"default_color", &"RichTextLabel", color(&"text.primary"))
 
 
+## The button states that have a "<state>_mirrored" stylebox, which an
+## OptionButton draws in a right-to-left layout (mirrored_state()). Whoever
+## sets an OptionButton's state boxes sets these twins too.
+const MIRRORED_BUTTON_STATES: Array[StringName] = [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled"]
+
+
+## The name of the right-to-left twin of the button stylebox `state`.
+static func mirrored_state(state: StringName) -> StringName:
+	return StringName(String(state) + "_mirrored")
+
+
 static func _apply_button(t: Theme, type_name: StringName, kind: StringName) -> void:
 	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]:
 		t.set_stylebox(state, type_name, button_box(kind, state))
@@ -1540,6 +1551,11 @@ static func _build_buttons(t: Theme) -> void:
 	# Option buttons and menu buttons look like buttons.
 	for type_name: StringName in [&"OptionButton", &"MenuButton"]:
 		_apply_button(t, type_name, &"button")
+	# Right to left (Hebrew) an OptionButton draws its *_mirrored boxes; the
+	# chamfered box is symmetric, so they are the same boxes. Without them
+	# the engine's own grey box shows (no outline).
+	for state: StringName in MIRRORED_BUTTON_STATES:
+		t.set_stylebox(mirrored_state(state), &"OptionButton", button_box(&"button", state))
 	# The dropdown arrow: a 45-degree chevron in the console's line style,
 	# not the stock icon.
 	t.set_icon(&"arrow", &"OptionButton", chevron_texture(color(&"text.secondary"), type_px(&"body")))

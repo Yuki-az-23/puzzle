@@ -63,6 +63,17 @@ extends SceneTree
 ##   - upright at 412x795, font scale 0.8, the Progress tab's Reset row
 ##     settles (it once went beside and under its text without end, as the
 ##     page's scroll bar came and went, until the engine crashed)
+##   - an upright tablet, 768x1024 (and the phone 412x795): on every tab,
+##     English and Hebrew, font scale 1.0 and 2.0, with and without key
+##     hints, each button of the page is a whole control: 44 px or more each
+##     way, wide enough for its longest word, wrapped only when it fills its
+##     row, at most three lines tall; Reset progress is one line beside its
+##     text (it was an empty strip 27 px wide)
+##   - Hebrew: the options draw their *_mirrored boxes as the chamfered
+##     boxes (the engine's own grey box had no outline)
+##   - 390x664, font scale 2.0, Russian, Ukrainian, Polish and English: the
+##     Settings title is one line, its word whole, its size between the
+##     heading and the title step
 ##   - portrait (spec 15.25) at 390x664 and 360x560, font scale 1.0 and 2.0,
 ##     both contrast modes, English and Hebrew: a flip keeps the tab and puts
 ##     the focus on its first setting; every tab page fits its width (nothing
@@ -94,6 +105,8 @@ const KeyHints := preload("res://src/ui/key_hints.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const Haptics := preload("res://src/systems/haptics.gd")
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
+const LayoutMeasurer := preload("res://screens/layout_measurer.gd")
+const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_settings_tabs_save.cfg"
@@ -967,6 +980,8 @@ func _test_memory() -> void:
 
 ## The portrait sizes this test checks (spec 15.25).
 const PORTRAIT_FRAMES: Array[Vector2i] = [Vector2i(390, 664), Vector2i(360, 560)]
+## The upright tablet this test checks (laid out at 668x890).
+const TABLET_FRAME: Vector2i = Vector2i(768, 1024)
 
 
 func _resize(frame: Vector2i) -> void:
@@ -1025,6 +1040,7 @@ func _test_portrait() -> void:
 	(KeyHints.shared() as KeyHints).reset()
 	await _open_settings()
 	await _check_row_settles()
+	await _test_tablet()
 
 	await _resize(Vector2i(1280, 720))
 	_check(not UiStyle.portrait_form(), "back to landscape at 1280x720")
@@ -1035,6 +1051,132 @@ func _test_portrait() -> void:
 	_check(lines == [6], "landscape again: the tab bar is one line (%s)" % str(lines))
 	var margin: MarginContainer = _find("Margin") as MarginContainer
 	_check(margin != null and margin.get_theme_constant(&"margin_left") == UiStyle.SPACE_12, "landscape again: side margins 48")
+
+
+## An upright tablet (768x1024, laid out 668 wide; spec 15.25): the rows
+## stay beside their text there, and a wrapping button beside the text once
+## got only its margins (Reset progress and Delete my play data: empty strips
+## 27 px wide and 380 px tall; the Vibration option: its arrow only). On
+## every tab, in English and Hebrew, font scale 1.0 and 2.0, with the
+## Controls tab and without it (a touch tablet), every button of the page is
+## a whole control (_check_row_controls()). Ends at 390x664 on the settings.
+func _test_tablet() -> void:
+	print("\n--- upright tablet 768x1024 ---")
+	await _resize(TABLET_FRAME)
+	_check(UiStyle.portrait_form(), "a 768x1024 window is the portrait form")
+	for language: StringName in [&"en", &"he"]:
+		if language != &"en":
+			_settings.call(&"set_language", language)
+			await _frames(4)
+		for touch: bool in [false, true]:
+			KeyHints.touch_override = 1 if touch else -1
+			(KeyHints.shared() as KeyHints).reset()
+			for scale: float in [1.0, 2.0]:
+				await _set_scale_and_contrast(scale, false)
+				await _open_settings()
+				await _frames(2)
+				for i: int in TAB_NAMES.size():
+					if not (_find(TAB_NAMES[i]) as Control).is_visible_in_tree():
+						continue
+					_screen().call(&"select_tab", i)
+					await _frames(6)
+					_check_row_controls("%s 768x1024%s font %.1f %s" % [language, " touch" if touch else "", scale, TAB_TITLES[i]])
+				if is_equal_approx(scale, 1.0) and language == &"en":
+					# What the audit saw: beside their text, at their own width.
+					_screen().call(&"select_tab", &"progress")
+					await _frames(6)
+					var reset: Button = _find("ResetButton") as Button
+					var box: BoxContainer = reset.get_parent() as BoxContainer
+					_check(not box.vertical and reset.size.x >= 150.0 and reset.size.y <= 60.0,
+						"768x1024: Reset progress is beside its text, one line (%s)" % str(reset.size))
+	KeyHints.touch_override = -1
+	(KeyHints.shared() as KeyHints).reset()
+	# Hebrew is still on: right to left an option draws its *_mirrored
+	# boxes, which must be the chamfered box with its edge, not the engine's.
+	await _set_scale_and_contrast(1.0, false)
+	await _open_settings()
+	_screen().call(&"select_tab", &"motion")
+	await _frames(4)
+	for name: String in ["GraphicsOption", "AutoPulseTimerOption", "VibrationOption"]:
+		var option: OptionButton = _find(name) as OptionButton
+		if not _check(option != null and option.is_layout_rtl(), "he: %s is laid out right to left" % name):
+			continue
+		for state: StringName in UiStyle.MIRRORED_BUTTON_STATES:
+			var twin: StyleBox = option.get_theme_stylebox(UiStyle.mirrored_state(state))
+			var box: StyleBox = option.get_theme_stylebox(state)
+			_check(twin is ChamferStyleBox and box is ChamferStyleBox and (twin as ChamferStyleBox).border_color == (box as ChamferStyleBox).border_color
+				and (twin as ChamferStyleBox).border_width == (box as ChamferStyleBox).border_width,
+				"he: %s draws %s_mirrored as its chamfered %s box" % [name, state, state])
+	# A one-word title wider than a phone at large text (Russian, 390x664,
+	# font 2.0) gets a smaller font, never a break inside the word.
+	await _resize(PORTRAIT_FRAMES[0])
+	for code: StringName in [&"ru", &"uk", &"pl", &"en"]:
+		_settings.call(&"set_language", code)
+		await _frames(4)
+		await _set_scale_and_contrast(2.0, false)
+		await _open_settings()
+		await _frames(4)
+		var title: Label = _find("Title") as Label
+		var face: Font = title.get_theme_font(&"font")
+		var px: int = title.get_theme_font_size(&"font_size")
+		var widest: float = 0.0
+		for word: String in TranslationServer.translate(title.text).split(" ", false):
+			widest = maxf(widest, face.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x)
+		_check(widest <= title.size.x + 0.5 and title.get_line_count() == 1,
+			"%s 390x664 font 2.0: the title's word fits its line (%.0f of %.0f px, %d line(s), %d px)" % [code, widest, title.size.x, title.get_line_count(), px])
+		_check(px >= UiStyle.text_px(22) and px <= UiStyle.text_px(32), "%s 390x664 font 2.0: the title's size is between the heading and the title step (%d)" % [code, px])
+	I18n.clear_cache()
+	await _set_scale_and_contrast(1.0, false)
+	# The phone size of the row loop keeps whole controls too.
+	await _resize(Vector2i(412, 795))
+	await _open_settings()
+	for i: int in TAB_NAMES.size():
+		_screen().call(&"select_tab", i)
+		await _frames(6)
+		_check_row_controls("en 412x795 font 1.0 %s" % TAB_TITLES[i])
+	await _resize(PORTRAIT_FRAMES[0])
+	await _open_settings()
+
+
+## Every visible button of the open tab page (row controls, options, toggles,
+## flags, binding buttons) is a whole control: at least 44 px wide and high,
+## no wider than the page, wide enough for its longest word (and an option's
+## arrow; LayoutMeasurer.button_collapse()), wrapped only when it fills its
+## row (at least half the page wide), and no taller than three lines of its
+## text. One check per page; a miss prints each control.
+func _check_row_controls(where: String) -> void:
+	var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+	var bad: PackedStringArray = PackedStringArray()
+	var count: int = 0
+	for node: Node in scroll.find_children("*", "Button", true, false):
+		var button: Button = node as Button
+		if not button.is_visible_in_tree() or button.get_parent() is ScrollBar:
+			continue
+		count += 1
+		var why: PackedStringArray = PackedStringArray()
+		if button.size.x < UiStyle.SIZE_TARGET - 0.5 or button.size.y < UiStyle.SIZE_TARGET - 0.5:
+			why.append("under 44 px")
+		if button.size.x > scroll.size.x + 0.5:
+			why.append("wider than the page (%.0f)" % scroll.size.x)
+		var lack: float = LayoutMeasurer.button_collapse(button)
+		if lack > LayoutMeasurer.COLLAPSE_SLACK:
+			why.append("%.0f px narrower than its longest word" % lack)
+		var face: Font = button.get_theme_font(&"font")
+		var px: int = button.get_theme_font_size(&"font_size")
+		var style: StyleBox = button.get_theme_stylebox(&"normal")
+		var text: String = TranslationServer.translate(button.text)
+		if not text.is_empty() and face != null and style != null:
+			var one_line: float = face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x + style.get_minimum_size().x
+			if one_line > button.size.x + 1.0 and not button.clip_text and button.size.x < scroll.size.x * 0.5:
+				why.append("wraps its text though it does not fill its row")
+			var tall: float = maxf(UiStyle.SIZE_BUTTON_PRIMARY, 3.0 * face.get_height(px) + style.get_minimum_size().y) + 8.0
+			if button.size.y > tall:
+				why.append("taller than three lines (%.0f)" % tall)
+		if not why.is_empty():
+			bad.append("%s %s '%s': %s" % [button.name, str(button.size.round()), text.left(24), ", ".join(why)])
+	for line: String in bad:
+		print("        %s" % line)
+	_check(count > 0 and bad.is_empty(), "%s: each of the %d buttons of the page is a whole control (%d not)" % [where, count, bad.size()])
 
 
 ## The row loop (accessibility_settings.gd _fit_row(), _row_side_failed):
