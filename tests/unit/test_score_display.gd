@@ -44,7 +44,7 @@ func test_stars_stand_an_equal_pitch_apart() -> void:
 					assert_near(low, 0.0, "%s: right to left the block starts on the left edge" % where, 1.0)
 				else:
 					assert_near(high, area, "%s: the block ends on the right edge" % where, 1.0)
-		score.queue_free()
+		score.free()
 
 
 ## STRIP: the three forms. A row too narrow for the gain beside the score
@@ -66,7 +66,7 @@ func test_strip_size_follows_the_three_forms() -> void:
 	assert_eq(score.strip_size(narrow), Vector2(narrow, maxf(score_h + gain_h, stars.y)), "between: the gain under the score, beside the stars")
 	assert_eq(score.strip_size(one_line - 1.0).y, maxf(score_h + gain_h, stars.y), "just under one line: the same form")
 	assert_true(score.strip_size(narrow - 1.0).y >= score_h + stars.y, "narrower: the stars under the score")
-	score.queue_free()
+	score.free()
 
 
 ## TRAILING ROOM: the reserve beyond the 3-star score while the gain is
@@ -82,4 +82,4 @@ func test_trailing_room() -> void:
 	assert_eq(score.trailing_room(one_line - 1.0), 0.0, "none when the gain is not beside the score")
 	score.gain_under = true
 	assert_eq(score.trailing_room(one_line), 0.0, "none with the gain under the score")
-	score.queue_free()
+	score.free()

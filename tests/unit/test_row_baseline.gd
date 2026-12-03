@@ -61,4 +61,4 @@ func test_count_line_parts_share_the_score_baseline() -> void:
 			assert_near(float(part.call(&"text_baseline")), RowBaseline.centred(39.0, _face(), int(part.call(&"_font_px"))),
 				"%s without a row baseline centres on its own height" % part.name, 0.001)
 		part.queue_free()
-	score.queue_free()
+	score.free()
