@@ -12,8 +12,9 @@ extends Control
 ##
 ## TWO COLOURS
 ##   Every line is drawn in the INK token (text.primary) on the DARK token
-##   (board.bg, the ground the picture really sits on: the creator splash
-##   paints its whole screen in it; palette_tokens()). The picture paints no
+##   (board.bg, the ground the picture really sits on: the creator splash's
+##   ground is the stage in that token, flat in high contrast;
+##   palette_tokens()). The picture paints no
 ##   ground of its own: a DARK shape is a gap in the lines, where the ground
 ##   shows, so no edge and no lighter square can show round it. A screen
 ##   that shows it paints that token behind it. The only other thing drawn

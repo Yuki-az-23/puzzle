@@ -18,6 +18,7 @@ extends Control
 ##     view.set_band(band)          # TitleLayout.stage_band(), screen coordinates
 ##     view.set_kind(kind)          # LookLevel.title_stage(): living / still
 ##     view.hold_check = func() -> bool: return dialog_open
+##     view.after_step = feed_ground  # called at the end of every step()
 ##     view.freeze_at(seconds)      # a fixed picture for a screenshot
 ##     view.step(delta)             # _process calls it; tests call it by hand
 ##
@@ -114,7 +115,10 @@ extends Control
 ##
 ## It never touches anything outside itself: no GameEvents signal, no save,
 ## no play data, no sound, no vibration (a source scan in
-## tests/ui/test_title_stage_smoke.gd).
+## tests/ui/test_title_stage_smoke.gd). What its owner does with the stage's
+## lights is the owner's: after_step (a Callable, called with no argument at
+## the end of every step(), also a hand-driven or frozen one) lets the title
+## hand the pills' boxes and lights (pills()) to its ground.
 
 const TitleStage := preload("res://src/systems/title_stage.gd")
 const TitleLayout := preload("res://src/menus/title_layout.gd")
@@ -200,6 +204,8 @@ const PLATE_ALPHA: float = 1.0
 
 ## Called each step; true holds the model (no new cycle starts).
 var hold_check: Callable = Callable()
+## Called at the end of every step() (see the header's last paragraph).
+var after_step: Callable = Callable()
 ## False: the view never changes its own processing (a test steps it).
 var self_clocked: bool = true
 
@@ -450,6 +456,8 @@ func step(delta: float) -> void:
 	_step_ends(seconds, living)
 	_step_fades(seconds)
 	_update_processing()
+	if after_step.is_valid():
+		after_step.call()
 
 
 # ----------------------------------------------------------------------------

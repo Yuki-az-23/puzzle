@@ -56,8 +56,10 @@ extends Control
 ##
 ## THE TREE (children of this screen, back to front):
 ##   Ground      an EntropyBackdrop (configure(null): the stage alone, no
-##               floor), the board's own ground, flat board.bg (#000) in
-##               high contrast (flat_token), as the mock's;
+##               floor and so no reflection), the board's own ground, flat
+##               board.bg (#000) in high contrast (flat_token), as the
+##               mock's. The four pills light it as the board's operators
+##               light the board's stage (THE GROUND'S LIGHT below);
 ##   Stage       a TitleStageView (src/menus/title_stage_view.gd) on the
 ##               stage band (stage_band_rect()), shown while the arrangement
 ##               has a stage: the four upright pills with their names drawn
@@ -81,6 +83,25 @@ extends Control
 ##               TitleLayout.footer_edges() (the mock's 72 / 32 in SIDE,
 ##               32 / 32 in QUIET at 1280);
 ##   LanguageBar, BrowserNote, PlayDataConsent (while open).
+##
+## THE GROUND'S LIGHT (owner, 2026-12-03). The ground is fed the way the
+## board feeds its backdrop (GameBoard._feed_stage()): _feed_ground() gives
+## it the boxes (OperatorView.pill_box(), in the ground's own pixels), light
+## levels and types of the four pills on screen, the stage band's in SIDE
+## and TOP (TitleStageView.pills(); the view calls _feed_ground() at the end
+## of each of its steps, after_step) or the operator row's in QUIET (step()
+## feeds them, and the screen keeps processing while one is lit), and none
+## when the arrangement shows no pill. EntropyBackdrop.set_pills() when a
+## box or the set changed, set_pill_levels() while only the lights move,
+## nothing on a frame with no light. What is drawn is LookLevel's answer,
+## asked by the backdrop itself (LookLevel.stage_operators()): the tint wash
+## round a lit pill at Full only; none at Light, under reduced motion or in
+## high contrast, where the fed lights change nothing on the ground. A live
+## change of level eases the wash (the backdrop's operator gate), and a pill
+## that leaves the set while lit (a resize to another arrangement) fades as
+## the backdrop's ghost (the two rows have their own pill keys), so no light
+## on the ground is cut in less than UiStyle.LIGHT_EASE_MIN. ground()
+## returns the node, ground_fed() the pills last given.
 ##
 ## ARRANGEMENTS (TitleLayout ARRANGEMENTS; fit_arrangement, fit_tier): the
 ## stage kind is LookLevel.title_stage() of the current settings (living at
@@ -269,6 +290,18 @@ static var _visit_count: int = 0
 var _ground: EntropyBackdrop = null
 var _stage: TitleStageView = null
 var _film: FilmLayer = null
+## THE GROUND'S LIGHT: the pills the ground is fed from (the stage band's,
+## the QUIET row's, or none), whether they are the QUIET row's, and what was
+## sent last (kept to compare and to avoid a new array per frame).
+var _ground_views: Array[OperatorView] = []
+var _ground_quiet: bool = false
+var _ground_dirty: bool = true
+var _ground_lit: bool = false
+var _ground_rects: Array[Rect2] = []
+var _ground_levels: PackedFloat32Array = PackedFloat32Array()
+var _ground_weights: PackedFloat32Array = PackedFloat32Array()
+var _ground_kinds: PackedInt32Array = PackedInt32Array()
+var _ground_keys: PackedInt32Array = PackedInt32Array()
 var _scroll: ScrollContainer = null
 var _frame: MarginContainer = null
 var _column: VBoxContainer = null
@@ -541,22 +574,99 @@ func _current_stage_kind() -> StringName:
 
 func _process(delta: float) -> void:
 	step(delta)
+	# The turn has stopped (a card opened) and the last light has fallen.
+	if not _wants_process():
+		set_process(false)
 
 
-## One frame of the QUIET pills' turn (tests call it with _process off).
+## One frame of the QUIET pills' turn and of the ground's light (tests call
+## it with _process off).
 func step(delta: float) -> void:
-	if not pills_turning():
-		return
-	_pill_clock -= delta
-	if _pill_clock > 0.0:
-		return
-	_pill_views[_pill_next].light_up()
-	_pill_next = (_pill_next + 1) % _pill_views.size()
-	_pill_clock = PILL_TURN_SECONDS
+	if pills_turning():
+		_pill_clock -= delta
+		if _pill_clock <= 0.0:
+			_pill_views[_pill_next].light_up()
+			_pill_next = (_pill_next + 1) % _pill_views.size()
+			_pill_clock = PILL_TURN_SECONDS
+	_feed_ground()
 
 
 func _update_processing() -> void:
-	set_process(pills_turning())
+	set_process(_wants_process())
+
+
+# The QUIET pills turn, or one of them is still lit on the ground.
+func _wants_process() -> bool:
+	return pills_turning() or (_ground_quiet and _ground_lit)
+
+
+## The ground (an EntropyBackdrop; THE GROUND'S LIGHT in the header).
+func ground() -> EntropyBackdrop:
+	return _ground
+
+
+## How many pills the ground was last fed (4 with a stage band or the QUIET
+## pill row, else 0).
+func ground_fed() -> int:
+	return _ground_views.size()
+
+
+# THE GROUND'S LIGHT: which pills light the ground in the arrangement just
+# fitted, then a feed with their boxes.
+func _choose_ground_pills() -> void:
+	var views: Array[OperatorView] = []
+	var quiet: bool = false
+	if _stage.visible:
+		views = _stage.pills()
+	elif fit_arrangement == TitleLayout.QUIET and not _pill_views.is_empty() and _pill_views[0].is_visible_in_tree():
+		views = _pill_views
+		quiet = true
+	_ground_views = views
+	_ground_quiet = quiet
+	_ground_dirty = true
+	_feed_ground()
+
+
+# THE GROUND'S LIGHT (see the header): the boxes when one moved or the set
+# changed, else only the lights; nothing on a frame with no light.
+func _feed_ground() -> void:
+	if _ground == null or not is_inside_tree():
+		return
+	var lit: bool = false
+	for view: OperatorView in _ground_views:
+		if view.light_level() > 0.0:
+			lit = true
+			break
+	if not (_ground_dirty or lit or _ground_lit):
+		return
+	var count: int = _ground_views.size()
+	var boxes: bool = _ground_dirty or _ground_rects.size() != count
+	if _ground_rects.size() != count:
+		_ground_rects.resize(count)
+		_ground_levels.resize(count)
+		_ground_weights.resize(count)
+		_ground_kinds.resize(count)
+		_ground_keys.resize(count)
+	var to_ground: Transform2D = _ground.get_global_transform().affine_inverse()
+	for i: int in count:
+		var view: OperatorView = _ground_views[i]
+		var box: Rect2 = OperatorView.pill_box(Rect2(Vector2.ZERO, view.size), view.dir)
+		var rect: Rect2 = to_ground * view.get_global_transform() * box
+		if not rect.is_equal_approx(_ground_rects[i]):
+			_ground_rects[i] = rect
+			boxes = true
+		_ground_levels[i] = view.light_level()
+		_ground_weights[i] = 1.0
+		_ground_kinds[i] = view.op_type
+		# The band's pills and the QUIET row's are different pills: one that
+		# leaves while lit fades as the backdrop's ghost.
+		_ground_keys[i] = EntropyBackdrop.pill_key(Vector2i(i, 2 if _ground_quiet else 1))
+	_ground_dirty = false
+	_ground_lit = lit
+	if boxes:
+		_ground.set_pills(_ground_rects, _ground_levels, _ground_kinds, _ground_weights, _ground_keys)
+	else:
+		_ground.set_pill_levels(_ground_levels, _ground_weights)
 
 
 ## "Move with the arrow keys, W A S D or Tab. Select with Enter or Space.",
@@ -758,6 +868,7 @@ func _build() -> void:
 	_stage = TitleStageView.new()
 	_stage.visible = false
 	_stage.hold_check = func() -> bool: return consent_dialog() != null
+	_stage.after_step = _feed_ground
 	_stage.start(stage_visit, _current_stage_kind())
 	add_child(_stage)
 
@@ -996,6 +1107,7 @@ func _fit() -> void:
 	if upright:
 		_fit_note(view)
 	_place_bar()
+	_choose_ground_pills()
 	_update_processing()
 	_fitting = false
 

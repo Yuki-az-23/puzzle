@@ -97,7 +97,7 @@ func test_automatic_switch_is_not_the_players_full() -> void:
 	assert_true(settings.graphics_chosen_full_this_launch, "the player's Full is")
 
 
-## A guard on the board screen (one of the two screens it counts on).
+## A guard on the board screen (one of the screens it counts on).
 func _guard() -> GraphicsGuard:
 	var guard: GraphicsGuard = GraphicsGuard.new()
 	guard.screen = GraphicsGuard.BOARD_SCREEN
@@ -188,17 +188,20 @@ func test_guard_counts_only_at_an_effective_full() -> void:
 
 
 ## Review of T2, widened by the entry menu plan (T4c, section 2.6): the
-## guard counts on the two screens that draw the Full look, the board and
-## the title (its stage, film, pills and auras); slow frames on any other
-## screen never switch.
-func test_guard_counts_on_the_board_and_the_title_only() -> void:
-	assert_eq(GraphicsGuard.WATCHED_SCREENS, [GraphicsGuard.BOARD_SCREEN, GraphicsGuard.TITLE_SCREEN],
-			"the board and the title are the watched screens")
+## guard counts on the screens that draw the Full look, the board, the
+## title (its stage, film, pills and auras) and, since 2026-12-03, the
+## creator splash (its ground is the same stage, whose grain steps at Full);
+## slow frames on any other screen never switch.
+func test_guard_counts_on_the_screens_with_the_full_look_only() -> void:
+	assert_eq(GraphicsGuard.WATCHED_SCREENS,
+			[GraphicsGuard.BOARD_SCREEN, GraphicsGuard.TITLE_SCREEN, GraphicsGuard.SPLASH_SCREEN],
+			"the board, the title and the splash are the watched screens")
+	assert_eq(GraphicsGuard.SPLASH_SCREEN, &"splash")
 	var settings: SettingsScript = _settings()
 	var guard: GraphicsGuard = _guard()
 	guard.settings_override = settings
 	guard.budget.settle(0.0)
-	for menu: StringName in [&"splash", &"level_select", &"settings", &"level_complete", &""]:
+	for menu: StringName in [&"level_select", &"settings", &"level_complete", &""]:
 		guard.call(&"_on_screen_changed", menu)
 		guard.budget.settle(0.0)
 		assert_eq(_feed(guard, 0.0, 12.0, 0.045), 0, "%s: no switch" % menu)
@@ -206,6 +209,18 @@ func test_guard_counts_on_the_board_and_the_title_only() -> void:
 	guard.call(&"_on_screen_changed", GraphicsGuard.BOARD_SCREEN)
 	guard.budget.settle(0.0)
 	assert_eq(_feed(guard, 0.0, 12.0, 0.045), 1, "the board: it switches")
+
+
+## The creator splash draws the stage (its grain steps at Full), so the
+## guard counts there too.
+func test_guard_switches_on_the_splash() -> void:
+	var settings: SettingsScript = _settings()
+	var guard: GraphicsGuard = _guard()
+	guard.settings_override = settings
+	guard.call(&"_on_screen_changed", GraphicsGuard.SPLASH_SCREEN)
+	guard.budget.settle(0.0)
+	assert_eq(_feed(guard, 0.0, 12.0, 0.045), 1, "the splash: it switches")
+	assert_eq(settings.graphics, LookLevel.LIGHT)
 
 
 ## T4c: on the title the guard switches too, stores Light, announces the

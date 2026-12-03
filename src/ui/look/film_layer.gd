@@ -24,7 +24,8 @@ extends ColorRect
 ## only while the gate is 0. `_process` runs only while the gate moves;
 ## `step(delta)` is the same for tests. It takes no input and no focus.
 ##
-## `use_title_film()` gives the title screen its mock's film instead of the
+## `use_title_film()` gives the title screen (and the creator splash, which
+## stands on the same ground) its mock's film instead of the
 ## page's (title.html: grain as strong as its 0.045, a vignette of 75% 75% at the centre
 ## that starts at 55% and reaches 0.55): a quieter grain under reading text
 ## and a deeper edge. The board keeps the page's values.
