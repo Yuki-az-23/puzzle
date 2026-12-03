@@ -31,8 +31,8 @@ extends Node
 ## SettingsManager.set_graphics(&"light", false) once, announces TEXT to
 ## screen readers (GameEvents.announce) and emits switched_to_light(TEXT);
 ## the board writes it on its status line. The title and the splash have no
-## status line: the announcement is all they say (the splash's grain then
-## stands still), and its stage goes dark through the setting
+## status line: the announcement is all they say. The splash's grain then
+## stands still; the title's stage goes dark through the setting
 ## change (the title keeps its arrangement and the stage view fades to its
 ## dark kind, never cuts); the next visit opens QUIET. It never switches back, and it
 ## is disarmed for the rest of the launch once it switched or once the
@@ -49,9 +49,9 @@ const GROUP: StringName = &"graphics_guard"
 const BOARD_SCREEN: StringName = &"game"
 ## Main's screen id of the title (main.gd SCREEN_TITLE).
 const TITLE_SCREEN: StringName = &"title"
-## The screens the guard counts on (see the header).
 ## Main's screen id of the creator splash (main.gd SCREEN_SPLASH).
 const SPLASH_SCREEN: StringName = &"splash"
+## The screens the guard counts on (see the header).
 const WATCHED_SCREENS: Array[StringName] = [BOARD_SCREEN, TITLE_SCREEN, SPLASH_SCREEN]
 const NODE_NAME: String = "GraphicsGuard"
 ## A frame this long is a hidden tab coming back, not a slow device.

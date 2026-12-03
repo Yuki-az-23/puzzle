@@ -74,9 +74,10 @@ extends Control
 ## world. A taller card keeps its number row at its top and its stars at its
 ## bottom, with the name between them. It never shares more than the spare,
 ## so a list that fits never starts to scroll; a list that scrolls (960x540,
-## a phone) is unchanged, and 1280x720, with 4 px to spare, gains 1 px a gap. _fill() runs deferred
-## after a resize of the Scroll and after the cards' own height changed;
-## fill_extra() returns what is applied now. In every form.
+## a phone, font scale 1.5 and up) is unchanged, and 1280x720, with 4 px to
+## spare, gains 1 px a gap. _apply_fill() runs deferred after a resize of
+## the Scroll, after the cards' own height changed and after a settings
+## change; fill_extra() returns what is applied now. In every form.
 ##
 ## setup(params): optional {level_number: int} puts the initial focus on that
 ## level (used when coming back from a level). focus_default() puts it there

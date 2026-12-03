@@ -10,7 +10,10 @@ extends SceneTree
 ##   - a normal start (change_scene_to_file() to main.tscn, so Main is the
 ##     tree's current scene, as when the game is launched) shows the splash
 ##     first: the note's text, the focus on Continue, the Confirm keycap, the
-##     Dark Stage look (no panel or box anywhere, the ground in board.bg,
+##     Dark Stage look (no panel or box anywhere, the ground in board.bg:
+##     the stage alone, an EntropyBackdrop never fed a pill, with the
+##     title's film over it and under the note, grain and film as LookLevel
+##     says,
 ##     Continue as the filled pill of the HUD's Pulse button with its ring
 ##     and gap focus, the signature in stage.muted and the content note in
 ##     stage.ink, both 4.5:1 on the ground), the order of the parts
@@ -59,7 +62,9 @@ extends SceneTree
 ##     several line densities, leave a gap between rows and trail a few stray
 ##     lines; its glow breathes slowly (period >= 4 s, within the UiStyle
 ##     glow range) and stops under reduced motion and in high contrast; once
-##     the arrival has ended no other node of the screen is processing and,
+##     the arrival has ended no other node of the screen is processing but
+##     the ground while its grain steps (Full; still under reduced motion,
+##     flat and eased in high contrast) and,
 ##     once Main's fade has ended, no tween is running.
 ## Any engine or script error logged on the way fails the run.
 ##

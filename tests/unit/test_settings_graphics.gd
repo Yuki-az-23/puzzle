@@ -97,7 +97,7 @@ func test_automatic_switch_is_not_the_players_full() -> void:
 	assert_true(settings.graphics_chosen_full_this_launch, "the player's Full is")
 
 
-## A guard on the board screen (one of the two screens it counts on).
+## A guard on the board screen (one of the screens it counts on).
 func _guard() -> GraphicsGuard:
 	var guard: GraphicsGuard = GraphicsGuard.new()
 	guard.screen = GraphicsGuard.BOARD_SCREEN
