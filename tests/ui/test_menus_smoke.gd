@@ -507,6 +507,29 @@ func _test_level_select() -> void:
 	var overflow: float = (bar.max_value - bar.page) if bar != null else 999.0
 	_check(scroll != null and overflow <= 0.5, "all five worlds fit 1280x720 at font scale 1.0 (overflow %.0f px)" % overflow)
 	_check(screen.is_processing(), "lit LEDs breathe with motion on")
+	var fill_720: Vector2i = screen.call(&"fill_extra")
+	# FILL (level_select.gd): a 4:3 tablet (laid out at 1280x960) shares its
+	# spare height among the card rows and the gaps between the worlds.
+	root.size = Vector2i(1280, 960)
+	await _frames(4)
+	await _navigate(&"level_select")
+	await _frames(4)
+	var tall: Node = _screen()
+	var tall_scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+	var tall_bar: VScrollBar = tall_scroll.get_v_scroll_bar()
+	var fill: Vector2i = tall.call(&"fill_extra")
+	var last: Control = _find("Level_25") as Control
+	var under: float = tall_scroll.get_global_rect().end.y - last.get_global_rect().end.y
+	_check(fill.x > fill_720.x and fill.y > fill_720.y, "1280x960: the cards and the gaps between worlds grow (%s, at 720: %s)" % [str(fill), str(fill_720)])
+	_check(tall_bar.max_value - tall_bar.page <= 0.5, "1280x960: still no scroll (overflow %.0f px)" % (tall_bar.max_value - tall_bar.page))
+	_check(under >= 0.0 and under <= 24.0, "1280x960: the worlds reach the bottom of the list (%.0f px left under world 5)" % under)
+	_check(is_equal_approx((_find("Level_01") as Control).size.y, last.size.y), "1280x960: every card is still one size")
+	root.size = Vector2i(1280, 720)
+	await _frames(4)
+	await _navigate(&"level_select")
+	await _frames(4)
+	screen = _screen()
+	_check(screen.call(&"fill_extra") == fill_720, "back at 1280x720 the list is as before (%s)" % str(screen.call(&"fill_extra")))
 	await _check_walk(screen, 1, KEY_DOWN, 6, "landscape: Down from level 1 reaches level 6")
 	await _check_walk(screen, 6, KEY_UP, 1, "landscape: Up from level 6 reaches level 1")
 	await _check_walk(screen, 1, KEY_RIGHT, 2, "landscape: Right from level 1 reaches level 2")

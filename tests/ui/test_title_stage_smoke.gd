@@ -64,6 +64,7 @@ const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
 const Particle := preload("res://src/particles/particle.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_title_stage_smoke_save.cfg"
@@ -323,8 +324,39 @@ func _test_living() -> void:
 	var handed: Dictionary[String, int] = {}
 	var alive_before: Dictionary[String, bool] = {}
 	var frames: int = int(ceil((made.duration + 0.5) / FRAME)) + 4
+	# THE GROUND'S LIGHT: the title feeds its ground from the stage's pills
+	# at the end of every step (title_screen.gd).
+	var ground: EntropyBackdrop = screen.call(&"ground") as EntropyBackdrop
+	_check(ground != null and ground.name == "Ground" and int(screen.call(&"ground_fed")) == 4 and ground.stage_pills().size() == 4,
+		"the ground is fed the stage's four pills")
+	_check(ground != null and not ground.is_active() and not ground.reflection_wanted(), "the ground has no entropy patterns and no reflection")
+	var box_wrong: Array[String] = []
+	if ground != null:
+		var to_ground: Transform2D = ground.get_global_transform().affine_inverse()
+		for p: int in view.pills().size():
+			var pill: OperatorView = view.pills()[p]
+			var want: Rect2 = to_ground * pill.get_global_transform() * OperatorView.pill_box(Rect2(Vector2.ZERO, pill.size), pill.dir)
+			var found: bool = false
+			for kept: Dictionary in ground.stage_pills():
+				if int(kept["key"]) == _ground_key(p) and (kept["rect"] as Rect2).is_equal_approx(want) and int(kept["kind"]) == pill.op_type:
+					found = true
+			if not found:
+				box_wrong.append("pill %d" % p)
+	_check(box_wrong.is_empty(), "each fed box is its pill's own box and type, in the ground's pixels %s" % str(box_wrong))
+	var sets_before: int = ground.pill_set_count() if ground != null else 0
+	var ground_off: Array[String] = []
+	var ground_lit: int = 0
 	for i: int in frames:
 		view.step(FRAME)
+		if ground != null:
+			for p: int in view.pills().size():
+				var level: float = view.pills()[p].light_level()
+				var act: float = ground.pill_act(_ground_key(p))
+				var want_act: float = level * level * (3.0 - 2.0 * level) * ground.operator_gate()
+				if absf(act - want_act) > 0.001 and ground_off.size() < 5:
+					ground_off.append("frame %d pill %d: %.3f, light %.3f" % [i, p, act, level])
+				if act > 0.0:
+					ground_lit += 1
 		if view.played_index() != 0:
 			continue
 		var alive_now: Dictionary[String, bool] = {}
@@ -353,6 +385,9 @@ func _test_living() -> void:
 				if view.replay().current_step() < first_act and early_light.size() < 5:
 					early_light.append("column %d at step %d" % [view.pill_columns()[p], view.replay().current_step()])
 	_check(view.played_index() == 0, "the first cycle was played")
+	_check(ground_off.is_empty() and ground_lit > 0, "the ground's light follows each pill's light on every frame (%d lit samples) %s" % [ground_lit, str(ground_off)])
+	_check(ground != null and is_equal_approx(ground.operator_gate(), 1.0), "Full: the wash is drawn (operator gate 1)")
+	_check(ground != null and ground.pill_set_count() == sets_before, "while only the lights move no box is sent again (%d set calls)" % ((ground.pill_set_count() - sets_before) if ground != null else -1))
 	_check(most > 0 and most <= TitleStage.MAX_BEADS, "at most %d beads at once, both takes together (most %d)" % [TitleStage.MAX_BEADS, most])
 	_check(off_line.is_empty(), "every bead stays on the baseline %s" % str(off_line))
 	_check(outside.is_empty(), "every bead stays inside the band %s" % str(outside))
@@ -393,6 +428,12 @@ func _test_living() -> void:
 	PlayTelemetry.web_override = -1
 	if telemetry != null:
 		telemetry.use_platform(PlayTelemetry.Platform.new())
+
+
+# The key of the stage band's pill `index` on the title's ground (the QUIET
+# row's pills are on row 2).
+func _ground_key(index: int, quiet: bool = false) -> int:
+	return EntropyBackdrop.pill_key(Vector2i(index, 2 if quiet else 1))
 
 
 func _first_act_step(log: TurnResult) -> int:
@@ -518,6 +559,28 @@ func _test_light() -> void:
 	_check(screen.get(&"fit_arrangement") == &"quiet", "Light: the QUIET arrangement (%s)" % str(screen.get(&"fit_arrangement")))
 	_check(view != null and not view.is_visible_in_tree() and not view.is_processing(), "Light: no stream, the stage is hidden and still")
 	_check(view != null and not view.has_model(), "Light: no stage model was built")
+	# THE GROUND'S LIGHT in QUIET: the operator row's pills are fed, and at
+	# Light LookLevel draws no wash (the backdrop's gate is 0).
+	var ground: EntropyBackdrop = screen.call(&"ground") as EntropyBackdrop
+	screen.set_process(false)
+	screen.call(&"step", 10.0)
+	await _frames(12)
+	screen.call(&"step", 0.0)
+	var quiet_fed: int = 0
+	var quiet_lit: float = 0.0
+	var quiet_act: float = 0.0
+	if ground != null:
+		for p: int in 4:
+			if ground.pill_act(_ground_key(p, true)) >= 0.0:
+				quiet_fed += 1
+			quiet_act = maxf(quiet_act, ground.pill_act(_ground_key(p, true)))
+		for kept: Dictionary in ground.stage_pills():
+			quiet_lit = maxf(quiet_lit, float(kept["level"]))
+	_check(int(screen.call(&"ground_fed")) == 4 and quiet_fed == 4, "QUIET: the ground is fed the operator row's four pills (%d)" % quiet_fed)
+	_check(quiet_lit > 0.0, "QUIET: a lit pill's light reaches the ground's set (%.2f)" % quiet_lit)
+	_check(ground != null and not LookLevel.stage_operators(ground.graphics_level()) and ground.operator_gate() == 0.0 and quiet_act == 0.0,
+		"Light: LookLevel draws no wash on the ground (gate %.2f, act %.2f)" % [ground.operator_gate() if ground != null else -1.0, quiet_act])
+	screen.set_process(true)
 	await _set_setting(&"graphics", &"graphics", &"full")
 	await _navigate(&"title")
 	screen = _screen()
@@ -694,10 +757,30 @@ func _test_live_change() -> void:
 	var levels_before: Array[float] = []
 	for pill: OperatorView in view.pills():
 		levels_before.append(pill.light_level())
+	var ground: EntropyBackdrop = screen.call(&"ground") as EntropyBackdrop
+	var wash_before: float = 0.0
+	for p: int in 4:
+		wash_before = maxf(wash_before, ground.pill_act(_ground_key(p)))
+	_check(wash_before > 0.0, "the lit pill lights the ground before the change (%.2f)" % wash_before)
+	ground.set_process(false)
 	await _set_setting(&"reduced_motion", &"reduced_motion", true)
 	await _frames(2)
 	_take_over(view)
 	_check(_view() == view and view.kind() == LookLevel.TITLE_STILL, "the same view turns still (%s)" % str(view.kind()))
+	# The ground's wash eases out with the level (never cut): the gate falls
+	# over StageLight.FALL_SECONDS, at most one frame's share a frame.
+	# (The setting change lets the ground process again: two frames passed.)
+	_check(ground.operator_gate() > 0.9, "the ground's wash is not cut by the setting change (gate %.2f)" % ground.operator_gate())
+	ground.set_process(false)
+	var gate_jump: float = 0.0
+	var gate_was: float = ground.operator_gate()
+	for i: int in int(ceil((StageLight.FALL_SECONDS + 0.2) / FRAME)):
+		ground.step(FRAME)
+		gate_jump = maxf(gate_jump, absf(ground.operator_gate() - gate_was))
+		gate_was = ground.operator_gate()
+	_check(ground.operator_gate() == 0.0 and gate_jump <= FRAME / UiStyle.LIGHT_EASE_MIN + 0.0001,
+		"under reduced motion the wash eases to nothing over at least LIGHT_EASE_MIN (largest step %.4f)" % gate_jump)
+	ground.set_process(true)
 	_check(column != null and column.get_global_rect().is_equal_approx(column_rect), "the column does not move")
 	_check(view.get_global_rect().is_equal_approx(band_rect), "the band does not move (%s, was %s)" % [str(view.get_global_rect()), str(band_rect)])
 	_check(screen.get_viewport().gui_get_focus_owner() == focus, "the focus stays where it was")
@@ -719,6 +802,10 @@ func _test_live_change() -> void:
 	_check(jump <= FRAME / StageLight.FALL_SECONDS + 0.001, "the particle layer fades out, the still picture fades in (largest step %.3f)" % jump)
 	_check(view.settled() and view.living_alpha() == 0.0 and view.still_alpha() == 1.0 and view.spawner().count() == 0,
 		"then the still picture alone shows and the layer is empty")
+	var still_act: float = 0.0
+	for p: int in 4:
+		still_act = maxf(still_act, ground.pill_act(_ground_key(p)))
+	_check(still_act == 0.0, "the still picture's lit pills light nothing on the ground (%.2f)" % still_act)
 	view.self_clocked = true
 	view.step(0.0)
 	_check(not view.is_processing(), "the still stage stops processing")
@@ -819,6 +906,12 @@ func _test_high_contrast() -> void:
 		"high contrast: the title's ground is pure black (board.bg)")
 	_check((screen.call(&"ground_color") as Color).is_equal_approx(black),
 		"high contrast: the title gives Main's cover fade a black ground")
+	var hc_ground: EntropyBackdrop = ground as EntropyBackdrop
+	var hc_act: float = 0.0
+	for p: int in 4:
+		hc_act = maxf(hc_act, hc_ground.pill_act(_ground_key(p)))
+	_check(not LookLevel.stage_operators(hc_ground.graphics_level()) and hc_act == 0.0 and not hc_ground.stage_shown(),
+		"high contrast: no wash and no stage on the ground (act %.2f)" % hc_act)
 	await _set_setting(&"high_contrast_mode", &"high_contrast_mode", false)
 	await _frames(2)
 

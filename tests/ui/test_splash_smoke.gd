@@ -77,6 +77,10 @@ const CreatorSplash := preload("res://src/menus/creator_splash.gd")
 const BalancedText := preload("res://src/ui/balanced_text.gd")
 const LayoutMeasurer := preload("res://screens/layout_measurer.gd")
 const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
+const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
+const FilmLayer := preload("res://src/ui/look/film_layer.gd")
+const LookLevel := preload("res://src/ui/look/look_level.gd")
+const ThemePalette := preload("res://src/ui/theme_palette.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_splash_smoke_save.cfg"
@@ -360,6 +364,16 @@ func _check_look(screen: Control) -> void:
 	_check(boxes.is_empty() and _find("NotePanel") == null, "the note is in no panel or box %s" % str(boxes))
 	var ground: ColorRect = screen.get_node_or_null("Ground") as ColorRect
 	_check(ground != null and ground.get_index() == 0 and ground.color == UiStyle.color(&"board.bg") and ground.get_global_rect().encloses(root.get_visible_rect()), "the screen paints its whole ground in board.bg")
+	# The ground is the board's and the title's stage, never fed a pill, with
+	# the title's film over it and under the note.
+	var stage: EntropyBackdrop = ground as EntropyBackdrop
+	_check(stage != null and stage.flat_token == &"board.bg" and not stage.is_active() and stage.stage_pills().is_empty() and not stage.reflection_wanted(), "the ground is the stage alone: no entropy patterns, no pill, no reflection")
+	var film: FilmLayer = screen.get_node_or_null("FilmLayer") as FilmLayer
+	_check(film != null and film.get_index() == 1 and film.get_global_rect().encloses(root.get_visible_rect()), "the film lies over the ground and under the note")
+	if stage != null and film != null:
+		var level: StringName = LookLevel.of_settings(ThemePalette.settings())
+		_check(stage.grain_steps() == LookLevel.grain_steps(level) and stage.is_processing() == LookLevel.grain_steps(level), "the grain steps (and the ground processes) only as LookLevel says (%s)" % level)
+		_check(film.visible == LookLevel.film_shown(level), "the film is shown as LookLevel says (%s)" % level)
 	var button: Button = _find("ContinueButton") as Button
 	var pulse: bool = button.theme_type_variation == UiStyle.BUTTON_PULSE or button.theme_type_variation == UiStyle.BUTTON_PULSE_COMPACT
 	_check(pulse and UiStyle.PILL_BUTTON_VARIATIONS.has(button.theme_type_variation), "Continue has the look of the HUD's Pulse button (%s)" % button.theme_type_variation)
@@ -901,12 +915,15 @@ func _test_illustration() -> void:
 	# screen processes, and once Main's fade has ended no tween runs.
 	await _wait(CreatorSplash.ARRIVAL_SEC + 0.3)
 	var moving: PackedStringArray = PackedStringArray()
+	var ground: EntropyBackdrop = _screen().get_node_or_null("Ground") as EntropyBackdrop
 	var nodes: Array[Node] = [_screen()]
 	nodes.append_array(_screen().find_children("*", "", true, false))
 	for node: Node in nodes:
-		if node != picture and (node.is_processing() or node.is_physics_processing()):
+		# The ground's grain steps at Full (EntropyBackdrop, PER-FRAME WORK).
+		if node != picture and node != ground and (node.is_processing() or node.is_physics_processing()):
 			moving.append(String(node.name))
-	_check(nodes.size() > 8 and nodes.has(picture) and moving.is_empty(), "no node of the screen other than the drawing is processing (%d nodes) %s" % [nodes.size(), str(moving)])
+	_check(nodes.size() > 8 and nodes.has(picture) and moving.is_empty(), "no node of the screen other than the drawing and the ground's grain is processing (%d nodes) %s" % [nodes.size(), str(moving)])
+	_check(ground != null and ground.is_processing() and ground.grain_steps(), "at Full the ground's grain steps")
 	await _wait(FADE_WAIT_SEC)
 	var tweens: String = _running_tweens()
 	_check(tweens.is_empty(), "no tween is running once Main's fade has ended %s" % tweens)
@@ -915,11 +932,14 @@ func _test_illustration() -> void:
 	var held: float = picture.breath_time
 	picture.advance(1.0)
 	_check(not picture.is_processing() and not picture.is_breathing(), "reduced motion stops the breath")
+	_check(ground != null and not ground.grain_steps() and ground.stage_shown(), "under reduced motion the ground's grain stands still (the stage stays)")
 	_check(picture.glow_alpha() == 0.0 and picture.breath_time == held, "under reduced motion there is no glow and advance() does nothing")
 	await _set_setting(&"reduced_motion", false)
 	_check(picture.is_processing() and picture.glow_alpha() > 0.0, "turning reduced motion off starts it again")
 	await _set_setting(&"high_contrast_mode", true)
 	_check(not picture.is_processing() and picture.glow_alpha() == 0.0, "high contrast has no glow and no breath")
+	_check(ground != null and not ground.stage_shown() and not ground.grain_steps() and ground.color == UiStyle.color(&"board.bg"), "in high contrast the ground gives way to flat board.bg")
+	_check(ground != null and ground.is_processing() and ground.flat_level() < 1.0, "and it eases there, never cut (flat level %.2f)" % (ground.flat_level() if ground != null else -1.0))
 	await _set_setting(&"high_contrast_mode", false)
 
 
