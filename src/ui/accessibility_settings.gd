@@ -179,7 +179,9 @@ extends Control
 ## is built; Main reopens it when the form changes and calls
 ## focus_default()): side margins SPACE_4 (16) instead of 48, slimmer page
 ## and row padding. The header flows (the title on its own line when it does
-## not fit beside Back; title and readout wrap, never cut). The tab bar is a
+## not fit beside Back; title and readout wrap, never cut; a title whose
+## longest word is wider than the header gets a smaller font, down to the
+## heading step, _fit_header_portrait()). The tab bar is a
 ## grid of PORTRAIT_TAB_COLUMNS (two lines of three; five tabs on a touch
 ## phone) linked with Main.link_lines(): Left/Right along a line, stopping at
 ## its ends; Up/Down to the nearest tab of the other line; Up from the first
@@ -188,7 +190,8 @@ extends Control
 ## (_fit_tab_font()). A row whose control does not fit beside its text
 ## (_fit_row(): PORTRAIT_TEXT_MIN for the text plus the control's one-line
 ## width, _wanted_width()) puts the control under the text at the row's full
-## width; option buttons and row buttons wrap their text, sliders shrink to
+## width, and a wrapping button that stays beside the text keeps that
+## one-line width (_hold_width()); option buttons and row buttons wrap their text, sliders shrink to
 ## PORTRAIT_SLIDER_MIN, binding buttons are two lines of two (their text
 ## gets smaller when a long translation would make the two columns wider
 ## than the row, _fit_binding_font()), and the
@@ -811,7 +814,8 @@ func _fit_header() -> void:
 
 ## Portrait (spec 15.25): the header is a flow row. The title keeps its
 ## whole width, beside Back when it fits there, else on its own line, and
-## wraps at word breaks past the header's width; the
+## wraps at word breaks past the header's width (its font shrinks, down to
+## the heading step, while one word is wider than the header); the
 ## readout keeps its whole width up to the header's, so it moves under the
 ## title when both do not fit, and wraps past that. Nothing is cut.
 func _fit_header_portrait() -> void:
@@ -824,13 +828,37 @@ func _fit_header_portrait() -> void:
 	if room < 1.0:
 		return
 	# Beside Back when it fits there, else on a line of its own (the header
-	# flows), never squeezed so that it breaks inside the word.
+	# flows), never squeezed so that it breaks inside the word: a title whose
+	# longest word is wider than the header (Russian at font scale 2.0 on a
+	# phone) gets a smaller font until the word fits, never below the heading
+	# step. From the title's own size, not an override an earlier view left.
+	var title_px: int = Shell.font_px(int(_title.get_meta(Shell.META_FONT, _type_size(&"title"))))
+	var title_floor: int = mini(title_px, Shell.font_px(_type_size(&"heading")))
+	while title_px > title_floor and _title_word_width(title_px) > room:
+		title_px -= 1
+	if _title.get_theme_font_size(&"font_size") != title_px:
+		_title.add_theme_font_size_override(&"font_size", title_px)
 	var title_cap: float = minf(_label_natural_width(_title), room)
 	var readout_cap: float = minf(_label_natural_width(_readout), room)
 	if not is_equal_approx(_title.custom_minimum_size.x, title_cap):
 		_title.custom_minimum_size = Vector2(title_cap, 0.0)
 	if not is_equal_approx(_readout.custom_minimum_size.x, readout_cap):
 		_readout.custom_minimum_size = Vector2(readout_cap, 0.0)
+
+
+## The width the title's longest word needs at the font size `px`, measured
+## as _label_natural_width() measures a whole text. It only measures: the
+## label's text and size are not touched.
+func _title_word_width(px: int) -> float:
+	var face: Font = _title.get_theme_font(&"font")
+	var widest: float = 0.0
+	if face != null:
+		for word: String in TranslationServer.translate(_title.text).split(" ", false):
+			widest = maxf(widest, ceilf(face.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x) + 1.0)
+	var style: StyleBox = _title.get_theme_stylebox(&"normal")
+	if style != null:
+		widest += style.get_minimum_size().x
+	return widest
 
 
 ## The name of tab `index` in the active language.
@@ -1590,7 +1618,8 @@ func _text_min_width() -> float:
 ## control stays beside the text while the text keeps PORTRAIT_TEXT_MIN
 ## (scaled) and its title's whole width; otherwise it goes under the text,
 ## where it takes the row's full width (the default SIZE_FILL). Decided from
-## widths only. One loop is left that widths alone cannot see: beside the
+## widths only. Beside the text its wrapping buttons get that one-line width
+## as their minimum (_hold_width()). One loop is left that widths alone cannot see: beside the
 ## text, the help wraps narrower and the page grows; the page's scroll bar
 ## then narrows the row under its need, the row goes under the text, the page
 ## shrinks, the scroll bar goes and the row fits beside again (an endless
@@ -1617,6 +1646,28 @@ func _fit_row(box: BoxContainer) -> void:
 		if not stacked:
 			box.set_meta(META_SIDE_WIDTH, box.size.x)
 		box.vertical = stacked
+	_hold_width(widget, not stacked)
+
+
+## Portrait: the wrapping buttons of a row's `control` (the control itself,
+## or those inside its box) keep their one-line width (_wanted_width()) while
+## the row is `beside` its text, and no width of their own under it, where
+## the control fills the row. Without it a wrapping button beside the text
+## gets only its margins: a strip with one letter per line (an upright
+## tablet, 768x1024). _fit_row() puts a row beside only when that width
+## fits, so it is never more than the room the text leaves.
+func _hold_width(control: Control, beside: bool) -> void:
+	if control is Button:
+		var button: Button = control as Button
+		if button.autowrap_mode == TextServer.AUTOWRAP_OFF:
+			return
+		var width: float = _wanted_width(button) if beside else 0.0
+		if not is_equal_approx(button.custom_minimum_size.x, width):
+			button.custom_minimum_size.x = width
+	elif control is BoxContainer:
+		for child: Node in control.get_children():
+			if child is Control and (child as Control).visible:
+				_hold_width(child as Control, beside)
 
 
 func _make_toggle(node_name: String, spoken_name: String) -> CheckButton:
