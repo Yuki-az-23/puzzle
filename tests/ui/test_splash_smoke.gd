@@ -805,6 +805,8 @@ func _test_sideways() -> void:
 			print("        %s" % problem)
 		_check(footer != null and scroll != null and pill != null and footer.is_ancestor_of(pill) and not scroll.is_ancestor_of(pill), "%s: Continue is in the footer, outside Scroll" % where)
 		_check(root.gui_get_focus_owner() == pill, "%s: the focus is on Continue" % where)
+		var note: PackedStringArray = SidewaysMenus.splash_problems(screen)
+		_check(note.is_empty(), "%s: the heading and the first line show on entry (%s)" % [where, "; ".join(note)])
 	if StringName(_settings.get(&"language")) != &"en":
 		_settings.call(&"set_language", &"en")
 		I18n.clear_cache()

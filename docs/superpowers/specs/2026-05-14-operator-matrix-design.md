@@ -1340,7 +1340,7 @@ canvas is the stage's colour; the canvas stays inside the safe area.
   (15.25). Tests: the sideways passes of `test_menus_smoke`,
   `test_settings_tabs_smoke`, `test_result_tabs_smoke` and
   `test_splash_smoke` (568x270, 667x325, 752x290, 844x390, 870x350 on touch,
-  font 1.0 and 2.0, Hebrew at 844x390; shared checks in
+  font 1.0, 1.5 and 2.0, Hebrew at 844x390; shared checks in
   `tests/ui/sideways_menus.gd`), and the phones of
   `test_title_fit_sweep`'s `PHONE_SIZES`.
 - **Amendment (2026-12-04): one full row sideways.** The rules above passed
@@ -1375,6 +1375,43 @@ canvas is the stage's colour; the canvas stays inside the safe area.
   `row_problems()` and `outcome_problems()` checks of
   `tests/ui/sideways_menus.gd` in the sideways passes (each smoke runs them
   alone with `-- --sideways`).
+- **Amendment (2026-12-04, review): the give-way rule, measured on entry.**
+  "One full row" is measured where the row is drawn as the screen opens,
+  not against the scroll area's height: a header part that scrolls with the
+  list or page counts against it. The give-way order is now, for level
+  select: gaps, one line (smaller heading), the cards (stop stacking, fewer
+  columns), and only then the header scrolls (the title keeps the smaller
+  type of the one-line step); for Settings: gaps, one line, no empty status
+  line (and no gap above an empty footer), the title and readout scroll as
+  one small line over the page while Back stays fixed (at the start of the
+  tab line, where Left from the first tab reaches it, mirrored right to
+  left) and the page then opens at its first row, the title's line just
+  above the fold; last the whole header leads the page. That last step is
+  the one stated exception: nothing is fixed any more, the page opens at its
+  top with Back in view and holds its first row whole once the header has
+  scrolled away (Screen reader at 568x270, font 2.0, is a 248 px row in a
+  280 px window). The steps are driven by one shared helper
+  (`src/ui/give_way.gd`). A change of font scale or contrast starts the
+  steps again; a resize within the sideways form (a browser toolbar) keeps
+  the steps, the scroll and the focus and only adds steps while short,
+  unless the view grew by more than 15 %. The result screen applies the
+  outcome rule to failures too (the score inside the outcome column on
+  entry), its tab page keeps at least one full line of body text sideways
+  at every font scale, and its rescue steps (the short label first) run at
+  font scale 1.0 too. Level select sideways keeps whole words: no card is
+  narrower than the longest word of a level name, and a locked card's
+  caption ends after a whole word with "…" or is hidden (the lock stays;
+  the sentence is in the readout and the accessible name). The play data
+  card shows at least two whole lines of its text (buttons on one row where
+  that is lower, at the caption step, smaller still in the tight pass,
+  never under 12 px). The creator splash keeps the smallest drawing beside
+  the note when the note scrolls, at its top, and leaves it out when even
+  then the heading and the first line would not show on entry. Tests:
+  `row_problems()` (now at the entry scroll), `outcome_problems()` (wins and
+  failures), `page_problems()`, `card_problems()`, `consent_problems()` and
+  `splash_problems()` of `tests/ui/sideways_menus.gd`, at font 1.0, 1.5 and
+  2.0; the footer heights and the Back links of the sideways passes; a
+  toolbar resize in `test_settings_tabs_smoke` and `test_rotation_smoke`.
 
 ### 15.36 A countdown on every level
 

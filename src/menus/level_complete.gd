@@ -279,15 +279,20 @@ extends Control
 ## row, the main button first, then every other button in "MoreButtons" /
 ## "Line1", all of one width, their text wrapping between words; the parts
 ## that never scroll give up type as upright (_squeeze_upright()), but
-## against the SIZE_TARGET floor, not THREE LINES (page_floor(): three
-## lines of body text do not fit a 280-390 px window beside the outcome,
-## and chasing them squeezed the tabs and the footer frame after frame),
-## and the rescue steps are RESCUE_STEPS_SIDEWAYS: `short_label` first,
-## then, only while a win's stars and score are below the outcome column's
-## fold on entry (outcome_short(), amended 2026-12-04: a heading that fills
-## the column hid them at 844x390, font 2.0), the heading a step down and
-## the score on one line beside the stars, which keep at least
-## SIDEWAYS_STAR_SHARE of the column and are not squeezed there. Each
+## against a floor of one full line of the page's body text
+## (PAGE_FLOOR_LINES_SIDEWAYS, at every font scale; page_floor(): three
+## lines do not fit a 280-390 px window beside the outcome, and chasing them
+## squeezed the tabs and the footer frame after frame, but less than one
+## line showed half an eyebrow), and the rescue steps are
+## RESCUE_STEPS_SIDEWAYS, taken at every font scale (1.0 too: at 568x270
+## "Retry with notes on the board" wrapped to three lines): `short_label`
+## first, then, only while the score (and a win's stars) are below the
+## outcome column's fold on entry (outcome_short(), amended 2026-12-04: a
+## heading that fills the column hid them at 844x390, font 2.0, a win's and
+## a failure's alike), the heading a step down and a win's score on one
+## line beside the stars, which keep at least SIDEWAYS_STAR_SHARE of the
+## column and are not squeezed there (a failure's sentence keeps wrapping
+## in the column); then the squeeze. Each
 ## button on the one footer line is as tall as the main button (its "Line"
 ## rows fill the row's height); in landscape the main button is taller
 ## (SIZE_BUTTON_PRIMARY, style spec) and upright it stands on a line of
@@ -392,6 +397,9 @@ const SQUEEZE_SETTLE_FRAMES: int = 3
 ## Upright at font scales above 1.0: the lines of body text the tab page
 ## shows at least (THREE LINES in the header).
 const PAGE_FLOOR_LINES: int = 3
+## Sideways (SIDEWAYS in the header): the page's floor is one full line of
+## its body text, never less than SIZE_TARGET.
+const PAGE_FLOOR_LINES_SIDEWAYS: int = 1
 ## What gives way for those lines before any type is squeezed, in order.
 const RESCUE_HEADING: StringName = &"heading_step"
 const RESCUE_SCORE: StringName = &"score_line"
@@ -2812,8 +2820,9 @@ func _apply_upright_type() -> void:
 					var two: int = _two_line_px(_score_label, _score_lines(score), squeezed, room, stars_size.y)
 					stacked = two > one
 					squeezed = maxi(one, two)
-				else:
-					# A failure's sentence: one line of the whole width.
+				elif not _sideways:
+					# A failure's sentence: one line of the whole width
+					# (sideways it wraps in the outcome column).
 					squeezed = _one_line_px(_score_label, TranslationServer.translate(_score_label.text), squeezed, _portrait_inner)
 			elif control == _score_label and _sideways and is_win():
 				# SIDEWAYS: a win's score on one line of the outcome column.
@@ -2951,7 +2960,7 @@ func _squeeze_upright() -> void:
 	if outcome_short and _outcome_scroll.size.y >= 1.0:
 		outcome_ratio = (_outcome_scroll.size.y + outcome_px) / _outcome_scroll.size.y
 	fits = fits and not outcome_short
-	if not fits and need.x <= view.x + 0.5 and _rescue < _rescue_list().size() and (Shell.font_scale() > 1.0 or outcome_short):
+	if not fits and need.x <= view.x + 0.5 and _rescue < _rescue_list().size() and (Shell.font_scale() > 1.0 or outcome_short or _sideways):
 		# THREE LINES: the next rescue step, before any type is squeezed;
 		# all that are left at once where the screen is short by more than
 		# RESCUE_ALL_SHARE of the window (they would all be taken one frame
@@ -3001,12 +3010,12 @@ func _settle_sideways() -> void:
 		_squeeze_checks = maxi(_squeeze_checks, 1)
 
 
-## SIDEWAYS (see the header): how far, in px, the bottom of a win's score
-## (beside its stars or under them) lies below the outcome column's visible
+## SIDEWAYS (see the header): how far, in px, the bottom of the score (a
+## win's beside its stars or under them, a failure's sentence) lies below the outcome column's visible
 ## height with the column at its top; 0 when it shows, and on every other
 ## screen and form.
 func outcome_short() -> float:
-	if not _sideways or _outcome_scroll == null or not is_win() or _star_row == null or _score_label == null:
+	if not _sideways or _outcome_scroll == null or _score_label == null:
 		return 0.0
 	var last: Control = _score_row if _score_row != null else _score_label
 	if not last.is_visible_in_tree() or _outcome_scroll.size.y < 1.0:
@@ -3016,15 +3025,15 @@ func outcome_short() -> float:
 
 
 ## Upright: the height the tab panel ("TabPanel") gets at least:
-## UiStyle.SIZE_TARGET (always sideways), and at font scales above 1.0
-## PAGE_FLOOR_LINES lines
+## UiStyle.SIZE_TARGET, and at font scales above 1.0 PAGE_FLOOR_LINES lines
 ## of the page's body text with the page's top margin and the panel's own
-## edges (THREE LINES in the header).
+## edges (THREE LINES in the header); sideways PAGE_FLOOR_LINES_SIDEWAYS
+## such lines at every font scale (SIDEWAYS in the header).
 func page_floor() -> float:
 	var least: float = float(UiStyle.SIZE_TARGET)
 	# Sideways the window is too low for three lines beside the outcome
-	# (SIDEWAYS in the header): the floor stays SIZE_TARGET.
-	if not _portrait or _sideways or Shell.font_scale() <= 1.0 or _tab_bar == null:
+	# (SIDEWAYS in the header): one full line, at every font scale.
+	if not _portrait or (Shell.font_scale() <= 1.0 and not _sideways) or _tab_bar == null:
 		return least
 	var px: int = UiStyle.type_px(&"body")
 	var line: float = UiStyle.font_for(&"body").get_height(px) + float(get_theme_constant(&"line_spacing", &"Label"))
@@ -3033,7 +3042,8 @@ func page_floor() -> float:
 	if tab_panel != null:
 		var box: StyleBox = tab_panel.get_theme_stylebox(&"panel")
 		edges = box.get_minimum_size().y if box != null else 0.0
-	return maxf(least, ceilf(float(UiStyle.SPACE_2) + float(PAGE_FLOOR_LINES) * line + edges))
+	var lines: int = PAGE_FLOOR_LINES_SIDEWAYS if _sideways else PAGE_FLOOR_LINES
+	return maxf(least, ceilf(float(UiStyle.SPACE_2) + float(lines) * line + edges))
 
 
 ## The RESCUE_STEPS taken so far (THREE LINES in the header; for tests).

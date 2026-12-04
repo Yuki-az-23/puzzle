@@ -1551,6 +1551,49 @@ func _check_portrait_confirmations(where: String) -> void:
 	await _open_settings()
 
 
+## SIDEWAYS, after give-way steps (ONE FULL ROW): the arrow links of the
+## tab line read without pressing a key (a key would bring the key hints
+## back and change the layout): Up from a tab reaches Back, Down enters the
+## page, and where Back stands at the start of the tab line (header_scrolls)
+## Left from the first tab reaches it (Right, right to left).
+func _check_sideways_links(screen: Control, where: String) -> void:
+	screen.call(&"select_tab", &"display")
+	await _frames(8)
+	var back: Control = _find("BackButton") as Control
+	var first: Control = _find("DisplayTab") as Control
+	var sound: Control = _find("SoundTab") as Control
+	var steps: Array = screen.call(&"side_steps")
+	var to: Callable = func(from: Control, path: NodePath) -> Node: return from.get_node_or_null(path) if not path.is_empty() else null
+	_check(to.call(sound, sound.focus_neighbor_top) == back, "%s %s: Up from a tab reaches Back" % [where, str(steps)])
+	_check(to.call(first, first.focus_neighbor_bottom) == _find("HighContrastToggle"), "%s: Down from the tab line enters the page" % where)
+	if back.get_parent().name == "TabRow":
+		var toward_back: NodePath = first.focus_neighbor_right if first.is_layout_rtl() else first.focus_neighbor_left
+		_check(to.call(first, toward_back) == back, "%s: Back on the tab line, the first tab's side toward it reaches it" % where)
+
+
+## SIDEWAYS: a small resize within the form (a browser toolbar, 568x270 ->
+## 568x274) keeps the steps, the page's scroll and the focus.
+func _check_sideways_resize(screen: Control, where: String) -> void:
+	screen.call(&"select_tab", &"sound")
+	await _frames(8)
+	var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+	var steps: Array = screen.call(&"side_steps")
+	var target: Control = _find("MusicVolumeSlider") as Control
+	if target != null:
+		target.grab_focus()
+	await _frames(4)
+	scroll.scroll_vertical = scroll.scroll_vertical + 40
+	await _frames(2)
+	var kept: int = scroll.scroll_vertical
+	var focus: Control = root.gui_get_focus_owner()
+	await _resize(Vector2i(568, 274))
+	_check(screen.call(&"side_steps") == steps, "%s: a resize to 568x274 keeps the steps (%s, was %s)" % [where, str(screen.call(&"side_steps")), str(steps)])
+	await _frames(10)
+	_check(screen.call(&"side_steps") == steps and absi(scroll.scroll_vertical - kept) <= 1, "%s: ... and the scroll (%d, was %d)" % [where, scroll.scroll_vertical, kept])
+	_check(root.gui_get_focus_owner() == focus, "%s: ... and the focus" % where)
+	await _resize(Vector2i(568, 270))
+
+
 ## The settings screen on sideways phones (see the header).
 func _test_sideways() -> void:
 	print("\n--- sideways phones (spec 15.35) ---")
@@ -1588,6 +1631,10 @@ func _test_sideways() -> void:
 			_check(rows.is_empty(), "%s %s: the page shows a full row (%s)" % [where, tab, "; ".join(rows)])
 			for problem: String in problems.slice(0, 8):
 				print("        %s" % problem)
+		if scale == 2.0 and frame in [Vector2i(752, 290), Vector2i(568, 270)]:
+			await _check_sideways_links(screen, where)
+		if frame == Vector2i(568, 270) and scale == 2.0 and language == &"en":
+			await _check_sideways_resize(screen, where)
 		if frame == SidewaysMenus.HEBREW_SIZE and scale == 1.0 and language == &"en":
 			screen.call(&"select_tab", &"display")
 			await _frames(2)

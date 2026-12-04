@@ -115,7 +115,13 @@ extends Control
 ##   568-870 x 280-390). The UPRIGHT build: Continue in "Footer", the note in
 ##   "Scroll" above it; the window is wider than tall, so the drawing stands
 ##   beside the text where it fits (ILLUSTRATION_SIDES) and the note scrolls
-##   when even the smallest arrangement is taller than the window.
+##   when even the smallest arrangement is taller than the window: then,
+##   unlike upright, the smallest drawing stays BESIDE the note (with the
+##   smaller heading and the tight gaps), never stacked above it, so the
+##   note's heading and its first whole line show on entry (ONE FULL ROW,
+##   owner 2026-12-04; a stacked drawing left only the eyebrow in view).
+##   When even then they do not (568x270 at font scale 2.0), the drawing
+##   is left out and the note takes the whole width (_first_line_bottom()).
 ##
 ## ARRIVAL
 ##   The drawing and the text ease in from transparent over ARRIVAL_SEC
@@ -177,6 +183,8 @@ const EDGE_MAX: int = 32
 const ARRIVAL_SEC: float = 0.6
 
 var _ground: EntropyBackdrop = null
+## The note's room in the last _apply() (SIDEWAYS: the first line's check).
+var _last_room: Vector2 = Vector2.ZERO
 var _film: FilmLayer = null
 var _scroll: ScrollContainer = null
 var _footer: MarginContainer = null
@@ -614,9 +622,31 @@ func _fit() -> void:
 			if bool(candidates[i][0]) and not bool(candidates[i][3]):
 				chosen = i
 				break
+		if UiStyle.form() == UiStyle.FORM_SIDEWAYS:
+			# Sideways the window is low: a drawing stacked above the note
+			# pushes the heading below the fold. The smallest drawing stays
+			# beside the note, with the smaller heading and the tight gaps,
+			# so the heading and its first line show on entry.
+			for i: int in range(candidates.size() - 1, -1, -1):
+				if not bool(candidates[i][0]) and bool(candidates[i][3]):
+					chosen = i
+					break
+	if not fits and _scroll != null and UiStyle.form() == UiStyle.FORM_SIDEWAYS:
+		bar = _scroll.get_v_scroll_bar().get_combined_minimum_size().x
+		_apply(view, candidates[chosen], bar)
+		if _first_line_bottom() > _last_room.y + 0.5:
+			# Still not the heading and a whole line in view: the drawing
+			# gives its width to the note (it is decoration; its words are
+			# in the announcement).
+			candidates.append([false, 0.0, candidates[chosen][2], true])
+			chosen = candidates.size() - 1
 		bar = _scroll.get_v_scroll_bar().get_combined_minimum_size().x
 	if not fits:
 		_apply(view, candidates[chosen], bar)
+	# A note that scrolls beside the drawing (SIDEWAYS): the drawing at its
+	# top, in view, not at the middle of the whole note below the fold.
+	var sideways_scroll: bool = not fits and UiStyle.form() == UiStyle.FORM_SIDEWAYS
+	_illustration.size_flags_vertical = Control.SIZE_SHRINK_BEGIN if sideways_scroll else Control.SIZE_SHRINK_CENTER
 	fit_index = chosen
 	var picked: Array = candidates[chosen]
 	fit_stacked = picked[0]
@@ -653,6 +683,8 @@ func _apply(view: Vector2, candidate: Array, bar: float = 0.0) -> bool:
 	_head.add_theme_constant_override(&"separation", int(gap[&"head"]))
 	_body.add_theme_constant_override(&"separation", int(gap[&"line"]))
 	_illustration.side = side
+	# Sideways, short of room (see SIDEWAYS): no drawing at all.
+	_illustration.visible = side > 0.0
 	_heading.add_theme_font_size_override(&"font_size", UiStyle.type_px(step))
 
 	# Continue: in the column, or (upright) in the footer strip.
@@ -684,7 +716,8 @@ func _apply(view: Vector2, candidate: Array, bar: float = 0.0) -> bool:
 		_continue_button.custom_minimum_size = Vector2(BUTTON_WIDTH, button_height)
 
 	var room: Vector2 = Vector2(across - bar, view.y - footer_height - float(edge + bottom))
-	var text_room: float = room.x if stacked else room.x - side - float(layout_gap)
+	_last_room = room
+	var text_room: float = room.x if stacked or side <= 0.0 else room.x - side - float(layout_gap)
 	var column: float = floorf(minf(TEXT_WIDTH * maxf(1.0, UiStyle.font_scale()), text_room))
 	var wide_enough: bool = column >= TEXT_WIDTH_MIN
 	column = maxf(column, minf(TEXT_WIDTH_MIN, maxf(8.0, text_room)))
@@ -700,9 +733,23 @@ func _apply(view: Vector2, candidate: Array, bar: float = 0.0) -> bool:
 	var needed: Vector2 = Vector2.ZERO
 	if stacked:
 		needed = Vector2(maxf(side, maxf(text_width, button_width)), side + float(layout_gap) + text_height)
+	elif side <= 0.0:
+		needed = Vector2(maxf(text_width, button_width), text_height)
 	else:
 		needed = Vector2(side + float(layout_gap) + maxf(text_width, button_width), maxf(side, text_height))
 	return wide_enough and needed.x <= room.x + 0.5 and needed.y <= room.y + 0.5
+
+
+## The height from the note's top to the end of its first line of text (the
+## signature, the heading and Line_0's first line, with their gaps), as
+## last laid out.
+func _first_line_bottom() -> float:
+	var head: float = _stack_height(_head)
+	var first: Label = _lines[0]
+	var font: Font = first.get_theme_font(&"font")
+	var line: float = font.get_height(first.get_theme_font_size(&"font_size")) if font != null else first.get_combined_minimum_size().y
+	var box: StyleBox = first.get_theme_stylebox(&"normal")
+	return head + float(_message.get_theme_constant(&"separation")) + line + (box.get_margin(SIDE_TOP) if box != null else 0.0)
 
 
 ## Gives `label` its balanced width in a column of `column` px (see BALANCED

@@ -1994,7 +1994,7 @@ func _test_sideways() -> void:
 			var where: String = "sideways %dx%d (view %dx%d) font %.1f %s %s" % [frame.x, frame.y, int(view.size.x), int(view.size.y), scale, language, kind[0]]
 			var screen: Control = _screen()
 			var outcome: PackedStringArray = SidewaysMenus.outcome_problems(screen)
-			_check(outcome.is_empty(), "%s: the stars and the score show on entry (%s)" % [where, "; ".join(outcome)])
+			_check(outcome.is_empty(), "%s: the score (and a win's stars) show on entry (%s)" % [where, "; ".join(outcome)])
 			var tabs: Array = screen.call(&"tab_ids") if screen != null else []
 			for i: int in maxi(1, tabs.size()):
 				if i > 0:
@@ -2006,6 +2006,8 @@ func _test_sideways() -> void:
 					shown.append(_find("Tabs") as Control)
 				var problems: PackedStringArray = SidewaysMenus.problems(screen, view, &"level_complete", "result_sideways", scale, shown, root.size, root.content_scale_size)
 				_check(problems.is_empty(), "%s: fits the phone (%d problem(s))" % [at, problems.size()])
+				var page: PackedStringArray = SidewaysMenus.page_problems(screen)
+				_check(page.is_empty(), "%s: the tab page shows one full line (%s)" % [at, "; ".join(page)])
 				for problem: String in problems.slice(0, 8):
 					print("        %s" % problem)
 			_check_sideways_footer(where)
@@ -2055,6 +2057,12 @@ func _check_sideways_footer(where: String) -> void:
 		if button != null and button.is_visible_in_tree():
 			tops[roundi(button.get_global_rect().position.y)] = true
 	_check(tops.size() == 1, "%s: the footer is one line (%d line(s))" % [where, tops.size()])
+	# Every button of the one line as tall as the main button (point D).
+	var main: Control = _screen().call(&"primary_button") as Control
+	for name: String in BUTTONS:
+		var button: Control = _find(name) as Control
+		if button != null and button.is_visible_in_tree() and main != null:
+			_check(absf(button.size.y - main.size.y) <= 0.5, "%s: %s is as tall as the main button (%.0f, %.0f)" % [where, name, button.size.y, main.size.y])
 
 
 ## The four-operator pattern strip is shown, inside the view and inside its

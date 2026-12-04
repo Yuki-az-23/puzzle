@@ -32,13 +32,26 @@ extends RefCounted
 ## Two checks the measurer cannot make, because a layout can keep every
 ## rule above and still fail a player (owner, 2026-12-04):
 ##   - row_problems(screen, kind): the part that scrolls under a fixed
-##     header shows at least ONE FULL ROW: level select's world list a
-##     whole card row (a card and its focus ring's room above and below),
-##     Settings' page the open tab's first row whole. A fixed header that
-##     leaves less has failed;
-##   - outcome_problems(screen): on the result screen of a win, the stars
-##     and the score are wholly inside the outcome column as it shows on
-##     entry (OutcomeScroll at its top), not below its fold.
+##     header shows at least ONE FULL ROW, measured where the row is drawn
+##     at the scroll position on entry (a header part that scrolls with
+##     the list counts against it): level select's focused card (or card
+##     01) whole with its focus ring's room, Settings' open tab's first row
+##     whole. A fixed header that leaves less has failed. The one stated
+##     exception is Settings' last step, page_scrolls, where Back is in the
+##     page: the page must open at its top and hold the row once its head
+##     has scrolled away;
+##   - outcome_problems(screen): on the result screen, the score (and a
+##     win's stars) are wholly inside the outcome column as it shows on
+##     entry (OutcomeScroll at its top), not below its fold;
+##   - card_problems(screen): level select's lock captions are whole or
+##     cut after a whole word with "…", and no card name breaks inside a
+##     word;
+##   - splash_problems(screen): the splash's heading and first line show
+##     on entry;
+##   - consent_problems(dialog): the play data card's text shows at least
+##     two whole lines;
+##   - page_problems(screen): the result screen's open tab page is at least
+##     one full line of its body text tall.
 ## The sizes are design C.4's sideways phones that the task names; the
 ## smaller ones are below SIDEWAYS_MIN_H (280) and are laid out at 280 high,
 ## scaled down.
@@ -50,7 +63,7 @@ const Shots := preload("res://screens/shots.gd")
 ## The sideways phones of every pass, in window points.
 const SIZES: Array[Vector2i] = [Vector2i(568, 270), Vector2i(667, 325), Vector2i(752, 290), Vector2i(844, 390), Vector2i(870, 350)]
 ## The font scales of every pass.
-const SCALES: Array[float] = [1.0, 2.0]
+const SCALES: Array[float] = [1.0, 1.5, 2.0]
 ## The size of the Hebrew pass (en and he).
 const HEBREW_SIZE: Vector2i = Vector2i(844, 390)
 ## Slack of the measurer rows, px.
@@ -101,7 +114,10 @@ static func problems(screen: Control, view: Rect2, kind: StringName, shot: Strin
 
 
 ## The scrolled part of `screen` (kind &"level_select" or &"settings")
-## against one full row (see the header). Empty = all good.
+## against one full row (see the header), at the scroll position the screen
+## is in now (call it on entry). The row is measured where it is drawn, so a
+## header that scrolls with the page (ListHead, PageHead) counts against
+## it. Empty = all good.
 static func row_problems(screen: Control, kind: StringName) -> PackedStringArray:
 	var out: PackedStringArray = PackedStringArray()
 	if screen == null:
@@ -111,59 +127,189 @@ static func row_problems(screen: Control, kind: StringName) -> PackedStringArray
 	if scroll == null or not scroll.is_visible_in_tree():
 		out.append("no visible Scroll")
 		return out
-	var view: float = scroll.size.y
-	var need: float = 0.0
-	var what: String = ""
+	var row: Control = null
+	var ring: float = 0.0
 	if kind == &"level_select":
-		var ring: float = float(UiStyle.BORDER_FOCUS_HIGH_CONTRAST + UiStyle.FOCUS_GAP + 1)
-		var card: Control = screen.find_child("Level_01", true, false) as Control
-		if card == null:
-			out.append("no card Level_01")
-			return out
-		need = card.size.y + 2.0 * ring
-		what = "a card row (%.0f px card)" % card.size.y
+		ring = float(UiStyle.BORDER_FOCUS_HIGH_CONTRAST + UiStyle.FOCUS_GAP + 1)
+		var focused: Control = screen.get_viewport().gui_get_focus_owner()
+		if focused != null and focused is Button and String(focused.name).begins_with("Level_") and scroll.is_ancestor_of(focused):
+			row = focused
+		else:
+			row = screen.find_child("Level_01", true, false) as Control
 	elif kind == &"settings":
 		var pages: Node = scroll.find_child("Pages", true, false)
-		var first: Control = null
 		if pages != null:
 			for page: Node in pages.get_children():
-				if first != null or not (page is VBoxContainer) or not (page as Control).visible or not String(page.name).ends_with("Section"):
+				if row != null or not (page is VBoxContainer) or not (page as Control).visible or not String(page.name).ends_with("Section"):
 					continue
-				for row: Node in page.get_children():
-					if row is PanelContainer and (row as Control).visible:
-						first = row as Control
+				for child: Node in page.get_children():
+					if child is PanelContainer and (child as Control).visible:
+						row = child as Control
 						break
-		if first == null:
-			out.append("no settings row on the open page")
-			return out
-		need = first.size.y
-		what = "the open tab's first row %s (%.0f px)" % [first.name, first.size.y]
 	else:
 		return out
-	if view + SLACK < need:
-		out.append("one full row: the list shows %.0f px, %s needs %.0f" % [view, what, need])
+	if row == null:
+		out.append("no row to measure")
+		return out
+	var shown: Rect2 = scroll.get_global_rect().grow(SLACK)
+	var need: Rect2 = row.get_global_rect().grow(ring)
+	# Settings at page_scrolls: Back and the tabs scroll with the page,
+	# nothing is fixed. The page opens at its top (Back in view) and holds
+	# the row whole once its head has scrolled away.
+	var back: Control = screen.find_child("BackButton", true, false) as Control
+	var head: Control = scroll.find_child("PageHead", true, false) as Control
+	if back != null and head != null and head.is_visible_in_tree() and head.is_ancestor_of(back):
+		if scroll.scroll_vertical != 0:
+			out.append("the page holds Back but opens scrolled to %d, not at its top" % scroll.scroll_vertical)
+		# As if the page were the first thing in the scroll: the head and
+		# its gap scrolled away.
+		var page: Control = row.get_parent() as Control
+		var pages: Control = page.get_parent() as Control if page != null else null
+		if pages != null:
+			need.position.y -= page.get_global_rect().position.y - pages.get_global_rect().position.y
+	if not shown.encloses(need):
+		out.append("one full row: %s at %s (with its ring) is not wholly inside the list %s at scroll %d"
+				% [row.name, need, scroll.get_global_rect(), scroll.scroll_vertical])
 	return out
 
 
-## A win's stars and score inside the outcome column on entry (see the
-## header). Empty = all good (also on a failure, which has no stars).
+## The score (and a win's stars) inside the outcome column on entry (see
+## the header). Empty = all good.
 static func outcome_problems(screen: Control) -> PackedStringArray:
 	var out: PackedStringArray = PackedStringArray()
 	if screen == null:
 		out.append("no screen")
 		return out
 	var column: ScrollContainer = screen.find_child("OutcomeScroll", true, false) as ScrollContainer
-	var stars: Control = screen.find_child("Stars", true, false) as Control
-	if column == null or stars == null:
+	if column == null:
+		out.append("no OutcomeScroll")
 		return out
 	var shown: Rect2 = column.get_global_rect().grow(SLACK)
 	if column.scroll_vertical != 0:
 		out.append("the outcome column opens scrolled to %d" % column.scroll_vertical)
-	for part: Control in [stars, screen.find_child("Score", true, false) as Control]:
+	var parts: Array[Control] = [screen.find_child("Score", true, false) as Control]
+	var stars: Control = screen.find_child("Stars", true, false) as Control
+	if stars != null and stars.is_visible_in_tree():
+		parts.append(stars)
+	for part: Control in parts:
 		if part == null or not part.is_visible_in_tree():
 			out.append("%s is not shown" % (part.name if part != null else "Score"))
 		elif not shown.encloses(part.get_global_rect()):
 			out.append("%s at %s is not inside the outcome column %s" % [part.name, part.get_global_rect(), column.get_global_rect()])
+	return out
+
+
+## The result screen's open tab page shows at least one full line of its
+## body text (ONE FULL ROW, the page keeps its full type). Empty = all good.
+static func page_problems(screen: Control) -> PackedStringArray:
+	var out: PackedStringArray = PackedStringArray()
+	var panel: Control = screen.find_child("TabPanel", true, false) as Control if screen != null else null
+	if panel == null:
+		return out
+	var page: ScrollContainer = null
+	for child: Node in panel.get_children():
+		if child is ScrollContainer and (child as Control).visible:
+			page = child as ScrollContainer
+	if page == null:
+		out.append("no open page")
+		return out
+	var line: float = UiStyle.font_for(&"body").get_height(UiStyle.type_px(&"body"))
+	if page.size.y + SLACK < line:
+		out.append("the page is %.0f px, one line of body text is %.0f" % [page.size.y, line])
+	return out
+
+
+## Level select's cards: a shown lock caption is whole or ends after a whole
+## word with "…" and fits its label; a name that wraps never breaks inside a
+## word (each word fits the label's width). Empty = all good.
+static func card_problems(screen: Control) -> PackedStringArray:
+	var out: PackedStringArray = PackedStringArray()
+	if screen == null:
+		out.append("no screen")
+		return out
+	for node: Node in screen.find_children("LockCaption", "Label", true, false):
+		var caption: Label = node as Label
+		if not caption.is_visible_in_tree() or caption.text.is_empty():
+			continue
+		var full: String = String(caption.get_meta(&"full", caption.text))
+		var text: String = caption.text
+		var whole: bool = text == full
+		if not whole and text.ends_with("…"):
+			var start: String = text.trim_suffix("…")
+			whole = full.begins_with(start) and full.length() > start.length() and " ,.;:".contains(full[start.length()])
+		if not whole:
+			out.append("%s/%s shows \"%s\": not whole, not cut after a whole word with …" % [caption.get_parent().get_parent().get_parent().get_parent().name, caption.name, text])
+		var face: Font = caption.get_theme_font(&"font")
+		var width: float = face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, caption.get_theme_font_size(&"font_size")).x if face != null else 0.0
+		var style: StyleBox = caption.get_theme_stylebox(&"normal")
+		var room: float = caption.size.x - (style.get_minimum_size().x if style != null else 0.0)
+		if width > room + SLACK:
+			out.append("lock caption \"%s\" is %.0f px in %.0f px: cut by the label" % [text, width, room])
+	for node: Node in screen.find_children("LevelName", "Label", true, false):
+		var label: Label = node as Label
+		if not label.is_visible_in_tree() or label.autowrap_mode == TextServer.AUTOWRAP_OFF:
+			continue
+		var face: Font = label.get_theme_font(&"font")
+		if face == null:
+			continue
+		var style: StyleBox = label.get_theme_stylebox(&"normal")
+		var room: float = label.size.x - (style.get_minimum_size().x if style != null else 0.0)
+		for word: String in label.text.split(" ", false):
+			var width: float = face.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1.0, label.get_theme_font_size(&"font_size")).x
+			if width > room + SLACK:
+				out.append("name \"%s\": the word \"%s\" (%.0f px) breaks in a %.0f px line" % [label.text, word, width, room])
+	return out
+
+
+## The play data card ("PlayDataConsent"): its text ("Body") shows at least
+## two whole lines (or all of it), so what the player agrees to is never a
+## sliver over the buttons. Empty = all good.
+static func consent_problems(dialog: Control) -> PackedStringArray:
+	var out: PackedStringArray = PackedStringArray()
+	if dialog == null:
+		out.append("no card")
+		return out
+	var body: ScrollContainer = dialog.find_child("Body", true, false) as ScrollContainer
+	var text: Label = dialog.find_child("ConsentBody", true, false) as Label
+	if body == null or text == null or not body.is_visible_in_tree():
+		return out
+	var face: Font = text.get_theme_font(&"font")
+	var line: float = face.get_height(text.get_theme_font_size(&"font_size")) + float(text.get_theme_constant(&"line_spacing"))
+	var content: float = body.get_child(0).get_combined_minimum_size().y if body.get_child_count() > 0 else 0.0
+	var need: float = minf(content, 2.0 * line)
+	if body.size.y + SLACK < need:
+		out.append("the card's text shows %.0f px, two whole lines are %.0f" % [body.size.y, 2.0 * line])
+	return out
+
+
+## The creator splash: with its note at the top (as it opens), the heading
+## and the first line of text of the note (Line_0's first line) are wholly
+## inside "Scroll". Empty = all
+## good.
+static func splash_problems(screen: Control) -> PackedStringArray:
+	var out: PackedStringArray = PackedStringArray()
+	var scroll: ScrollContainer = screen.find_child("Scroll", true, false) as ScrollContainer if screen != null else null
+	if scroll == null:
+		out.append("no Scroll")
+		return out
+	if scroll.scroll_vertical != 0:
+		out.append("the note opens scrolled to %d" % scroll.scroll_vertical)
+	var shown: Rect2 = scroll.get_global_rect().grow(SLACK)
+	for part_name: String in ["Heading", "Line_0"]:
+		var part: Control = screen.find_child(part_name, true, false) as Control
+		if part == null or not part.is_visible_in_tree():
+			out.append("%s is not shown" % part_name)
+			continue
+		var rect: Rect2 = part.get_global_rect()
+		if part_name == "Line_0" and part is Label:
+			# Its first line of text.
+			var label: Label = part as Label
+			var face: Font = label.get_theme_font(&"font")
+			var box: StyleBox = label.get_theme_stylebox(&"normal")
+			if face != null:
+				rect.size.y = minf(rect.size.y, face.get_height(label.get_theme_font_size(&"font_size")) + (box.get_margin(SIDE_TOP) if box != null else 0.0))
+		if not shown.encloses(rect):
+			out.append("%s at %s is not inside the note's view %s" % [part_name, rect, scroll.get_global_rect()])
 	return out
 
 

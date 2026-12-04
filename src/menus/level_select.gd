@@ -76,27 +76,38 @@ extends Control
 ## ONE FULL ROW (owner, 2026-12-04): a fixed header that leaves the world
 ## list less than one full card row (a card and its focus ring's room above
 ## and below, list_short()) has failed. While the list is short the parts
-## around it give way, one step a frame, in the order of SIDEWAYS_STEPS,
-## each kept: `gaps` (the page's top and bottom margins and the gaps
-## between header, list and readout go down to SPACE_1), `one_line` (Back,
-## the title and the star chip on one line, the title no taller than Back
-## or the chip: its type shrinks as far as that needs, never under
-## UiStyle.MIN_TEXT_PX, _fit_side_title()) and
-## last `header_scrolls`: the title and the star chip move to the top of the
-## list ("ListHead", they scroll with it), Back stays fixed alone at the top
-## left, and the readout moves up beside it on that fixed line, its text
-## getting smaller only as far as the line must shrink to leave the list
-## its full row (the longest readout of all levels, so the line does not
-## change with the focus; never under MIN_TEXT_PX, _fit_side_readout()),
-## and last `wide_cards`, for the cards themselves: above STACK_FONT_SCALE
-## a card stacks its stars over its best score, both under a name with two
+## around it give way, one step a frame (the shared driver
+## src/ui/give_way.gd, GiveWay), in the order of SIDEWAYS_STEPS, each kept:
+## `gaps` (the page's top and bottom margins and the gaps between header,
+## list and readout go down to SPACE_1), `one_line` (Back, the title and
+## the star chip on one line, the title no taller than Back or the chip:
+## its type shrinks as far as that needs, never under UiStyle.MIN_TEXT_PX,
+## GiveWay.fit_px(), _fit_side_title()), `wide_cards` (the cards
+## themselves get lower before the header moves: above STACK_FONT_SCALE a
+## card stacks its stars over its best score, both under a name with two
 ## lines of room, and with best scores saved that card (277 px at font 2.0)
-## is taller than a 280 px window. The card then stacks only when its
+## is taller than a 280 px window; the card then stacks only when its
 ## bottom row does not fit across it (_needs_stack()), and each card is as
 ## wide as the stars and the widest best score need on one line
-## (_fit_sideways(), _widest_bottom_row()): fewer columns, lower cards.
-## A resize or a settings change starts again from no step
-## (_restart_side_fit()); side_steps() says which were taken.
+## (_fit_sideways(), _widest_bottom_row()): fewer columns, lower cards) and
+## last `header_scrolls`: the title (at the smaller type of one_line) and
+## the star chip move to the top of the list ("ListHead", they scroll with
+## it), Back stays fixed alone at the top left, and the readout moves up
+## beside it on that fixed line, its text getting smaller only as far as
+## the line must shrink to leave the list its full row (the longest
+## readout of all levels, so the line does not change with the focus; never
+## under MIN_TEXT_PX, _fit_side_readout()). Once the fit has settled the
+## focused card is scrolled into view with its ring (_reveal_focus()). A
+## settings change starts again from no step (GiveWay.restart()); a resize
+## within the form keeps the steps taken and only adds more while short, so
+## a browser toolbar that shows or hides moves nothing, unless the view grew
+## by more than GiveWay.REGROW_SHARE (GiveWay.resized()). side_steps() says
+## which were taken. Sideways a card is never narrower than the longest
+## word of any level name (_longest_name_word()), so a stacked name never
+## breaks inside a word ("Togethe" / "r"), and a locked card's caption is
+## cut after its last whole word that fits with "…", or hidden (the lock
+## stays) when not even its first word fits (_fit_lock_captions(),
+## fitted_caption()): a caption cut inside a word ("Earn a") says nothing.
 ##
 ## FILL (a window taller than the list: a 4:3 tablet, laid out at 1280x960,
 ## where five worlds would end at about 71 % of the height). The spare
@@ -123,6 +134,7 @@ const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const AriaSupport := preload("res://src/ui/aria_support.gd")
+const GiveWay := preload("res://src/ui/give_way.gd")
 
 enum CardState { OPEN, LOCKED, COMING_SOON }
 
@@ -151,9 +163,7 @@ const SIDE_GAPS: StringName = &"gaps"
 const SIDE_ONE_LINE: StringName = &"one_line"
 const SIDE_HEADER_SCROLLS: StringName = &"header_scrolls"
 const SIDE_WIDE_CARDS: StringName = &"wide_cards"
-const SIDEWAYS_STEPS: Array[StringName] = [SIDE_GAPS, SIDE_ONE_LINE, SIDE_HEADER_SCROLLS, SIDE_WIDE_CARDS]
-## Frames the fit is measured again once nothing more is short.
-const SIDE_SETTLE_FRAMES: int = 2
+const SIDEWAYS_STEPS: Array[StringName] = [SIDE_GAPS, SIDE_ONE_LINE, SIDE_WIDE_CARDS, SIDE_HEADER_SCROLLS]
 
 var _focus_level: int = 0
 var _level_count: int = 0
@@ -211,11 +221,11 @@ var _states: PackedInt32Array = PackedInt32Array()
 ## World number -> the "x of 15 stars" label of that world.
 var _world_star_labels: Dictionary = {}
 var _world_titles: Array[Label] = []
-## SIDEWAYS, ONE FULL ROW: the steps taken (count of SIDEWAYS_STEPS), the
-## re-measures left, the page's parts that move and the place the title and
+## SIDEWAYS, ONE FULL ROW: the give-way driver (steps taken), the view it
+## was fitted to, the page's parts that move and the place the title and
 ## the chip take at the top of the list.
-var _side_step: int = 0
-var _side_checks: int = 0
+var _give: GiveWay = null
+var _side_view: Vector2 = Vector2.ZERO
 var _layout: VBoxContainer = null
 var _header: Container = null
 var _total_chip: Control = null
@@ -235,6 +245,8 @@ func _ready() -> void:
 	_portrait = UiStyle.portrait_form()
 	_sideways = UiStyle.form() == UiStyle.FORM_SIDEWAYS
 	_narrow = _portrait or _sideways
+	if _sideways:
+		_give = GiveWay.new(self, SIDEWAYS_STEPS, list_short, _apply_side_step, _reveal_focus)
 	_collect_levels()
 	_build()
 	resized.connect(_fit_compact)
@@ -379,8 +391,10 @@ func _fit_compact() -> void:
 			content.add_theme_constant_override(&"margin_right", _pad_x)
 	_queue_restack()
 	_queue_fill()
-	if _sideways:
-		_restart_side_fit()
+	if _sideways and is_inside_tree():
+		# A resize within the form keeps the steps (GiveWay.resized()).
+		_give.resized(_side_view, view)
+		_side_view = view
 
 
 ## Upright: narrower side margins and as many columns as fit (see the
@@ -416,6 +430,9 @@ func _fit_sideways() -> void:
 			need = maxf(need, ceilf(content.get_combined_minimum_size().x))
 	if _wide_cards():
 		need = maxf(need, ceilf(_widest_bottom_row() + 2.0 * _pad_x))
+	# A stacked name wraps at word breaks: never narrower than its longest
+	# word, which would break inside it ("Togethe" / "r").
+	need = maxf(need, ceilf(_longest_name_word() + 2.0 * _pad_x))
 	need = minf(need, _list_room)
 	if not is_equal_approx(need, _card_min):
 		_card_min = need
@@ -912,6 +929,7 @@ func _refresh() -> void:
 		# An empty label would still take up a line once the card is stacked.
 		_status_labels[n - 1].visible = not _status_labels[n - 1].text.is_empty()
 		lock_caption.visible = not lock_caption.text.is_empty()
+		lock_caption.set_meta(&"full", lock_caption.text)
 		pip.visible = pip.mode != StatusPip.Mode.NONE
 
 	for world: int in _world_star_labels:
@@ -976,7 +994,9 @@ func _apply_settings() -> void:
 	_detail_led.queue_redraw()
 	set_process(not Shell.is_reduced_motion() and not hc)
 	if _sideways:
+		_fit_sideways()
 		_fit_side_readout()
+		_queue_restack()
 	queue_redraw()
 
 
@@ -1016,10 +1036,78 @@ func _needs_stack() -> bool:
 	return _widest_bottom_row() > inner
 
 
+## SIDEWAYS: a locked card's caption in the free width of its top row,
+## cut after its last whole word that fits with "…", and hidden (the lock
+## stays) when not even its first word fits with it: a caption cut inside a
+## word ("Earn a") tells the player nothing. The whole sentence stays the
+## card's description and tooltip and the readout's text.
+func _fit_lock_captions() -> void:
+	if not _sideways:
+		return
+	for i: int in _cards.size():
+		var card: Button = _cards[i]
+		if card == null:
+			continue
+		var caption: Label = card.find_child("LockCaption", true, false) as Label
+		var full: String = String(caption.get_meta(&"full", ""))
+		var top: HBoxContainer = caption.get_parent() as HBoxContainer
+		if full.is_empty() or top == null or top.size.x < 1.0:
+			continue
+		var room: float = top.size.x
+		var shown: int = 0
+		for child: Node in top.get_children():
+			var part: Control = child as Control
+			if part == null or part == caption or not part.visible:
+				continue
+			room -= part.get_combined_minimum_size().x
+			shown += 1
+		room -= float(top.get_theme_constant(&"separation")) * float(shown)
+		var style: StyleBox = caption.get_theme_stylebox(&"normal")
+		if style != null:
+			room -= style.get_minimum_size().x
+		var fitted: String = fitted_caption(caption.get_theme_font(&"font"), caption.get_theme_font_size(&"font_size"), full, room)
+		caption.text = fitted
+		caption.visible = not fitted.is_empty()
+
+
+## The longest start of `text` that fits `room` px in `face` at `px`: the
+## whole text, or its first words and "…", or "" when not even the first
+## word fits with "…".
+static func fitted_caption(face: Font, px: int, text: String, room: float) -> String:
+	if face == null:
+		return text
+	var width: Callable = func(t: String) -> float: return ceilf(face.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x) + 1.0
+	if width.call(text) <= room:
+		return text
+	var words: PackedStringArray = text.split(" ", false)
+	var best: String = ""
+	for count: int in range(1, words.size()):
+		var start: String = " ".join(words.slice(0, count)).rstrip(",.;:")
+		if width.call(start + "…") > room:
+			break
+		best = start + "…"
+	return best
+
+
+## The widest single word of any card's name, in the name's own type.
+func _longest_name_word() -> float:
+	var widest: float = 0.0
+	for label: Label in _name_labels:
+		if label == null:
+			continue
+		var face: Font = label.get_theme_font(&"font")
+		var px: int = label.get_theme_font_size(&"font_size")
+		if face == null:
+			continue
+		for word: String in label.text.split(" ", false):
+			widest = maxf(widest, ceilf(face.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x) + 1.0)
+	return widest
+
+
 ## SIDEWAYS, from the step wide_cards (ONE FULL ROW in the header): the
 ## cards are as wide as their bottom row needs on one line.
 func _wide_cards() -> bool:
-	return _sideways and _side_step > SIDEWAYS_STEPS.find(SIDE_WIDE_CARDS)
+	return _sideways and _give.has(SIDE_WIDE_CARDS)
 
 
 ## The widest bottom row of any card on one line: its stars, BOTTOM_GAP and
@@ -1057,7 +1145,8 @@ func _restack() -> void:
 	if _needs_stack() != _stacked:
 		_apply_settings()
 		if _sideways:
-			_queue_side_fit()
+			_give.measure()
+	_fit_lock_captions()
 
 
 ## Sizes the cards to their content (a Button does not do that by itself):
@@ -1202,7 +1291,7 @@ func _on_card_pressed(n: int) -> void:
 func _on_setting_changed(key: StringName, _value: Variant) -> void:
 	_apply_settings()
 	if _sideways and key in [&"font_scale", &"high_contrast"]:
-		_restart_side_fit()
+		_give.restart()
 
 
 # ----------------------------------------------------------------------------
@@ -1211,7 +1300,7 @@ func _on_setting_changed(key: StringName, _value: Variant) -> void:
 
 ## The SIDEWAYS_STEPS taken now (tests).
 func side_steps() -> Array[StringName]:
-	return SIDEWAYS_STEPS.slice(0, _side_step)
+	return _give.taken_steps() if _give != null else ([] as Array[StringName])
 
 
 ## Whether the world list shows less than one full card row: a card and its
@@ -1222,45 +1311,11 @@ func list_short() -> bool:
 	return _scroll.size.y + 0.5 < _cards[0].size.y + 2.0 * float(_ring_px())
 
 
-## From no step again (a resize, a settings change): the steps are taken
-## anew, one a frame, while the list is short (_side_fit()).
-func _restart_side_fit() -> void:
-	if not _sideways:
-		return
-	_side_step = 0
-	_apply_side_step()
-	_side_checks = SIDE_SETTLE_FRAMES
-	_queue_side_fit()
-
-
-func _queue_side_fit() -> void:
-	if is_inside_tree() and not get_tree().process_frame.is_connected(_side_fit):
-		get_tree().process_frame.connect(_side_fit, CONNECT_ONE_SHOT)
-
-
-## Once a frame, after the containers sorted: the next step while the list
-## is short, else a few more measures (wrapped text settles a frame late).
-func _side_fit() -> void:
-	if not _sideways or not is_inside_tree():
-		return
-	if list_short() and _side_step < SIDEWAYS_STEPS.size():
-		_side_step += 1
-		_apply_side_step()
-		_side_checks = SIDE_SETTLE_FRAMES
-		_queue_side_fit()
-		return
-	if _side_checks > 0:
-		_side_checks -= 1
-		_queue_side_fit()
-		return
-	_reveal_focus()
-
-
 ## Places the parts for the steps taken (_side_step); the same steps always
 ## give the same page.
 func _apply_side_step() -> void:
-	var gaps: bool = _side_step > SIDEWAYS_STEPS.find(SIDE_GAPS)
-	var scrolls: bool = _side_step > SIDEWAYS_STEPS.find(SIDE_HEADER_SCROLLS)
+	var gaps: bool = _give.has(SIDE_GAPS)
+	var scrolls: bool = _give.has(SIDE_HEADER_SCROLLS)
 	var gap: int = UiStyle.SPACE_1 if gaps else UiStyle.SPACE_2
 	_margin.add_theme_constant_override(&"margin_top", gap)
 	_margin.add_theme_constant_override(&"margin_bottom", gap)
@@ -1292,14 +1347,13 @@ func _apply_side_step() -> void:
 
 ## SIDEWAYS: the title in the header wraps at the page's width; from the
 ## step one_line it is one line beside Back and the star chip, its type
-## shrinking as far as that needs (never under MIN_TEXT_PX); over the worlds
-## (header_scrolls) it wraps at the list's width at its own type.
+## shrinking as far as that needs (never under MIN_TEXT_PX,
+## GiveWay.fit_px()); over the worlds (header_scrolls) it keeps that
+## smaller type and wraps at the list's width.
 func _fit_side_title() -> void:
 	_title.remove_theme_font_size_override(&"font_size")
-	var one_line: bool = _sideways and _side_step > SIDEWAYS_STEPS.find(SIDE_ONE_LINE) \
-			and _title.get_parent() == _header
-	if not one_line:
-		_fit_wrap(_title, _list_room if _title.get_parent() == _list_head else _page_room)
+	if not _sideways or not _give.has(SIDE_ONE_LINE):
+		_fit_wrap(_title, _page_room)
 		return
 	var gap: float = float(_header.get_theme_constant(&"h_separation"))
 	var room: float = _page_room - _back_button.get_combined_minimum_size().x \
@@ -1307,15 +1361,11 @@ func _fit_side_title() -> void:
 	# No taller than Back or the chip: the line is as low as they allow.
 	var line: float = maxf(_back_button.get_combined_minimum_size().y, _total_chip.get_combined_minimum_size().y)
 	var normal: StyleBox = _title.get_theme_stylebox(&"normal")
-	var pad_y: float = normal.get_minimum_size().y if normal != null else 0.0
+	var pad: Vector2 = normal.get_minimum_size() if normal != null else Vector2.ZERO
 	var face: Font = _title.get_theme_font(&"font")
-	var px: int = _title.get_theme_font_size(&"font_size")
-	if face != null:
-		while px > UiStyle.MIN_TEXT_PX and (ceilf(face.get_string_size(_title.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x) > room
-				or face.get_height(px) + pad_y > line):
-			px -= 1
-		_title.add_theme_font_size_override(&"font_size", px)
-	_fit_wrap(_title, maxf(room, 1.0))
+	var px: int = GiveWay.fit_px(face, _title.text, _title.get_theme_font_size(&"font_size"), room, line, pad.x, pad.y)
+	_title.add_theme_font_size_override(&"font_size", px)
+	_fit_wrap(_title, maxf(_list_room if _title.get_parent() == _list_head else room, 1.0))
 
 
 ## SIDEWAYS at header_scrolls: the readout's type beside Back, the largest

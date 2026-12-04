@@ -152,10 +152,18 @@ extends Control
 ## SIDEWAYS (spec 15.35, amended 2026-12-03: the phone held sideways,
 ## UiStyle.form() == FORM_SIDEWAYS, laid out at its own size, 280-390 px
 ## high): the buttons of every card are of one width, two to a row at
-## least (all on one row when they fit unwrapped), their text wrapping
-## between words (_equal_widths() with `sideways`), and when Body is left
-## less than SIZE_TARGET the TIGHT pass runs as upright, `close` included;
-## Body may then scroll (screens/shots.gd card_may_scroll()).
+## least (all on one row when they fit unwrapped, or when each one's
+## longest word fits a quarter and that one row is lower than the rows of
+## two, _rows_height()), their text wrapping between words
+## (_equal_widths() with `sideways`) at the caption step
+## (BUTTON_SMALL_STEP). ONE FULL ROW (owner, 2026-12-04): what the player
+## agrees to is never a sliver over the buttons. Body shows at least
+## BODY_LINES (2) whole lines, and only whole lines, so no line is cut
+## through its letters at the fold; when it would get less the TIGHT pass
+## runs as upright, `close` included, and there the buttons' text gets
+## smaller (never under MIN_TEXT_PX) as far as each fits half the row on
+## one line (_widest_button()). Body may then scroll (screens/shots.gd
+## card_may_scroll()).
 ## A wrapped button reports the height of its new width only later, so the
 ## fit works its height out itself (_button_height()); with the button's
 ## own, late answer the two fits (normal, TIGHT) would each undo the other
@@ -223,6 +231,9 @@ const TIGHT: int = UiStyle.SPACE_2
 ## step they have otherwise (BUTTON_GLASS's).
 const BUTTON_SMALL_STEP: StringName = &"caption"
 const BUTTON_STEP: StringName = &"label"
+## Sideways: the least whole lines of text Body shows (ONE FULL ROW; what
+## the player agrees to is never a sliver over four big buttons).
+const BODY_LINES: int = 2
 
 ## The three sharing buttons' texts and descriptions, in CHOICES order (translated
 ## where they are shown).
@@ -705,7 +716,8 @@ func _fit() -> void:
 	# at font scale 2.0 (spec 15.21).
 	_fit_with(view, float(UiStyle.SPACE_4), UiStyle.SPACE_3 if compact else UiStyle.SPACE_6)
 	var narrow: bool = UiStyle.portrait_form() or _sideways()
-	var short: bool = _body_room_left < UiStyle.SIZE_TARGET if narrow else body_scrolls() and compact
+	var least: float = maxf(float(UiStyle.SIZE_TARGET), float(BODY_LINES) * _body_line()) if _sideways() else float(UiStyle.SIZE_TARGET)
+	var short: bool = _body_room_left < least if narrow else body_scrolls() and compact
 	if short:
 		# A long translation at font scale 2.0: on a 960x540 window the body
 		# is one line short, and upright (360x560) the title and the four
@@ -731,7 +743,9 @@ func _apply_button_px(px: int) -> void:
 ## the panel is never wider than the window - 32 (spec 15.25).
 func _fit_with(view: Vector2, gutter: float, pad: int, close: bool = false) -> void:
 	var compact: bool = UiStyle.is_compact(view)
-	_measure_px = UiStyle.type_px(BUTTON_SMALL_STEP if close else BUTTON_STEP)
+	# Sideways the buttons take the caption step at once: the window is
+	# short, and every line they save is a line of the text (BODY_LINES).
+	_measure_px = UiStyle.type_px(BUTTON_SMALL_STEP if close or _sideways() else BUTTON_STEP)
 	var side: float = maxf(gutter, float(UiStyle.SPACE_4)) if UiStyle.portrait_form() else gutter
 	var width: float = minf(float(UiStyle.px(int(PANEL_WIDTH))), view.x - side * 2.0)
 	_column.add_theme_constant_override(&"separation", UiStyle.SPACE_1 if close else (UiStyle.SPACE_2 if compact else UiStyle.SPACE_3))
@@ -745,6 +759,13 @@ func _fit_with(view: Vector2, gutter: float, pad: int, close: bool = false) -> v
 			button.custom_minimum_size = Vector2(inner, UiStyle.SIZE_BUTTON)
 			button.size = Vector2(inner, button.size.y)
 	elif _sideways():
+		if close:
+			# Still short of BODY_LINES: the buttons' text gets smaller, never
+			# under MIN_TEXT_PX, as far as each fits half the row unwrapped,
+			# so no button takes a second line from the text.
+			var half: float = floorf((inner - float(_row.get_theme_constant(&"h_separation"))) / 2.0)
+			while _measure_px > UiStyle.MIN_TEXT_PX and _widest_button() > half + 0.5:
+				_measure_px -= 1
 		_equal_widths(inner, true)
 	elif _view == MODE_CHOICES:
 		_equal_widths(inner)
@@ -780,6 +801,15 @@ func _equal_widths(inner: float, sideways: bool = false) -> void:
 			break
 	if sideways:
 		per_row = maxi(per_row, mini(count, 2))
+		# All on one row when each button's longest word fits its share and
+		# that row is lower than the rows of two: every line the buttons
+		# save is a line of the text (BODY_LINES).
+		var share: float = floorf((inner - gap * float(count - 1)) / float(count))
+		var words_fit: bool = true
+		for button: Button in buttons:
+			words_fit = words_fit and _longest_word_width(button) <= share + 0.5
+		if words_fit and per_row < count and _rows_height(count, inner) < _rows_height(per_row, inner) - 0.5:
+			per_row = count
 	var width: float = floorf((inner - gap * float(per_row - 1)) / float(per_row))
 	var wrap: TextServer.AutowrapMode = TextServer.AUTOWRAP_WORD_SMART if widest > (width if sideways else inner) + 0.5 else TextServer.AUTOWRAP_OFF
 	for button: Button in buttons:
@@ -788,6 +818,49 @@ func _equal_widths(inner: float, sideways: bool = false) -> void:
 		var wanted: Vector2 = Vector2(width, UiStyle.SIZE_BUTTON)
 		if button.custom_minimum_size != wanted:
 			button.custom_minimum_size = wanted
+
+
+## The widest button text on one line at the fit's text size.
+func _widest_button() -> float:
+	var widest: float = 0.0
+	for button: Button in buttons:
+		widest = maxf(widest, _button_width(button))
+	return widest
+
+
+## Sideways: the height of the buttons `per_row` to a row of `inner` px,
+## each of one width, their text wrapping where it is wider.
+func _rows_height(per_row: int, inner: float) -> float:
+	var gap: float = float(_row.get_theme_constant(&"h_separation"))
+	var v_gap: float = float(_row.get_theme_constant(&"v_separation"))
+	var width: float = floorf((inner - gap * float(per_row - 1)) / float(per_row))
+	var total: float = 0.0
+	var line: float = 0.0
+	for i: int in buttons.size():
+		var button: Button = buttons[i]
+		var tall: float = float(UiStyle.SIZE_BUTTON)
+		if _button_width(button) > width + 0.5:
+			tall = maxf(tall, _button_height(button, width))
+		line = maxf(line, tall)
+		if i % per_row == per_row - 1 or i == buttons.size() - 1:
+			total += line + (v_gap if total > 0.0 else 0.0)
+			line = 0.0
+	return total
+
+
+## The width the longest word of a button's text needs at the fit's text
+## size, with its widest box's edges.
+func _longest_word_width(button: Button) -> float:
+	var edge: Vector2 = Vector2.ZERO
+	for box_name: StringName in [&"normal", &"hover", &"pressed", &"disabled", &"focus"]:
+		var box: StyleBox = button.get_theme_stylebox(box_name)
+		if box != null:
+			edge = edge.max(box.get_minimum_size())
+	var font: Font = button.get_theme_font(&"font")
+	var widest: float = 0.0
+	for word: String in button.atr(button.text).split(" ", false):
+		widest = maxf(widest, font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1.0, _measure_px).x)
+	return ceilf(widest) + edge.x
 
 
 ## The width a button's text needs on one line at the fit's text size, with
@@ -839,7 +912,13 @@ func _fit_body(view: Vector2, inner: float, pad: float, gap: float, gutter: floa
 		var bar_width: float = _body_scroll.get_v_scroll_bar().get_combined_minimum_size().x
 		_set_text_width(maxf(inner - bar_width, 60.0))
 		need = _texts_height()
-	_body_scroll.custom_minimum_size = Vector2(0.0, maxf(minf(need, room), UiStyle.SIZE_TARGET))
+	var shown: float = maxf(minf(need, room), UiStyle.SIZE_TARGET)
+	if scrolls and _sideways():
+		# BODY_LINES whole lines at least, and only whole lines: the text is
+		# never cut through its letters at the fold.
+		var line: float = _body_line()
+		shown = maxf(float(BODY_LINES), floorf((room + 0.5) / line)) * line
+	_body_scroll.custom_minimum_size = Vector2(0.0, shown)
 	_set_body_scrolls(scrolls)
 	# _set_text_width() keeps each label's height of its last width, which
 	# can be taller than the text now needs: the column gives them their
@@ -852,6 +931,13 @@ func _set_text_width(width: float) -> void:
 	for label: Label in [_body, _detail, _link]:
 		label.custom_minimum_size = Vector2(width, 0.0)
 		label.size = Vector2(width, label.size.y)
+
+
+## The height of one line of Body's text.
+func _body_line() -> float:
+	var font: Font = _body.get_theme_font(&"font")
+	var px: int = _body.get_theme_font_size(&"font_size")
+	return (font.get_height(px) if font != null else float(px)) + float(_body.get_theme_constant(&"line_spacing"))
 
 
 ## The height of Body's shown texts and the gaps between them.
@@ -943,7 +1029,10 @@ func _choices_height(inner: float) -> float:
 	for button: Button in buttons:
 		var size_of: Vector2 = button.get_minimum_size().max(button.custom_minimum_size)
 		if button.autowrap_mode != TextServer.AUTOWRAP_OFF:
-			size_of = Vector2(inner, _button_height(button, inner))
+			# A wrapped button of a set width (sideways, _equal_widths())
+			# wraps at that width, else at the whole row's.
+			var wrap_at: float = button.custom_minimum_size.x if button.custom_minimum_size.x >= 1.0 else inner
+			size_of = Vector2(wrap_at, _button_height(button, wrap_at))
 		if lines == 0 or line_width + h_gap + size_of.x > inner + 0.5:
 			if lines > 0:
 				total += line_height + v_gap

@@ -431,6 +431,37 @@ func _test_sideways() -> void:
 			_check(root.content_scale_size == size, "%dx%d: the base re-fits to %s" % [size.x, size.y, root.content_scale_size])
 			_check(_focus() == other, "%dx%d: the focus owner is unchanged (%s)" % [size.x, size.y, _focus()])
 
+	_section("sideways phone: Settings at font scale 2.0, 750x340 -> 750x370 -> 750x340 keeps its fit")
+	_settings.set(&"font_scale", 2.0)
+	_settings.emit_signal(&"setting_changed", &"font_scale", 2.0)
+	await _navigate(&"settings")
+	await _frames(12)
+	var settings_screen: Control = _screen()
+	if _check(_screen_id() == &"settings" and settings_screen != null, "Settings is open sideways"):
+		settings_screen.call(&"select_tab", &"progress")
+		await _frames(12)
+		var steps: Array = settings_screen.call(&"side_steps")
+		var page: ScrollContainer = settings_screen.find_child("Scroll", true, false) as ScrollContainer
+		var reset: Control = settings_screen.find_child("ResetButton", true, false) as Control
+		if reset != null:
+			reset.grab_focus()
+		await _frames(4)
+		page.scroll_vertical += 30
+		await _frames(2)
+		var kept: int = page.scroll_vertical
+		var focused: Control = _focus()
+		_check(not steps.is_empty(), "font 2.0 at 750x340 takes give-way steps (%s)" % str(steps))
+		for size: Vector2i in [SIDEWAYS_TALL, SIDEWAYS]:
+			await _turn(size)
+			await _frames(10)
+			_check(_screen() == settings_screen, "%dx%d: the same Settings (no reload)" % [size.x, size.y])
+			_check(settings_screen.call(&"side_steps") == steps, "%dx%d: the steps are kept (%s)" % [size.x, size.y, str(settings_screen.call(&"side_steps"))])
+			_check(absi(page.scroll_vertical - kept) <= 1, "%dx%d: the page's scroll is kept (%d, was %d)" % [size.x, size.y, page.scroll_vertical, kept])
+			_check(_focus() == focused, "%dx%d: the focus is kept (%s)" % [size.x, size.y, _focus()])
+	_settings.set(&"font_scale", 1.0)
+	_settings.emit_signal(&"setting_changed", &"font_scale", 1.0)
+	await _frames(4)
+
 	_section("sideways phone: a flip during a replay waits for its end")
 	await _turn(UPRIGHT)
 	board = await _open_level()

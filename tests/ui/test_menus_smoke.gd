@@ -746,16 +746,21 @@ const STAGE_DROPPED: Dictionary = {
 	"portrait 768x1024 (view 668x890) font 2.0 high contrast": ["top", 3],
 	# Phones held sideways (_test_sideways(); touch, any language): the band
 	# fits beside the column only on 844x390 and 870x350 at font 1.0; the
-	# lower phones and font 2.0 give QUIET (spec 15.35, amended 2026-12-03).
+	# lower phones and font 1.5 and 2.0 give QUIET (spec 15.35, amended 2026-12-03).
 	"sideways 568x270 font 1.0": ["quiet", 4],
+	"sideways 568x270 font 1.5": ["quiet", 5],
 	"sideways 568x270 font 2.0": ["quiet", 5],
 	"sideways 667x325 font 1.0": ["quiet", 3],
+	"sideways 667x325 font 1.5": ["quiet", 5],
 	"sideways 667x325 font 2.0": ["quiet", 5],
 	"sideways 752x290 font 1.0": ["quiet", 3],
+	"sideways 752x290 font 1.5": ["quiet", 5],
 	"sideways 752x290 font 2.0": ["quiet", 5],
 	"sideways 844x390 font 1.0": ["side", 2],
+	"sideways 844x390 font 1.5": ["quiet", 3],
 	"sideways 844x390 font 2.0": ["quiet", 5],
 	"sideways 870x350 font 1.0": ["side", 3],
+	"sideways 870x350 font 1.5": ["quiet", 4],
 	"sideways 870x350 font 2.0": ["quiet", 5],
 }
 
@@ -1532,6 +1537,8 @@ func _test_sideways() -> void:
 			for button: Button in dialog.get(&"buttons"):
 				shown.append(button)
 			_check_sideways(where + " play data question", title, view, &"title", "title_consent", scale, shown)
+			var card: PackedStringArray = SidewaysMenus.consent_problems(dialog)
+			_check(card.is_empty(), "%s play data question: two whole lines of its text show (%s)" % [where, "; ".join(card)])
 			dialog.call(&"cancel")
 			await _frames(2)
 		await _navigate(&"level_select")
@@ -1541,6 +1548,8 @@ func _test_sideways() -> void:
 			[_find("BackButton") as Control, _find("Readout") as Control])
 		var rows: PackedStringArray = SidewaysMenus.row_problems(select, &"level_select")
 		_check(rows.is_empty(), "%s level select: the world list shows a full card row (%s)" % [where, "; ".join(rows)])
+		var cards: PackedStringArray = SidewaysMenus.card_problems(select)
+		_check(cards.is_empty(), "%s level select: captions and names keep whole words (%s)" % [where, "; ".join(cards)])
 		var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
 		_check(scroll != null and scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED, "%s: the world list scrolls down only" % where)
 		var grid: GridContainer = _find("Levels") as GridContainer

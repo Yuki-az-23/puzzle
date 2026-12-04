@@ -214,25 +214,36 @@ extends Control
 ## button keeps its one-line width (_hold_width()), so a wide row never
 ## squeezes it into a strip.
 ## ONE FULL ROW (owner, 2026-12-04): a fixed header that leaves the page
-## less than one full row (the open tab's first row, page_short()) has
-## failed. While the page is short the parts around it give way, one step
-## a frame, in the order of SIDEWAYS_STEPS, each kept: `gaps` (the screen's
-## top and bottom margins and the gaps between header, tabs and footer go
-## down to SPACE_1), `one_line` (Back, the title and the readout on one
-## line, the title no taller than Back: its type shrinks as far as that
-## needs, never under UiStyle.MIN_TEXT_PX), `quiet_status` (the status line
-## takes no room while it says nothing), `header_scrolls` (the title and the
-## readout move to the top of the page, "PageHead", and scroll with it; Back
-## stays fixed, at the left of the tab bar on one line, "TabRow", where
-## every tab's words still fit beside it at MIN_TEXT_PX, else alone on its
-## line, _tabs_fit_beside_back()) and last
-## `page_scrolls` (the header, Back, the title and the readout on one line
-## again, and the tab bar's line move to the top of the page, in their
-## order, so only a status line that says something stays fixed; the page
-## opens scrolled to its top, Back in view). A resize or a change of font scale or
-## contrast starts again from no step (_restart_side_fit()); another tab
-## may take more steps (its first row), never fewer; side_steps() says
-## which were taken.
+## less than one full row (the open tab's first row, wholly in view as the
+## page opens, page_short()) has failed. While the page is short the parts
+## around it give way, one step a frame (the shared driver
+## src/ui/give_way.gd, GiveWay), in the order of SIDEWAYS_STEPS, each kept:
+## `gaps` (the screen's top and bottom margins and the gaps between header,
+## tabs and footer go down to SPACE_1), `one_line` (Back, the title and the
+## readout on one line, the title no taller than Back: its type shrinks as
+## far as that needs, never under UiStyle.MIN_TEXT_PX), `quiet_status` (the
+## status line takes no room while it says nothing, nor the gap above an
+## empty footer), `header_scrolls` (the title and the readout move to the
+## top of the page, "PageHead", one line no taller than the readout's type,
+## and scroll with it; Back stays fixed, at the start of the tab bar's line,
+## "TabRow", where every tab's words still fit beside it at MIN_TEXT_PX,
+## else alone on its line, _tabs_fit_beside_back(); on TabRow the first
+## tab's side toward Back reaches it, mirrored right to left, _link_focus();
+## a page then opens at its first row, page_top(), the title's line just
+## above the fold with the scroll bar showing it) and last `page_scrolls`
+## (the header, Back, the title and the readout on one line again, and the
+## tab bar's line move to the top of the page, in their order, so only a
+## status line that says something stays fixed, and the page panel's
+## padding goes down to SPACE_1). page_scrolls is the one stated exception
+## to "a full row on entry": nothing is fixed any more, the page opens at
+## its top with Back in view (once a visit, _opened_at_top) and holds its
+## first row whole once that head has scrolled away (Screen reader at
+## 568x270, font 2.0: a 248 px row in a 280 px window). A change of font
+## scale or contrast starts again from no step (GiveWay.restart()); a resize
+## within the form keeps the steps taken, the scroll and the focus, and only
+## adds steps while short (a browser toolbar), unless the view grew by more
+## than GiveWay.REGROW_SHARE (GiveWay.resized()); another tab may take more
+## steps (its first row), never fewer; side_steps() says which were taken.
 ## Spoken texts do not change with the form.
 ##
 ## Compact layout (spec 15.16, a window below 1280x720): rows have SPACE_1
@@ -290,6 +301,7 @@ const PlayDataConsent := preload("res://src/ui/play_data_consent.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const LanguagePicker := preload("res://src/ui/language_picker.gd")
 const AriaSupport := preload("res://src/ui/aria_support.gd")
+const GiveWay := preload("res://src/ui/give_way.gd")
 
 ## The names on the tabs, in TABS order (English; shown through I18n).
 const TAB_TITLES: Array[String] = ["Display", "Motion & time", "Sound", "Screen reader", "Controls", "Progress"]
@@ -318,8 +330,6 @@ const SIDE_QUIET_STATUS: StringName = &"quiet_status"
 const SIDE_HEADER_SCROLLS: StringName = &"header_scrolls"
 const SIDE_PAGE_SCROLLS: StringName = &"page_scrolls"
 const SIDEWAYS_STEPS: Array[StringName] = [SIDE_GAPS, SIDE_ONE_LINE, SIDE_QUIET_STATUS, SIDE_HEADER_SCROLLS, SIDE_PAGE_SCROLLS]
-## Frames the fit is measured again once nothing more is short.
-const SIDE_SETTLE_FRAMES: int = 2
 
 const CONTROL_WIDTH: float = 240.0
 ## Portrait (spec 15.25): the least width, at font scale 1.0, a row's title
@@ -518,8 +528,14 @@ var _tabs_bar: Container = null
 var _relink_queued: bool = false
 ## SIDEWAYS, ONE FULL ROW: the steps taken (count of SIDEWAYS_STEPS), the
 ## re-measures left, and the parts that move with them.
-var _side_step: int = 0
-var _side_checks: int = 0
+var _give: GiveWay = null
+## The view the steps were fitted to (GiveWay.resized()), and whether the
+## page was opened at its top for page_scrolls (once a visit).
+var _side_view: Vector2 = Vector2.ZERO
+var _opened_at_top: bool = false
+## The page opens at its first row once the fit has settled (header_scrolls;
+## set on entry and by another tab, _on_side_settled()).
+var _open_at_row: bool = true
 var _margin: MarginContainer = null
 var _layout: VBoxContainer = null
 var _header: Container = null
@@ -547,6 +563,8 @@ func _ready() -> void:
 		_tab = TAB_DISPLAY
 	_sideways = UiStyle.form() == UiStyle.FORM_SIDEWAYS
 	_portrait = UiStyle.portrait_form() or _sideways
+	if _sideways:
+		_give = GiveWay.new(self, SIDEWAYS_STEPS, page_short, _apply_side_step, _on_side_settled)
 	_tab_columns = _shown_tab_count() if _sideways else PORTRAIT_TAB_COLUMNS
 	_build()
 	_show_page(_tab)
@@ -564,7 +582,8 @@ func _ready() -> void:
 	_apply_key_hints()
 	get_viewport().gui_focus_changed.connect(_on_focus_changed)
 	if _sideways:
-		_restart_side_fit()
+		_side_view = size if size.x >= 1.0 else get_viewport_rect().size
+		_give.restart()
 	focus_default()
 	Shell.announce(I18n.t("Settings. %s %s") % [_tab_announcement(_tab), key_hint_text()])
 
@@ -731,7 +750,8 @@ func select_tab(tab: Variant, focus_tab: bool = false, announce: bool = false) -
 		_show_page(index)
 		_link_focus()
 		if _scroll != null:
-			_scroll.scroll_vertical = 0
+			_scroll.scroll_vertical = page_top()
+			_open_at_row = true
 	if focus_tab and not _tab_buttons[index].has_focus():
 		_tab_buttons[index].grab_focus()
 	if announce:
@@ -818,8 +838,7 @@ func _show_page(index: int) -> void:
 	_update_processing()
 	if _sideways:
 		# Another tab's first row may need more of the page (ONE FULL ROW).
-		_side_checks = maxi(_side_checks, SIDE_SETTLE_FRAMES)
-		_queue_side_fit()
+		_give.measure()
 
 
 ## The breathing LED needs a redraw each frame, unless it holds still.
@@ -906,7 +925,7 @@ func _fit_header_portrait() -> void:
 		room = minf(room, header.size.x)
 	if room < 1.0:
 		return
-	if _sideways and _side_step > SIDEWAYS_STEPS.find(SIDE_ONE_LINE):
+	if _sideways and _give.has(SIDE_ONE_LINE):
 		_fit_header_one_line(room)
 		return
 	_readout.add_theme_font_size_override(&"font_size", Shell.font_px(int(_readout.get_meta(Shell.META_FONT, _type_size(&"caption")))))
@@ -953,9 +972,15 @@ func _fit_header_one_line(room: float) -> void:
 	var readout_base: int = Shell.font_px(int(_readout.get_meta(Shell.META_FONT, _type_size(&"caption"))))
 	var px: int = title_base
 	var readout_px: int = readout_base
+	# Over the page (header_scrolls) the title is a line of the page: no
+	# taller than the readout beside it, which keeps its own type.
+	var over_page: bool = line_box != null and line_box == _head_text
+	if over_page and readout_face != null:
+		line = readout_face.get_height(readout_base) + pad.y
 	if face != null and readout_face != null:
 		while px > UiStyle.MIN_TEXT_PX:
-			readout_px = clampi(roundi(float(readout_base) * float(px) / float(title_base)), UiStyle.MIN_TEXT_PX, readout_base)
+			if not over_page:
+				readout_px = clampi(roundi(float(readout_base) * float(px) / float(title_base)), UiStyle.MIN_TEXT_PX, readout_base)
 			var width: float = ceilf(face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x) + 1.0 + pad.x \
 					+ ceilf(readout_face.get_string_size(_readout.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, readout_px).x) + 1.0
 			if width <= title_room and face.get_height(px) + pad.y <= line:
@@ -2011,8 +2036,11 @@ func _on_resized() -> void:
 		_apply_settings()
 	elif _portrait:
 		_fit_portrait()
-	if _sideways:
-		_restart_side_fit()
+	if _sideways and is_inside_tree():
+		# A resize within the form keeps the steps, the scroll and the focus
+		# (GiveWay.resized()).
+		_give.resized(_side_view, size)
+		_side_view = size
 
 
 ## Portrait (spec 15.25): sizes that follow the view's width, which the
@@ -2219,6 +2247,10 @@ func _page_box() -> ChamferStyleBox:
 	box.content_margin_right = UiStyle.SPACE_1 if _portrait else UiStyle.SPACE_2
 	box.content_margin_top = UiStyle.SPACE_2 if _compact else UiStyle.SPACE_4
 	box.content_margin_bottom = UiStyle.SPACE_2 if _compact else UiStyle.SPACE_3
+	if _sideways and _give != null and _give.has(SIDE_PAGE_SCROLLS):
+		# ONE FULL ROW: nothing is fixed any more, the page takes the most.
+		box.content_margin_top = UiStyle.SPACE_1
+		box.content_margin_bottom = UiStyle.SPACE_1
 	return box
 
 
@@ -2374,6 +2406,15 @@ func _link_focus() -> void:
 	_back_button.focus_neighbor_left = _back_button.get_path_to(_back_button if tabs_side_right else tab_button)
 	_back_button.focus_neighbor_right = _back_button.get_path_to(tab_button if tabs_side_right else _back_button)
 	_back_button.focus_neighbor_bottom = _back_button.get_path_to(tab_button)
+	if _tab_row != null and _back_button.get_parent() == _tab_row and not tab_controls.is_empty():
+		# SIDEWAYS, header_scrolls: Back at the start of the tab bar's line,
+		# so the first tab's toward-Back side reaches it (one visual line,
+		# mirrored right to left), and Back's other side has nothing.
+		var first_tab: Control = tab_controls[0]
+		if tabs_side_right:
+			first_tab.focus_neighbor_left = first_tab.get_path_to(_back_button)
+		else:
+			first_tab.focus_neighbor_right = first_tab.get_path_to(_back_button)
 	var first: Control = order[0] if not order.is_empty() else _back_button
 	var last: Control = order[order.size() - 1] if not order.is_empty() else tab_button
 	_back_button.focus_neighbor_top = _back_button.get_path_to(last)
@@ -2915,49 +2956,49 @@ static func _stars_text(stars: int) -> String:
 
 ## The SIDEWAYS_STEPS taken now (tests).
 func side_steps() -> Array[StringName]:
-	return SIDEWAYS_STEPS.slice(0, _side_step)
+	return _give.taken_steps() if _give != null else ([] as Array[StringName])
 
 
-## Whether the page shows less than one full row: the open tab's first row.
+## Whether the page shows less than one full row: the open tab's first row
+## is not wholly inside the page as the page opens (page_top()). From
+## header_scrolls the title's line over the page is above the fold then;
+## from page_scrolls the page opens at its top (Back in view) and must hold
+## the row once that head, with Back and the tabs, has scrolled away.
 func page_short() -> bool:
 	if _scroll == null or _tab < 0 or _tab >= _pages.size():
 		return false
 	for row: Node in _pages[_tab].get_children():
 		if row is PanelContainer and (row as Control).visible:
-			return _scroll.size.y + 0.5 < (row as Control).size.y
+			var top: float = _scroll.get_global_rect().position.y - float(_scroll.scroll_vertical)
+			var bottom: float = (row as Control).get_global_rect().end.y - top - float(_head_offset())
+			return bottom > _scroll.size.y + 0.5
 	return false
 
 
-## From no step again (a resize, a font scale or contrast change): the
-## steps are taken anew, one a frame, while the page is short (_side_fit()).
-func _restart_side_fit() -> void:
-	if not _sideways:
-		return
-	_side_step = 0
-	_apply_side_step()
-	_side_checks = SIDE_SETTLE_FRAMES
-	_queue_side_fit()
+## Where a page opens (scroll_vertical): at its top, or from header_scrolls
+## (Back fixed, the title and the readout over the page) at its first row,
+## the title's line just above the fold (the scroll bar shows it is there).
+## From page_scrolls Back is in the page and the page opens at its top.
+func page_top() -> int:
+	if _page_head != null and _page_head.is_ancestor_of(_back_button):
+		return 0
+	return _head_offset()
 
 
-func _queue_side_fit() -> void:
-	if is_inside_tree() and not get_tree().process_frame.is_connected(_side_fit):
-		get_tree().process_frame.connect(_side_fit, CONNECT_ONE_SHOT)
+## The height of the page's head (PageHead and the gap under it) while it
+## is shown, else 0.
+func _head_offset() -> int:
+	if not _sideways or _page_head == null or not _page_head.visible:
+		return 0
+	return int(ceilf(_page_head.size.y + float(_pages_stack.get_theme_constant(&"separation"))))
 
 
-## Once a frame, after the containers sorted: the next step while the page
-## is short, else a few more measures (wrapped text settles a frame late).
-func _side_fit() -> void:
-	if not _sideways or not is_inside_tree():
-		return
-	if page_short() and _side_step < SIDEWAYS_STEPS.size():
-		_side_step += 1
-		_apply_side_step()
-		_side_checks = SIDE_SETTLE_FRAMES
-		_queue_side_fit()
-		return
-	if _side_checks > 0:
-		_side_checks -= 1
-		_queue_side_fit()
+## The fit has settled: a page just opened (entry, another tab) shows its
+## first row (page_top()).
+func _on_side_settled() -> void:
+	if _open_at_row and _scroll != null:
+		_open_at_row = false
+		_scroll.scroll_vertical = page_top()
 
 
 ## SIDEWAYS, quiet_status: the status line takes no room while it says
@@ -2965,15 +3006,24 @@ func _side_fit() -> void:
 func _status_room() -> void:
 	if not _sideways or _status_label == null:
 		return
-	var quiet: bool = _side_step > SIDEWAYS_STEPS.find(SIDE_QUIET_STATUS)
+	var quiet: bool = _give.has(SIDE_QUIET_STATUS)
 	_status_label.visible = not quiet or not _status_label.text.is_empty()
-	_queue_side_fit()
+	# A footer that shows nothing takes no gap either.
+	var empty: bool = true
+	for child: Node in _footer.get_children():
+		if child is Control and (child as Control).visible and (child as Control).get_combined_minimum_size().y > 0.0:
+			empty = false
+	var gap: int = UiStyle.SPACE_1 if _give.has(SIDE_GAPS) else UiStyle.SPACE_2
+	# (only the deck and the footer are left on the screen's own column).
+	var header_in_column: bool = _header != null and _header.get_parent() == _layout and _header.visible
+	_layout.add_theme_constant_override(&"separation", 0 if quiet and empty and not header_in_column else gap)
+	_give.measure()
 
 
-## Places the parts for the steps taken (_side_step); the same steps always
+## Places the parts for the steps taken (_give); the same steps always
 ## give the same screen. Keeps the focus where it was.
 func _apply_side_step() -> void:
-	var taken: Callable = func(step: StringName) -> bool: return _side_step > SIDEWAYS_STEPS.find(step)
+	var taken: Callable = _give.has
 	var focused: Control = get_viewport().gui_get_focus_owner() if is_inside_tree() else null
 	var gaps: bool = taken.call(SIDE_GAPS)
 	var head_scrolls: bool = taken.call(SIDE_HEADER_SCROLLS)
@@ -2981,6 +3031,8 @@ func _apply_side_step() -> void:
 	_margin.add_theme_constant_override(&"margin_top", UiStyle.SPACE_1 if gaps else UiStyle.SPACE_3)
 	_margin.add_theme_constant_override(&"margin_bottom", UiStyle.SPACE_1 if gaps else UiStyle.SPACE_2)
 	_layout.add_theme_constant_override(&"separation", UiStyle.SPACE_1 if gaps else UiStyle.SPACE_2)
+	if _page_panel != null:
+		_page_panel.add_theme_stylebox_override(&"panel", _page_box())
 	# The title and the readout: in the header after Back, or over the page
 	# while the header's text alone scrolls (header_scrolls).
 	var text_scrolls: bool = head_scrolls and not page_scrolls
@@ -3020,7 +3072,10 @@ func _apply_side_step() -> void:
 	_status_room()
 	if focused != null and is_instance_valid(focused) and focused.is_inside_tree() and not focused.has_focus():
 		Shell.focus_silently(focused)
-	if page_scrolls:
+	if page_scrolls and not _opened_at_top:
+		# Opened at its top, Back in view, once a visit: a later re-fit
+		# (a resize) keeps the player's place.
+		_opened_at_top = true
 		_scroll.set_deferred(&"scroll_vertical", 0)
 	_fit_portrait()
 	_link_focus()
@@ -3037,7 +3092,7 @@ func _on_setting_changed(key: StringName, _value: Variant) -> void:
 	_sync()
 	_apply_settings()
 	if _sideways and key in [&"font_scale", &"high_contrast"]:
-		_restart_side_fit()
+		_give.restart()
 
 
 func _on_high_contrast_toggled(on: bool) -> void:
