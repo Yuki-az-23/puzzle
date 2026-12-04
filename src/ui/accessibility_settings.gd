@@ -192,6 +192,15 @@ extends Control
 ## questions stack their buttons full width, Confirm above Cancel (the order
 ## of Up/Down and Tab; Left/Right still move between the two, as in
 ## landscape; the focus still opens on Cancel).
+## SIDEWAYS (spec 15.35, amended 2026-12-03: a touch phone held sideways,
+## UiStyle.FORM_SIDEWAYS, laid out at its own size, 280-390 px high): the
+## UPRIGHT build above (_portrait is true too), except that the tab bar is
+## one line of all shown tabs (_tab_columns = _shown_tab_count(): five on a
+## touch phone, six once a key brings the Controls tab back,
+## _apply_key_hints()), so the page keeps most of the low window; Up from
+## the line reaches Back, Down enters the page. Beside its text a wrapping
+## button keeps its one-line width (_hold_beside()), so a wide row never
+## squeezes it into a strip.
 ## Spoken texts do not change with the form.
 ##
 ## Compact layout (spec 15.16, a window below 1280x720): rows have SPACE_1
@@ -277,6 +286,8 @@ const CONTROL_WIDTH: float = 240.0
 const PORTRAIT_TEXT_MIN: int = 150
 ## Portrait: the tab bar's tabs per line (two lines of three).
 const PORTRAIT_TAB_COLUMNS: int = 3
+## Sideways (see the header): every tab on one line.
+const SIDEWAYS_TAB_COLUMNS: int = 6
 ## Portrait: the narrowest a slider gets under its text (px).
 const PORTRAIT_SLIDER_MIN: float = 120.0
 ## Portrait: px kept free beside a row's widest content (_portrait_row_room()).
@@ -451,8 +462,15 @@ var _compact: bool = false
 ## The portrait form (spec 15.25), read once in _ready(): a flip reopens the
 ## screen (Main).
 var _portrait: bool = false
+## The sideways phone form (spec 15.35, amended 2026-12-03), read once in
+## _ready(); it takes the upright rules too (_portrait is true), with every
+## tab on one line.
+var _sideways: bool = false
+## The tab bar's tabs per line in the grid: PORTRAIT_TAB_COLUMNS upright,
+## the shown tabs sideways (at most SIDEWAYS_TAB_COLUMNS).
+var _tab_columns: int = PORTRAIT_TAB_COLUMNS
 ## The tab bar: an HFlowContainer, or in portrait a GridContainer of
-## PORTRAIT_TAB_COLUMNS columns.
+## _tab_columns columns.
 var _tabs_bar: Container = null
 ## A _link_focus() is queued for after the tab bar's layout (portrait).
 var _relink_queued: bool = false
@@ -474,7 +492,9 @@ func _ready() -> void:
 	_tab = clampi(_remembered_tab, 0, TABS.size() - 1)
 	if not tab_shown(_tab):
 		_tab = TAB_DISPLAY
-	_portrait = UiStyle.portrait_form()
+	_sideways = UiStyle.form() == UiStyle.FORM_SIDEWAYS
+	_portrait = UiStyle.portrait_form() or _sideways
+	_tab_columns = _shown_tab_count() if _sideways else PORTRAIT_TAB_COLUMNS
 	_build()
 	_show_page(_tab)
 	_sync()
@@ -684,6 +704,11 @@ func tab_position(index: int) -> Vector2i:
 	return Vector2i(maxi(1, place), maxi(1, count))
 
 
+## How many tabs are shown (tab_shown()).
+func _shown_tab_count() -> int:
+	return tab_position(0).y
+
+
 ## The tab `step` (+1 / -1) from `from`, wrapping, skipping hidden tabs.
 func _next_shown_tab(from: int, step: int) -> int:
 	var index: int = from
@@ -702,6 +727,13 @@ func _apply_key_hints() -> void:
 		_key_hint_caps.visible = shown
 	if _tab_buttons.size() > TAB_CONTROLS:
 		_tab_buttons[TAB_CONTROLS].visible = shown
+	if _sideways:
+		# Sideways every shown tab stays on the one line.
+		_tab_columns = _shown_tab_count()
+		var grid: GridContainer = _tabs_bar as GridContainer
+		if grid != null and grid.columns != _tab_columns:
+			grid.columns = _tab_columns
+			_fit_tab_font()
 	if not tab_shown(_tab):
 		var owner: Control = get_viewport().gui_get_focus_owner() if is_inside_tree() else null
 		var focused: bool = owner != null and (owner == _tab_buttons[_tab] or _pages[_tab].is_ancestor_of(owner))
@@ -971,7 +1003,7 @@ func _build() -> void:
 	var tabs: Container = null
 	if _portrait:
 		var grid: GridContainer = GridContainer.new()
-		grid.columns = PORTRAIT_TAB_COLUMNS
+		grid.columns = _tab_columns
 		tabs = grid
 		tabs.sort_children.connect(_queue_relink)
 	else:
@@ -1586,6 +1618,12 @@ func _text_min_width() -> float:
 ## sort at 412x795, font 0.8, the Reset row). So a row that went beside at a
 ## width and had to go under again stays under at that width
 ## (_row_side_failed) until the screen's size or a setting changes.
+## Beside the text a wrapping button keeps its one-line width
+## (_wanted_width()) as its least width (_hold_beside()), so the text
+## column, which fills the row, cannot squeeze it into a strip of one letter
+## a line (seen on the Progress tab's Reset and Delete buttons on wide
+## upright and sideways pages); under the text it has none and takes the
+## row's width.
 func _fit_row(box: BoxContainer) -> void:
 	if box.get_child_count() < 2 or box.size.x < 1.0:
 		return
@@ -1606,6 +1644,22 @@ func _fit_row(box: BoxContainer) -> void:
 		if not stacked:
 			box.set_meta(META_SIDE_WIDTH, box.size.x)
 		box.vertical = stacked
+	_hold_beside(widget, not stacked)
+
+
+## _fit_row(): a wrapping button beside the text (`beside`) keeps its
+## one-line width as its least width, none under the text; a box of
+## controls (the Vibration row's option over Test, the colour preview over
+## its option) passes it on to its children.
+func _hold_beside(control: Control, beside: bool) -> void:
+	if control is Button and (control as Button).autowrap_mode != TextServer.AUTOWRAP_OFF:
+		var least: float = ceilf(_wanted_width(control)) if beside else 0.0
+		if not is_equal_approx(control.custom_minimum_size.x, least):
+			control.custom_minimum_size.x = least
+	elif control is BoxContainer:
+		for child: Node in control.get_children():
+			if child is Control:
+				_hold_beside(child as Control, beside)
 
 
 func _make_toggle(node_name: String, spoken_name: String) -> CheckButton:
@@ -1817,7 +1871,7 @@ func _fit_tab_font() -> void:
 		return
 	var gap: float = float(_tabs_bar.get_theme_constant(&"h_separation"))
 	var room: float = get_viewport_rect().size.x - float(UiStyle.SPACE_4 * 2)
-	var each: float = floorf((room - gap * float(PORTRAIT_TAB_COLUMNS - 1)) / float(PORTRAIT_TAB_COLUMNS))
+	var each: float = floorf((room - gap * float(_tab_columns - 1)) / float(_tab_columns))
 	var first: Button = _tab_buttons[0]
 	var style: StyleBox = first.get_theme_stylebox(&"normal")
 	var text_room: float = each - (style.get_minimum_size().x if style != null else 0.0)
@@ -2079,7 +2133,7 @@ func _relink() -> void:
 		_link_focus()
 
 
-## Portrait: the shown tabs as visual lines of PORTRAIT_TAB_COLUMNS
+## Portrait: the shown tabs as visual lines of _tab_columns
 ## (Main.link_lines(): Left/Right along a line, Up/Down to the nearest tab
 ## of the line above / below). Up from the first line reaches Back, Down
 ## from the last enters the page (`first`).
@@ -2090,7 +2144,7 @@ func _link_tab_lines(first: Control) -> void:
 		if not button.visible:
 			continue
 		line.append(button)
-		if line.size() == PORTRAIT_TAB_COLUMNS:
+		if line.size() == _tab_columns:
 			lines.append(line)
 			line = []
 	if not line.is_empty():

@@ -149,6 +149,13 @@ extends Control
 ## (_apply_button_px()), so the two passes never undo each other.
 ## The gutters left and right of the panel never shrink upright: a dialog
 ## is at most the window - 32 wide there (spec 15.25).
+## SIDEWAYS (spec 15.35, amended 2026-12-03: the phone held sideways,
+## UiStyle.form() == FORM_SIDEWAYS, laid out at its own size, 280-390 px
+## high): the buttons of every card are of one width, two to a row at
+## least (all on one row when they fit unwrapped), their text wrapping
+## between words (_equal_widths() with `sideways`), and when Body is left
+## less than SIZE_TARGET the TIGHT pass runs as upright, `close` included;
+## Body may then scroll (screens/shots.gd card_may_scroll()).
 ## A wrapped button reports the height of its new width only later, so the
 ## fit works its height out itself (_button_height()); with the button's
 ## own, late answer the two fits (normal, TIGHT) would each undo the other
@@ -697,13 +704,14 @@ func _fit() -> void:
 	# Compact: a slimmer edge, so the full list of what is sent fits 960x540
 	# at font scale 2.0 (spec 15.21).
 	_fit_with(view, float(UiStyle.SPACE_4), UiStyle.SPACE_3 if compact else UiStyle.SPACE_6)
-	var short: bool = _body_room_left < UiStyle.SIZE_TARGET if UiStyle.portrait_form() else body_scrolls() and compact
+	var narrow: bool = UiStyle.portrait_form() or _sideways()
+	var short: bool = _body_room_left < UiStyle.SIZE_TARGET if narrow else body_scrolls() and compact
 	if short:
 		# A long translation at font scale 2.0: on a 960x540 window the body
 		# is one line short, and upright (360x560) the title and the four
-		# stacked buttons leave it less than its least height. The gutters
-		# and the panel's edge give way (TIGHT).
-		_fit_with(view, float(TIGHT), TIGHT, UiStyle.portrait_form())
+		# stacked buttons leave it less than its least height; sideways the
+		# window is short. The gutters and the panel's edge give way (TIGHT).
+		_fit_with(view, float(TIGHT), TIGHT, narrow)
 	_apply_button_px(_measure_px)
 	queue_redraw()
 
@@ -736,6 +744,8 @@ func _fit_with(view: Vector2, gutter: float, pad: int, close: bool = false) -> v
 			button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			button.custom_minimum_size = Vector2(inner, UiStyle.SIZE_BUTTON)
 			button.size = Vector2(inner, button.size.y)
+	elif _sideways():
+		_equal_widths(inner, true)
 	elif _view == MODE_CHOICES:
 		_equal_widths(inner)
 	_title.custom_minimum_size = Vector2(inner, 0.0)
@@ -745,12 +755,19 @@ func _fit_with(view: Vector2, gutter: float, pad: int, close: bool = false) -> v
 	_panel.add_theme_stylebox_override(&"panel", card_box(float(pad)))
 
 
+## True in the sideways phone form (SIDEWAYS in FIT).
+static func _sideways() -> bool:
+	return UiStyle.form() == UiStyle.FORM_SIDEWAYS
+
+
 ## Landscape, the choices card: its four buttons of one size (spec 15.37),
 ## each as wide as the widest text needs, four, two or one to a row of
 ## `inner` px; the rest of the row is shared out evenly (expand). One to a
 ## row wraps its text only when even that is too narrow. Changes a button
 ## only when its value changes, so a fit that changes nothing settles.
-func _equal_widths(inner: float) -> void:
+## `sideways` (any card): never fewer than two to a row (one when the card
+## has one button), the text wrapping when the width is too narrow for it.
+func _equal_widths(inner: float, sideways: bool = false) -> void:
 	var gap: float = float(_row.get_theme_constant(&"h_separation"))
 	var widest: float = float(UiStyle.SIZE_TARGET)
 	for button: Button in buttons:
@@ -761,8 +778,10 @@ func _equal_widths(inner: float) -> void:
 		if fits > 1 and widest * float(fits) + gap * float(fits - 1) <= inner + 0.5:
 			per_row = fits
 			break
+	if sideways:
+		per_row = maxi(per_row, mini(count, 2))
 	var width: float = floorf((inner - gap * float(per_row - 1)) / float(per_row))
-	var wrap: TextServer.AutowrapMode = TextServer.AUTOWRAP_WORD_SMART if widest > inner + 0.5 else TextServer.AUTOWRAP_OFF
+	var wrap: TextServer.AutowrapMode = TextServer.AUTOWRAP_WORD_SMART if widest > (width if sideways else inner) + 0.5 else TextServer.AUTOWRAP_OFF
 	for button: Button in buttons:
 		if button.autowrap_mode != wrap:
 			button.autowrap_mode = wrap

@@ -1214,12 +1214,38 @@ wing. Wings that would leave the board's column under
 every form: at font 2.0 a phone held sideways is laid out stacked (step
 `wings_refused`), its page scrolls and the upright line offers the bigger
 board. Every step past "gaps" that a reference size takes is listed with its
-reason in `test_hud_layout_smoke`'s `LAYOUT_FALLBACKS`. Only the board screen uses the sideways size; the menus keep the
-landscape base until they get their own sideways layout. Below 280 tall it
+reason in `test_hud_layout_smoke`'s `LAYOUT_FALLBACKS`. Every screen uses
+the sideways size (amendment of 2026-12-03 below). Below 280 tall it
 scales evenly; the iPhone SE 1st gen held sideways (~270) is the one named
 case under 44 px targets and 12 px text. A phone is "small"
 (cell floor 24) when it is under 360 wide or 600 tall. The page behind the
 canvas is the stage's colour; the canvas stays inside the safe area.
+
+- **Amendment (2026-12-03, owner's yes; design audit B9/D3): the menus
+  sideways.** The menus no longer keep the landscape base on a phone held
+  sideways: the creator splash, the title and its play data cards, level
+  select, Settings and the result screen are laid out at the phone's own
+  size, at scale 1 down to 280 tall (scaled evenly below, as the board), with
+  44 px targets and 12 px text. The Synth Console and Dark Stage looks are
+  unchanged; only the layout is new. The splash keeps its upright build
+  (Continue in a footer under the scrolling note). The title takes its
+  TitleLayout candidates: the stage band beside the column (SIDE) where it
+  fits, on 844x390 and 870x350 at font 1.0, otherwise the column alone
+  (QUIET), and the page may scroll; the play data cards set their buttons in
+  equal widths, two a row where needed, with the text scrolling inside the
+  card. Level select keeps its worlds in rows of five cards where they fit
+  (fewer on 568x270 and at large font scales), its list scrolls and Back
+  stays on screen. Settings keeps its tab row, one line of every shown tab,
+  over a page that scrolls, and its footer. The result screen keeps its
+  fixed footer, one line of buttons, and its own scrolling tab page; the
+  outcome column stands beside the tabs and scrolls inside itself. A flip
+  between upright and sideways still reopens the screen with its params
+  (15.25). Tests: the sideways passes of `test_menus_smoke`,
+  `test_settings_tabs_smoke`, `test_result_tabs_smoke` and
+  `test_splash_smoke` (568x270, 667x325, 752x290, 844x390, 870x350 on touch,
+  font 1.0 and 2.0, Hebrew at 844x390; shared checks in
+  `tests/ui/sideways_menus.gd`), and the phones of
+  `test_title_fit_sweep`'s `PHONE_SIZES`.
 
 ### 15.36 A countdown on every level
 

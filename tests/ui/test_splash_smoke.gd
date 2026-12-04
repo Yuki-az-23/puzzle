@@ -53,6 +53,14 @@ extends SceneTree
 ##     note and leave the focus there, and Continue does not move; a flip
 ##     from landscape reopens the splash with the focus on Continue
 ##     (focus_default()), and a flip back to landscape does too;
+##   - sideways phones (spec 15.35, amended 2026-12-03; a touch phone, so
+##     Main flips to the sideways form): at 568x270, 667x325, 752x290,
+##     844x390 and 870x350, font scale 1.0 and 2.0, and in Hebrew at
+##     844x390, the splash is laid out at the phone's own size and passes
+##     tests/ui/sideways_menus.gd (the layout measurer finds nothing short,
+##     the note may scroll inside "Scroll", buttons 44 px, text 12 px,
+##     Continue and "Footer" inside the window); Continue is in the footer,
+##     outside Scroll, and has the focus;
 ##   - the drawing uses only its two UiStyle tokens (text.primary and the
 ##     ground it sits on, board.bg) and its mask stays inside its square; its scan rows are
 ##     the same on every call (no randomness), stay inside the square, use
@@ -77,11 +85,12 @@ const CreatorSplash := preload("res://src/menus/creator_splash.gd")
 const BalancedText := preload("res://src/ui/balanced_text.gd")
 const LayoutMeasurer := preload("res://screens/layout_measurer.gd")
 const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
+const SidewaysMenus := preload("res://tests/ui/sideways_menus.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_splash_smoke_save.cfg"
 const SCRATCH_SETTINGS: String = "user://test_splash_smoke_settings.cfg"
-const WATCHDOG_SEC: float = 180.0
+const WATCHDOG_SEC: float = 300.0
 ## Seconds of real time the splash is left alone to show that it does not
 ## auto-advance (and that the music does not start behind it).
 const IDLE_SEC: float = 6.0
@@ -236,6 +245,7 @@ func _run() -> void:
 	await _test_arrival()
 	await _test_fit()
 	await _test_portrait()
+	await _test_sideways()
 	await _test_illustration()
 
 	_section("teardown")
@@ -738,6 +748,55 @@ func _test_portrait() -> void:
 	_check(not UiStyle.portrait_form(), "a 1280x720 window is the landscape form again")
 	_check(_screen_id() == &"splash" and root.gui_get_focus_owner() == _find("ContinueButton"), "after the flip back the focus is on Continue")
 	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
+
+
+## The splash on sideways phones (see the header).
+func _test_sideways() -> void:
+	_section("sideways phones (spec 15.35)")
+	_settings.set(&"high_contrast_mode", false)
+	await _set_setting(&"font_scale", 1.0)
+	SidewaysMenus.begin_touch()
+	var runs: Array[Array] = []
+	for frame: Vector2i in SidewaysMenus.SIZES:
+		for scale: float in SidewaysMenus.SCALES:
+			runs.append([frame, scale, &"en"])
+	for scale: float in SidewaysMenus.SCALES:
+		runs.append([SidewaysMenus.HEBREW_SIZE, scale, &"he"])
+	for run: Array in runs:
+		var frame: Vector2i = run[0]
+		var scale: float = run[1]
+		var language: StringName = run[2]
+		if StringName(_settings.get(&"language")) != language:
+			_settings.call(&"set_language", language)
+			await _frames(4)
+		root.size = frame
+		await _frames(4)
+		await _set_setting(&"font_scale", scale)
+		await _navigate(&"splash")
+		await _frames(4)
+		var view: Rect2 = root.get_visible_rect()
+		var where: String = "sideways %dx%d (view %dx%d) font %.1f %s" % [frame.x, frame.y, int(view.size.x), int(view.size.y), scale, language]
+		var screen: Control = _screen() as Control
+		var pill: Control = _find("ContinueButton") as Control
+		var footer: Control = screen.get_node_or_null("Footer") as Control if screen != null else null
+		var scroll: Control = screen.get_node_or_null("Scroll") as Control if screen != null else null
+		var problems: PackedStringArray = SidewaysMenus.problems(screen, view, &"splash", "splash", scale, [pill, footer], root.size, root.content_scale_size)
+		_check(problems.is_empty(), "%s: fits the phone (%d problem(s))" % [where, problems.size()])
+		for problem: String in problems.slice(0, 8):
+			print("        %s" % problem)
+		_check(footer != null and scroll != null and pill != null and footer.is_ancestor_of(pill) and not scroll.is_ancestor_of(pill), "%s: Continue is in the footer, outside Scroll" % where)
+		_check(root.gui_get_focus_owner() == pill, "%s: the focus is on Continue" % where)
+	if StringName(_settings.get(&"language")) != &"en":
+		_settings.call(&"set_language", &"en")
+		I18n.clear_cache()
+		await _frames(4)
+	await _set_setting(&"font_scale", 1.0)
+	root.size = Vector2i(1280, 720)
+	await _frames(4)
+	SidewaysMenus.end_touch()
+	_check(UiStyle.form() == UiStyle.FORM_LANDSCAPE, "sideways: landscape again at 1280x720")
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
+	await _navigate(&"splash")
 
 
 ## A note that scrolls, by keyboard, with the focus on Continue.

@@ -72,8 +72,8 @@ extends Control
 ## (_reload_for_layout(), the reload_params() contract of a language change)
 ## so it can build its tree for the new form, and then calls the screen's
 ## optional `focus_default()`. A size change within one form only re-fits.
-## The sideways form lays out only the board screen at the phone's own size;
-## the menus keep the landscape base there (base_form_for()), which Main sets
+## The sideways form lays out every screen at the phone's own size (the
+## board and, since 2026-12-03, the menus; base_form_for()), which Main sets
 ## before each screen enters the tree.
 ## A flip waits while the screen's optional `layout_flip_blocked() -> bool`
 ## is true (the board: a replay, the end banner, a pointer press or a
@@ -453,13 +453,13 @@ func _apply_base(screen: StringName) -> void:
 		window.content_scale_size = base
 
 
-## The form whose base `screen` is laid out on. The sideways phone form
-## (spec 15.35) lays out the board screen at the phone's own size, in wings;
-## the menu screens keep the landscape base there (today's scaled 960x540)
-## until each has a sideways layout of its own.
-static func base_form_for(form: StringName, screen: StringName) -> StringName:
-	if form == UiStyle.FORM_SIDEWAYS and screen != SCREEN_GAME:
-		return UiStyle.FORM_LANDSCAPE
+## The form whose base `screen` is laid out on: the window's form for
+## every screen. The sideways phone form (spec 15.35, amended 2026-12-03)
+## lays out the board screen and every menu (splash, title, level select,
+## settings, result) at the phone's own size, down to SIDEWAYS_MIN_H points
+## high; each menu fits it with its compact layout and scrolls its page
+## inside itself. `screen` is kept for callers that ask per screen.
+static func base_form_for(form: StringName, _screen: StringName) -> StringName:
 	return form
 
 

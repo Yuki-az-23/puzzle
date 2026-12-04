@@ -80,6 +80,16 @@ extends SceneTree
 ## walk the footer by line (Up/Down to the nearest button of the next line,
 ## Left/Right along a line, mirrored in Hebrew, Up from the main button into
 ## the page). Back at 1280x720 the screen is landscape again.
+## Sideways phones (spec 15.35, amended 2026-12-03; a touch phone, so Main
+## flips to the sideways form): at 568x270, 667x325, 752x290, 844x390 and
+## 870x350, font scale 1.0 and 2.0, and in Hebrew at 844x390, a failure, a
+## 2-star win and a 3-star win, each tab, are laid out at the phone's own
+## size and pass tests/ui/sideways_menus.gd (the layout measurer finds
+## nothing short (the outcome column may scroll inside itself), buttons
+## 44 px, text 12 px, the footer, the main button and the tabs inside the
+## window); the outcome stands beside the tabs and the footer is one line;
+## at 844x390 font 1.0 Right from the main button reaches the next button
+## of the line; a flip to 390x664 and back keeps What happened open.
 ## A check also fails when the engine logs an error. Exit code = number of
 ## failed checks (max 100). Progress and settings go to scratch files; the
 ## player's files are never written.
@@ -96,11 +106,12 @@ const InputMode := preload("res://src/ui/input_mode.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const I18n := preload("res://src/systems/i18n.gd")
+const SidewaysMenus := preload("res://tests/ui/sideways_menus.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_result_tabs_save.cfg"
 const SCRATCH_SETTINGS: String = "user://test_result_tabs_settings.cfg"
-const WATCHDOG_SEC: float = 400.0
+const WATCHDOG_SEC: float = 600.0
 ## The portrait sizes this test checks (spec 15.25).
 const PORTRAIT_FRAMES: Array[Vector2i] = [Vector2i(390, 664), Vector2i(360, 560)]
 const BUTTONS: Array[String] = ["NextButton", "RetryButton", "LevelSelectButton", "RetryMistakesButton"]
@@ -244,6 +255,7 @@ func _run() -> void:
 	await _test_other_pattern_kinds()
 	await _test_large_font_and_contrast()
 	await _test_portrait()
+	await _test_sideways()
 	_finish()
 
 
@@ -1917,6 +1929,109 @@ func _test_portrait() -> void:
 	await _navigate(&"level_complete", params)
 	_check(_find("OutcomeScroll") != null and _find("LeftSlot") != null, "the landscape result screen is back")
 	_check_fits("back in landscape")
+
+
+## The result screen on sideways phones (see the header).
+func _test_sideways() -> void:
+	_section("sideways phones (spec 15.35)")
+	_compact = true
+	_settings.call(&"set_font_scale", 1.0)
+	_settings.call(&"set_high_contrast", false)
+	SidewaysMenus.begin_touch()
+	var session: GameSession = _failed_session(1)
+	var failure: Dictionary = _params(session, true)
+	var two: Dictionary = _params(session, true)
+	two["outcome"] = &"win"
+	two["stars"] = 2
+	two["score"] = 640
+	_saves.call(&"record_result", int(two["level_number"]), 640, 2)
+	var three: Dictionary = {"level_number": 1, "outcome": &"win", "score": 900, "stars": 3, "best_score": 900,
+		"analysis": {"full_score": true, "mistakes": [], "markers": []}}
+	var kinds: Array = [["failure", failure], ["2-star win", two], ["3-star win", three]]
+	var runs: Array[Array] = []
+	for frame: Vector2i in SidewaysMenus.SIZES:
+		for scale: float in SidewaysMenus.SCALES:
+			runs.append([frame, scale, &"en"])
+	for scale: float in SidewaysMenus.SCALES:
+		runs.append([SidewaysMenus.HEBREW_SIZE, scale, &"he"])
+	for run: Array in runs:
+		var frame: Vector2i = run[0]
+		var scale: float = run[1]
+		var language: StringName = run[2]
+		if StringName(_settings.get(&"language")) != language:
+			_settings.call(&"set_language", language)
+			await _frames(4)
+		await _resize(frame)
+		_settings.call(&"set_font_scale", scale)
+		await _frames(2)
+		var view: Rect2 = root.get_visible_rect()
+		for kind: Array in kinds:
+			await _navigate(&"level_complete", kind[1])
+			# The parts that never scroll fit themselves over a few frames
+			# (LevelComplete._squeeze_upright()).
+			await _frames(8)
+			var where: String = "sideways %dx%d (view %dx%d) font %.1f %s %s" % [frame.x, frame.y, int(view.size.x), int(view.size.y), scale, language, kind[0]]
+			var screen: Control = _screen()
+			var tabs: Array = screen.call(&"tab_ids") if screen != null else []
+			for i: int in maxi(1, tabs.size()):
+				if i > 0:
+					screen.call(&"cycle_tab", 1)
+					await _frames(4)
+				var at: String = "%s %s" % [where, screen.call(&"current_tab") if screen != null else &""]
+				var shown: Array[Control] = [_find("Buttons") as Control, screen.call(&"primary_button") as Control]
+				if tabs.size() > 1:
+					shown.append(_find("Tabs") as Control)
+				var problems: PackedStringArray = SidewaysMenus.problems(screen, view, &"level_complete", "result_sideways", scale, shown, root.size, root.content_scale_size)
+				_check(problems.is_empty(), "%s: fits the phone (%d problem(s))" % [at, problems.size()])
+				for problem: String in problems.slice(0, 8):
+					print("        %s" % problem)
+			_check_sideways_footer(where)
+		if frame == SidewaysMenus.HEBREW_SIZE and scale == 1.0 and language == &"en":
+			await _navigate(&"level_complete", failure)
+			await _frames(4)
+			var main: Control = _screen().call(&"primary_button") as Control
+			main.grab_focus()
+			await _frames(1)
+			_key(KEY_RIGHT)
+			await _frames(2)
+			_check(_focus_name() == "RetryMistakesButton", "%s: Right from the main button reaches the next button of the footer line (%s)" % [_where_size(frame), _focus_name()])
+			# The key showed the key hints (KeyHints): a touch phone again.
+			SidewaysMenus.begin_touch()
+			# A flip to upright and back keeps the open tab.
+			_screen().call(&"open_tab", &"mistakes")
+			await _frames(2)
+			await _resize(Vector2i(390, 664))
+			_check(UiStyle.portrait_form() and _screen().call(&"current_tab") == &"mistakes", "sideways -> upright keeps What happened open")
+			await _resize(frame)
+			_check(UiStyle.form() == UiStyle.FORM_SIDEWAYS and _screen().call(&"current_tab") == &"mistakes", "upright -> sideways keeps What happened open")
+	if StringName(_settings.get(&"language")) != &"en":
+		_settings.call(&"set_language", &"en")
+		I18n.clear_cache()
+		await _frames(4)
+	_settings.call(&"set_font_scale", 1.0)
+	await _resize(Vector2i(1280, 720))
+	SidewaysMenus.end_touch()
+	_check(UiStyle.form() == UiStyle.FORM_LANDSCAPE, "sideways: landscape again at 1280x720")
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
+	await _navigate(&"level_complete", failure)
+
+
+static func _where_size(frame: Vector2i) -> String:
+	return "sideways %dx%d" % [frame.x, frame.y]
+
+
+## Sideways: the outcome beside the tabs and every footer button on one line.
+func _check_sideways_footer(where: String) -> void:
+	var outcome: Control = _find("OutcomeScroll") as Control
+	var area: Control = _find("TabArea") as Control
+	var beside: bool = outcome != null and area != null and absf(outcome.get_global_rect().position.y - area.get_global_rect().position.y) < 0.5
+	_check(beside, "%s: the outcome stands beside the tabs" % where)
+	var tops: Dictionary = {}
+	for name: String in BUTTONS:
+		var button: Control = _find(name) as Control
+		if button != null and button.is_visible_in_tree():
+			tops[roundi(button.get_global_rect().position.y)] = true
+	_check(tops.size() == 1, "%s: the footer is one line (%d line(s))" % [where, tops.size()])
 
 
 ## The four-operator pattern strip is shown, inside the view and inside its

@@ -252,6 +252,22 @@ extends Control
 ## footer line); Page Up/Down scroll it as always. The cards and their flip
 ## are the same as in landscape.
 ##
+## SIDEWAYS (spec 15.35, amended 2026-12-03: the phone held sideways,
+## UiStyle.form() == FORM_SIDEWAYS, laid out at its own size, about 568-870
+## x 280-390; read once like UPRIGHT, whose rules it takes: _portrait is
+## true too). The window is short, so the outcome stands beside the tabs
+## as in landscape: "OutcomeScroll" (OUTCOME_SHARE of the panel at most,
+## scrolling inside itself when the heading, the stars and the score are
+## taller than the window allows) and "Trace" left of "TabArea", whose tabs
+## share its width (_fit_portrait_tabs()) and whose page scrolls. The notes
+## move to the pages as upright. The footer is ONE line: "Buttons" is a
+## row, the main button first, then every other button in "MoreButtons" /
+## "Line1", all of one width, their text wrapping between words; the parts
+## that never scroll give up type as upright (_squeeze_upright()). Keys: the
+## footer is one visual line (Main.link_lines(): Left/Right along it, no
+## wrapping, mirrored right to left); Up from any of its buttons goes where
+## Up from the main button goes upright.
+##
 ## KEYS
 ##   Left/Right move between the buttons in reading order (wrapping).
 ##   Ctrl+Tab / Ctrl+Shift+Tab switch tabs from anywhere (focus moves to the
@@ -413,8 +429,11 @@ var _start_tab: StringName = &""
 ## The portrait form (spec 15.25), read once in _ready(): a flip reopens the
 ## screen.
 var _portrait: bool = false
-## Portrait: the width inside the panel, from the view (_restyle()).
+## Portrait: the width inside the panel, from the view (_restyle());
+## sideways the width of the tab area beside the outcome.
 var _portrait_inner: float = 0.0
+## The sideways phone form (SIDEWAYS in the header), read once in _ready().
+var _sideways: bool = false
 ## Portrait: the footer lines under the main button ("MoreButtons", a
 ## VBoxContainer of HBoxContainers "Line1", ...), and how the side buttons
 ## are spread over them (indices into _side_buttons).
@@ -457,7 +476,7 @@ var _retry_mistakes_button: Button = null
 var _primary_button: Button = null
 ## The other buttons, in reading order.
 var _side_buttons: Array[Button] = []
-var _buttons_box: VBoxContainer = null
+var _buttons_box: BoxContainer = null
 var _primary_row: HBoxContainer = null
 var _left_slot: HBoxContainer = null
 var _right_slot: HBoxContainer = null
@@ -552,7 +571,8 @@ func _ready() -> void:
 	# focus ring for someone who came here with the mouse or by touch.
 	_input_mode.start_as((InputMode.shared() as InputMode).mode)
 	_key_hints = _key_hints_target()
-	_portrait = UiStyle.portrait_form()
+	_sideways = UiStyle.form() == UiStyle.FORM_SIDEWAYS
+	_portrait = UiStyle.portrait_form() or _sideways
 	_build()
 	_restyle()
 	var settings_node: Shell.SettingsScript = Shell.settings()
@@ -909,8 +929,9 @@ func _build() -> void:
 	layout.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
 	_panel.add_child(layout)
 
-	# Upright: one column, the outcome over the tabs (see UPRIGHT).
-	var columns: BoxContainer = VBoxContainer.new() if _portrait else HBoxContainer.new()
+	# Upright: one column, the outcome over the tabs (see UPRIGHT); sideways
+	# the outcome beside them, as in landscape (SIDEWAYS).
+	var columns: BoxContainer = VBoxContainer.new() if _portrait and not _sideways else HBoxContainer.new()
 	columns.name = "Columns"
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	columns.add_theme_constant_override(&"separation", UiStyle.SPACE_6)
@@ -920,7 +941,7 @@ func _build() -> void:
 	_outcome_box = VBoxContainer.new()
 	_outcome_box.name = "Outcome"
 	_outcome_box.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
-	if _portrait:
+	if _portrait and not _sideways:
 		# Never scrolls: the tab page under it takes what is left.
 		_outcome_box.size_flags_horizontal = Control.SIZE_FILL
 		_outcome_box.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
@@ -2162,7 +2183,7 @@ func _fit_heading() -> void:
 	if _heading == null:
 		return
 	_heading.remove_theme_font_size_override(&"font_size")
-	var width: float = _portrait_inner if _portrait else _outcome_box.custom_minimum_size.x
+	var width: float = _portrait_inner if _portrait and not _sideways else _outcome_box.custom_minimum_size.x
 	if width <= 0.0 or _heading.text.is_empty():
 		return
 	var px: int = _heading.get_theme_font_size(&"font_size")
@@ -2256,7 +2277,8 @@ static func _summary_rows(p_summary: Dictionary) -> Array[PackedStringArray]:
 ## on its own row; the others sit symmetrically beside it or below it (see
 ## choose_button_layout() and _arrange_buttons()).
 func _build_buttons(layout: VBoxContainer) -> void:
-	_buttons_box = VBoxContainer.new()
+	_buttons_box = BoxContainer.new()
+	_buttons_box.vertical = not _sideways
 	_buttons_box.name = "Buttons"
 	_buttons_box.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
 	layout.add_child(_buttons_box)
@@ -2275,6 +2297,12 @@ func _build_buttons(layout: VBoxContainer) -> void:
 		# The arrows pick the nearest button of a line by its place, so the
 		# links are made again once the lines are laid out.
 		_lines_box.sort_children.connect(_link_focus, CONNECT_DEFERRED)
+		if _sideways:
+			# One footer line (SIDEWAYS): the main button and the line of
+			# the others share the width, every button as wide as the next.
+			_buttons_box.add_theme_constant_override(&"separation", BUTTON_GAP)
+			_primary_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			_lines_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	else:
 		# Two equal side slots keep the main button in the middle whatever
 		# sits beside it.
@@ -2348,6 +2376,8 @@ func _build_buttons(layout: VBoxContainer) -> void:
 		# the Theme's font size; _arrange_portrait() puts them on lines.
 		for button: Button in _side_buttons:
 			_lines_box.add_child(button)
+		if _sideways:
+			_lines_box.size_flags_stretch_ratio = float(maxi(1, _side_buttons.size()))
 		return
 	for button: Button in _side_buttons:
 		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -2467,6 +2497,12 @@ func _arrange_portrait() -> void:
 ## longest word fits half of it; any other button, and a last one left
 ## over, has a line of its own.
 func _portrait_lines() -> Array:
+	if _sideways:
+		# SIDEWAYS: every side button on the one footer line.
+		var line: Array = []
+		for index: int in _side_buttons.size():
+			line.append(index)
+		return [line] if not line.is_empty() else []
 	var room: float = _portrait_inner if _portrait_inner > 0.0 else _inner_width()
 	var half: float = floorf((room - float(BUTTON_GAP)) / 2.0)
 	var fits: Array[bool] = []
@@ -2524,7 +2560,16 @@ func _link_focus() -> void:
 	var rows: Array[PanelContainer] = _open_rows()
 	var open_tab: Control = _tabs[_current_tab] if _tab_bar.visible and _current_tab >= 0 else null
 	var above: Control = rows[rows.size() - 1] if not rows.is_empty() else open_tab
-	if _portrait:
+	if _sideways:
+		# SIDEWAYS: the footer is one visual line, the main button first.
+		var line: Array[Control] = [_primary_button]
+		for row: Node in _lines_box.get_children():
+			for child: Node in row.get_children():
+				line.append(child as Control)
+		Shell.link_lines([line])
+		for control: Control in line:
+			control.focus_neighbor_top = control.get_path_to(above if above != null else control)
+	elif _portrait:
 		# Upright: the footer lines (UPRIGHT in the header).
 		var lines: Array = [[_primary_button]]
 		for line: Node in _lines_box.get_children():
@@ -2626,13 +2671,34 @@ func _fit_landscape_stars() -> void:
 		_star_row.refresh(scale, UiStyle.high_contrast())
 
 
+## Sideways (SIDEWAYS in the header): the outcome column's width,
+## OUTCOME_SHARE of the panel's inner width or what its widest line that
+## does not wrap (the score at large type) needs, and the tab area's width
+## beside it (_portrait_inner): the rest, less the trace and the gaps.
+func _fit_sideways_columns() -> void:
+	var inner: float = _inner_width()
+	var column: float = roundf(minf(OUTCOME_WIDTH, inner * OUTCOME_SHARE))
+	var widest: float = 0.0
+	for child: Node in _outcome_box.get_children():
+		var part: Control = child as Control
+		if part != null and part.visible and part != _heading:
+			widest = maxf(widest, part.get_combined_minimum_size().x)
+	column = maxf(column, ceilf(widest) + float(UiStyle.SPACE_4))
+	_outcome_scroll.custom_minimum_size = Vector2(column, 0.0)
+	_outcome_box.custom_minimum_size = Vector2(column - float(UiStyle.SPACE_4), 0.0)
+	var trace: Control = _columns.get_node_or_null("Trace") as Control
+	var trace_w: float = trace.get_combined_minimum_size().x if trace != null else 0.0
+	_portrait_inner = inner - column - trace_w - 2.0 * float(UiStyle.SPACE_3)
+
+
 ## Upright: the type of the parts that never scroll (the outcome, the tabs
 ## and the footer) at _squeeze of its size: the stars, the level line, the
 ## score, the buttons, the tabs and the heading.
 func _apply_upright_type() -> void:
 	var scale: float = Shell.font_scale()
 	if _star_row != null:
-		_star_row.base_size = maxf(8.0, floorf(_portrait_star_base(scale, _portrait_inner) * _squeeze))
+		var star_room: float = _outcome_box.custom_minimum_size.x if _sideways else _portrait_inner
+		_star_row.base_size = maxf(8.0, floorf(_portrait_star_base(scale, star_room) * _squeeze))
 		_star_row.refresh(scale, UiStyle.high_contrast())
 	var level_line: Label = _outcome_box.get_node_or_null("Eyebrow/LevelLine") as Label
 	var squeezable: Array[Control] = [level_line]
@@ -2650,6 +2716,8 @@ func _apply_upright_type() -> void:
 				control.add_theme_font_size_override(&"font_size", squeezed)
 	if _primary_button != null:
 		_primary_button.add_theme_font_size_override(&"font_size", _squeezed_px(UiStyle.type_px(&"heading")))
+	if _sideways:
+		_fit_sideways_columns()
 	_fit_portrait_tabs(_portrait_inner)
 	_fit_heading()
 
@@ -2769,7 +2837,13 @@ func _restyle() -> void:
 	for side: StringName in [&"margin_top", &"margin_bottom"]:
 		_page.add_theme_constant_override(side, page_v)
 	var column: float = roundf(minf(OUTCOME_WIDTH * clampf(scale, 0.8, 1.2), inner * OUTCOME_SHARE))
-	if _portrait:
+	if _sideways:
+		# Beside the tabs (SIDEWAYS): the tab area takes what the outcome
+		# column, the gaps and the trace leave.
+		_panel.add_theme_stylebox_override(&"panel", _portrait_panel_box())
+		_columns.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
+		_fit_sideways_columns()
+	elif _portrait:
 		# One column (UPRIGHT): the outcome is as wide as the panel.
 		_portrait_inner = inner
 		_panel.add_theme_stylebox_override(&"panel", _portrait_panel_box())
@@ -2814,7 +2888,7 @@ func _restyle() -> void:
 	for grid: Node in find_children("*", "GridContainer", true, false):
 		_fit_value_grid(grid as GridContainer)
 	if _pattern_line != null:
-		_pattern_line.vertical = scale > DISPLAY_MAX_SCALE or UiStyle.portrait_form()
+		_pattern_line.vertical = scale > DISPLAY_MAX_SCALE or _portrait
 	for icon: MistakePictogram in _pictograms:
 		if is_instance_valid(icon):
 			var token: StringName = icon.get_meta(&"mistake_token", &"accent")

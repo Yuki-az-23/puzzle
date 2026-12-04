@@ -174,6 +174,18 @@ extends Control
 ## after a flip) puts the focus on the question's default button while it
 ## is open, else on Play.
 ##
+## SIDEWAYS (spec 15.35, amended 2026-12-03: the phone held sideways,
+## UiStyle.form() == FORM_SIDEWAYS, laid out at its own size, about 568-870
+## x 280-390; Main reopens the screen when the form flips): SIDE, then
+## QUIET, as in landscape (TitleLayout.candidates() with upright false),
+## with the upright rules for what a short, narrow window needs
+## (narrow_form()): the language bar keeps only its folded width in the
+## footer and the open bar is centred over it, wrapping to the window
+## (LanguagePicker.max_row_width); the menu's labels wrap; the column
+## leaves the scroll bar its room. When no candidate fits the height (a
+## 280 px window, large type) the page scrolls inside "Scroll" with the
+## focused button in view, at every font scale.
+##
 ## VISITS: `stage_visit` counts the titles shown in this launch (0 first);
 ## the stage picks its takes from it. A reopen (a layout flip, a language
 ## change) is not a new visit: reload_params() carries "stage_visit" and
@@ -628,9 +640,9 @@ static func _button(text: String, variation: StringName, description: String) ->
 	button.remove_meta(Shell.META_KIND)
 	button.theme_type_variation = variation
 	button.custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, UiStyle.SIZE_BUTTON)
-	# Upright a label that is wider than the menu wraps instead of widening
-	# the column past the window (spec 15.25).
-	if UiStyle.portrait_form():
+	# Upright and sideways a label that is wider than the menu wraps instead
+	# of widening the column past the window (spec 15.25, 15.35).
+	if narrow_form():
 		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return button
 
@@ -897,6 +909,13 @@ func _build() -> void:
 	_link_focus()
 
 
+## True upright and in the sideways phone form (PORTRAIT, SIDEWAYS in the
+## header): the window is narrow or short, so the language bar folds into
+## the footer and the menu's labels wrap.
+static func narrow_form() -> bool:
+	return UiStyle.portrait_form() or UiStyle.form() == UiStyle.FORM_SIDEWAYS
+
+
 ## The window in layout points.
 func _view() -> Vector2:
 	return get_viewport_rect().size if size.x < 1.0 else size
@@ -911,8 +930,9 @@ func _fit() -> void:
 	var view: Vector2 = _view()
 	var upright: bool = UiStyle.portrait_form()
 	var touch: bool = not Keycap.hints_shown()
-	if upright:
+	if narrow_form():
 		language_picker.max_row_width = view.x - float(UiStyle.SPACE_2 * 2)
+	if upright:
 		_fit_note(view)
 	var list: Array[Dictionary] = TitleLayout.candidates(view, upright, layout_kind, touch)
 	var chosen: Dictionary = list[list.size() - 1]
@@ -991,7 +1011,8 @@ func _apply(view: Vector2, c: Dictionary, upright: bool) -> bool:
 	var font: Font = _title.get_theme_font(&"font")
 	var name_width: float = font.get_string_size(_title.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
 	var column: float = TitleLayout.column_width(view, arrangement, upright, tight, name_width, scale)
-	if upright:
+	if narrow_form():
+		# Room for the scroll bar when the page scrolls.
 		column = minf(column, view.x - 2.0 * float(edge) - float(UiStyle.SPACE_3))
 	column = floorf(maxf(UiStyle.SIZE_TARGET, column))
 	if name_width > column:
@@ -1042,7 +1063,7 @@ func _apply(view: Vector2, c: Dictionary, upright: bool) -> bool:
 	var hint_place: StringName = c[&"key_hint"]
 	var stars_place: StringName = c[&"stars"]
 	_name_toggle(view, edge, upright, stars_place)
-	var bar_reserve: float = _bar_reserve(upright)
+	var bar_reserve: float = _bar_reserve(narrow_form())
 	var footer_room: float = view.x - float(_foot_start + _foot_end) - bar_reserve - float(_footer.get_theme_constant(&"separation"))
 	_move_part(_stars_row, stars_place == TitleLayout.PLACE_FOOTER)
 	# A hidden stars row (a fresh save) takes no room and is not fitted.
@@ -1174,8 +1195,9 @@ func _hint_height(width: float) -> float:
 	return _key_hint_caps.get_combined_minimum_size().y
 
 
-## The width the footer keeps free for the language bar: sideways the open
-## bar's (it opens in place), upright the folded one's (the open bar is
+## The width the footer keeps free for the language bar: in landscape the
+## open bar's (it opens in place), upright and on a sideways phone
+## (`upright` true, narrow_form()) the folded one's (the open bar is
 ## centred, over the hidden stars).
 func _bar_reserve(upright: bool) -> float:
 	var toggle: float = language_picker.toggle_width(language_picker.toggle_name)
@@ -1230,7 +1252,7 @@ func _place_footer(_view_size: Vector2) -> void:
 	_footer.offset_right = -float(_foot_start if rtl else _foot_end)
 	_footer.offset_bottom = 0.0
 	_footer.offset_top = -_footer_h
-	_bar_room.custom_minimum_size = Vector2(_bar_reserve(UiStyle.portrait_form()), 0.0)
+	_bar_room.custom_minimum_size = Vector2(_bar_reserve(narrow_form()), 0.0)
 
 
 ## Shows the spacer before every shown column part but the first, at its gap.
@@ -1519,7 +1541,7 @@ func _place_bar() -> void:
 		return
 	var view: Vector2 = _view()
 	var bar_size: Vector2 = language_picker.get_combined_minimum_size()
-	var upright: bool = UiStyle.portrait_form()
+	var upright: bool = narrow_form()
 	var rtl: bool = is_layout_rtl()
 	var x: float = float(_foot_end) if rtl else view.x - float(_foot_end) - bar_size.x
 	if upright and language_picker.is_open():

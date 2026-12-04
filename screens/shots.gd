@@ -137,13 +137,25 @@ const SCROLL_OK_PORTRAIT_LARGE: Dictionary = {
 	&"splash": ["Scroll"],
 	&"title": ["Scroll", "Body"],
 }
+## Extra scroll regions allowed at every font scale in the sideways phone
+## form (spec 15.35, amended 2026-12-03: the menus are laid out at the
+## phone's own size, 280-390 px high): the splash's note scrolls above its
+## Continue strip, the title scrolls as one page and the play data card's
+## text inside "Body", and the result screen's outcome column scrolls
+## inside itself beside the tabs. Headers, tab rows and footers still must
+## fit (the page, parent and text rows measure them).
+const SCROLL_OK_SIDEWAYS: Dictionary = {
+	&"splash": ["Scroll"],
+	&"title": ["Scroll", "Body"],
+	&"level_complete": ["OutcomeScroll"],
+}
 ## The play data cards (spec 15.28, 4.4), beyond the rules above. Each
 ## allowance is as narrow as the card's header says (play_data_consent.gd,
 ## FIT), so a change that makes a card scroll where it fitted is reported:
 ##   title_age      never: the question has no body text.
 ##   title_terms    "Body" at every size and scale: the card carries the whole
 ##                  Detailed description (the full words, not a summary).
-##   title_consent  "Body" upright at every scale (the three stacked buttons
+##   title_consent  "Body" upright and sideways at every scale (the three stacked buttons
 ##                  leave the text too little room at 360x560 in the longer
 ##                  languages), and on a compact landscape window (960x540)
 ##                  above font scale 1.0, where the privacy link line no
@@ -206,7 +218,7 @@ static func card_may_scroll(shot: String, view: Vector2, scale: float, portrait:
 		"title_terms":
 			return true
 		"title_consent":
-			return portrait or (UiStyle.is_compact(view) and scale > 1.0 + 0.01)
+			return portrait or UiStyle.form() == UiStyle.FORM_SIDEWAYS or (UiStyle.is_compact(view) and scale > 1.0 + 0.01)
 	return false
 
 
@@ -226,6 +238,8 @@ static func measure_screen(screen: Control, view: Rect2, kind: StringName, shot:
 	if (kind == &"game" or kind == &"tutorial") and hud != null and hud.has_method(&"layout_plan") \
 			and (hud.call(&"layout_plan") as Dictionary).get(&"steps", []).has(&"page_scroll"):
 		allowed.append("PageScroll")
+	if UiStyle.form() == UiStyle.FORM_SIDEWAYS:
+		allowed.append_array(PackedStringArray(SCROLL_OK_SIDEWAYS.get(kind, [])))
 	if scale > 1.0 + 0.01:
 		allowed.append_array(PackedStringArray(SCROLL_OK_LARGE.get(kind, [])))
 		if portrait:

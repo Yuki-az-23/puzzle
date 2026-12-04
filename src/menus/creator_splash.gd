@@ -101,6 +101,13 @@ extends Control
 ##   moves above the word (_place_key_icon()). After a layout flip Main
 ##   reopens the screen and calls focus_default() (Continue).
 ##
+##   SIDEWAYS (spec 15.35, amended 2026-12-03: the phone held sideways,
+##   UiStyle.form() == FORM_SIDEWAYS, laid out at its own size, about
+##   568-870 x 280-390). The UPRIGHT build: Continue in "Footer", the note in
+##   "Scroll" above it; the window is wider than tall, so the drawing stands
+##   beside the text where it fits (ILLUSTRATION_SIDES) and the note scrolls
+##   when even the smallest arrangement is taller than the window.
+##
 ## ARRIVAL
 ##   The drawing and the text ease in from transparent over ARRIVAL_SEC
 ##   (0.6 s, never under UiStyle.LIGHT_EASE_MIN; arrival_alpha()). Continue
@@ -440,7 +447,9 @@ func _build() -> void:
 	add_child(_ground)
 	_ground.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-	var upright: bool = UiStyle.portrait_form()
+	# Sideways (the phone held sideways, spec 15.35 amended 2026-12-03)
+	# takes the upright build too: the note scrolls above the Continue strip.
+	var upright: bool = UiStyle.portrait_form() or UiStyle.form() == UiStyle.FORM_SIDEWAYS
 	var center: CenterContainer = CenterContainer.new()
 	center.name = "Center"
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE

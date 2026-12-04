@@ -63,6 +63,17 @@ extends Control
 ## mirrored right to left. Landscape keeps one row per world and
 ## _link_focus()'s links.
 ##
+## SIDEWAYS (spec 15.35, amended 2026-12-03: the sideways phone form,
+## UiStyle.form() == FORM_SIDEWAYS, laid out at the phone's own size, about
+## 568-870 x 280-390; built once like PORTRAIT): one row of five cards per
+## world as in landscape, the cards sharing the list's width, each at least
+## as wide as its content needs (SIDEWAYS_CARD_MIN or more); when five of
+## those do not fit across (large type) the world takes as many columns as
+## fit (sideways_columns()). The upright margins, flow headers and wrapping
+## titles; the world list scrolls and Back, the header and the readout stay
+## on screen. The arrow keys walk the visual rows as upright
+## (_link_rows()).
+##
 ## setup(params): optional {level_number: int} puts the initial focus on that
 ## level (used when coming back from a level). focus_default() puts it there
 ## again (Main, after a layout flip).
@@ -81,6 +92,8 @@ const NAME_LINES: int = 2
 const STACK_FONT_SCALE: float = 1.25
 ## Narrowest a card gets (five fit in 1280 with the margins).
 const CARD_MIN_WIDTH: float = 170.0
+## Sideways (see the header): narrowest a card gets when five share a row.
+const SIDEWAYS_CARD_MIN: float = 96.0
 ## Space inside a card at its left and right, normal and compact layout.
 const CARD_PAD_X: int = UiStyle.SPACE_3
 const CARD_PAD_X_COMPACT: int = UiStyle.SPACE_2
@@ -120,6 +133,14 @@ var _restack_queued: bool = false
 var _relink_queued: bool = false
 ## Built in the portrait form (UiStyle.portrait_form() at _ready()).
 var _portrait: bool = false
+## Built in the sideways phone form (UiStyle.form() at _ready()).
+var _sideways: bool = false
+## Upright or sideways: the narrow page rules (margins, flow headers,
+## wrapping titles; see the header).
+var _narrow: bool = false
+## The width every card keeps at least: CARD_MIN_WIDTH, sideways the
+## width its content needs (_fit_sideways()).
+var _card_min: float = CARD_MIN_WIDTH
 ## Upright: the width of the page inside its margins and of the world list
 ## inside its scroll (_fit_portrait()); 0 until the first fit.
 var _page_room: float = 0.0
@@ -141,6 +162,8 @@ func setup(params: Dictionary) -> void:
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_portrait = UiStyle.portrait_form()
+	_sideways = UiStyle.form() == UiStyle.FORM_SIDEWAYS
+	_narrow = _portrait or _sideways
 	_collect_levels()
 	_build()
 	resized.connect(_fit_compact)
@@ -193,6 +216,15 @@ func focus_default() -> void:
 ## CARD_MIN_WIDTH each: at least 1, at most `most` (a world's levels). Pure.
 static func portrait_columns(room: float, gap: float, most: int) -> int:
 	var fits: int = int(floorf((room + gap) / (CARD_MIN_WIDTH + gap)))
+	return clampi(fits, 1, maxi(1, most))
+
+
+## Sideways: the columns of cards at least `need` px wide (never under
+## SIDEWAYS_CARD_MIN) that fit across `room` px with `gap` px between
+## them: at least 1, at most `most` (a world's levels). Pure.
+static func sideways_columns(room: float, gap: float, need: float, most: int) -> int:
+	var each: float = maxf(need, SIDEWAYS_CARD_MIN)
+	var fits: int = int(floorf((room + gap) / (each + gap)))
 	return clampi(fits, 1, maxi(1, most))
 
 
@@ -268,7 +300,7 @@ func _fit_compact() -> void:
 		grid.add_theme_constant_override(&"h_separation", UiStyle.SPACE_2 if compact else UiStyle.SPACE_3)
 		grid.add_theme_constant_override(&"v_separation", UiStyle.SPACE_2 if compact else UiStyle.SPACE_3)
 	_pad_x = CARD_PAD_X_COMPACT if compact else CARD_PAD_X
-	if _portrait:
+	if _narrow:
 		_fit_portrait(view)
 	for content: MarginContainer in _contents:
 		if content != null:
@@ -278,7 +310,7 @@ func _fit_compact() -> void:
 
 
 ## Upright: narrower side margins and as many columns as fit (see the
-## header). The room is the view less the margins, the focus ring's room on
+## header); sideways the same margins and one row of narrower cards. The room is the view less the margins, the focus ring's room on
 ## both sides of the list and the scroll bar's width.
 func _fit_portrait(view: Vector2) -> void:
 	_margin.add_theme_constant_override(&"margin_left", UiStyle.SPACE_2)
@@ -288,10 +320,37 @@ func _fit_portrait(view: Vector2) -> void:
 	_list_room = _page_room - 2.0 * _ring_px() - bar
 	for grid: GridContainer in _grids:
 		var gap: float = float(grid.get_theme_constant(&"h_separation"))
+		if _sideways:
+			continue
 		var wanted: int = portrait_columns(_list_room, gap, grid.get_child_count())
 		if grid.columns != wanted:
 			grid.columns = wanted
+	if _sideways:
+		_fit_sideways()
 	_fit_titles()
+
+
+## Sideways: every card keeps the width its content needs (its least width
+## is _card_min, never under SIDEWAYS_CARD_MIN) and each world takes as
+## many columns as fit, five while they do (SIDEWAYS in the header).
+func _fit_sideways() -> void:
+	if not _sideways or _list_room <= 0.0:
+		return
+	var need: float = SIDEWAYS_CARD_MIN
+	for content: MarginContainer in _contents:
+		if content != null:
+			need = maxf(need, ceilf(content.get_combined_minimum_size().x))
+	need = minf(need, _list_room)
+	if not is_equal_approx(need, _card_min):
+		_card_min = need
+		for card: Button in _cards:
+			if card != null:
+				card.custom_minimum_size = Vector2(_card_min, card.custom_minimum_size.y)
+	for grid: GridContainer in _grids:
+		var gap: float = float(grid.get_theme_constant(&"h_separation"))
+		var wanted: int = sideways_columns(_list_room, gap, _card_min, grid.get_child_count())
+		if grid.columns != wanted:
+			grid.columns = wanted
 
 
 ## Upright: the screen title and the world titles wrap at word breaks when
@@ -299,7 +358,7 @@ func _fit_portrait(view: Vector2) -> void:
 ## translations), and keep their natural width otherwise, so the flow rows
 ## move the star counts under them instead of squeezing them.
 func _fit_titles() -> void:
-	if not _portrait or _page_room <= 0.0:
+	if not _narrow or _page_room <= 0.0:
 		return
 	_fit_wrap(_title, _page_room)
 	for title: Label in _world_titles:
@@ -368,9 +427,9 @@ func _build() -> void:
 
 	# Upright the header is a flow row: the total chip moves under the
 	# title when it does not fit beside it.
-	var header: Container = HFlowContainer.new() if _portrait else HBoxContainer.new()
+	var header: Container = HFlowContainer.new() if _narrow else HBoxContainer.new()
 	header.name = "Header"
-	if _portrait:
+	if _narrow:
 		header.add_theme_constant_override(&"h_separation", UiStyle.SPACE_4)
 		header.add_theme_constant_override(&"v_separation", UiStyle.SPACE_1)
 	else:
@@ -423,7 +482,7 @@ func _build() -> void:
 	# the ring: the bar keeps its own width, see _fit_portrait()).
 	var ring: int = _ring_px()
 	scroll_margin.add_theme_constant_override(&"margin_left", ring)
-	scroll_margin.add_theme_constant_override(&"margin_right", ring if _portrait else ring + UiStyle.SPACE_2)
+	scroll_margin.add_theme_constant_override(&"margin_right", ring if _narrow else ring + UiStyle.SPACE_2)
 	scroll_margin.add_theme_constant_override(&"margin_top", ring)
 	scroll_margin.add_theme_constant_override(&"margin_bottom", ring)
 	_scroll.add_child(scroll_margin)
@@ -461,9 +520,9 @@ func _build() -> void:
 		# rule between them is a patch trace from the title to the count.
 		# Upright a flow row: the count moves under the title when the two
 		# do not fit across.
-		var world_header: Container = HFlowContainer.new() if _portrait else HBoxContainer.new()
+		var world_header: Container = HFlowContainer.new() if _narrow else HBoxContainer.new()
 		world_header.name = "WorldHeader"
-		if _portrait:
+		if _narrow:
 			world_header.add_theme_constant_override(&"h_separation", UiStyle.SPACE_3)
 			world_header.add_theme_constant_override(&"v_separation", 0)
 		else:
@@ -490,7 +549,7 @@ func _build() -> void:
 		grid.add_theme_constant_override(&"v_separation", UiStyle.SPACE_3)
 		section.add_child(grid)
 		_grids.append(grid)
-		if _portrait:
+		if _narrow:
 			# The rows are linked by where the cards are drawn: again after
 			# every sort (a change of columns or widths).
 			grid.sort_children.connect(_queue_relink)
@@ -514,7 +573,7 @@ func _build() -> void:
 	_detail_label.name = "DetailLabel"
 	_detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_detail_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_detail_label.custom_minimum_size = Vector2(0.0 if _portrait else 320.0, 0.0)
+	_detail_label.custom_minimum_size = Vector2(0.0 if _narrow else 320.0, 0.0)
 	readout_row.add_child(_detail_label)
 
 	_link_focus(world_numbers)
@@ -634,7 +693,7 @@ func _make_card(n: int) -> Button:
 ## Upright the cards are linked by visual rows instead (_link_rows()).
 func _link_focus(world_numbers: Array) -> void:
 	# Upright no card is linked here (only Back): _link_rows() does it.
-	var linked: int = 0 if _portrait else world_numbers.size()
+	var linked: int = 0 if _narrow else world_numbers.size()
 	for w: int in linked:
 		var members: Array[int] = _worlds[world_numbers[w]]
 		for c: int in members.size():
@@ -662,7 +721,7 @@ func _link_focus(world_numbers: Array) -> void:
 	var first: Button = card_for(1)
 	if first != null:
 		_back_button.focus_neighbor_bottom = _back_button.get_path_to(first)
-	if _portrait:
+	if _narrow:
 		_queue_relink()
 
 
@@ -675,8 +734,8 @@ func _queue_relink() -> void:
 	_link_rows.call_deferred()
 
 
-## Upright: every world's grid rows, top to bottom, through Main.link_lines()
-## (see the header); Up from the first row reaches Back.
+## Upright and sideways: every world's grid rows, top to bottom, through
+## Main.link_lines() (see the header); Up from the first row reaches Back.
 func _link_rows() -> void:
 	_relink_queued = false
 	if not is_inside_tree():
@@ -890,8 +949,9 @@ func _fit_card(_n: int) -> void:
 		if content != null:
 			tallest = maxf(tallest, content.get_combined_minimum_size().y)
 	for card: Button in _cards:
-		if card != null and not is_equal_approx(card.custom_minimum_size.y, tallest):
-			card.custom_minimum_size = Vector2(CARD_MIN_WIDTH, tallest)
+		if card != null and (not is_equal_approx(card.custom_minimum_size.y, tallest) or not is_equal_approx(card.custom_minimum_size.x, _card_min)):
+			card.custom_minimum_size = Vector2(_card_min, tallest)
+	_fit_sideways()
 
 
 func _level_name(n: int) -> String:

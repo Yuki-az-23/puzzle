@@ -10,7 +10,13 @@ extends SceneTree
 ## sideways, upright) x font scale 0.8 / 1.0 / 1.5 / 2.0 x both contrast
 ## modes x English / Hebrew x key hints shown / hidden (a touch phone) x a
 ## fresh save (no Levels button, no stars row) / progress (records on levels
-## 1-11: Levels and the stars shown, Play's subline names level 12).
+## 1-11: Levels and the stars shown, Play's subline names level 12). The
+## phones held sideways of PHONE_SIZES (spec 15.35, amended 2026-12-03: the
+## title is laid out at the phone's own size there) are in the matrix with
+## the key hints hidden only, because only a touch phone is that form (a
+## desktop window of that size is the landscape form, measured by
+## test_menus_smoke's landscape passes); their EXPECTED line is the touch
+## state, and the title there may scroll above font scale 1.0, as upright.
 ## Graphics are Full and motion is on, so the stage is living in normal
 ## contrast and the still picture in high contrast. In each state:
 ##   - the arrangement and tier are those of EXPECTED for the size and font
@@ -61,6 +67,12 @@ const SIZES: Array[Vector2i] = [
 	Vector2i(1280, 720), Vector2i(1024, 600), Vector2i(960, 540), Vector2i(1366, 1024),
 	Vector2i(390, 664), Vector2i(360, 560), Vector2i(430, 740), Vector2i(768, 1024),
 ]
+## Phones held sideways (UiStyle.FORM_SIDEWAYS, touch only): 568x270 and
+## 752x290 are laid out at 280 high (589x280, 777x280), the rest at their
+## own size.
+const PHONE_SIZES: Array[Vector2i] = [
+	Vector2i(568, 270), Vector2i(667, 325), Vector2i(752, 290), Vector2i(844, 390), Vector2i(870, 350),
+]
 const SCALES: Array[float] = [0.8, 1.0, 1.5, 2.0]
 
 ## The measured arrangement and tier per "WxH font S" in English with the
@@ -102,6 +114,32 @@ const EXPECTED: Dictionary = {
 	"768x1024 font 1.0": ["top", 0],  # view 668x890
 	"768x1024 font 1.5": ["top", 0],  # view 668x890
 	"768x1024 font 2.0": ["top", 3],  # view 668x890
+	# Phones held sideways (touch only; spec 15.35, amended 2026-12-03),
+	# laid out at their own size. Only 844x390 and 870x350 are tall enough
+	# for the band beside the column at font 1.0; the three lower phones and
+	# every phone above font 1.0 give QUIET, the column alone (the band needs
+	# its ten columns whole, TitleLayout.STAGE_SPAN_CELLS). Hebrew and a
+	# fresh save measure the same.
+	"568x270 font 0.8": ["quiet", 3],  # view 589x280
+	"568x270 font 1.0": ["quiet", 4],  # view 589x280
+	"568x270 font 1.5": ["quiet", 5],  # view 589x280
+	"568x270 font 2.0": ["quiet", 5],  # view 589x280
+	"667x325 font 0.8": ["quiet", 3],  # view 667x325
+	"667x325 font 1.0": ["quiet", 3],  # view 667x325
+	"667x325 font 1.5": ["quiet", 5],  # view 667x325
+	"667x325 font 2.0": ["quiet", 5],  # view 667x325
+	"752x290 font 0.8": ["quiet", 3],  # view 752x290
+	"752x290 font 1.0": ["quiet", 3],  # view 752x290
+	"752x290 font 1.5": ["quiet", 5],  # view 752x290
+	"752x290 font 2.0": ["quiet", 5],  # view 752x290
+	"844x390 font 0.8": ["side", 1],  # view 844x390
+	"844x390 font 1.0": ["side", 2],  # view 844x390
+	"844x390 font 1.5": ["quiet", 3],  # view 844x390
+	"844x390 font 2.0": ["quiet", 5],  # view 844x390
+	"870x350 font 0.8": ["side", 2],  # view 870x350
+	"870x350 font 1.0": ["side", 3],  # view 870x350
+	"870x350 font 1.5": ["quiet", 4],  # view 870x350
+	"870x350 font 2.0": ["quiet", 5],  # view 870x350
 }
 
 ## The states whose language, key hints or save give another tier, by
@@ -299,8 +337,8 @@ func _run() -> void:
 			for touch: bool in [false, true]:
 				KeyHints.touch_override = 1 if touch else 0
 				(KeyHints.shared() as KeyHints).reset()
-				for size: Vector2i in SIZES:
-					if not _wanted(size):
+				for size: Vector2i in SIZES + PHONE_SIZES:
+					if not _wanted(size) or (PHONE_SIZES.has(size) and not touch):
 						continue
 					root.size = size
 					await _frames(4)
@@ -370,7 +408,9 @@ func _state(size: Vector2i, scale: float, hc: bool, language: String, touch: boo
 	var tier: int = int(screen.get(&"fit_tier"))
 	var measured: String = "%s %d" % [arrangement, tier]
 	var size_key: String = "%dx%d font %.1f" % [size.x, size.y, scale]
-	var variant: String = ("he" if language != I18n.ENGLISH else "") + (" touch" if touch else "") + ("" if progress else " fresh")
+	# A phone held sideways is touch only: its EXPECTED line is the touch state.
+	var touch_variant: bool = touch and not PHONE_SIZES.has(size)
+	var variant: String = ("he" if language != I18n.ENGLISH else "") + (" touch" if touch_variant else "") + ("" if progress else " fresh")
 	var variant_key: String = "%s %s" % [size_key, variant.strip_edges()]
 	if variant.is_empty() and not hc:
 		_table.append("\t\"%s\": [\"%s\", %d],  # view %dx%d" % [size_key, arrangement, tier, int(view_rect.size.x), int(view_rect.size.y)])
@@ -385,7 +425,8 @@ func _state(size: Vector2i, scale: float, hc: bool, language: String, touch: boo
 	var subline: String = String(screen.call(&"play_subline"))
 	_check(subline.begins_with(I18n.t("Level %d · %s").get_slice("%d", 0)) and subline.length() > 4, "%s: Play's subline names a level (%s)" % [where, subline])
 
-	var upright: bool = UiStyle.portrait_form()
+	var upright: bool = UiStyle.portrait_form() or UiStyle.form() == UiStyle.FORM_SIDEWAYS
+	_check(UiStyle.form() == UiStyle.FORM_SIDEWAYS or not PHONE_SIZES.has(size), "%s: a phone held sideways is the sideways form" % where)
 	var scroll: ScrollContainer = screen.find_child("Scroll", true, false) as ScrollContainer
 	var bar: VScrollBar = scroll.get_v_scroll_bar() if scroll != null else null
 	var overflow: float = (bar.max_value - bar.page) if bar != null else 999.0

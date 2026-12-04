@@ -69,6 +69,18 @@ extends SceneTree
 ## landscape), at least 44 px, the body in stage.ink, the card at most the
 ## window - 32 wide; focus on the least data and Escape answer as before;
 ## the note a calm shade with a glass Dismiss.
+## Sideways phones (spec 15.35, amended 2026-12-03; KeyHints forced to a
+## touch phone, so Main flips to the sideways form): at 568x270, 667x325,
+## 752x290, 844x390 and 870x350, font scale 1.0 and 2.0, and in Hebrew at
+## 844x390, the title, the title with the play data question open, and
+## level select are laid out at the phone's own size and pass
+## tests/ui/sideways_menus.gd (screens/shots.gd's measurer finds nothing
+## short, no button under 44 px, no text under 12 px, Back, Play and the
+## question's buttons inside the window), the title settles on its
+## STAGE_DROPPED arrangement; level select keeps five cards a
+## row at font 1.0 on the four larger phones, its list scrolls and Back
+## stays on screen; Down from level 1 reaches level 6 and Up from level 1
+## reaches Back.
 ## Any engine or script error logged on the way fails the run.
 ##
 ## SaveManager and SettingsManager are pointed at scratch files, and the
@@ -82,6 +94,7 @@ const CalmShadeBox := preload("res://src/ui/calm_shade_box.gd")
 const HudIcons := preload("res://src/ui/hud_icons.gd")
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 const PlayDataConsent := preload("res://src/ui/play_data_consent.gd")
+const SidewaysMenus := preload("res://tests/ui/sideways_menus.gd")
 
 
 ## Records what the sender would send (the "Not now" pass): nothing goes out.
@@ -99,7 +112,7 @@ class TelemetryRecorder:
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_menus_smoke_save.cfg"
 const SCRATCH_SETTINGS: String = "user://test_menus_smoke_settings.cfg"
-const WATCHDOG_SEC: float = 240.0
+const WATCHDOG_SEC: float = 420.0
 
 
 class ErrorCatcher:
@@ -227,6 +240,7 @@ func _run() -> void:
 	await _test_title_fit()
 	await _test_title_portrait()
 	await _test_level_select_portrait()
+	await _test_sideways()
 
 	_section("teardown")
 	_main.queue_free()
@@ -669,6 +683,19 @@ const STAGE_DROPPED: Dictionary = {
 	"portrait 768x1024 (view 668x890) font 0.8 high contrast": ["top", 0],
 	"portrait 768x1024 (view 668x890) font 1.0 high contrast": ["top", 0],
 	"portrait 768x1024 (view 668x890) font 2.0 high contrast": ["top", 3],
+	# Phones held sideways (_test_sideways(); touch, any language): the band
+	# fits beside the column only on 844x390 and 870x350 at font 1.0; the
+	# lower phones and font 2.0 give QUIET (spec 15.35, amended 2026-12-03).
+	"sideways 568x270 font 1.0": ["quiet", 4],
+	"sideways 568x270 font 2.0": ["quiet", 5],
+	"sideways 667x325 font 1.0": ["quiet", 3],
+	"sideways 667x325 font 2.0": ["quiet", 5],
+	"sideways 752x290 font 1.0": ["quiet", 3],
+	"sideways 752x290 font 2.0": ["quiet", 5],
+	"sideways 844x390 font 1.0": ["side", 2],
+	"sideways 844x390 font 2.0": ["quiet", 5],
+	"sideways 870x350 font 1.0": ["side", 3],
+	"sideways 870x350 font 2.0": ["quiet", 5],
 }
 
 
@@ -1398,3 +1425,85 @@ func _buttons_fit(view: Rect2) -> bool:
 			ok = false
 			print("        %s at %s" % [button.name, str(rect)])
 	return ok
+
+
+# ----------------------------------------------------------------------------
+# Sideways phones (spec 15.35, amended 2026-12-03)
+# ----------------------------------------------------------------------------
+
+## The title, its play data question and level select on every sideways
+## phone (see the header).
+func _test_sideways() -> void:
+	_section("sideways phones: title and level select")
+	_settings.set(&"high_contrast_mode", false)
+	await _set_setting(&"font_scale", &"font_scale", 1.0)
+	SidewaysMenus.begin_touch()
+	var runs: Array[Array] = []
+	for frame: Vector2i in SidewaysMenus.SIZES:
+		for scale: float in SidewaysMenus.SCALES:
+			runs.append([frame, scale, &"en"])
+	for language: StringName in [&"en", &"he"]:
+		runs.append([SidewaysMenus.HEBREW_SIZE, 1.0, language])
+		runs.append([SidewaysMenus.HEBREW_SIZE, 2.0, language])
+	for run: Array in runs:
+		var frame: Vector2i = run[0]
+		var scale: float = run[1]
+		var language: StringName = run[2]
+		if StringName(_settings.get(&"language")) != language:
+			_settings.call(&"set_language", language)
+			await _frames(4)
+		await _resize(frame)
+		await _set_setting(&"font_scale", &"font_scale", scale)
+		var view: Rect2 = root.get_visible_rect()
+		var where: String = "sideways %dx%d (view %dx%d) font %.1f %s" % [frame.x, frame.y, int(view.size.x), int(view.size.y), scale, language]
+		await _navigate(&"title")
+		await _frames(4)
+		var title: Control = _screen() as Control
+		_check_sideways(where + " title", title, view, &"title", "title", scale, [_find("PlayButton") as Control])
+		if title != null:
+			var stage_key: String = "sideways %dx%d font %.1f" % [frame.x, frame.y, scale]
+			var measured: Array = [String(title.get(&"fit_arrangement")), int(title.get(&"fit_tier"))]
+			_check(STAGE_DROPPED.get(stage_key, []) == measured, "%s title: arrangement %s (STAGE_DROPPED %s)" % [where, str(measured), str(STAGE_DROPPED.get(stage_key, []))])
+		var dialog: Control = title.call(&"show_consent") as Control if title != null else null
+		await _frames(4)
+		if dialog != null:
+			var shown: Array[Control] = [dialog.find_child("ConsentTitle", true, false) as Control]
+			for button: Button in dialog.get(&"buttons"):
+				shown.append(button)
+			_check_sideways(where + " play data question", title, view, &"title", "title_consent", scale, shown)
+			dialog.call(&"cancel")
+			await _frames(2)
+		await _navigate(&"level_select")
+		await _frames(4)
+		var select: Control = _screen() as Control
+		_check_sideways(where + " level select", select, view, &"level_select", "level_select", scale,
+			[_find("BackButton") as Control, _find("Readout") as Control])
+		var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+		_check(scroll != null and scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED, "%s: the world list scrolls down only" % where)
+		var grid: GridContainer = _find("Levels") as GridContainer
+		if scale == 1.0 and language == &"en" and frame != SidewaysMenus.SIZES[0]:
+			_check(grid != null and grid.columns == 5, "%s: five cards a row (%d)" % [where, grid.columns if grid != null else -1])
+		if scale == 1.0 and language == &"en" and frame == SidewaysMenus.HEBREW_SIZE:
+			await _check_walk(select, 1, KEY_DOWN, 6, "%s: Down from level 1 reaches level 6" % where)
+			await _check_walk(select, 1, KEY_UP, 0, "%s: Up from level 1 reaches Back" % where)
+			# The keys showed the key hints (KeyHints): a touch phone again.
+			SidewaysMenus.begin_touch()
+	if StringName(_settings.get(&"language")) != &"en":
+		_settings.call(&"set_language", &"en")
+		I18n.clear_cache()
+		await _frames(4)
+	await _set_setting(&"font_scale", &"font_scale", 1.0)
+	await _resize(Vector2i(1280, 720))
+	SidewaysMenus.end_touch()
+	_check(UiStyle.form() == UiStyle.FORM_LANDSCAPE, "back to landscape at 1280x720")
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
+	await _navigate(&"title")
+
+
+## One sideways state through SidewaysMenus.problems().
+func _check_sideways(where: String, screen: Control, view: Rect2, kind: StringName, shot: String, scale: float, must_show: Array[Control]) -> void:
+	var window: Vector2i = root.size
+	var problems: PackedStringArray = SidewaysMenus.problems(screen, view, kind, shot, scale, must_show, window, root.content_scale_size)
+	_check(problems.is_empty(), "%s: fits the phone (%d problem(s))" % [where, problems.size()])
+	for problem: String in problems.slice(0, 8):
+		print("        %s" % problem)

@@ -82,6 +82,15 @@ extends SceneTree
 ##     them in the order drawn, Left/Right still between them; with key hints
 ##     hidden (a touch phone) the five tabs are a line of three and a line of
 ##     two; back in landscape the tab bar is one line again
+##   - sideways phones (spec 15.35, amended 2026-12-03; a touch phone, so
+##     Main flips to the sideways form) at 568x270, 667x325, 752x290,
+##     844x390 and 870x350, font scale 1.0 and 2.0, and in Hebrew at
+##     844x390: the screen is laid out at the phone's own size and every
+##     shown tab passes tests/ui/sideways_menus.gd (the layout measurer finds
+##     nothing short, buttons 44 px, text 12 px, Back, the tab bar and the
+##     footer inside the window); the five shown tabs are one line; at
+##     844x390 font 1.0 Left/Right walk the line, Down enters the page and
+##     Up reaches Back
 ## Any engine or script error logged on the way fails the run.
 ##
 ## The player's files are not touched: SaveManager and SettingsManager point
@@ -94,11 +103,12 @@ const KeyHints := preload("res://src/ui/key_hints.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const Haptics := preload("res://src/systems/haptics.gd")
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
+const SidewaysMenus := preload("res://tests/ui/sideways_menus.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_settings_tabs_save.cfg"
 const SCRATCH_SETTINGS: String = "user://test_settings_tabs_settings.cfg"
-const WATCHDOG_SEC: float = 60.0
+const WATCHDOG_SEC: float = 240.0
 const TAB_NAMES: PackedStringArray = ["DisplayTab", "MotionTab", "SoundTab", "ScreenReaderTab", "ControlsTab", "ProgressTab"]
 const TAB_TITLES: PackedStringArray = ["Display", "Motion & time", "Sound", "Screen reader", "Controls", "Progress"]
 const PAGE_NAMES: PackedStringArray = ["DisplaySection", "MotionSection", "SoundSection", "ScreenReaderSection", "ControlsSection", "ProgressSection"]
@@ -297,6 +307,7 @@ func _run() -> void:
 	await _test_hidden_focus_and_confirm()
 	await _test_play_data()
 	await _test_portrait()
+	await _test_sideways()
 	await _test_memory()
 
 	_main.queue_free()
@@ -1308,4 +1319,59 @@ func _check_portrait_confirmations(where: String) -> void:
 		_check(not panel.visible, "%s: Escape closes it" % at)
 	_check(recorder.requests.is_empty(), "%s: nothing was sent" % where)
 	PlayTelemetry.web_override = -1
+	await _open_settings()
+
+
+## The settings screen on sideways phones (see the header).
+func _test_sideways() -> void:
+	print("\n--- sideways phones (spec 15.35) ---")
+	await _set_scale_and_contrast(1.0, false)
+	SidewaysMenus.begin_touch()
+	var runs: Array[Array] = []
+	for frame: Vector2i in SidewaysMenus.SIZES:
+		for scale: float in SidewaysMenus.SCALES:
+			runs.append([frame, scale, &"en"])
+	for scale: float in SidewaysMenus.SCALES:
+		runs.append([SidewaysMenus.HEBREW_SIZE, scale, &"he"])
+	for run: Array in runs:
+		var frame: Vector2i = run[0]
+		var scale: float = run[1]
+		var language: StringName = run[2]
+		if StringName(_settings.get(&"language")) != language:
+			_settings.call(&"set_language", language)
+			await _frames(4)
+		await _resize(frame)
+		await _set_scale_and_contrast(scale, false)
+		await _open_settings()
+		await _frames(2)
+		var view: Rect2 = root.get_visible_rect()
+		var where: String = "sideways %dx%d (view %dx%d) font %.1f %s" % [frame.x, frame.y, int(view.size.x), int(view.size.y), scale, language]
+		var lines: Array = _tab_lines()
+		_check(lines == [5], "%s: the five shown tabs are one line (%s)" % [where, str(lines)])
+		var screen: Control = _screen() as Control
+		for tab: StringName in [&"display", &"motion", &"sound", &"screen_reader", &"progress"]:
+			screen.call(&"select_tab", tab)
+			await _frames(8)
+			var shown: Array[Control] = [_find("BackButton") as Control, _find("Tabs") as Control, _find("Footer") as Control]
+			var problems: PackedStringArray = SidewaysMenus.problems(screen, view, &"settings", "settings_%s" % tab, scale, shown, root.size, root.content_scale_size)
+			_check(problems.is_empty(), "%s %s: fits the phone (%d problem(s))" % [where, tab, problems.size()])
+			for problem: String in problems.slice(0, 8):
+				print("        %s" % problem)
+		if frame == SidewaysMenus.HEBREW_SIZE and scale == 1.0 and language == &"en":
+			screen.call(&"select_tab", &"display")
+			await _frames(2)
+			await _walk("DisplayTab", KEY_RIGHT, "MotionTab", "%s: Right along the tab line" % where)
+			await _walk("SoundTab", KEY_UP, "BackButton", "%s: Up from the tab line reaches Back" % where)
+			await _walk("DisplayTab", KEY_DOWN, "HighContrastToggle", "%s: Down from the tab line enters the page" % where)
+			# The keys showed the key hints (KeyHints): a touch phone again.
+			SidewaysMenus.begin_touch()
+	if StringName(_settings.get(&"language")) != &"en":
+		_settings.call(&"set_language", &"en")
+		I18n.clear_cache()
+		await _frames(4)
+	await _set_scale_and_contrast(1.0, false)
+	await _resize(Vector2i(1280, 720))
+	SidewaysMenus.end_touch()
+	_check(UiStyle.form() == UiStyle.FORM_LANDSCAPE, "sideways: back to landscape at 1280x720")
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 	await _open_settings()
