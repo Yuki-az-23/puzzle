@@ -1330,7 +1330,12 @@ canvas is the stage's colour; the canvas stays inside the safe area.
   stays on screen. Settings keeps its tab row, one line of every shown tab,
   over a page that scrolls, and its footer. The result screen keeps its
   fixed footer, one line of buttons, and its own scrolling tab page; the
-  outcome column stands beside the tabs and scrolls inside itself. A flip
+  outcome column stands beside the tabs and scrolls inside itself (at most
+  half the width, a win's score fitted to it). The result screen's THREE
+  LINES floor (upright, owner 2026-12-03) does not apply sideways: three
+  lines of body text do not fit beside the outcome in 280-390 px, so the
+  page keeps at least 44 px and only the short label ("Retry with notes")
+  gives way before the type is squeezed. A flip
   between upright and sideways still reopens the screen with its params
   (15.25). Tests: the sideways passes of `test_menus_smoke`,
   `test_settings_tabs_smoke`, `test_result_tabs_smoke` and
