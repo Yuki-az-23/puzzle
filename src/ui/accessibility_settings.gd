@@ -213,6 +213,26 @@ extends Control
 ## the line reaches Back, Down enters the page. Beside its text a wrapping
 ## button keeps its one-line width (_hold_width()), so a wide row never
 ## squeezes it into a strip.
+## ONE FULL ROW (owner, 2026-12-04): a fixed header that leaves the page
+## less than one full row (the open tab's first row, page_short()) has
+## failed. While the page is short the parts around it give way, one step
+## a frame, in the order of SIDEWAYS_STEPS, each kept: `gaps` (the screen's
+## top and bottom margins and the gaps between header, tabs and footer go
+## down to SPACE_1), `one_line` (Back, the title and the readout on one
+## line, the title no taller than Back: its type shrinks as far as that
+## needs, never under UiStyle.MIN_TEXT_PX), `quiet_status` (the status line
+## takes no room while it says nothing), `header_scrolls` (the title and the
+## readout move to the top of the page, "PageHead", and scroll with it; Back
+## stays fixed, at the left of the tab bar on one line, "TabRow", where
+## every tab's words still fit beside it at MIN_TEXT_PX, else alone on its
+## line, _tabs_fit_beside_back()) and last
+## `page_scrolls` (the header, Back, the title and the readout on one line
+## again, and the tab bar's line move to the top of the page, in their
+## order, so only a status line that says something stays fixed; the page
+## opens scrolled to its top, Back in view). A resize or a change of font scale or
+## contrast starts again from no step (_restart_side_fit()); another tab
+## may take more steps (its first row), never fewer; side_steps() says
+## which were taken.
 ## Spoken texts do not change with the form.
 ##
 ## Compact layout (spec 15.16, a window below 1280x720): rows have SPACE_1
@@ -269,6 +289,7 @@ const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 const PlayDataConsent := preload("res://src/ui/play_data_consent.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const LanguagePicker := preload("res://src/ui/language_picker.gd")
+const AriaSupport := preload("res://src/ui/aria_support.gd")
 
 ## The names on the tabs, in TABS order (English; shown through I18n).
 const TAB_TITLES: Array[String] = ["Display", "Motion & time", "Sound", "Screen reader", "Controls", "Progress"]
@@ -290,6 +311,15 @@ const TAB_CONTROLS: int = 4
 const TAB_PROGRESS: int = 5
 ## A tab announcement lists its rows up to this many, else counts them.
 const ANNOUNCE_ROWS_MAX: int = 4
+## SIDEWAYS, ONE FULL ROW (see the header): what gives way, in order.
+const SIDE_GAPS: StringName = &"gaps"
+const SIDE_ONE_LINE: StringName = &"one_line"
+const SIDE_QUIET_STATUS: StringName = &"quiet_status"
+const SIDE_HEADER_SCROLLS: StringName = &"header_scrolls"
+const SIDE_PAGE_SCROLLS: StringName = &"page_scrolls"
+const SIDEWAYS_STEPS: Array[StringName] = [SIDE_GAPS, SIDE_ONE_LINE, SIDE_QUIET_STATUS, SIDE_HEADER_SCROLLS, SIDE_PAGE_SCROLLS]
+## Frames the fit is measured again once nothing more is short.
+const SIDE_SETTLE_FRAMES: int = 2
 
 const CONTROL_WIDTH: float = 240.0
 ## Portrait (spec 15.25): the least width, at font scale 1.0, a row's title
@@ -486,6 +516,17 @@ var _tab_columns: int = PORTRAIT_TAB_COLUMNS
 var _tabs_bar: Container = null
 ## A _link_focus() is queued for after the tab bar's layout (portrait).
 var _relink_queued: bool = false
+## SIDEWAYS, ONE FULL ROW: the steps taken (count of SIDEWAYS_STEPS), the
+## re-measures left, and the parts that move with them.
+var _side_step: int = 0
+var _side_checks: int = 0
+var _margin: MarginContainer = null
+var _layout: VBoxContainer = null
+var _header: Container = null
+var _deck: VBoxContainer = null
+var _tab_row: HBoxContainer = null
+var _page_head: VBoxContainer = null
+var _head_text: HFlowContainer = null
 
 
 func setup(params: Dictionary) -> void:
@@ -522,6 +563,8 @@ func _ready() -> void:
 	(KeyHints.shared() as KeyHints).changed.connect(_on_key_hints_changed)
 	_apply_key_hints()
 	get_viewport().gui_focus_changed.connect(_on_focus_changed)
+	if _sideways:
+		_restart_side_fit()
 	focus_default()
 	Shell.announce(I18n.t("Settings. %s %s") % [_tab_announcement(_tab), key_hint_text()])
 
@@ -681,6 +724,7 @@ func select_tab(tab: Variant, focus_tab: bool = false, announce: bool = false) -
 		if open != null:
 			open.panel.visible = false
 			_status_label.text = open.cancelled_text
+			_status_room()
 			if open == _age_confirmation:
 				_age_pending = -1
 				_sync()
@@ -772,6 +816,10 @@ func _show_page(index: int) -> void:
 		_tab_buttons[i].queue_redraw()
 	_update_tab_texts()
 	_update_processing()
+	if _sideways:
+		# Another tab's first row may need more of the page (ONE FULL ROW).
+		_side_checks = maxi(_side_checks, SIDE_SETTLE_FRAMES)
+		_queue_side_fit()
 
 
 ## The breathing LED needs a redraw each frame, unless it holds still.
@@ -858,6 +906,10 @@ func _fit_header_portrait() -> void:
 		room = minf(room, header.size.x)
 	if room < 1.0:
 		return
+	if _sideways and _side_step > SIDEWAYS_STEPS.find(SIDE_ONE_LINE):
+		_fit_header_one_line(room)
+		return
+	_readout.add_theme_font_size_override(&"font_size", Shell.font_px(int(_readout.get_meta(Shell.META_FONT, _type_size(&"caption")))))
 	# Beside Back when it fits there, else on a line of its own (the header
 	# flows), never squeezed so that it breaks inside the word: a title whose
 	# longest word is wider than the header (Russian at font scale 2.0 on a
@@ -875,6 +927,46 @@ func _fit_header_portrait() -> void:
 	var readout_cap: float = minf(_label_natural_width(_readout), room)
 	if not is_equal_approx(_title.custom_minimum_size.x, title_cap):
 		_title.custom_minimum_size = Vector2(title_cap, 0.0)
+	if not is_equal_approx(_readout.custom_minimum_size.x, readout_cap):
+		_readout.custom_minimum_size = Vector2(readout_cap, 0.0)
+
+
+## SIDEWAYS, from the step one_line (ONE FULL ROW in the header): the title
+## and the readout on one line of `room` px, after Back when it is on that
+## line, the title no taller than Back. Both types shrink together, in
+## their own proportion, as far as that needs, never under MIN_TEXT_PX.
+## Also over the page (header_scrolls, "PageHeadText").
+func _fit_header_one_line(room: float) -> void:
+	var line_box: Container = _title.get_parent() as Container
+	var gap: float = float(line_box.get_theme_constant(&"h_separation")) if line_box != null else 0.0
+	var title_room: float = room
+	if _back_button.get_parent() == line_box:
+		title_room -= _back_button.get_combined_minimum_size().x + gap
+	title_room -= gap
+	var line: float = _back_button.get_combined_minimum_size().y
+	var face: Font = _title.get_theme_font(&"font")
+	var readout_face: Font = _readout.get_theme_font(&"font")
+	var style: StyleBox = _title.get_theme_stylebox(&"normal")
+	var pad: Vector2 = style.get_minimum_size() if style != null else Vector2.ZERO
+	var text: String = TranslationServer.translate(_title.text)
+	var title_base: int = Shell.font_px(int(_title.get_meta(Shell.META_FONT, _type_size(&"title"))))
+	var readout_base: int = Shell.font_px(int(_readout.get_meta(Shell.META_FONT, _type_size(&"caption"))))
+	var px: int = title_base
+	var readout_px: int = readout_base
+	if face != null and readout_face != null:
+		while px > UiStyle.MIN_TEXT_PX:
+			readout_px = clampi(roundi(float(readout_base) * float(px) / float(title_base)), UiStyle.MIN_TEXT_PX, readout_base)
+			var width: float = ceilf(face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x) + 1.0 + pad.x \
+					+ ceilf(readout_face.get_string_size(_readout.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, readout_px).x) + 1.0
+			if width <= title_room and face.get_height(px) + pad.y <= line:
+				break
+			px -= 1
+	_title.add_theme_font_size_override(&"font_size", px)
+	_readout.add_theme_font_size_override(&"font_size", readout_px)
+	var title_cap: float = minf(_label_natural_width(_title), room)
+	if not is_equal_approx(_title.custom_minimum_size.x, title_cap):
+		_title.custom_minimum_size = Vector2(title_cap, 0.0)
+	var readout_cap: float = minf(_label_natural_width(_readout), room)
 	if not is_equal_approx(_readout.custom_minimum_size.x, readout_cap):
 		_readout.custom_minimum_size = Vector2(readout_cap, 0.0)
 
@@ -982,16 +1074,19 @@ func _build() -> void:
 	margin.add_theme_constant_override(&"margin_bottom", UiStyle.SPACE_2 if _portrait else UiStyle.SPACE_3)
 	add_child(margin)
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_margin = margin
 
 	var layout: VBoxContainer = VBoxContainer.new()
 	layout.name = "Layout"
 	layout.add_theme_constant_override(&"separation", UiStyle.SPACE_2 if _portrait else UiStyle.SPACE_3)
 	margin.add_child(layout)
+	_layout = layout
 
 	# Upright the header is a flow row: the readout goes under the title
 	# when both do not fit (_fit_header()).
 	var header: Container = HFlowContainer.new() if _portrait else HBoxContainer.new()
 	header.name = "Header"
+	_header = header
 	if _portrait:
 		header.add_theme_constant_override(&"h_separation", UiStyle.SPACE_3)
 		header.add_theme_constant_override(&"v_separation", 0)
@@ -1038,6 +1133,7 @@ func _build() -> void:
 	deck.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	deck.add_theme_constant_override(&"separation", 0)
 	layout.add_child(deck)
+	_deck = deck
 
 	# Upright: two lines of three (a grid), linked by line (_link_tab_lines()).
 	var tabs: Container = null
@@ -1051,7 +1147,17 @@ func _build() -> void:
 	tabs.name = "Tabs"
 	tabs.add_theme_constant_override(&"h_separation", UiStyle.SPACE_1)
 	tabs.add_theme_constant_override(&"v_separation", UiStyle.SPACE_1)
-	deck.add_child(tabs)
+	if _sideways:
+		# ONE FULL ROW (SIDEWAYS in the header): Back joins the tab bar's
+		# line at the step header_scrolls.
+		_tab_row = HBoxContainer.new()
+		_tab_row.name = "TabRow"
+		_tab_row.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
+		deck.add_child(_tab_row)
+		tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_tab_row.add_child(tabs)
+	else:
+		deck.add_child(tabs)
 	_tabs_bar = tabs
 	var group: ButtonGroup = ButtonGroup.new()
 	for i: int in TABS.size():
@@ -1097,6 +1203,18 @@ func _build() -> void:
 	stack.add_theme_constant_override(&"separation", UiStyle.SPACE_4)
 	scroll_margin.add_child(stack)
 	_pages_stack = stack
+	if _sideways:
+		# ONE FULL ROW: the title and the readout (header_scrolls) and then
+		# Back and the tab bar (page_scrolls) move here, over the pages.
+		_page_head = VBoxContainer.new()
+		_page_head.name = "PageHead"
+		_page_head.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
+		_page_head.visible = false
+		stack.add_child(_page_head)
+		_head_text = HFlowContainer.new()
+		_head_text.name = "PageHeadText"
+		_head_text.add_theme_constant_override(&"h_separation", UiStyle.SPACE_3)
+		_page_head.add_child(_head_text)
 	for i: int in TABS.size():
 		var page: VBoxContainer = VBoxContainer.new()
 		page.name = "%sSection" % TABS[i]["node"]
@@ -1893,6 +2011,8 @@ func _on_resized() -> void:
 		_apply_settings()
 	elif _portrait:
 		_fit_portrait()
+	if _sideways:
+		_restart_side_fit()
 
 
 ## Portrait (spec 15.25): sizes that follow the view's width, which the
@@ -1916,12 +2036,8 @@ func _fit_portrait() -> void:
 func _fit_tab_font() -> void:
 	if _tab_buttons.is_empty():
 		return
-	var gap: float = float(_tabs_bar.get_theme_constant(&"h_separation"))
-	var room: float = get_viewport_rect().size.x - float(UiStyle.SPACE_4 * 2)
-	var each: float = floorf((room - gap * float(_tab_columns - 1)) / float(_tab_columns))
 	var first: Button = _tab_buttons[0]
-	var style: StyleBox = first.get_theme_stylebox(&"normal")
-	var text_room: float = each - (style.get_minimum_size().x if style != null else 0.0)
+	var text_room: float = _tab_text_room(_tab_row != null and _back_button.get_parent() == _tab_row)
 	var face: Font = first.get_theme_font(&"font")
 	# From the tab's own size, not an override an earlier, narrower view left.
 	var base_px: int = Shell.font_px(int(first.get_meta(Shell.META_FONT, _type_size(&"label"))))
@@ -1935,6 +2051,34 @@ func _fit_tab_font() -> void:
 		px -= 1
 	for button: Button in _tab_buttons:
 		button.add_theme_font_size_override(&"font_size", px)
+
+
+## Portrait: the room for the text of one tab on the bar's line, less its
+## LED and padding; sideways the line may be in the page (page_scrolls) and
+## hold Back too (`with_back`; ONE FULL ROW in the header).
+func _tab_text_room(with_back: bool) -> float:
+	var gap: float = float(_tabs_bar.get_theme_constant(&"h_separation"))
+	var room: float = get_viewport_rect().size.x - float(UiStyle.SPACE_4 * 2)
+	if _tab_row != null and _tab_row.get_parent() == _page_head and _pages_stack.size.x >= 1.0:
+		room = _pages_stack.size.x
+	if with_back:
+		room -= _back_button.get_combined_minimum_size().x + float(_tab_row.get_theme_constant(&"separation"))
+	var each: float = floorf((room - gap * float(_tab_columns - 1)) / float(_tab_columns))
+	var style: StyleBox = _tab_buttons[0].get_theme_stylebox(&"normal")
+	return each - (style.get_minimum_size().x if style != null else 0.0)
+
+
+## SIDEWAYS, header_scrolls: whether every word of the shown tabs still
+## fits its tab at MIN_TEXT_PX with Back on the tab bar's line.
+func _tabs_fit_beside_back() -> bool:
+	var face: Font = _tab_buttons[0].get_theme_font(&"font")
+	if face == null:
+		return false
+	var words: PackedStringArray = PackedStringArray()
+	for button: Button in _tab_buttons:
+		if button.visible:
+			words.append_array(button.text.split(" ", false))
+	return _widest_word(face, words, UiStyle.MIN_TEXT_PX) <= _tab_text_room(true)
 
 
 ## Portrait: a controls row has its four buttons in two lines of two under
@@ -2383,6 +2527,7 @@ func _set_row_active(row: PanelContainer, active: bool) -> void:
 ## operator's sign in words ("Select Kin [+]" is heard as "Select Kin, plus").
 func _report(text: String) -> void:
 	_status_label.text = text
+	_status_room()
 	Shell.announce(text)
 
 
@@ -2765,15 +2910,134 @@ static func _stars_text(stars: int) -> String:
 
 
 # ----------------------------------------------------------------------------
+# SIDEWAYS, ONE FULL ROW (see the header)
+# ----------------------------------------------------------------------------
+
+## The SIDEWAYS_STEPS taken now (tests).
+func side_steps() -> Array[StringName]:
+	return SIDEWAYS_STEPS.slice(0, _side_step)
+
+
+## Whether the page shows less than one full row: the open tab's first row.
+func page_short() -> bool:
+	if _scroll == null or _tab < 0 or _tab >= _pages.size():
+		return false
+	for row: Node in _pages[_tab].get_children():
+		if row is PanelContainer and (row as Control).visible:
+			return _scroll.size.y + 0.5 < (row as Control).size.y
+	return false
+
+
+## From no step again (a resize, a font scale or contrast change): the
+## steps are taken anew, one a frame, while the page is short (_side_fit()).
+func _restart_side_fit() -> void:
+	if not _sideways:
+		return
+	_side_step = 0
+	_apply_side_step()
+	_side_checks = SIDE_SETTLE_FRAMES
+	_queue_side_fit()
+
+
+func _queue_side_fit() -> void:
+	if is_inside_tree() and not get_tree().process_frame.is_connected(_side_fit):
+		get_tree().process_frame.connect(_side_fit, CONNECT_ONE_SHOT)
+
+
+## Once a frame, after the containers sorted: the next step while the page
+## is short, else a few more measures (wrapped text settles a frame late).
+func _side_fit() -> void:
+	if not _sideways or not is_inside_tree():
+		return
+	if page_short() and _side_step < SIDEWAYS_STEPS.size():
+		_side_step += 1
+		_apply_side_step()
+		_side_checks = SIDE_SETTLE_FRAMES
+		_queue_side_fit()
+		return
+	if _side_checks > 0:
+		_side_checks -= 1
+		_queue_side_fit()
+
+
+## SIDEWAYS, quiet_status: the status line takes no room while it says
+## nothing; a line that says something may make the page short again.
+func _status_room() -> void:
+	if not _sideways or _status_label == null:
+		return
+	var quiet: bool = _side_step > SIDEWAYS_STEPS.find(SIDE_QUIET_STATUS)
+	_status_label.visible = not quiet or not _status_label.text.is_empty()
+	_queue_side_fit()
+
+
+## Places the parts for the steps taken (_side_step); the same steps always
+## give the same screen. Keeps the focus where it was.
+func _apply_side_step() -> void:
+	var taken: Callable = func(step: StringName) -> bool: return _side_step > SIDEWAYS_STEPS.find(step)
+	var focused: Control = get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	var gaps: bool = taken.call(SIDE_GAPS)
+	var head_scrolls: bool = taken.call(SIDE_HEADER_SCROLLS)
+	var page_scrolls: bool = taken.call(SIDE_PAGE_SCROLLS)
+	_margin.add_theme_constant_override(&"margin_top", UiStyle.SPACE_1 if gaps else UiStyle.SPACE_3)
+	_margin.add_theme_constant_override(&"margin_bottom", UiStyle.SPACE_1 if gaps else UiStyle.SPACE_2)
+	_layout.add_theme_constant_override(&"separation", UiStyle.SPACE_1 if gaps else UiStyle.SPACE_2)
+	# The title and the readout: in the header after Back, or over the page
+	# while the header's text alone scrolls (header_scrolls).
+	var text_scrolls: bool = head_scrolls and not page_scrolls
+	var text_home: Container = _head_text if text_scrolls else _header
+	for part: Control in [_title, _readout]:
+		if part.get_parent() != text_home:
+			AriaSupport.move_subtree(part, text_home, false)
+	# Back: first in the header; while the header's text scrolls, at the
+	# left of the tab bar's line where the tabs still fit beside it, else
+	# alone on its fixed line.
+	if _back_button.get_parent() != _header:
+		AriaSupport.move_subtree(_back_button, _header, false)
+	if text_scrolls and _tabs_fit_beside_back():
+		AriaSupport.move_subtree(_back_button, _tab_row, false)
+		_tab_row.move_child(_back_button, 0)
+	else:
+		_header.move_child(_back_button, 0)
+	if not text_scrolls:
+		_header.move_child(_title, 1)
+		_header.move_child(_readout, 2)
+	_header.visible = _header.get_child_count() > 0
+	# page_scrolls: the header and the tab bar's line, in their order, at
+	# the top of the page; else the header over the deck and the line on
+	# the page panel.
+	var header_home: Container = _page_head if page_scrolls else _layout
+	if _header.get_parent() != header_home:
+		AriaSupport.move_subtree(_header, header_home, false)
+	header_home.move_child(_header, 0)
+	var row_home: Container = _page_head if page_scrolls else _deck
+	if _tab_row.get_parent() != row_home:
+		AriaSupport.move_subtree(_tab_row, row_home, false)
+	row_home.move_child(_tab_row, 1 if page_scrolls else 0)
+	_head_text.visible = text_scrolls
+	_page_head.move_child(_head_text, _page_head.get_child_count() - 1)
+	_page_head.visible = head_scrolls
+	_pages_stack.move_child(_page_head, 0)
+	_status_room()
+	if focused != null and is_instance_valid(focused) and focused.is_inside_tree() and not focused.has_focus():
+		Shell.focus_silently(focused)
+	if page_scrolls:
+		_scroll.set_deferred(&"scroll_vertical", 0)
+	_fit_portrait()
+	_link_focus()
+
+
+# ----------------------------------------------------------------------------
 # Controls -> state
 # ----------------------------------------------------------------------------
 
-func _on_setting_changed(_key: StringName, _value: Variant) -> void:
+func _on_setting_changed(key: StringName, _value: Variant) -> void:
 	# The widths the held rows were measured at belong to the old font and
 	# look (_fit_row()).
 	_row_side_failed.clear()
 	_sync()
 	_apply_settings()
+	if _sideways and key in [&"font_scale", &"high_contrast"]:
+		_restart_side_fit()
 
 
 func _on_high_contrast_toggled(on: bool) -> void:
@@ -2986,6 +3250,7 @@ func _on_sr_toggled(on: bool) -> void:
 		settings_node.set_sr_announcements(on)
 	_sync()
 	_status_label.text = I18n.t("Screen-reader announcements on.") if on else I18n.t("Screen-reader announcements off.")
+	_status_room()
 	if on:
 		Shell.announce(_status_label.text)
 
@@ -3040,6 +3305,7 @@ func _store_audio(key: String, value: Variant) -> void:
 ## gets both at once.
 func _slider_feedback(text: String) -> void:
 	_status_label.text = text
+	_status_room()
 	if _dragging:
 		return
 	Shell.notify_pressed()
@@ -3086,6 +3352,7 @@ func _open_question(confirmation: Confirmation, yes_text: String, spoken: String
 	_link_focus()
 	Shell.focus_silently(confirmation.cancel)
 	_status_label.text = ""
+	_status_room()
 	# Yes is drawn after Cancel: on its right, or on its left right to left.
 	var toward_yes: StringName = KeyBindings.MOVE_LEFT if confirmation.cancel.is_layout_rtl() else KeyBindings.MOVE_RIGHT
 	if spoken.is_empty():

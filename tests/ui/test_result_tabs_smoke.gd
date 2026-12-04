@@ -225,6 +225,11 @@ func _run() -> void:
 		await _test_portrait()
 		_finish()
 		return
+	if OS.get_cmdline_user_args().has("--sideways"):
+		# Only the sideways pass (-- --sideways).
+		await _test_sideways()
+		_finish()
+		return
 	await _test_failure_with_analysis()
 	await _test_cards()
 	await _test_card_click_announcement()
@@ -1988,6 +1993,8 @@ func _test_sideways() -> void:
 			await _frames(8)
 			var where: String = "sideways %dx%d (view %dx%d) font %.1f %s %s" % [frame.x, frame.y, int(view.size.x), int(view.size.y), scale, language, kind[0]]
 			var screen: Control = _screen()
+			var outcome: PackedStringArray = SidewaysMenus.outcome_problems(screen)
+			_check(outcome.is_empty(), "%s: the stars and the score show on entry (%s)" % [where, "; ".join(outcome)])
 			var tabs: Array = screen.call(&"tab_ids") if screen != null else []
 			for i: int in maxi(1, tabs.size()):
 				if i > 0:

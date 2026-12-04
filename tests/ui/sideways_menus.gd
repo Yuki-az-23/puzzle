@@ -29,6 +29,16 @@ extends RefCounted
 ##   - a visible Label or Button text under 12 px (UiStyle.MIN_TEXT_PX);
 ##   - a control of `must_show` (Back, a footer, Continue) not visible or
 ##     not wholly inside the window.
+## Two checks the measurer cannot make, because a layout can keep every
+## rule above and still fail a player (owner, 2026-12-04):
+##   - row_problems(screen, kind): the part that scrolls under a fixed
+##     header shows at least ONE FULL ROW: level select's world list a
+##     whole card row (a card and its focus ring's room above and below),
+##     Settings' page the open tab's first row whole. A fixed header that
+##     leaves less has failed;
+##   - outcome_problems(screen): on the result screen of a win, the stars
+##     and the score are wholly inside the outcome column as it shows on
+##     entry (OutcomeScroll at its top), not below its fold.
 ## The sizes are design C.4's sideways phones that the task names; the
 ## smaller ones are below SIDEWAYS_MIN_H (280) and are laid out at 280 high,
 ## scaled down.
@@ -87,6 +97,73 @@ static func problems(screen: Control, view: Rect2, kind: StringName, shot: Strin
 		var rect: Rect2 = control.get_global_rect()
 		if not view.grow(SLACK).encloses(rect):
 			out.append("%s at %s is not inside the window %s" % [control.name, rect, view])
+	return out
+
+
+## The scrolled part of `screen` (kind &"level_select" or &"settings")
+## against one full row (see the header). Empty = all good.
+static func row_problems(screen: Control, kind: StringName) -> PackedStringArray:
+	var out: PackedStringArray = PackedStringArray()
+	if screen == null:
+		out.append("no screen")
+		return out
+	var scroll: ScrollContainer = screen.find_child("Scroll", true, false) as ScrollContainer
+	if scroll == null or not scroll.is_visible_in_tree():
+		out.append("no visible Scroll")
+		return out
+	var view: float = scroll.size.y
+	var need: float = 0.0
+	var what: String = ""
+	if kind == &"level_select":
+		var ring: float = float(UiStyle.BORDER_FOCUS_HIGH_CONTRAST + UiStyle.FOCUS_GAP + 1)
+		var card: Control = screen.find_child("Level_01", true, false) as Control
+		if card == null:
+			out.append("no card Level_01")
+			return out
+		need = card.size.y + 2.0 * ring
+		what = "a card row (%.0f px card)" % card.size.y
+	elif kind == &"settings":
+		var pages: Node = scroll.find_child("Pages", true, false)
+		var first: Control = null
+		if pages != null:
+			for page: Node in pages.get_children():
+				if first != null or not (page is VBoxContainer) or not (page as Control).visible or not String(page.name).ends_with("Section"):
+					continue
+				for row: Node in page.get_children():
+					if row is PanelContainer and (row as Control).visible:
+						first = row as Control
+						break
+		if first == null:
+			out.append("no settings row on the open page")
+			return out
+		need = first.size.y
+		what = "the open tab's first row %s (%.0f px)" % [first.name, first.size.y]
+	else:
+		return out
+	if view + SLACK < need:
+		out.append("one full row: the list shows %.0f px, %s needs %.0f" % [view, what, need])
+	return out
+
+
+## A win's stars and score inside the outcome column on entry (see the
+## header). Empty = all good (also on a failure, which has no stars).
+static func outcome_problems(screen: Control) -> PackedStringArray:
+	var out: PackedStringArray = PackedStringArray()
+	if screen == null:
+		out.append("no screen")
+		return out
+	var column: ScrollContainer = screen.find_child("OutcomeScroll", true, false) as ScrollContainer
+	var stars: Control = screen.find_child("Stars", true, false) as Control
+	if column == null or stars == null:
+		return out
+	var shown: Rect2 = column.get_global_rect().grow(SLACK)
+	if column.scroll_vertical != 0:
+		out.append("the outcome column opens scrolled to %d" % column.scroll_vertical)
+	for part: Control in [stars, screen.find_child("Score", true, false) as Control]:
+		if part == null or not part.is_visible_in_tree():
+			out.append("%s is not shown" % (part.name if part != null else "Score"))
+		elif not shown.encloses(part.get_global_rect()):
+			out.append("%s at %s is not inside the outcome column %s" % [part.name, part.get_global_rect(), column.get_global_rect()])
 	return out
 
 

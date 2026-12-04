@@ -96,6 +96,9 @@ const TitleStage := preload("res://src/systems/title_stage.gd")
 ## (the pulses in the glass, about to cross).
 const STAGE_FREEZE_AT: float = TitleStage.LEAD_SECONDS + 5.0 * TitleStage.STEP_SECONDS
 const UiStyle := preload("res://src/ui/ui_style.gd")
+## Frames a sideways level select or Settings needs to take its give-way
+## steps and settle (_settle_sideways()).
+const SIDEWAYS_SETTLE_FRAMES: int = 12
 const TitleScreen := preload("res://src/menus/title_screen.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
@@ -522,6 +525,14 @@ func _navigate(screen: StringName, params: Dictionary = {}) -> void:
 	await _frames(4)
 
 
+# Sideways, level select and Settings give way one step a frame (ONE FULL
+# ROW in their headers) and settle a few frames later: the shot waits for
+# the screen the player sees. Other forms take no step, so no wait.
+func _settle_sideways() -> void:
+	if UiStyle.form() == UiStyle.FORM_SIDEWAYS:
+		await _frames(SIDEWAYS_SETTLE_FRAMES)
+
+
 func _screen() -> Control:
 	var node: Variant = _main.get(&"current_screen")
 	return node as Control if node is Control else null
@@ -607,6 +618,7 @@ func _visit_all() -> void:
 			await _frames(1)
 	if _wanted("level_select"):
 		await _navigate(&"level_select")
+		await _settle_sideways()
 		await _shoot("level_select", &"level_select")
 	var settings_wanted: bool = false
 	for tab: StringName in SETTINGS_TABS:
@@ -621,6 +633,7 @@ func _visit_all() -> void:
 				continue  # hidden on a touch phone
 			_screen().call(&"select_tab", tab)
 			await _frames(3)
+			await _settle_sideways()
 			await _shoot(shot, &"settings")
 	if _wanted("game_level_%02d" % _level):
 		await _visit_board()

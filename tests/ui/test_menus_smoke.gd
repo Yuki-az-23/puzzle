@@ -234,17 +234,20 @@ func _run() -> void:
 	root.add_child(_main)
 	await _frames(4)
 
-	await _test_title()
-	await _test_title_progress()
-	await _test_consent_look()
-	await _test_consent_not_now()
-	await _test_level_select()
-	await _test_high_contrast()
-	await _test_compact()
-	await _test_card_fit()
-	await _test_title_fit()
-	await _test_title_portrait()
-	await _test_level_select_portrait()
+	var only_sideways: bool = OS.get_cmdline_user_args().has("--sideways")
+	if not only_sideways:
+		await _test_title()
+		await _test_title_progress()
+		await _test_consent_look()
+		await _test_consent_not_now()
+		await _test_level_select()
+		await _test_high_contrast()
+		await _test_compact()
+		await _test_card_fit()
+		await _test_title_fit()
+		await _test_title_portrait()
+		await _test_level_select_portrait()
+	# Only the sideways pass with -- --sideways.
 	await _test_sideways()
 
 	_section("teardown")
@@ -1536,6 +1539,8 @@ func _test_sideways() -> void:
 		var select: Control = _screen() as Control
 		_check_sideways(where + " level select", select, view, &"level_select", "level_select", scale,
 			[_find("BackButton") as Control, _find("Readout") as Control])
+		var rows: PackedStringArray = SidewaysMenus.row_problems(select, &"level_select")
+		_check(rows.is_empty(), "%s level select: the world list shows a full card row (%s)" % [where, "; ".join(rows)])
 		var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
 		_check(scroll != null and scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED, "%s: the world list scrolls down only" % where)
 		var grid: GridContainer = _find("Levels") as GridContainer

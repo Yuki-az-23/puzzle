@@ -1343,6 +1343,38 @@ canvas is the stage's colour; the canvas stays inside the safe area.
   font 1.0 and 2.0, Hebrew at 844x390; shared checks in
   `tests/ui/sideways_menus.gd`), and the phones of
   `test_title_fit_sweep`'s `PHONE_SIZES`.
+- **Amendment (2026-12-04): one full row sideways.** The rules above passed
+  every check and still failed players: at 568x270, font 2.0, level select's
+  header and readout left about 15 px for the cards; Settings showed about
+  25 px of page there and about one row at 752x290, font 1.5; at 844x390,
+  font 2.0, a win's heading filled the outcome column and its stars and
+  score were below the fold. The rule now: nothing a player needs is hidden
+  without a visible way to reach it, and a fixed header that leaves the
+  list or page less than one full row (one card row; the open tab's first
+  row) has failed. Level select and Settings give way in a fixed order, one
+  step a frame and only while the row does not fit, again from the start
+  after a resize or a change of font scale or contrast: tighten the gaps;
+  put the header on one line and shrink the heading (never under 12 px text
+  or 44 px targets); then let the header scroll. Back stays reachable
+  either fixed alone (level select: Back and the readout stay, the title
+  and the star total lead the list; Settings, while the tabs still fit
+  beside Back: Back on the tab line, the title and readout lead the page)
+  or with the whole header leading a page that starts at its top with Back
+  in view (Settings, last step). Settings also hides its empty status line
+  before the header scrolls. Level select's cards give way last: at large
+  font scales a card stacks its stars over its best score, and with best
+  scores saved it is taller than a 280 px window (277 px at font 2.0), so
+  while the list is still short the cards stop stacking and take the width
+  of their stars and best score on one line, in fewer columns. On the result screen a win's stars and score
+  must lie inside the outcome column on entry: after the short label the
+  heading takes a step down and the score goes on one line beside the
+  stars. Each button on the result footer's one line is as tall as the main
+  button. In landscape the main button stays taller (`SIZE_BUTTON_PRIMARY`,
+  style spec) and upright it has a line of its own, both by design.
+  Upright, landscape and tablet layouts are unchanged. Tests: the
+  `row_problems()` and `outcome_problems()` checks of
+  `tests/ui/sideways_menus.gd` in the sideways passes (each smoke runs them
+  alone with `-- --sideways`).
 
 ### 15.36 A countdown on every level
 

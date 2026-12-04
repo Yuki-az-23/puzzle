@@ -282,9 +282,16 @@ extends Control
 ## against the SIZE_TARGET floor, not THREE LINES (page_floor(): three
 ## lines of body text do not fit a 280-390 px window beside the outcome,
 ## and chasing them squeezed the tabs and the footer frame after frame),
-## and the only rescue step is `short_label` (RESCUE_STEPS_SIDEWAYS): the
-## outcome scrolls beside the page, so its heading and score keep their
-## place and size. Keys: the
+## and the rescue steps are RESCUE_STEPS_SIDEWAYS: `short_label` first,
+## then, only while a win's stars and score are below the outcome column's
+## fold on entry (outcome_short(), amended 2026-12-04: a heading that fills
+## the column hid them at 844x390, font 2.0), the heading a step down and
+## the score on one line beside the stars, which keep at least
+## SIDEWAYS_STAR_SHARE of the column and are not squeezed there. Each
+## button on the one footer line is as tall as the main button (its "Line"
+## rows fill the row's height); in landscape the main button is taller
+## (SIZE_BUTTON_PRIMARY, style spec) and upright it stands on a line of
+## its own, both by design. Keys: the
 ## footer is one visual line (Main.link_lines(): Left/Right along it, no
 ## wrapping, mirrored right to left); Up from any of its buttons goes where
 ## Up from the main button goes upright.
@@ -392,8 +399,10 @@ const RESCUE_LABEL: StringName = &"short_label"
 const RESCUE_STEPS: Array[StringName] = [RESCUE_HEADING, RESCUE_SCORE, RESCUE_LABEL]
 ## Sideways (SIDEWAYS in the header) the outcome stands beside the tabs and
 ## scrolls inside itself, so a smaller heading or score gives the page no
-## height: only the short label is a rescue step there.
-const RESCUE_STEPS_SIDEWAYS: Array[StringName] = [RESCUE_LABEL]
+## height; but a win's stars and score must show in it on entry
+## (outcome_short()): the short label first, then the heading a step down
+## and the score beside the stars.
+const RESCUE_STEPS_SIDEWAYS: Array[StringName] = [RESCUE_LABEL, RESCUE_HEADING, RESCUE_SCORE]
 ## The type's last floor under the squeeze, as a share of its size at font
 ## scale 1.0 (never under MIN_TEXT_PX, _squeezed_px()).
 const SQUEEZE_LAST_SHARE: float = 0.6
@@ -409,6 +418,9 @@ const OUTCOME_WIDTH: float = 440.0
 const OUTCOME_SHARE: float = 0.4
 ## Sideways: the most of the panel's inner width the outcome column takes.
 const SIDEWAYS_OUTCOME_MAX: float = 0.5
+## Sideways, a win's score beside its stars (RESCUE_SCORE): the least share
+## of the outcome column the stars keep.
+const SIDEWAYS_STAR_SHARE: float = 0.4
 ## The narrowest the outcome column gets in the compact layout, to leave the
 ## tab bar its width (_fit_outcome_column()).
 const OUTCOME_MIN_COMPACT: float = 220.0
@@ -2535,6 +2547,10 @@ func _arrange_portrait() -> void:
 			var line: HBoxContainer = HBoxContainer.new()
 			line.name = "Line%d" % (i + 1)
 			line.add_theme_constant_override(&"separation", BUTTON_GAP)
+			if _sideways:
+				# One footer line (SIDEWAYS): every button as tall as the
+				# main button, or as the tallest wrapped one.
+				line.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			_lines_box.add_child(line)
 			for index: int in plan[i]:
 				line.add_child(_side_buttons[index])
@@ -2737,7 +2753,7 @@ func _fit_sideways_columns() -> void:
 	var widest: float = 0.0
 	for child: Node in _outcome_box.get_children():
 		var part: Control = child as Control
-		if part != null and part.visible and part != _heading and not (is_win() and part == _score_label):
+		if part != null and part.visible and part != _heading and not (is_win() and (part == _score_label or part == _score_row)):
 			widest = maxf(widest, part.get_combined_minimum_size().x)
 	column = maxf(column, ceilf(widest) + float(UiStyle.SPACE_4))
 	column = minf(column, floorf(inner * SIDEWAYS_OUTCOME_MAX))
@@ -2758,7 +2774,17 @@ func _apply_upright_type() -> void:
 		_fit_sideways_columns()
 	if _star_row != null:
 		var star_room: float = _outcome_box.custom_minimum_size.x if _sideways else _portrait_inner
-		_star_row.base_size = maxf(8.0, floorf(_portrait_star_base(scale, star_room) * _squeeze))
+		if _sideways and _rescued(RESCUE_SCORE) and is_win() and _score_label != null:
+			# Beside the score (SIDEWAYS): the stars leave the score its one
+			# line at its type, and keep at least SIDEWAYS_STAR_SHARE of the
+			# column; the score then fits the rest (below).
+			var face: Font = _score_label.get_theme_font(&"font")
+			var score_px: int = _squeezed_px(UiStyle.type_px(&"title"))
+			var score_width: float = ceilf(face.get_string_size(_score_text(score), HORIZONTAL_ALIGNMENT_LEFT, -1.0, score_px).x) + 1.0 if face != null else 0.0
+			star_room = maxf(star_room * SIDEWAYS_STAR_SHARE, star_room - score_width - float(UiStyle.SPACE_3))
+		# Beside the score their share is their limit: no squeeze on top.
+		var star_squeeze: float = 1.0 if _sideways and _rescued(RESCUE_SCORE) else _squeeze
+		_star_row.base_size = maxf(8.0, floorf(_portrait_star_base(scale, star_room) * star_squeeze))
 		_star_row.refresh(scale, UiStyle.high_contrast())
 	var level_line: Label = _outcome_box.get_node_or_null("Eyebrow/LevelLine") as Label
 	var squeezable: Array[Control] = [level_line]
@@ -2779,7 +2805,9 @@ func _apply_upright_type() -> void:
 					# number where that is the larger type. Measured with
 					# the final score, not the one the intro is counting.
 					var stars_size: Vector2 = _star_row.get_combined_minimum_size()
-					var room: float = _portrait_inner - stars_size.x - float(UiStyle.SPACE_3)
+					# Sideways the row stands in the outcome column.
+					var row_width: float = _outcome_box.custom_minimum_size.x if _sideways else _portrait_inner
+					var room: float = row_width - stars_size.x - float(UiStyle.SPACE_3)
 					var one: int = _one_line_px(_score_label, _score_text(score), squeezed, room)
 					var two: int = _two_line_px(_score_label, _score_lines(score), squeezed, room, stars_size.y)
 					stacked = two > one
@@ -2914,12 +2942,21 @@ func _squeeze_upright() -> void:
 	if tab_panel != null:
 		need.y += maxf(0.0, page_floor_now - tab_panel.get_combined_minimum_size().y)
 	var fits: bool = need.x <= view.x + 0.5 and need.y <= view.y + 0.5
-	if not fits and need.x <= view.x + 0.5 and _rescue < _rescue_list().size() and Shell.font_scale() > 1.0:
+	# SIDEWAYS: a win's stars and score below the outcome column's fold do
+	# not fit either, at any font scale.
+	var outcome_px: float = outcome_short()
+	var outcome_short: bool = outcome_px > 0.5
+	# How many times its height the outcome column would need (1.0: fits).
+	var outcome_ratio: float = 1.0
+	if outcome_short and _outcome_scroll.size.y >= 1.0:
+		outcome_ratio = (_outcome_scroll.size.y + outcome_px) / _outcome_scroll.size.y
+	fits = fits and not outcome_short
+	if not fits and need.x <= view.x + 0.5 and _rescue < _rescue_list().size() and (Shell.font_scale() > 1.0 or outcome_short):
 		# THREE LINES: the next rescue step, before any type is squeezed;
 		# all that are left at once where the screen is short by more than
 		# RESCUE_ALL_SHARE of the window (they would all be taken one frame
 		# after another, and the fit must settle within a few frames).
-		if need.y > view.y * (1.0 + RESCUE_ALL_SHARE):
+		if need.y > view.y * (1.0 + RESCUE_ALL_SHARE) or outcome_ratio > 1.0 + RESCUE_ALL_SHARE:
 			_rescue = _rescue_list().size()
 		else:
 			_rescue += 1
@@ -2931,14 +2968,14 @@ func _squeeze_upright() -> void:
 		return
 	# With the three lines still missing at the type of font scale 1.0, the
 	# squeeze goes on to its last floor.
-	if not fits and page_floor_now > float(UiStyle.SIZE_TARGET) and _squeeze <= floor_share + 0.001:
+	if not fits and (page_floor_now > float(UiStyle.SIZE_TARGET) or outcome_short) and _squeeze <= floor_share + 0.001:
 		floor_share *= SQUEEZE_LAST_SHARE
 	if fits or _squeeze <= floor_share + 0.001:
 		if _squeeze_checks > 0:
 			_squeeze_checks -= 1
 			_queue_squeeze()
 		return
-	var short: float = maxf(need.x / view.x, need.y / view.y)
+	var short: float = maxf(maxf(need.x / view.x, need.y / view.y), outcome_ratio)
 	var step: float = clampf(_squeeze * (1.0 - 1.0 / short), SQUEEZE_STEP_MIN, SQUEEZE_STEP_MAX)
 	_squeeze = maxf(floor_share, _squeeze - step)
 	_squeeze_checks = SQUEEZE_SETTLE_FRAMES
@@ -2962,6 +2999,20 @@ func _settle_sideways() -> void:
 		_apply_upright_type()
 		_arrange_portrait()
 		_squeeze_checks = maxi(_squeeze_checks, 1)
+
+
+## SIDEWAYS (see the header): how far, in px, the bottom of a win's score
+## (beside its stars or under them) lies below the outcome column's visible
+## height with the column at its top; 0 when it shows, and on every other
+## screen and form.
+func outcome_short() -> float:
+	if not _sideways or _outcome_scroll == null or not is_win() or _star_row == null or _score_label == null:
+		return 0.0
+	var last: Control = _score_row if _score_row != null else _score_label
+	if not last.is_visible_in_tree() or _outcome_scroll.size.y < 1.0:
+		return 0.0
+	var top: float = _outcome_scroll.get_global_rect().position.y - float(_outcome_scroll.scroll_vertical)
+	return maxf(0.0, last.get_global_rect().end.y - top - _outcome_scroll.size.y)
 
 
 ## Upright: the height the tab panel ("TabPanel") gets at least:

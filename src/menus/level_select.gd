@@ -73,6 +73,30 @@ extends Control
 ## titles; the world list scrolls and Back, the header and the readout stay
 ## on screen. The arrow keys walk the visual rows as upright
 ## (_link_rows()).
+## ONE FULL ROW (owner, 2026-12-04): a fixed header that leaves the world
+## list less than one full card row (a card and its focus ring's room above
+## and below, list_short()) has failed. While the list is short the parts
+## around it give way, one step a frame, in the order of SIDEWAYS_STEPS,
+## each kept: `gaps` (the page's top and bottom margins and the gaps
+## between header, list and readout go down to SPACE_1), `one_line` (Back,
+## the title and the star chip on one line, the title no taller than Back
+## or the chip: its type shrinks as far as that needs, never under
+## UiStyle.MIN_TEXT_PX, _fit_side_title()) and
+## last `header_scrolls`: the title and the star chip move to the top of the
+## list ("ListHead", they scroll with it), Back stays fixed alone at the top
+## left, and the readout moves up beside it on that fixed line, its text
+## getting smaller only as far as the line must shrink to leave the list
+## its full row (the longest readout of all levels, so the line does not
+## change with the focus; never under MIN_TEXT_PX, _fit_side_readout()),
+## and last `wide_cards`, for the cards themselves: above STACK_FONT_SCALE
+## a card stacks its stars over its best score, both under a name with two
+## lines of room, and with best scores saved that card (277 px at font 2.0)
+## is taller than a 280 px window. The card then stacks only when its
+## bottom row does not fit across it (_needs_stack()), and each card is as
+## wide as the stars and the widest best score need on one line
+## (_fit_sideways(), _widest_bottom_row()): fewer columns, lower cards.
+## A resize or a settings change starts again from no step
+## (_restart_side_fit()); side_steps() says which were taken.
 ##
 ## FILL (a window taller than the list: a 4:3 tablet, laid out at 1280x960,
 ## where five worlds would end at about 71 % of the height). The spare
@@ -98,6 +122,7 @@ const Shell := preload("res://src/main/main.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const I18n := preload("res://src/systems/i18n.gd")
+const AriaSupport := preload("res://src/ui/aria_support.gd")
 
 enum CardState { OPEN, LOCKED, COMING_SOON }
 
@@ -121,6 +146,14 @@ const BOTTOM_GAP: int = UiStyle.SPACE_2
 const FILL_CARD_SHARE: float = 0.5
 const FILL_CARD_GROW: float = 0.5
 const FILL_GAP_MAX: int = 40
+## SIDEWAYS, ONE FULL ROW (see the header): what gives way, in order.
+const SIDE_GAPS: StringName = &"gaps"
+const SIDE_ONE_LINE: StringName = &"one_line"
+const SIDE_HEADER_SCROLLS: StringName = &"header_scrolls"
+const SIDE_WIDE_CARDS: StringName = &"wide_cards"
+const SIDEWAYS_STEPS: Array[StringName] = [SIDE_GAPS, SIDE_ONE_LINE, SIDE_HEADER_SCROLLS, SIDE_WIDE_CARDS]
+## Frames the fit is measured again once nothing more is short.
+const SIDE_SETTLE_FRAMES: int = 2
 
 var _focus_level: int = 0
 var _level_count: int = 0
@@ -178,6 +211,16 @@ var _states: PackedInt32Array = PackedInt32Array()
 ## World number -> the "x of 15 stars" label of that world.
 var _world_star_labels: Dictionary = {}
 var _world_titles: Array[Label] = []
+## SIDEWAYS, ONE FULL ROW: the steps taken (count of SIDEWAYS_STEPS), the
+## re-measures left, the page's parts that move and the place the title and
+## the chip take at the top of the list.
+var _side_step: int = 0
+var _side_checks: int = 0
+var _layout: VBoxContainer = null
+var _header: Container = null
+var _total_chip: Control = null
+var _readout: PanelContainer = null
+var _list_head: HFlowContainer = null
 
 
 func setup(params: Dictionary) -> void:
@@ -336,6 +379,8 @@ func _fit_compact() -> void:
 			content.add_theme_constant_override(&"margin_right", _pad_x)
 	_queue_restack()
 	_queue_fill()
+	if _sideways:
+		_restart_side_fit()
 
 
 ## Upright: narrower side margins and as many columns as fit (see the
@@ -369,6 +414,8 @@ func _fit_sideways() -> void:
 	for content: MarginContainer in _contents:
 		if content != null:
 			need = maxf(need, ceilf(content.get_combined_minimum_size().x))
+	if _wide_cards():
+		need = maxf(need, ceilf(_widest_bottom_row() + 2.0 * _pad_x))
 	need = minf(need, _list_room)
 	if not is_equal_approx(need, _card_min):
 		_card_min = need
@@ -389,7 +436,7 @@ func _fit_sideways() -> void:
 func _fit_titles() -> void:
 	if not _narrow or _page_room <= 0.0:
 		return
-	_fit_wrap(_title, _page_room)
+	_fit_side_title()
 	for title: Label in _world_titles:
 		_fit_wrap(title, _list_room)
 	# The star counts too ("14 van 75 sterren" at font scale 2.0 is wider
@@ -453,11 +500,13 @@ func _build() -> void:
 	layout.name = "Layout"
 	layout.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
 	margin.add_child(layout)
+	_layout = layout
 
 	# Upright the header is a flow row: the total chip moves under the
 	# title when it does not fit beside it.
 	var header: Container = HFlowContainer.new() if _narrow else HBoxContainer.new()
 	header.name = "Header"
+	_header = header
 	if _narrow:
 		header.add_theme_constant_override(&"h_separation", UiStyle.SPACE_4)
 		header.add_theme_constant_override(&"v_separation", UiStyle.SPACE_1)
@@ -472,6 +521,9 @@ func _build() -> void:
 	_back_button.name = "BackButton"
 	_back_button.pressed.connect(handle_back)
 	header.add_child(_back_button)
+	if _sideways:
+		# Its own height on a line the title or the readout makes taller.
+		_back_button.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 
 	var title: Label = _label(I18n.t("Level select"), UiStyle.HEADER_TITLE)
 	title.name = "Title"
@@ -484,6 +536,7 @@ func _build() -> void:
 	total_chip.theme_type_variation = UiStyle.CHIP
 	total_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	header.add_child(total_chip)
+	_total_chip = total_chip
 	var total_row: HBoxContainer = HBoxContainer.new()
 	total_row.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
 	total_chip.add_child(total_row)
@@ -519,7 +572,22 @@ func _build() -> void:
 	var worlds_box: VBoxContainer = VBoxContainer.new()
 	worlds_box.name = "Worlds"
 	worlds_box.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
-	scroll_margin.add_child(worlds_box)
+	if _sideways:
+		# ONE FULL ROW (SIDEWAYS in the header): the title and the star chip
+		# move here, over the worlds, at the step header_scrolls.
+		var list_box: VBoxContainer = VBoxContainer.new()
+		list_box.name = "ListBox"
+		list_box.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
+		scroll_margin.add_child(list_box)
+		_list_head = HFlowContainer.new()
+		_list_head.name = "ListHead"
+		_list_head.add_theme_constant_override(&"h_separation", UiStyle.SPACE_4)
+		_list_head.add_theme_constant_override(&"v_separation", UiStyle.SPACE_1)
+		_list_head.visible = false
+		list_box.add_child(_list_head)
+		list_box.add_child(worlds_box)
+	else:
+		scroll_margin.add_child(worlds_box)
 	_worlds_box = worlds_box
 	_scroll.resized.connect(_queue_fill)
 
@@ -592,6 +660,7 @@ func _build() -> void:
 	readout.name = "Readout"
 	readout.theme_type_variation = UiStyle.PANEL_INSET
 	layout.add_child(readout)
+	_readout = readout
 	var readout_row: HBoxContainer = HBoxContainer.new()
 	readout_row.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
 	readout.add_child(readout_row)
@@ -906,6 +975,8 @@ func _apply_settings() -> void:
 	_detail_led.update_minimum_size()
 	_detail_led.queue_redraw()
 	set_process(not Shell.is_reduced_motion() and not hc)
+	if _sideways:
+		_fit_side_readout()
 	queue_redraw()
 
 
@@ -936,15 +1007,28 @@ static func _fit_name(label: Label, stacked: bool) -> void:
 ## the narrowest laid-out card. Before layout (no card width yet) only the
 ## font scale counts; the card's resized signal asks again.
 func _needs_stack() -> bool:
-	if Shell.font_scale() > STACK_FONT_SCALE:
+	if Shell.font_scale() > STACK_FONT_SCALE and not _wide_cards():
 		return true
 	var inner: float = INF
+	for i: int in _cards.size():
+		if _cards[i] != null and _cards[i].size.x >= 1.0:
+			inner = minf(inner, _cards[i].size.x - 2.0 * _pad_x)
+	return _widest_bottom_row() > inner
+
+
+## SIDEWAYS, from the step wide_cards (ONE FULL ROW in the header): the
+## cards are as wide as their bottom row needs on one line.
+func _wide_cards() -> bool:
+	return _sideways and _side_step > SIDEWAYS_STEPS.find(SIDE_WIDE_CARDS)
+
+
+## The widest bottom row of any card on one line: its stars, BOTTOM_GAP and
+## its best score at the label's own type.
+func _widest_bottom_row() -> float:
 	var widest: float = 0.0
 	for i: int in _cards.size():
 		if _cards[i] == null:
 			continue
-		if _cards[i].size.x >= 1.0:
-			inner = minf(inner, _cards[i].size.x - 2.0 * _pad_x)
 		var row: float = _star_rows[i].get_combined_minimum_size().x
 		var best: Label = _best_labels[i]
 		if not best.text.is_empty():
@@ -954,7 +1038,7 @@ func _needs_stack() -> bool:
 			text_w += best.get_theme_stylebox(&"normal").get_minimum_size().x
 			row += BOTTOM_GAP + ceilf(text_w)
 		widest = maxf(widest, row)
-	return widest > inner
+	return widest
 
 
 ## Re-checks the stacking once the layout has settled (deferred, at most
@@ -972,6 +1056,8 @@ func _restack() -> void:
 		return
 	if _needs_stack() != _stacked:
 		_apply_settings()
+		if _sideways:
+			_queue_side_fit()
 
 
 ## Sizes the cards to their content (a Button does not do that by itself):
@@ -1085,6 +1171,23 @@ func _reveal_focus() -> void:
 	var focused: Control = get_viewport().gui_get_focus_owner() if is_inside_tree() else null
 	if focused != null and _scroll.is_ancestor_of(focused):
 		_scroll.ensure_control_visible(focused)
+		if _sideways:
+			# The focus ring too (ONE FULL ROW): a card shown whole with its
+			# ring, not cut at the list's edge.
+			# Measured in the list's own coordinates: the new scroll reaches
+			# the children's positions only at the next sort.
+			var content: Control = focused
+			while content != null and content.get_parent() != _scroll:
+				content = content.get_parent() as Control
+			if content != null:
+				var ring: float = float(_ring_px())
+				var top: float = focused.get_global_rect().position.y - content.get_global_rect().position.y
+				var bottom: float = top + focused.size.y
+				var view_top: float = float(_scroll.scroll_vertical)
+				if bottom + ring > view_top + _scroll.size.y:
+					_scroll.scroll_vertical = int(ceilf(bottom + ring - _scroll.size.y))
+				elif top - ring < view_top:
+					_scroll.scroll_vertical = maxi(0, int(floorf(top - ring)))
 
 
 func _on_card_pressed(n: int) -> void:
@@ -1096,8 +1199,168 @@ func _on_card_pressed(n: int) -> void:
 	Shell.announce(text)
 
 
-func _on_setting_changed(_key: StringName, _value: Variant) -> void:
+func _on_setting_changed(key: StringName, _value: Variant) -> void:
 	_apply_settings()
+	if _sideways and key in [&"font_scale", &"high_contrast"]:
+		_restart_side_fit()
+
+
+# ----------------------------------------------------------------------------
+# SIDEWAYS, ONE FULL ROW (see the header)
+# ----------------------------------------------------------------------------
+
+## The SIDEWAYS_STEPS taken now (tests).
+func side_steps() -> Array[StringName]:
+	return SIDEWAYS_STEPS.slice(0, _side_step)
+
+
+## Whether the world list shows less than one full card row: a card and its
+## focus ring's room above and below.
+func list_short() -> bool:
+	if _scroll == null or _cards.is_empty() or _cards[0] == null:
+		return false
+	return _scroll.size.y + 0.5 < _cards[0].size.y + 2.0 * float(_ring_px())
+
+
+## From no step again (a resize, a settings change): the steps are taken
+## anew, one a frame, while the list is short (_side_fit()).
+func _restart_side_fit() -> void:
+	if not _sideways:
+		return
+	_side_step = 0
+	_apply_side_step()
+	_side_checks = SIDE_SETTLE_FRAMES
+	_queue_side_fit()
+
+
+func _queue_side_fit() -> void:
+	if is_inside_tree() and not get_tree().process_frame.is_connected(_side_fit):
+		get_tree().process_frame.connect(_side_fit, CONNECT_ONE_SHOT)
+
+
+## Once a frame, after the containers sorted: the next step while the list
+## is short, else a few more measures (wrapped text settles a frame late).
+func _side_fit() -> void:
+	if not _sideways or not is_inside_tree():
+		return
+	if list_short() and _side_step < SIDEWAYS_STEPS.size():
+		_side_step += 1
+		_apply_side_step()
+		_side_checks = SIDE_SETTLE_FRAMES
+		_queue_side_fit()
+		return
+	if _side_checks > 0:
+		_side_checks -= 1
+		_queue_side_fit()
+		return
+	_reveal_focus()
+
+
+## Places the parts for the steps taken (_side_step); the same steps always
+## give the same page.
+func _apply_side_step() -> void:
+	var gaps: bool = _side_step > SIDEWAYS_STEPS.find(SIDE_GAPS)
+	var scrolls: bool = _side_step > SIDEWAYS_STEPS.find(SIDE_HEADER_SCROLLS)
+	var gap: int = UiStyle.SPACE_1 if gaps else UiStyle.SPACE_2
+	_margin.add_theme_constant_override(&"margin_top", gap)
+	_margin.add_theme_constant_override(&"margin_bottom", gap)
+	_layout.add_theme_constant_override(&"separation", gap)
+	# The title and the chip: in the header after Back, or over the worlds.
+	var title_home: Container = _list_head if scrolls else _header
+	for part: Control in [_title, _total_chip]:
+		if part.get_parent() != title_home:
+			AriaSupport.move_subtree(part, title_home, false)
+	if not scrolls:
+		_header.move_child(_title, _back_button.get_index() + 1)
+		_header.move_child(_total_chip, _title.get_index() + 1)
+	_list_head.visible = scrolls
+	# The readout: under the list, or on Back's fixed line.
+	var readout_home: Container = _header if scrolls else _layout
+	if _readout.get_parent() != readout_home:
+		AriaSupport.move_subtree(_readout, readout_home, false)
+	if scrolls:
+		_header.move_child(_readout, _back_button.get_index() + 1)
+		_readout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	else:
+		_layout.move_child(_readout, _layout.get_child_count() - 1)
+		_readout.size_flags_horizontal = Control.SIZE_FILL
+	_fit_titles()
+	_fit_side_readout()
+	_fit_sideways()
+	_queue_restack()
+
+
+## SIDEWAYS: the title in the header wraps at the page's width; from the
+## step one_line it is one line beside Back and the star chip, its type
+## shrinking as far as that needs (never under MIN_TEXT_PX); over the worlds
+## (header_scrolls) it wraps at the list's width at its own type.
+func _fit_side_title() -> void:
+	_title.remove_theme_font_size_override(&"font_size")
+	var one_line: bool = _sideways and _side_step > SIDEWAYS_STEPS.find(SIDE_ONE_LINE) \
+			and _title.get_parent() == _header
+	if not one_line:
+		_fit_wrap(_title, _list_room if _title.get_parent() == _list_head else _page_room)
+		return
+	var gap: float = float(_header.get_theme_constant(&"h_separation"))
+	var room: float = _page_room - _back_button.get_combined_minimum_size().x \
+			- _total_chip.get_combined_minimum_size().x - 2.0 * gap
+	# No taller than Back or the chip: the line is as low as they allow.
+	var line: float = maxf(_back_button.get_combined_minimum_size().y, _total_chip.get_combined_minimum_size().y)
+	var normal: StyleBox = _title.get_theme_stylebox(&"normal")
+	var pad_y: float = normal.get_minimum_size().y if normal != null else 0.0
+	var face: Font = _title.get_theme_font(&"font")
+	var px: int = _title.get_theme_font_size(&"font_size")
+	if face != null:
+		while px > UiStyle.MIN_TEXT_PX and (ceilf(face.get_string_size(_title.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x) > room
+				or face.get_height(px) + pad_y > line):
+			px -= 1
+		_title.add_theme_font_size_override(&"font_size", px)
+	_fit_wrap(_title, maxf(room, 1.0))
+
+
+## SIDEWAYS at header_scrolls: the readout's type beside Back, the largest
+## (from its own size down, never under MIN_TEXT_PX) at which the longest
+## readout of all levels keeps the fixed line low enough for one full card
+## row under it. Elsewhere its own type.
+func _fit_side_readout() -> void:
+	_detail_label.remove_theme_font_size_override(&"font_size")
+	if not _sideways or _readout.get_parent() != _header or not is_inside_tree():
+		return
+	var face: Font = _detail_label.get_theme_font(&"font")
+	if face == null or _cards.is_empty():
+		return
+	var box: StyleBox = _readout.get_theme_stylebox(&"panel")
+	var pad: Vector2 = box.get_minimum_size() if box != null else Vector2.ZERO
+	var row: BoxContainer = _detail_label.get_parent() as BoxContainer
+	var gap: float = float(_header.get_theme_constant(&"h_separation"))
+	var width: float = _page_room - _back_button.get_combined_minimum_size().x - gap - pad.x \
+			- _detail_led.get_combined_minimum_size().x - float(row.get_theme_constant(&"separation") if row != null else 0)
+	var view: float = (size.y if size.y >= 1.0 else get_viewport_rect().size.y) \
+			- float(_margin.get_theme_constant(&"margin_top") + _margin.get_theme_constant(&"margin_bottom"))
+	var card: float = _cards[0].get_combined_minimum_size().y + 2.0 * float(_ring_px())
+	# Never lower than Back beside it: that height costs the list nothing.
+	var room: float = maxf(view - float(_layout.get_theme_constant(&"separation")) - card,
+			_back_button.get_combined_minimum_size().y) - pad.y
+	var texts: PackedStringArray = PackedStringArray()
+	for n: int in range(1, _level_count + 1):
+		texts.append(_detail_text(n))
+	var spacing: float = float(_detail_label.get_theme_constant(&"line_spacing"))
+	var px: int = _detail_label.get_theme_font_size(&"font_size")
+	while px > UiStyle.MIN_TEXT_PX and _texts_height(face, texts, maxf(width, 1.0), px, spacing) > room:
+		px -= 1
+	_detail_label.add_theme_font_size_override(&"font_size", px)
+
+
+## The height of the tallest of `texts` wrapped at `width` px in `face` at
+## `px`, with `spacing` between its lines.
+static func _texts_height(face: Font, texts: PackedStringArray, width: float, px: int, spacing: float) -> float:
+	var line: float = face.get_height(px)
+	var tallest: float = 0.0
+	for text: String in texts:
+		var tall: float = face.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, width, px).y
+		var lines: int = maxi(1, roundi(tall / line))
+		tallest = maxf(tallest, float(lines) * line + float(lines - 1) * spacing)
+	return tallest
 
 
 ## Three star LEDs: each a small chamfered socket (surface.cell, a subtle

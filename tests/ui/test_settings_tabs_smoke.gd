@@ -321,17 +321,21 @@ func _run() -> void:
 	root.add_child(_main)
 	await _frames(3)
 
-	await _test_structure()
-	await _test_keyboard()
-	await _test_vibration()
-	await _test_graphics()
-	await _test_show_all_controls()
-	await _test_fit()
-	await _test_hidden_focus_and_confirm()
-	await _test_play_data()
-	await _test_portrait()
-	await _test_sideways()
-	await _test_memory()
+	if OS.get_cmdline_user_args().has("--sideways"):
+		# Only the sideways pass (-- --sideways).
+		await _test_sideways()
+	else:
+		await _test_structure()
+		await _test_keyboard()
+		await _test_vibration()
+		await _test_graphics()
+		await _test_show_all_controls()
+		await _test_fit()
+		await _test_hidden_focus_and_confirm()
+		await _test_play_data()
+		await _test_portrait()
+		await _test_sideways()
+		await _test_memory()
 
 	_main.queue_free()
 	await _frames(2)
@@ -1580,6 +1584,8 @@ func _test_sideways() -> void:
 			var shown: Array[Control] = [_find("BackButton") as Control, _find("Tabs") as Control, _find("Footer") as Control]
 			var problems: PackedStringArray = SidewaysMenus.problems(screen, view, &"settings", "settings_%s" % tab, scale, shown, root.size, root.content_scale_size)
 			_check(problems.is_empty(), "%s %s: fits the phone (%d problem(s))" % [where, tab, problems.size()])
+			var rows: PackedStringArray = SidewaysMenus.row_problems(screen, &"settings")
+			_check(rows.is_empty(), "%s %s: the page shows a full row (%s)" % [where, tab, "; ".join(rows)])
 			for problem: String in problems.slice(0, 8):
 				print("        %s" % problem)
 		if frame == SidewaysMenus.HEBREW_SIZE and scale == 1.0 and language == &"en":
