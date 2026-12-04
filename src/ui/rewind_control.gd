@@ -14,17 +14,19 @@ extends HBoxContainer
 ##   RewindButton       the Rewind button. It carries the stamina ON it: the
 ##                      HUD's rewind icon (HudIcons &"rewind", an arrow
 ##                      turning back to the left; never mirrored), three
-##                      pips (lit = a point of stamina, hollow = spent; filled
-##                      against hollow, so never colour alone). No number is
+##                      pips (small capsules; lit = a point of stamina, hollow
+##                      = spent; filled against hollow, so never colour
+##                      alone). No number is
 ##                      drawn: the count is in the accessible description
 ##                      ("2 of 3 left"). The NARROW form is the word
-##                      "Rewind" over the pips; in the WIDE form (`wide`, set
-##                      by the HUD when the row has room) the icon has the
+##                      "Rewind" over the pips; in the WIDE form (`wide`; no
+##                      HUD sets it at present) the icon has the
 ##                      word beside it, with the pips on a second line. The key is never on the
 ##                      button: it is in the tooltip (drawn as a keycap) and
 ##                      in the accessible description.
-##   RewindFirstButton  "To wave 1": the to-wave-1 icon (HudIcons
-##                      &"to_first", a bar and a triangle pointing left), alone:
+##   RewindFirstButton  "To wave 1": a round icon button like Hint
+##                      (HudIcons.attach(), &"to_first", a bar and a
+##                      triangle pointing left), alone:
 ##                      its cost (2; 1 while wave 2 is planned) is in the
 ##                      tooltip and the accessible description. The second way to the
 ##                      hold action, for players who cannot hold (switch
@@ -99,19 +101,23 @@ const Keycap := preload("res://src/ui/keycap.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const HudIcons := preload("res://src/ui/hud_icons.gd")
+const StepProgress := preload("res://src/ui/step_progress.gd")
 ## The word on the wide Rewind button and its accessible name (English, the
 ## catalog key; shown through I18n.t()).
 const REWIND_WORD: String = "Rewind"
 
 ## Text size of the word on the narrow button before the font scale.
 const NUMBER_PX: int = 12
-## Pictogram height, pip size and gaps before the font scale.
-const GLYPH_PX: float = 12.0
+## Pip size and gaps before the font scale.
 const PIP_WIDTH: float = 8.0
 const PIP_HEIGHT: float = 6.0
 const PIP_GAP: float = 3.0
-## Padding inside the narrow button (the button box draws its own edge).
-const PAD_X: float = 5.0
+## Between the two buttons: the gap between the buttons of the HUD's control
+## row (Hud.ROW_GAP), so the row has one gap.
+const BUTTON_GAP: int = UiStyle.SPACE_2
+## Padding inside the narrow button (the button box draws its own edge):
+## the rail buttons' side padding, so the word never touches the edge.
+const PAD_X: float = 12.0
 const PAD_Y: float = 3.0
 ## Side padding of the wide button.
 const WIDE_PAD_X: float = 8.0
@@ -147,7 +153,7 @@ var _swallow: bool = false
 func _init() -> void:
 	name = "RewindControl"
 	mouse_filter = Control.MOUSE_FILTER_PASS
-	add_theme_constant_override(&"separation", UiStyle.SPACE_1)
+	add_theme_constant_override(&"separation", BUTTON_GAP)
 	rewind_button = Keycap.KeyButton.new()
 	rewind_button.name = "RewindButton"
 	_setup_button(rewind_button)
@@ -163,7 +169,9 @@ func _init() -> void:
 	first_button.name = "RewindFirstButton"
 	_setup_button(first_button)
 	first_button.accessibility_name = I18n.t("To wave 1")
-	first_button.draw.connect(_draw_first)
+	# A round icon button like Hint, Tutorial and Restart (its own theme
+	# variation, size and focus look).
+	HudIcons.attach(first_button, &"to_first")
 	first_button.pressed.connect(_on_first_pressed)
 	first_button.gui_input.connect(_on_disabled_input.bind(first_button))
 	add_child(first_button)
@@ -326,7 +334,9 @@ func narrow_size() -> Vector2:
 	var word: Vector2 = face.get_string_size(label_text(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _number_px())
 	var content: float = maxf(word.x, _pips_width())
 	var tall: float = PAD_Y * 2.0 + ceilf(face.get_height(_number_px())) + 3.0 + _unit(PIP_HEIGHT)
-	return Vector2(maxf(UiStyle.SIZE_TARGET, ceilf(content + PAD_X * 2.0)), maxf(UiStyle.SIZE_TARGET, ceilf(tall)))
+	# At least the round icon buttons' height, so the row keeps its height
+	# and the hold bar has room under the pips.
+	return Vector2(maxf(UiStyle.SIZE_TARGET, ceilf(content + PAD_X * 2.0)), maxf(UiStyle.icon_button_side(), ceilf(tall)))
 
 
 ## Size of the wide Rewind button at the current font scale: the icon and
@@ -339,7 +349,7 @@ func wide_size() -> Vector2:
 	var bottom: Vector2 = Vector2(_pips_width(), _unit(PIP_HEIGHT))
 	return Vector2(
 		maxf(UiStyle.SIZE_TARGET, ceilf(maxf(top.x, bottom.x) + WIDE_PAD_X * 2.0)),
-		maxf(UiStyle.SIZE_TARGET, ceilf(top.y + 2.0 + bottom.y + PAD_Y * 2.0)))
+		maxf(UiStyle.icon_button_side(), ceilf(top.y + 2.0 + bottom.y + PAD_Y * 2.0)))
 
 
 ## Width of the whole control in its wide form at the current font scale.
@@ -360,7 +370,7 @@ func _setup_button(button: Button) -> void:
 	button.text = ""
 	button.focus_mode = Control.FOCUS_ALL
 	button.theme_type_variation = UiStyle.BUTTON_RAIL
-	button.size_flags_vertical = Control.SIZE_FILL
+	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	# The press belongs to the button: nothing below it (the grid) sees it.
 	button.mouse_filter = Control.MOUSE_FILTER_STOP
 
@@ -466,9 +476,7 @@ func _update_sizes() -> void:
 	if rewind_button == null or first_button == null:
 		return
 	rewind_button.custom_minimum_size = wide_size() if wide else narrow_size()
-	first_button.custom_minimum_size = Vector2(_first_width(), UiStyle.SIZE_TARGET)
 	_style_pill(rewind_button, WIDE_PAD_X if wide else PAD_X)
-	_style_pill(first_button, PAD_X)
 	rewind_button.queue_redraw()
 	first_button.queue_redraw()
 
@@ -511,12 +519,9 @@ func _pips_width() -> float:
 	return count * _unit(PIP_WIDTH) + (count - 1.0) * _unit(PIP_GAP)
 
 
-func _glyph_width() -> float:
-	return roundf(_unit(GLYPH_PX) * 1.5)
-
-
+## Width of the To wave 1 button: a round icon button.
 func _first_width() -> float:
-	return maxf(UiStyle.SIZE_TARGET, ceilf(_glyph_width() + _unit(3.0) + PAD_X * 2.0))
+	return UiStyle.icon_button_side()
 
 
 ## The cost shown on the To wave 1 button ("2"; "1" while wave 2 is planned).
@@ -535,7 +540,8 @@ func _draw_glyph(canvas: Control, id: StringName, rect: Rect2, ink: Color) -> vo
 	HudIcons.draw_icon(canvas, id, rect, ink, HudIcons.stroke_width(side))
 
 
-## The stamina pips, left edge at `at`: lit = filled in light.solus (Dark
+## The stamina pips, left edge at `at`: small capsules, the HUD's pip
+## (StepProgress.draw_capsule_pip()): lit = filled in light.solus (Dark
 ## Stage Phase 2), spent = a hollow socket with a line.control rim.
 func _draw_pips(canvas: Control, at: Vector2, dim: bool) -> void:
 	var have: int = 0 if stamina == null else stamina.stamina
@@ -545,11 +551,7 @@ func _draw_pips(canvas: Control, at: Vector2, dim: bool) -> void:
 		lit = lit.lerp(UiStyle.color(&"text.disabled"), 0.5)
 	for index: int in RewindStamina.MAX_STAMINA:
 		var rect: Rect2 = Rect2(at + Vector2(float(index) * (size.x + _unit(PIP_GAP)), 0.0), size)
-		if index < have:
-			canvas.draw_rect(rect, lit, true)
-		else:
-			canvas.draw_rect(rect, UiStyle.color(&"signal.off"), true)
-			canvas.draw_rect(rect.grow(-0.5), UiStyle.color(&"line.control"), false, 1.0)
+		StepProgress.draw_capsule_pip(canvas, rect, lit, index < have)
 
 
 func _draw_rewind() -> void:
@@ -593,17 +595,19 @@ func _draw_hold_bar(button: Button) -> void:
 	var fraction: float = hold_fraction()
 	if fraction <= 0.0:
 		return
-	var track: Rect2 = Rect2(4.0, button.size.y - HOLD_BAR - 3.0, button.size.x - 8.0, HOLD_BAR + 2.0)
+	# Kept inside the pill's rounded corners: the inset is where the
+	# corner's arc crosses the track's lowest row (1 px above the edge),
+	# plus 1 px so the outline clears the glass edge too.
+	var bottom: float = 1.0
+	var inset: float = 4.0
+	var box: StyleBox = button.get_theme_stylebox(&"normal")
+	if box != null and box.has_method(&"corner_radius"):
+		var r: float = float(box.call(&"corner_radius", Rect2(Vector2.ZERO, button.size)))
+		var up: float = minf(r, bottom)
+		inset = maxf(inset, ceilf(r - sqrt(maxf(0.0, r * r - (r - up) * (r - up)))) + 1.0)
+	var track: Rect2 = Rect2(inset, button.size.y - bottom - HOLD_BAR - 2.0, maxf(0.0, button.size.x - 2.0 * inset), HOLD_BAR + 2.0)
 	button.draw_rect(track, UiStyle.color(&"signal.off"), true)
 	button.draw_rect(Rect2(track.position + Vector2.ONE, Vector2((track.size.x - 2.0) * fraction, HOLD_BAR)), ThemePalette.text(), true)
 	button.draw_rect(track.grow(-0.5), UiStyle.color(&"line.control"), false, 1.0)
 
 
-## The to-wave-1 icon (a bar and a triangle pointing left), centred. The cost
-## is not drawn: it is in the tooltip and the accessible description.
-func _draw_first() -> void:
-	var button: Button = first_button
-	var area: Vector2 = button.size
-	var glyph: float = _unit(GLYPH_PX)
-	var x: float = roundf((area.x - _glyph_width()) * 0.5)
-	_draw_glyph(button, &"to_first", Rect2(Vector2(x, roundf((area.y - glyph) * 0.5)), Vector2(_glyph_width(), glyph)), _ink(button))

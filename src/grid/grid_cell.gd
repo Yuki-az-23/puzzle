@@ -45,6 +45,30 @@ extends Control
 ##   orb and the rings are the statics draw_emitter_orb() and
 ##   draw_observer_rings().
 ##
+## SMALL CELLS (owner, 2026-12-03)
+##   No text in a cell is drawn under UiStyle.MIN_TEXT_PX (12 px), and no
+##   two of a cell's texts overlap. The pure rules are emitter_labels() and
+##   observer_layout(); drawn_labels() lists what a cell draws now (tests).
+##   A roomy cell is drawn as it always was. On a cell too small for that
+##   (a phone's 24-44 px cells on levels 11-25):
+##   - An Emitter keeps its count ("x3") at the floor on its plate, held on
+##     the cell; the particle icon moves away from the plate, and a density
+##     digit is drawn at the floor on the icon (not at all on a cell under
+##     about 22 px, which has no room for both). Its tag ("E2") is drawn only
+##     where the tag and the plate fit the cell together.
+##     A cell under about 20 px (the sideways 568x270 phone on the largest
+##     grids) is narrower than a two-character text at the floor: the text
+##     stays centred and passes the cell's sides by at most 2 px each.
+##   - An Observer whose count does not fit inside its rings at the floor
+##     shows it on a dark plate over them: on one line ("0/9"), or, where
+##     the glass is narrower than that, delivered over need with the
+##     fraction's line between them. Its types are icons above or beside
+##     the plate; "any type" is the word where it fits, else all four type
+##     shapes. Its tag ("O2") is drawn only on a cell of 60 px or more.
+##   The tag is never lost: tagged_kind() puts it in front of the cell's
+##   accessible name and of the status line a tap, a hold or Confirm on the
+##   cell writes ("E2: Frequency Emitter facing down, ...").
+##
 ## WAITING (spec 15.29)
 ##   An Observer counts against its `need` (required + waiting marks), which
 ##   the board gives with set_need(need, marks) after each wave's replay;
@@ -131,6 +155,13 @@ const OBSERVER_TRACK_WIDTH: float = 0.045
 ## centre draw_text_centered() gives (measured: ascent 1.0 em, descent
 ## 0.3 em, cap height 0.7 em), the box observer_layout() fits.
 const GLYPH_HALF_EM: float = 0.36
+## An Observer's forms (observer_layout(), SMALL CELLS in the header).
+const FORM_RING: StringName = &"ring"
+const FORM_PLATE: StringName = &"plate"
+const FORM_STACKED: StringName = &"stacked"
+## The type icons' least radius on a small Observer (they are shapes in the
+## type's colour; under 2 px Particle.draw_icon() draws nothing).
+const SMALL_ICON_RADIUS: float = 2.5
 ## Points per rounded corner.
 const CORNER_SEGMENTS: int = 6
 ## The Emitter halo's alpha: base plus the breath's swing.
@@ -546,6 +577,76 @@ func describe_kind() -> String:
 	return I18n.t("Empty cell")
 
 
+## describe_kind() with the cell's tag in front where the level has several
+## Emitters or Observers (`show_index`): "E2: Frequency Emitter facing down,
+## emits 3 next wave". The cell's accessible name and the status line of a
+## tap, a hold or Confirm on the cell use it, so the tag is there also where
+## the cell is too small to draw it (SMALL CELLS in the header).
+func tagged_kind() -> String:
+	var tag: String = index_tag() if show_index else ""
+	if tag.is_empty():
+		return describe_kind()
+	return I18n.t_noted("%s: %s (the tag of a cell, what the cell is)") % [tag, describe_kind()]
+
+
+## Every text the cell draws now: [{text, size, rect}], `rect` the text's
+## glyph box (a count on a plate: the plate) in the cell's own coordinates.
+## From the same rules as the drawing (emitter_labels(), observer_layout());
+## for tests of SMALL CELLS. Empty for an empty cell, a Barrier and the
+## debug wireframe.
+func drawn_labels() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var extent: float = minf(size.x, size.y)
+	if wireframe or extent <= 0.0:
+		return out
+	var center: Vector2 = size * 0.5
+	var face: Font = ThemePalette.font()
+	if kind == GameTypes.CellKind.SOURCE:
+		var origin: Vector2 = center - Vector2(extent, extent) * 0.5
+		var count_text: String = "x%d" % source_next_count if source_next_count >= 0 else ""
+		var labels: Dictionary = emitter_labels(extent, Vector2(source_dir), count_text, index_tag() if show_index else "", source_density)
+		var plate: Rect2 = labels[&"count_plate"] as Rect2
+		if plate.has_area():
+			out.append({&"text": count_text, &"size": labels[&"size"], &"rect": Rect2(plate.position + origin, plate.size)})
+		if labels[&"tag_shown"] as bool:
+			var tag_rect: Rect2 = labels[&"tag_rect"] as Rect2
+			out.append({&"text": index_tag(), &"size": labels[&"size"], &"rect": Rect2(tag_rect.position + origin, tag_rect.size)})
+		if labels[&"digit_shown"] as bool:
+			var digit_rect: Rect2 = labels[&"digit_rect"] as Rect2
+			var digit_size: int = labels[&"digit_size"] as int
+			if digit_size == 0:
+				digit_size = maxi(8, roundi(extent * 0.17 * 1.15))
+				var half: Vector2 = Vector2(face.get_string_size(str(source_density), HORIZONTAL_ALIGNMENT_LEFT, -1.0, digit_size).x, float(digit_size) * GLYPH_HALF_EM * 2.0) * 0.5
+				digit_rect = Rect2((labels[&"icon_at"] as Vector2) - half, half * 2.0)
+			out.append({&"text": str(source_density), &"size": digit_size, &"rect": Rect2(digit_rect.position + origin, digit_rect.size)})
+	elif kind == GameTypes.CellKind.COLLECTOR:
+		var any_type: bool = _accepts_any()
+		var any_text: String = I18n.t("any").to_upper() if any_type else ""
+		var layout: Dictionary = observer_layout(
+			extent, 0 if any_type else collector_accepts.size(), _waiting_marks if marks_shown() else 0,
+			"%d/%d" % [delivered, need], any_text, ThemePalette.high_contrast())
+		var count_size: int = layout[&"count_size"] as int
+		var plate: Rect2 = layout[&"plate"] as Rect2
+		if plate.has_area():
+			out.append({&"text": "%d/%d" % [delivered, need], &"size": count_size, &"rect": Rect2(plate.position + center, plate.size)})
+		else:
+			for line: Dictionary in layout[&"lines"] as Array[Dictionary]:
+				out.append({&"text": line[&"text"], &"size": count_size, &"rect": _glyph_box(face, line[&"text"] as String, count_size, center + (line[&"at"] as Vector2))})
+		if layout[&"any_word"] as bool:
+			var any_size: int = layout[&"any_size"] as int
+			out.append({&"text": any_text, &"size": any_size, &"rect": _glyph_box(face, any_text, any_size, center + Vector2(0.0, layout[&"any_y"] as float))})
+		if show_index and layout[&"tag_shown"] as bool:
+			var tag_size: int = layout[&"tag_size"] as int
+			out.append({&"text": index_tag(), &"size": tag_size, &"rect": _glyph_box(face, index_tag(), tag_size, Vector2(extent * 0.15, extent * 0.13))})
+	return out
+
+
+## The glyph box (GLYPH_HALF_EM) of `text` at `px`, centred on `at`.
+static func _glyph_box(face: Font, text: String, px: int, at: Vector2) -> Rect2:
+	var half: Vector2 = Vector2(face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x, float(px) * GLYPH_HALF_EM * 2.0) * 0.5
+	return Rect2(at - half, half * 2.0)
+
+
 ## What the cell does, for its accessibility_description (spec 14.1): a
 ## Barrier stops particles, an Emitter says what it emits and on the next
 ## wave, an Observer what it needs and what is left. "" for an empty cell (the
@@ -817,44 +918,185 @@ func _draw_wall(extent: float) -> void:
 
 func _draw_source(canvas: CanvasItem, center: Vector2, extent: float) -> void:
 	var facing: Vector2 = Vector2(source_dir)
-	# The labels keep the room they always had.
-	var frame: Rect2 = Rect2(center - Vector2(extent, extent) * 0.42, Vector2(extent, extent) * 0.84)
 	# The orb stands still; only its halo (the Glow child) breathes.
 	draw_emitter_orb(canvas, center, extent, source_type)
 	# The particle shape it emits, behind an arrow pointing where they go.
+	var labels: Dictionary = emitter_labels(
+		extent, facing, "x%d" % source_next_count if source_next_count >= 0 else "",
+		index_tag() if show_index else "", source_density)
+	var digit_size: int = labels[&"digit_size"] as int
+	var corner_size: int = labels[&"size"] as int
+	var origin: Vector2 = center - Vector2(extent, extent) * 0.5
+	# A density digit that would be under the text floor is drawn here at
+	# the floor (SMALL CELLS in the header), not by the icon.
 	Particle.draw_icon(
-		canvas, center - facing * extent * 0.14, extent * 0.17, source_type,
-		GameTypes.ParticleState.DRIFTING, str(source_density) if source_density > 1 else "")
+		canvas, origin + (labels[&"icon_at"] as Vector2), extent * 0.17, source_type,
+		GameTypes.ParticleState.DRIFTING, str(source_density) if (labels[&"digit_shown"] as bool) and digit_size == 0 else "")
 	var tip: Vector2 = center + facing * extent * 0.4
 	ThemePalette.draw_arrow_head(canvas, tip + facing * 2.0, facing, extent * 0.2 + 3.0, extent * 0.36 + 5.0, Color(0.0, 0.0, 0.0, 0.8))
 	ThemePalette.draw_arrow_head(canvas, tip, facing, extent * 0.18, extent * 0.3, Color.WHITE)
-	# How many particles the upcoming turn emits, in the corner behind the arrow.
-	var corner_size: int = ThemePalette.fitted_font_size(extent, 0.2, 0.26)
-	var side: Vector2 = Vector2(absf(facing.y), absf(facing.x))
-	var count_pos: Vector2 = center - facing * extent * 0.27 + side * extent * 0.27
-	var inside: Rect2 = frame.grow(-maxf(2.0, extent * 0.04))
-	# On a dark plate, so it reads on the orb; "x0" (dim) when it is silent
-	# this wave, so a waiting Emitter is told apart from a firing one.
+	if digit_size > 0:
+		ThemePalette.draw_text_centered(
+			canvas, origin + (labels[&"icon_at"] as Vector2), str(source_density), digit_size,
+			Particle.DIGIT_COLOR, maxi(3, digit_size / 4), Particle.DIGIT_OUTLINE)
+	# How many particles the upcoming turn emits, in the corner behind the
+	# arrow, on a dark plate, so it reads on the orb; "x0" (dim) when it is
+	# silent this wave, so a waiting Emitter is told apart from a firing one.
 	if source_next_count >= 0:
 		var count_text: String = "x%d" % source_next_count
-		# The size the count always had and a plate as tight as its digits,
-		# so the plate hides no more of the particle's shape than the
-		# count's outline did.
-		var count_size: int = corner_size
-		var count_at: Vector2 = corner_center(count_pos, count_text, count_size, inside)
-		var face: Font = ThemePalette.font()
-		var plate: Vector2 = Vector2(
-			face.get_string_size(count_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, count_size).x + count_size * 0.25,
-			float(count_size) * 0.95)
+		var plate: Rect2 = labels[&"count_plate"] as Rect2
+		plate.position += origin
 		canvas.draw_colored_polygon(
-			rounded_points(Rect2(count_at - plate * 0.5, plate), plate.y * 0.3),
+			rounded_points(plate, plate.size.y * 0.3),
 			Color(0.0, 0.0, 0.0, 1.0 if ThemePalette.high_contrast() else 0.8))
 		var count_color: Color = ThemePalette.text() if source_next_count > 0 else ThemePalette.text_dim()
-		ThemePalette.draw_text_centered(canvas, count_at, count_text, count_size, count_color)
-	if show_index:
+		ThemePalette.draw_text_centered(canvas, plate.get_center(), count_text, corner_size, count_color)
+	if labels[&"tag_shown"] as bool:
+		ThemePalette.draw_text_centered(canvas, origin + (labels[&"tag_at"] as Vector2), index_tag(), corner_size, ThemePalette.text_dim(), 3)
+
+
+## Where an Emitter's texts go in a cell of `extent` px (SMALL CELLS in the
+## header), relative to the cell's top left corner. Static; it reads only
+## the font and the font scale. `facing`: the Emitter's direction;
+## `count_text`: "x3" ("" draws none); `tag_text`: "E2" ("" when the level
+## has one Emitter); `density`: the emitted particle's density. Keys:
+##   size         the count's and the tag's size, never under
+##                UiStyle.MIN_TEXT_PX
+##   small        true when the cell's own size (a fifth of the cell) would
+##                be under that floor
+##   count_plate  Rect2 of the count's dark plate (empty with no count); the
+##                count is centred in it. On a small cell it is kept on the
+##                cell (less 1 px), in the corner behind the arrow
+##   tag_shown, tag_at, tag_rect
+##                the tag's centre and glyph box. A small cell shows it only
+##                when it and the count's plate fit the cell along both
+##                axes with 2 px to spare (so the answer is the same for
+##                every facing); and on any cell it gives way to a
+##                density digit or a count plate it would lie on (a wide
+##                "x12" at a large font scale); then the tag is not drawn and
+##                the cell's name and the tap readout carry it
+##                (tagged_kind())
+##   icon_at      the particle icon's centre: behind the arrow; on a small
+##                cell, and where its digit would lie on the count's plate
+##                (large font scales), it moves away from the plate
+##   digit_size, digit_rect, digit_shown
+##                0 and empty when the icon draws its own density digit (or
+##                has none: density 1); else the digit's size (the floor)
+##                and glyph box, centred on icon_at. digit_shown is false
+##                for density 1 and on a cell too small for the count's
+##                plate and a digit at the floor (under about 22 px): the
+##                count stays, the digit is not drawn
+static func emitter_labels(extent: float, facing: Vector2, count_text: String, tag_text: String, density: int = 1) -> Dictionary:
+	var floor_px: int = UiStyle.MIN_TEXT_PX
+	var center: Vector2 = Vector2(extent, extent) * 0.5
+	# The labels keep the room they always had.
+	var frame: Rect2 = Rect2(center - Vector2(extent, extent) * 0.42, Vector2(extent, extent) * 0.84)
+	var inside: Rect2 = frame.grow(-maxf(2.0, extent * 0.04))
+	# A small cell's texts may use the whole cell but its last pixel.
+	var glass: Rect2 = Rect2(0.0, 0.0, extent, extent).grow(-1.0)
+	var fitted: int = ThemePalette.fitted_font_size(extent, 0.2, 0.26)
+	var small: bool = fitted < floor_px
+	var size: int = maxi(floor_px, fitted)
+	var face: Font = ThemePalette.font()
+	var side: Vector2 = Vector2(absf(facing.y), absf(facing.x))
+	var out: Dictionary = {&"size": size, &"small": small}
+	var plate_rect: Rect2 = Rect2()
+	if not count_text.is_empty():
+		var count_pos: Vector2 = center - facing * extent * 0.27 + side * extent * 0.27
+		# A plate as tight as the count's digits, so it hides no more of the
+		# particle's shape than it must.
+		var plate: Vector2 = Vector2(
+			face.get_string_size(count_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, size).x + size * 0.25,
+			float(size) * 0.95)
+		var count_at: Vector2 = corner_center(count_pos, count_text, size, inside)
+		if small:
+			count_at = _keep_in(count_pos, plate, glass)
+		plate_rect = Rect2(count_at - plate * 0.5, plate)
+	out[&"count_plate"] = plate_rect
+	var tag_half: Vector2 = Vector2.ZERO
+	var tag_at: Vector2 = center
+	var tag_shown: bool = not tag_text.is_empty()
+	if tag_shown:
 		var index_pos: Vector2 = center - facing * extent * 0.27 - side * extent * 0.27
-		var index_text: String = index_tag()
-		ThemePalette.draw_text_centered(canvas, corner_center(index_pos, index_text, corner_size, inside), index_text, corner_size, ThemePalette.text_dim(), 3)
+		tag_half = Vector2(
+			face.get_string_size(tag_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, size).x,
+			float(size) * GLYPH_HALF_EM * 2.0) * 0.5
+		tag_at = corner_center(index_pos, tag_text, size, inside)
+		if small:
+			tag_at = _keep_in(index_pos, tag_half * 2.0, glass)
+			tag_shown = (plate_rect.size.x + tag_half.x * 2.0 + 2.0 <= glass.size.x
+				and plate_rect.size.y + tag_half.y * 2.0 + 2.0 <= glass.size.y)
+	var icon_at: Vector2 = center - facing * extent * 0.14
+	var digit_size: int = 0
+	var digit_shown: bool = density > 1
+	var digit_half: Vector2 = Vector2.ZERO
+	if density > 1:
+		# The icon's own digit (Particle.draw_labels()), or the floor.
+		var own_px: int = maxi(8, roundi(extent * 0.17 * 1.15))
+		if own_px < floor_px:
+			digit_size = floor_px
+		var digit_px: int = maxi(own_px, floor_px)
+		digit_half = Vector2(
+			face.get_string_size(str(density), HORIZONTAL_ALIGNMENT_LEFT, -1.0, digit_px).x,
+			float(digit_px) * GLYPH_HALF_EM * 2.0) * 0.5
+	var crowded: bool = density > 1 and plate_rect.intersects(Rect2(icon_at - digit_half, digit_half * 2.0))
+	if (small or crowded) and plate_rect.has_area():
+		# Away from the plate, along the axis the plate left the middle on,
+		# and no further than its shape (or its digit) needs to clear it.
+		var behind: Vector2 = icon_at
+		var icon_radius: float = extent * 0.17
+		for axis: int in 2:
+			if side[axis] <= 0.0:
+				continue
+			var half: float = digit_half[axis] if density > 1 else icon_radius
+			var free: float = maxf(plate_rect.position[axis] - maxf(half, icon_radius), glass.position[axis] + half)
+			icon_at[axis] = minf(icon_at[axis], free)
+		if density > 1 and plate_rect.intersects(Rect2(icon_at - digit_half, digit_half * 2.0)):
+			# No room beside the plate (an Emitter facing up or down on a
+			# narrow cell): the icon goes forward of it instead, onto the
+			# arrow's side of the cell.
+			var beside: Vector2 = icon_at
+			icon_at = behind
+			for axis: int in 2:
+				if facing[axis] > 0.0:
+					icon_at[axis] = maxf(icon_at[axis], plate_rect.end[axis] + digit_half[axis])
+				elif facing[axis] < 0.0:
+					icon_at[axis] = minf(icon_at[axis], plate_rect.position[axis] - digit_half[axis])
+			if not glass.grow(0.01).encloses(Rect2(icon_at - digit_half, digit_half * 2.0)):
+				# No room there either (a cell under about 22 px): the count
+				# stays and the digit is not drawn; the cell's name says the
+				# density, and the particles carry it once they are out.
+				icon_at = beside
+				digit_size = 0
+				digit_shown = false
+	var digit_box: Rect2 = Rect2(icon_at - digit_half, digit_half * 2.0)
+	var digit_rect: Rect2 = digit_box if digit_size > 0 else Rect2()
+	# The digit comes before the tag: it is on no other part of the screen.
+	if tag_shown and digit_shown and digit_box.intersects(Rect2(tag_at - tag_half, tag_half * 2.0)):
+		tag_shown = false
+	# So does the count: a wide count ("x12") at a large font scale reaches
+	# the tag's corner even on a roomy cell (level 9 at 1280x720, font 1.5).
+	if tag_shown and plate_rect.has_area() and plate_rect.intersects(Rect2(tag_at - tag_half, tag_half * 2.0)):
+		tag_shown = false
+	out[&"tag_shown"] = tag_shown
+	out[&"tag_at"] = tag_at
+	out[&"tag_rect"] = Rect2(tag_at - tag_half, tag_half * 2.0) if tag_shown else Rect2()
+	out[&"icon_at"] = icon_at
+	out[&"digit_size"] = digit_size
+	out[&"digit_shown"] = digit_shown
+	out[&"digit_rect"] = digit_rect
+	return out
+
+
+## The centre nearest to `wanted` at which a box of `box` px lies inside
+## `room` (centred along an axis it does not fit). Pure.
+static func _keep_in(wanted: Vector2, box: Vector2, room: Rect2) -> Vector2:
+	var at: Vector2 = wanted
+	for axis: int in 2:
+		var low: float = room.position[axis] + box[axis] * 0.5
+		var high: float = room.end[axis] - box[axis] * 0.5
+		at[axis] = room.get_center()[axis] if low > high else clampf(wanted[axis], low, high)
+	return at
 
 
 ## Where to centre a corner label (`text` at `px`, drawn with
@@ -884,29 +1126,40 @@ func _draw_collector(canvas: CanvasItem, center: Vector2, extent: float) -> void
 	var marks: int = _waiting_marks if marks_shown() else 0
 	var layout: Dictionary = observer_layout(extent, 0 if any_type else collector_accepts.size(), marks, count_text, any_text, ThemePalette.high_contrast())
 	draw_observer_rings(canvas, center, extent, observer_light(), collector_accepts, layout[&"gap"] as float)
-	# Accepted types as small shapes along the top ("ANY" = any type).
-	if any_type:
+	# Accepted types as small shapes ("ANY" = any type; on a small cell all
+	# four shapes), then delivered / need, on a dark plate where the rings
+	# cannot hold it (SMALL CELLS in the header).
+	if layout[&"any_word"] as bool:
 		ThemePalette.draw_text_centered(canvas, center + Vector2(0.0, layout[&"any_y"] as float), any_text, layout[&"any_size"] as int, ThemePalette.text(), 3)
-	else:
-		var icon_radius: float = layout[&"icon_radius"] as float
-		var step: float = layout[&"icon_step"] as float
-		var total: int = collector_accepts.size()
-		for i: int in total:
-			var offset: float = (float(i) - float(total - 1) * 0.5) * step
-			Particle.draw_icon(canvas, center + Vector2(offset, layout[&"icon_y"] as float), icon_radius, collector_accepts[i])
-	# Delivered / need.
+	var icon_radius: float = layout[&"icon_radius"] as float
+	var icons: Array[Vector2] = layout[&"icons"] as Array[Vector2]
+	for i: int in icons.size():
+		var icon_type: int = i if any_type else collector_accepts[i]
+		Particle.draw_icon(canvas, center + icons[i], icon_radius, icon_type)
+	var plate: Rect2 = layout[&"plate"] as Rect2
+	if plate.has_area():
+		plate.position += center
+		canvas.draw_colored_polygon(
+			rounded_points(plate, minf(plate.size.x, plate.size.y) * 0.2),
+			Color(0.0, 0.0, 0.0, 1.0 if ThemePalette.high_contrast() else 0.8))
 	var progress_color: Color = ThemePalette.good() if met else ThemePalette.text()
-	ThemePalette.draw_text_centered(canvas, center + Vector2(0.0, layout[&"count_y"] as float), count_text, layout[&"count_size"] as int, progress_color, 3)
+	var lines: Array[Dictionary] = layout[&"lines"] as Array[Dictionary]
+	for line: Dictionary in lines:
+		ThemePalette.draw_text_centered(canvas, center + (line[&"at"] as Vector2), line[&"text"] as String, layout[&"count_size"] as int, progress_color, 0 if plate.has_area() else 3)
+	if lines.size() > 1:
+		# Delivered over need: the fraction's line.
+		var half: float = plate.size.x * 0.5 - 2.0
+		canvas.draw_line(plate.get_center() - Vector2(half, 0.0), plate.get_center() + Vector2(half, 0.0), ThemePalette.text_dim(), 1.0)
 	var mark_radius: float = layout[&"mark_radius"] as float
 	var bezel: Color = UiStyle.color(&"cell.edge")
 	for at: Vector2 in layout[&"marks"] as Array[Vector2]:
 		draw_waiting_mark(canvas, center + at, mark_radius, 1.0, MARK_RIM_PX)
 		# The bead's bezel: the glass outline loops round its disc.
 		canvas.draw_arc(center + at, mark_radius + MARK_RIM_PX, 0.0, TAU, 24, bezel, layout[&"bezel_width"] as float, true)
-	if show_index:
+	if show_index and layout[&"tag_shown"] as bool:
 		ThemePalette.draw_text_centered(
 			canvas, Vector2(extent * 0.15, extent * 0.13), index_tag(),
-			ThemePalette.fitted_font_size(extent, 0.16, 0.2), ThemePalette.text_dim(), 3)
+			layout[&"tag_size"] as int, ThemePalette.text_dim(), 3)
 
 
 ## Where an Observer's parts go in a cell of `extent` px (look port T4
@@ -919,8 +1172,26 @@ func _draw_collector(canvas: CanvasItem, center: Vector2, extent: float) -> void
 ##   icon_y, icon_radius, icon_step, any_y, any_size, count_y, count_size
 ##   reach        the farthest point of the icons and of the texts' glyph
 ##                boxes (GLYPH_HALF_EM) from the centre; a text shrinks
-##                (never under 8 px) and the icons' row draws in until
-##                they fit inside `clear`, so no ring crosses them
+##                (never under UiStyle.MIN_TEXT_PX) and the icons' row
+##                draws in until they fit inside `clear`, so no ring
+##                crosses them (FORM_RING). In the other forms: the
+##                plate's farthest corner
+##   form         FORM_RING (all of it inside the rings), or, where a text
+##                at the floor does not fit them, FORM_PLATE (the count on
+##                one line on a dark `plate`, the types above it) or
+##                FORM_STACKED (the glass is too narrow for that: delivered
+##                over need on the plate, the types in a column beside it,
+##                or left out where the cell has no 2 px of radius for them)
+##   plate        Rect2 of the count's plate (empty in FORM_RING)
+##   lines        [{text, at}]: the count's line or lines, centred on `at`,
+##                at count_size
+##   icons        Array[Vector2]: the type icons' centres (icon_radius);
+##                with "any type" none in FORM_RING and all four types in
+##                the other forms unless the word fits (`any_word`)
+##   any_word     whether `any_text` is drawn (at any_y, any_size)
+##   tag_size, tag_shown
+##                the index tag ("O2"): drawn only in FORM_RING on a cell a
+##                fifth of which holds the floor
 ##   marks        Array[Vector2]: the marks' centres on an arc round the
 ##                bottom, in the middle of the band between `clear` and
 ##                the cell's edge; mark_radius; bezel_width (the glass
@@ -947,22 +1218,111 @@ static func observer_layout(extent: float, accepts: int, marks: int, count_text:
 			icon_radius *= k
 			icon_step *= k
 			reach = clear
-	out[&"icon_y"] = icon_y
-	out[&"icon_radius"] = icon_radius
-	out[&"icon_step"] = icon_step
+	var floor_px: int = UiStyle.MIN_TEXT_PX
 	var any_y: float = -extent * 0.14
-	var any_size: int = ThemePalette.fitted_font_size(extent, 0.16, 0.2)
-	if accepts == 0 and not any_text.is_empty():
+	var any_size: int = maxi(floor_px, ThemePalette.fitted_font_size(extent, 0.16, 0.2))
+	var any_word: bool = accepts == 0 and not any_text.is_empty()
+	var fits: bool = true
+	if any_word:
 		any_size = _fit_text(face, any_text, any_size, any_y, clear)
-		reach = maxf(reach, _text_reach(face, any_text, any_size, any_y))
+		var any_reach: float = _text_reach(face, any_text, any_size, any_y)
+		fits = any_reach <= clear
+		reach = maxf(reach, any_reach)
+	var count_y: float = extent * 0.08
+	var count_size: int = _fit_text(face, count_text, maxi(floor_px, ThemePalette.fitted_font_size(extent, 0.22, 0.28)), count_y, clear)
+	var count_reach: float = _text_reach(face, count_text, count_size, count_y)
+	fits = fits and count_reach <= clear
+	reach = maxf(reach, count_reach)
+	var form: StringName = FORM_RING
+	var plate: Rect2 = Rect2()
+	var lines: Array[Dictionary] = [{&"text": count_text, &"at": Vector2(0.0, count_y)}]
+	var icons: Array[Vector2] = []
+	var icon_count: int = accepts
+	if not fits:
+		# SMALL CELLS (header): the count at the floor on a dark plate, one
+		# line where the glass is wide enough, else delivered over need.
+		var glass_half: float = extent * (0.5 - GLASS_INSET)
+		var glyph: float = float(floor_px) * GLYPH_HALF_EM * 2.0
+		count_size = floor_px
+		any_size = floor_px
+		var pad: float = float(floor_px) * 0.25
+		var one: Vector2 = Vector2(face.get_string_size(count_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, floor_px).x + pad, float(floor_px) * 0.95)
+		var any_width: float = face.get_string_size(any_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, floor_px).x
+		if one.x <= glass_half * 2.0:
+			form = FORM_PLATE
+			# Above the plate: the word where it fits, else the type icons
+			# (all four for "any type").
+			any_word = any_word and any_width <= glass_half * 2.0 and one.y + glyph + 2.0 <= glass_half * 2.0
+			icon_count = 0 if any_word else (accepts if accepts > 0 else GameTypes.PARTICLE_TYPE_COUNT)
+			icon_radius = maxf(extent * 0.07, SMALL_ICON_RADIUS)
+			var above: float = glyph + 2.0 if any_word else icon_radius * 2.0 + 2.0
+			var low: float = -glass_half + above + one.y * 0.5
+			var high: float = glass_half - one.y * 0.5
+			count_y = high if low > high else clampf(count_y, low, high)
+			plate = Rect2(Vector2(-one.x * 0.5, count_y - one.y * 0.5), one)
+			lines = [{&"text": count_text, &"at": Vector2(0.0, count_y)}]
+			if any_word:
+				any_y = minf(any_y, plate.position.y - glyph * 0.5 - 1.0)
+			else:
+				icon_radius = minf(icon_radius, (plate.position.y + glass_half - 1.0) * 0.5)
+				icon_y = maxf(minf(icon_y, plate.position.y - icon_radius - 1.0), -glass_half + icon_radius)
+				icon_step = icon_radius * 2.5
+				if icon_count > 1:
+					icon_step = minf(icon_step, (glass_half * 2.0 - icon_radius * 2.0) / float(icon_count - 1))
+				for i: int in icon_count:
+					icons.append(Vector2((float(i) - float(icon_count - 1) * 0.5) * icon_step, icon_y))
+		else:
+			form = FORM_STACKED
+			any_word = false
+			var parts: PackedStringArray = count_text.split("/")
+			var top_text: String = parts[0]
+			var bottom_text: String = parts[1] if parts.size() > 1 else ""
+			var wide: float = maxf(
+				face.get_string_size(top_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, floor_px).x,
+				face.get_string_size(bottom_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, floor_px).x)
+			var stack: Vector2 = Vector2(wide + pad, minf(glyph * 2.0 + 3.0, extent))
+			# The type icons in a column beside the plate, where the cell
+			# leaves 2 px of radius for them; else the plate alone.
+			icon_count = accepts if accepts > 0 else GameTypes.PARTICLE_TYPE_COUNT
+			icon_radius = minf(maxf(extent * 0.07, SMALL_ICON_RADIUS), (extent - stack.x - 1.0) * 0.5)
+			if icon_radius < 2.0:
+				icon_count = 0
+				icon_radius = 0.0
+			var total: float = stack.x + (icon_radius * 2.0 + 1.0 if icon_count > 0 else 0.0)
+			plate = Rect2(Vector2(total * 0.5 - stack.x, -stack.y * 0.5), stack)
+			var row: float = (stack.y - 1.0) * 0.25
+			lines = [
+				{&"text": top_text, &"at": Vector2(plate.get_center().x, -row - 0.5)},
+				{&"text": bottom_text, &"at": Vector2(plate.get_center().x, row + 0.5)},
+			]
+			icon_y = 0.0
+			icon_step = icon_radius * 2.5
+			if icon_count > 1:
+				icon_step = minf(icon_step, (stack.y - icon_radius * 2.0) / float(icon_count - 1))
+			for i: int in icon_count:
+				icons.append(Vector2(-total * 0.5 + icon_radius, (float(i) - float(icon_count - 1) * 0.5) * icon_step))
+		reach = maxf(plate.position.length(), plate.end.length())
+	else:
+		for i: int in accepts:
+			icons.append(Vector2((float(i) - float(accepts - 1) * 0.5) * icon_step, icon_y))
+	out[&"form"] = form
+	out[&"plate"] = plate
+	out[&"lines"] = lines
+	out[&"icons"] = icons
+	out[&"any_word"] = any_word
+	out[&"icon_radius"] = icon_radius
+	out[&"icon_y"] = icon_y
+	out[&"icon_step"] = icon_step
 	out[&"any_y"] = any_y
 	out[&"any_size"] = any_size
-	var count_y: float = extent * 0.08
-	var count_size: int = _fit_text(face, count_text, ThemePalette.fitted_font_size(extent, 0.22, 0.28), count_y, clear)
-	reach = maxf(reach, _text_reach(face, count_text, count_size, count_y))
 	out[&"count_y"] = count_y
 	out[&"count_size"] = count_size
 	out[&"reach"] = reach
+	# The tag ("O2") in the top left corner, where a fifth of the cell holds
+	# the floor; a smaller cell draws none (tagged_kind() carries it).
+	var tag_size: int = maxi(floor_px, ThemePalette.fitted_font_size(extent, 0.16, 0.2))
+	out[&"tag_size"] = tag_size
+	out[&"tag_shown"] = form == FORM_RING and float(tag_size) <= extent * 0.2 + 0.5
 	# The band between the clear circle and the cell's edge: the marks sit in
 	# its middle, as large as MARK_RADIUS allows and the band holds with the
 	# rim and half the bezel round it (less a hair, so rounding never puts
@@ -993,11 +1353,12 @@ static func observer_layout(extent: float, accepts: int, marks: int, count_text:
 	return out
 
 
-## The largest size from `size` down to 8 px at which `text`, centred at
-## height `y`, stays inside the circle of radius `clear`.
+## The largest size from `size` down to UiStyle.MIN_TEXT_PX at which
+## `text`, centred at height `y`, stays inside the circle of radius `clear`
+## (the floor itself where it does not: the caller then takes another form).
 static func _fit_text(face: Font, text: String, size: int, y: float, clear: float) -> int:
 	var fitted: int = size
-	while fitted > 8 and _text_reach(face, text, fitted, y) > clear:
+	while fitted > UiStyle.MIN_TEXT_PX and _text_reach(face, text, fitted, y) > clear:
 		fitted -= 1
 	return fitted
 

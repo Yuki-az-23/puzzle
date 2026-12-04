@@ -2727,11 +2727,11 @@ func _test_wave_readout_speaks_next_wave() -> void:
 	var hud: Node = board.get_node("HUD")
 	var indicator: Control = hud.find_child("WaveIndicator", true, false) as Control
 	_check(board.find_child("WavePreview", true, false) == null, "level 10: no WavePreview chips on the board")
-	# Written from level 10's sources (spec 15.38 board): waves [2, 2, 5]
-	# right, [2, 2, 6] up, [1, 3, 0] up, and a fourth Emitter silent until
+	# Written from level 10's sources (spec 15.38 board, waves of 2026-12-02):
+	# waves [2, 5, 5] right, [2, 5, 6] up, [1, 3, 0] up, and a fourth Emitter silent until
 	# wave 3, which a wave without it leaves out.
 	var first: String = "Next wave: 2 Amplitude circle particles from Emitter 1, moving right; 2 Amplitude circle particles from Emitter 2, moving up; 1 Frequency square particle from Emitter 3, moving up."
-	var second: String = "Next wave: 2 Amplitude circle particles from Emitter 1, moving right; 2 Amplitude circle particles from Emitter 2, moving up; 3 Frequency square particles from Emitter 3, moving up."
+	var second: String = "Next wave: 5 Amplitude circle particles from Emitter 1, moving right; 5 Amplitude circle particles from Emitter 2, moving up; 3 Frequency square particles from Emitter 3, moving up."
 	_check(indicator != null and indicator.accessibility_description == first,
 		"level 10: the readout's description is the whole wave ('%s')" % ("" if indicator == null else indicator.accessibility_description.left(60)))
 	board.call("play_solution_step")
@@ -5206,8 +5206,9 @@ func _test_tutorial_controls(n: int) -> void:
 	await _free_board(board)
 
 
-## The step progress: centred in the panel under the picture and above the
-## buttons, pips that can be clicked, tabbed to and are announced.
+## The step progress: at the panel's leading edge (owner 2026-12-02, like
+## the caption) under the picture and above the buttons, pips that can be
+## clicked, tabbed to and are announced.
 func _test_step_progress(player: Control, steps: int) -> void:
 	var progress: Control = player.call("get_progress") as Control
 	var panel: Control = player.get_node("Panel") as Control
@@ -5226,8 +5227,14 @@ func _test_step_progress(player: Control, steps: int) -> void:
 	var shown: Rect2 = label_box
 	for pip: Button in pips:
 		shown = shown.merge(pip.get_global_rect())
-	_check(absf(shown.get_center().x - panel_box.get_center().x) <= 3.0,
-		"the pips and 'Step 1 of %d' are centred in the panel (%.1f, panel %.1f)" % [steps, shown.get_center().x, panel_box.get_center().x])
+	_check(absf(shown.position.x - box.position.x) <= 3.0 and shown.get_center().x < panel_box.get_center().x,
+		"the pips and 'Step 1 of %d' lead from the panel's left edge (%.1f, row %.1f, panel centre %.1f)" % [steps, shown.position.x, box.position.x, panel_box.get_center().x])
+	# The caption leads too: every line starts at the caption's left edge.
+	var caption: Control = player.call("get_caption") as Control
+	var spans: Array = caption.call("line_extents") as Array
+	_check(not spans.is_empty(), "the caption draws lines (%s)" % str(spans))
+	for span: Vector2 in spans:
+		_check(absf(span.x) <= 0.5, "every caption line starts at the left edge (%s)" % str(span))
 	_check(box.position.y >= stage_box.end.y - 0.5 and box.end.y <= next_button.get_global_rect().position.y + 0.5,
 		"it sits under the picture and above the buttons")
 	_check(progress.call("text") == "Step 1 of %d" % steps, "it reads 'Step 1 of %d' (%s)" % [steps, progress.call("text")])

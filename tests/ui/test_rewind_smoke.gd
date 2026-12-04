@@ -100,11 +100,17 @@ const LEVEL_WINGS: int = 23
 ## A level whose stored solution leaves operators in stock while wave 3 is
 ## planned (with entropy), so one more can be placed there.
 const LEVEL_SPARE: int = 16
-## A level with a waiting Observer (spec 15.29), the Observer, and what
-## leaves it unfed in wave 1 after the stored solution (no Echo).
+## A level with a waiting Observer (spec 15.29), the Observer, and a line
+## that leaves it unfed in waves 1 and 2 (the level goes on): wave 1 the
+## Tide on the Frequency turn [1,1] and nothing on the Amplitude stream,
+## wave 2 the Tide moved onto the Amplitude turn [4,7], where it absorbs
+## the Amplitude. One list of actions per wave, applied to the session.
 const LEVEL_WAITING: int = 19
 const WAITING_ZONE: int = 1
-const WAITING_UNFED: Array = [{"op": "remove", "pos": [4, 7]}]
+const WAITING_UNFED: Array = [
+	[{"op": "place", "type": "subtractor", "pos": [1, 1], "dir": "up"}],
+	[{"op": "remove", "pos": [1, 1]}, {"op": "place", "type": "subtractor", "pos": [4, 7], "dir": "up"}],
+]
 const NO_CELL: Vector2i = Vector2i(-1, -1)
 ## No level has this many waves: a loop that plays "to the end" stops here
 ## instead of hanging when the session never finishes.
@@ -676,13 +682,16 @@ func _test_waiting_marks() -> void:
 	var required: int = session.level.collectors[WAITING_ZONE].required
 	_check(session.level.collectors[WAITING_ZONE].waiting, "level %d's Observer %d waits" % [LEVEL_WAITING, WAITING_ZONE])
 	var start: Dictionary = _waiting_shown(board)
-	board.call("play_solution_step")
-	session.apply_actions(WAITING_UNFED)
+	_check(session.apply_actions(WAITING_UNFED[0]), "wave 1's unfed board applies (%s)" % session.last_action_error)
 	board.call("refresh_from_session")
 	_plan_and_pulse(board, false)
 	var after_one: Dictionary = _waiting_shown(board)
 	_check(after_one["session marks"] == 1 and after_one["session need"] == required + 1, "wave 1 unfed: one mark, need %d (%s)" % [required + 1, after_one])
-	_plan_and_pulse(board)
+	session = _session_of(board)
+	_check(session.apply_actions(WAITING_UNFED[1]), "wave 2's unfed board applies (%s)" % session.last_action_error)
+	board.call("refresh_from_session")
+	_plan_and_pulse(board, false)
+	_check(not _session_of(board).is_finished, "level %d goes on to wave 3 after two unfed waves" % LEVEL_WAITING)
 	var after_two: Dictionary = _waiting_shown(board)
 	_check(after_two["session marks"] == 2, "wave 2 unfed: two marks (%s)" % after_two)
 	for state: Dictionary in [after_one, after_two]:
@@ -1207,11 +1216,12 @@ func _test_refit_mid_press() -> void:
 
 
 ## A re-fit that changes the arrangement (wings at 1024x600, stacked at
-## 1280x960, design B.2) waits for a press too: the rewind hold completes,
+## 1000x1100, where the wings would be smaller; design B.2 and spec 15.34 as
+## amended 2026-12-03: 1280x960 is wings now) waits for a press too: the rewind hold completes,
 ## and an operator dragged on the board lands where it is released.
 func _test_refit_keeps_the_press() -> void:
 	_section("controls: a re-fit across the wings keeps the press")
-	var sizes: Array[Vector2] = [Vector2(1280.0, 720.0), Vector2(1280.0, 960.0)]
+	var sizes: Array[Vector2] = [Vector2(1280.0, 720.0), Vector2(1000.0, 1100.0)]
 	# Wave 2 of level 23 (it has two waves), stamina full.
 	var board: Control = await _make_board(LEVEL_WINGS, Vector2(1024.0, 600.0))
 	_plan_and_pulse(board)
@@ -1233,8 +1243,8 @@ func _test_refit_keeps_the_press() -> void:
 		"the hold completes: wave 1 (wave %d, stamina %d)" % [_session_of(board).turn_index + 1, _stamina.stamina])
 	_mouse_button(on_button, false)
 	await _frames(3)
-	_check(hud.call("arrangement") == &"stacked" and is_equal_approx((hud.get("_plan_for") as Vector2).y, 960.0),
-		"after the release the HUD is stacked for 1280x960 (%s)" % str(hud.call("arrangement")))
+	_check(hud.call("arrangement") == &"stacked" and is_equal_approx((hud.get("_plan_for") as Vector2).y, 1100.0),
+		"after the release the HUD is stacked for 1000x1100 (%s)" % str(hud.call("arrangement")))
 	_check(int(board.call("get_rewinds_used")) == 1, "the release adds nothing")
 	await _free_board(board)
 	# An operator dragged across the same re-fits.
@@ -1307,16 +1317,16 @@ func _test_lost_tray_release() -> void:
 	_mouse_button(at, true)
 	await _frames(1)
 	_check(bool(hud.get("_tray_press_down")), "the tile's press is down")
-	frame.size = Vector2(1280.0, 960.0)
+	frame.size = Vector2(1000.0, 1100.0)
 	await _frames(3)
-	_check(not (hud.get("_plan_for") as Vector2).is_equal_approx(Vector2(1280.0, 960.0)),
+	_check(not (hud.get("_plan_for") as Vector2).is_equal_approx(Vector2(1000.0, 1100.0)),
 		"while the press is down the re-fit waits (%s)" % str(hud.get("_plan_for")))
 	# The window loses focus; the release never comes.
 	hud.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	await _frames(3)
 	_check(not bool(hud.get("_tray_press_down")), "window focus out ends the tray's press")
-	_check((hud.get("_plan_for") as Vector2).is_equal_approx(Vector2(1280.0, 960.0)) and hud.call("arrangement") == &"stacked",
-		"the waiting re-fit runs: stacked for 1280x960 (%s, %s)" % [str(hud.get("_plan_for")), str(hud.call("arrangement"))])
+	_check((hud.get("_plan_for") as Vector2).is_equal_approx(Vector2(1000.0, 1100.0)) and hud.call("arrangement") == &"stacked",
+		"the waiting re-fit runs: stacked for 1000x1100 (%s, %s)" % [str(hud.get("_plan_for")), str(hud.call("arrangement"))])
 	# Later re-fits follow the window too.
 	frame.size = Vector2(1024.0, 600.0)
 	await _frames(3)
@@ -1332,15 +1342,15 @@ func _test_lost_tray_release() -> void:
 		_mouse_button(at, true)
 		await _frames(1)
 		_check(bool(hud.get("_tray_press_down")), "%s: the tile's press is down" % how)
-		frame.size = Vector2(1280.0, 960.0)
+		frame.size = Vector2(1000.0, 1100.0)
 		await _frames(3)
 		if how == "application focus out":
 			hud.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 		else:
 			tile.release_focus()
 		await _frames(3)
-		_check(not bool(hud.get("_tray_press_down")) and (hud.get("_plan_for") as Vector2).is_equal_approx(Vector2(1280.0, 960.0)),
-			"%s: the press ends and the HUD follows 1280x960 (%s)" % [how, str(hud.get("_plan_for"))])
+		_check(not bool(hud.get("_tray_press_down")) and (hud.get("_plan_for") as Vector2).is_equal_approx(Vector2(1000.0, 1100.0)),
+			"%s: the press ends and the HUD follows 1000x1100 (%s)" % [how, str(hud.get("_plan_for"))])
 		_mouse_button(at, false)
 		await _frames(1)
 		frame.size = Vector2(1024.0, 600.0)

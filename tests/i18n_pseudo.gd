@@ -120,11 +120,14 @@ const REPLAY_SAMPLE_SEC: float = 0.15
 const REPLAY_MAX_SEC: float = 8.0
 const HINT_PRESSES: int = 3
 ## Waiting Observers (spec 15.29): the level, what leaves its waiting
-## Observer unfed in wave 1 after the stored solution (no Echo), and what
-## feeds it again in wave 2 (the Echo back).
+## Observer unfed in wave 1 after the stored solution (the Echo taken off
+## the Amplitude stream: 4 Amplitude lost, a mark, chaos 55), and what feeds
+## it again in wave 2 (a Prism on that stream: 7 Amplitude delivered, the
+## mark taken off, chaos 57; the Echo there would carry 7 Amplitude to an
+## overload, which ends the level).
 const WAITING_LEVEL: int = 19
 const WAITING_UNFED: Array = [{"op": "remove", "pos": [4, 7]}]
-const WAITING_FED: Array = [{"op": "place", "type": "multiplier", "pos": [4, 7], "dir": "up"}]
+const WAITING_FED: Array = [{"op": "place", "type": "divider", "pos": [4, 7], "dir": "up"}]
 ## Script file name -> zero-argument methods that return a text the widget
 ## draws itself (draw_string), so the sweep can read it.
 const DRAWN_PROBES: Dictionary = {

@@ -121,7 +121,9 @@ extends Control
 ##     - otherwise a level with a "cue" shows it on the status line
 ##       (_show_cue(): the cue plus "Press T for the tutorial.", key-free
 ##       while key hints are hidden; the HUD's help sentence shows it in
-##       at most two lines, whole in its tooltip); it holds nothing (the
+##       at most two lines, whole in its tooltip; a line that would be cut
+##       with "..." is written as the cue alone, cue_bare_text(), since
+##       the Tutorial pill is on screen); it holds nothing (the
 ##       wave clock runs)
 ##       and the first board action ends it (_log_add() -> _dismiss_cue();
 ##       any other status line replaces it too);
@@ -378,7 +380,10 @@ extends Control
 ##   an empty cell, a level that reveals neither). context_target() is the
 ##   operator they act on, NO_CELL while they are hidden; R and X still act
 ##   on _edit_target() as before. _refresh_context() places them (trailing,
-##   else leading, else above; never over an operator) wherever the edit
+##   else leading, else above, else below; never over an operator, and off
+##   the Emitter, Observer and Barrier cells where a side allows it; they
+##   stand on an opaque ground, so the stream never shows through them)
+##   wherever the edit
 ##   state changes (with Hud.set_edit_enabled()), after a layout and when the
 ##   focus leaves the cell or the buttons. Tab runs cell -> Turn -> Remove ->
 ##   the next stop (_link_tab_order(), TAB ORDER); a button that loses its target
@@ -396,7 +401,18 @@ extends Control
 ##   wave (GridCell). The badges are drawn with the path lines only (not in
 ##   a replay, at the end, or with the paths switched off); they are
 ##   decoration for sighted players: the Emitter's description already says
-##   what it emits.
+##   what it emits. They are drawn on the Overlay, after the keyboard
+##   cursor's ring, so the ring never covers a count.
+##   LOST MARKS: a stream that ends with a lost particle ends in a cross.
+##   On an Emitter or Observer the cross sits on the cell's entry edge, half
+##   a cell back along the stream (lost_mark_at(), pure), so it never lies
+##   on the cell's count; anywhere else on the cell's centre. A cross
+##   outside the grid is kept whole inside the window and off the gauge
+##   (keep_mark_in(), pure; _lost_mark_room()), and a cross that would
+##   touch a text drawn in an Emitter or Observer cell (a small cell's
+##   plate reaches its edge) steps back along its stream or beside it
+##   (clear_mark_at(), pure). lost_marks_now() gives
+##   them for tests. Screen-reader texts know nothing of any of this.
 ##
 ## CAP LOSS (spec 15.5)
 ##   A Kin merge whose sum is over 9 destroys the surplus. It is no lost
@@ -595,6 +611,26 @@ const UPRIGHT_LINE: String = "Turn your phone upright for a bigger board."
 ## and the line's width). The layout plan keeps this much room beside the
 ## grid on every side. BoardLayout's number.
 const LOST_MARK_REACH: float = BoardLayout.LOST_MARK_REACH
+## A lost cross's arm, as a share of the cell (LOST MARKS in the header).
+const LOST_MARK_ARM: float = 0.13
+## Where clear_mark_at() tries a cross, in order: x steps back along the
+## stream (negative: on along it, as for a cross outside the grid next to
+## an Emitter at its edge), y steps to its side, each step the cross's
+## reach (half steps, so a cross between a plate and the window's edge
+## finds its place).
+const LOST_MARK_TRIES: Array[Vector2] = [
+	Vector2(0.0, 0.0), Vector2(0.5, 0.0), Vector2(-0.5, 0.0), Vector2(0.0, 0.5),
+	Vector2(0.0, -0.5), Vector2(0.5, 0.5), Vector2(0.5, -0.5), Vector2(1.0, 0.0),
+	Vector2(-1.0, 0.0), Vector2(0.0, 1.0), Vector2(0.0, -1.0), Vector2(1.0, 1.0),
+	Vector2(1.0, -1.0), Vector2(1.5, 0.0), Vector2(-1.5, 0.0), Vector2(0.0, 1.5),
+	Vector2(0.0, -1.5), Vector2(1.5, 1.5), Vector2(1.5, -1.5), Vector2(2.0, 0.0),
+	Vector2(-2.0, 0.0), Vector2(0.0, 2.0), Vector2(0.0, -2.0), Vector2(2.0, 2.0),
+	Vector2(2.0, -2.0),
+	# Straight on only: a cross held by the window's edge under an Emitter
+	# in the grid's last row comes to rest above that Emitter's texts.
+	Vector2(2.5, 0.0), Vector2(-2.5, 0.0), Vector2(3.0, 0.0), Vector2(-3.0, 0.0),
+	Vector2(3.5, 0.0), Vector2(-3.5, 0.0), Vector2(4.0, 0.0), Vector2(-4.0, 0.0),
+]
 ## How long the result banner stays before the level-complete screen opens.
 const END_SECONDS: float = 1.7
 const END_SECONDS_REDUCED: float = 0.9
@@ -1295,6 +1331,17 @@ func cue_text(written: bool = true) -> String:
 	return I18n.t("%s The Tutorial button shows how it works.") % cue
 
 
+## The cue alone, with no pointer to the tutorial ("" without a cue or on a
+## level whose cue has no suffix, cue_has_suffix()). The HUD writes it
+## instead of cue_text() when the whole line would be cut with "..." in the
+## help sentence (the wings): the Tutorial pill is on screen. The tooltip and
+## the spoken text keep the whole line.
+func cue_bare_text() -> String:
+	if level == null or not level.has_cue() or not cue_has_suffix(level.number):
+		return ""
+	return I18n.t_data(level.cue).strip_edges()
+
+
 ## The cue's shorter written form while key hints are hidden ("" with keys
 ## shown or without a cue): "New: Echo [*]. Tap Tutorial." (spec 15.30,
 ## amendment 2026-11-25). It is passed to Hud.set_status(), which does not
@@ -1482,6 +1529,7 @@ func get_crystal_state() -> Dictionary:
 func set_show_paths(on: bool) -> void:
 	_show_paths = on
 	_path_layer.queue_redraw()
+	_overlay.queue_redraw()
 
 
 ## Debug: overlay with how many particles are predicted to visit each cell.
@@ -2929,7 +2977,7 @@ func _set_status(text: String, is_error: bool = false, spoken: String = "") -> v
 	if not _writing_upright:
 		_upright_shown = false
 	if _hud != null:
-		_hud.set_status(text, is_error, spoken, _writing_cue, cue_short_text() if _writing_cue else "")
+		_hud.set_status(text, is_error, spoken, _writing_cue, cue_short_text() if _writing_cue else "", cue_bare_text() if _writing_cue else "")
 
 
 ## Puts the level's cue on the status line (spec 15.30); `announce` also
@@ -3741,7 +3789,7 @@ func _update_cell_a11y(pos: Vector2i) -> void:
 		if cap_loss > 0 and not _replaying and not _ending and not session.is_finished:
 			description += " " + I18n.t("This pulse would destroy %d density here: a particle holds at most %d.") % [cap_loss, GameTypes.MAX_DENSITY]
 	else:
-		name_text = "%s, %s" % [cell.describe_kind(), cell.where()]
+		name_text = "%s, %s" % [cell.tagged_kind(), cell.where()]
 		description = cell.describe_role()
 		if cell.kind == GameTypes.CellKind.EMPTY:
 			if _armed >= 0:
@@ -3797,7 +3845,7 @@ func _activate_cell(pos: Vector2i) -> void:
 		_refresh_selection()
 	var cell: GridCell = _cells.get(pos)
 	if cell != null:
-		_set_status("%s, %s." % [cell.describe_kind(), cell.where()])
+		_set_status("%s, %s." % [cell.tagged_kind(), cell.where()])
 	_log_add("press", {"on": _log_on(pos), "cell": ActionLog.cell(pos), "how": "tap"})
 
 
@@ -3903,7 +3951,13 @@ func _refresh_context() -> void:
 	for pos: Vector2i in _op_views:
 		if pos != target:
 			blocked.append(Rect2(offset + _cell_rect(pos).position, Vector2(_cell_size, _cell_size)))
-	_hud.show_context(op, _hud.board_area(), blocked)
+	# The Emitter, Observer and Barrier cells: the buttons keep off them
+	# too where a side allows it (ContextButtons, PIECES).
+	var pieces: Array[Rect2] = []
+	for pos: Vector2i in _cells:
+		if pos != target and (_cells[pos] as GridCell).kind != GameTypes.CellKind.EMPTY:
+			pieces.append(Rect2(offset + _cell_rect(pos).position, Vector2(_cell_size, _cell_size)))
+	_hud.show_context(op, _hud.board_area(), blocked, pieces)
 	_link_context_tab()
 
 
@@ -4288,7 +4342,7 @@ func _long_press(cell: Vector2i) -> void:
 	_log_add("press", {"on": _log_on(cell), "cell": ActionLog.cell(cell), "how": "hold"})
 	var view: GridCell = _cells.get(cell)
 	if view != null:
-		var text: String = "%s, %s." % [view.describe_kind(), view.where()]
+		var text: String = "%s, %s." % [view.tagged_kind(), view.where()]
 		_set_status(text)
 		_announce(text)
 
@@ -4470,6 +4524,9 @@ func _mark_preview_dirty() -> void:
 	_preview_dirty = true
 	if _path_layer != null:
 		_path_layer.queue_redraw()
+	if _overlay != null:
+		# The stream badges are drawn there (THE STREAM).
+		_overlay.queue_redraw()
 
 
 func _ensure_preview() -> void:
@@ -4486,6 +4543,9 @@ func _update_preview() -> void:
 	_cap_marks = {}
 	if _path_layer != null:
 		_path_layer.queue_redraw()
+	if _overlay != null:
+		# The stream badges are drawn there (THE STREAM).
+		_overlay.queue_redraw()
 	if session == null or session.is_finished or _replaying or _ending:
 		_refresh_cap_cells(caps_before)
 		return
@@ -4500,6 +4560,8 @@ func _update_preview() -> void:
 		_backdrop.set_chaos(result.chaos_after)
 	var types: Dictionary[int, int] = {}
 	var seen: Dictionary[Vector4i, bool] = {}
+	# The cell each particle was in before the one it is in now (LOST MARKS).
+	var came_from: Dictionary[int, Vector2i] = {}
 	for step: Array in result.steps:
 		for event: Dictionary in step:
 			var kind: StringName = event["t"]
@@ -4533,13 +4595,15 @@ func _update_preview() -> void:
 							seen[key] = true
 							var segment_type: int = types.get(move_id, 0)
 							_path_segments.append({"from": previous, "to": entered, "type": segment_type, "exit": not inside})
+						came_from[move_id] = previous
 						previous = entered
 				&"collect":
 					var collect_pos: Vector2i = event["pos"]
 					_path_ends.append({"pos": collect_pos, "kind": &"collect"})
 				&"lost":
 					var lost_pos: Vector2i = event["pos"]
-					_path_ends.append({"pos": lost_pos, "kind": &"lost"})
+					var lost_id: int = event.get("id", -1)
+					_path_ends.append({"pos": lost_pos, "kind": &"lost", "from": came_from.get(lost_id, lost_pos)})
 	_refresh_cap_cells(caps_before)
 
 
@@ -4617,17 +4681,16 @@ func _draw_paths() -> void:
 	for mark: Dictionary in _path_ends:
 		var pos: Vector2i = mark["pos"]
 		var kind: StringName = mark["kind"]
-		var at: Vector2 = _clamp_to_board(_cell_center(pos), 0.1)
 		if kind == &"collect":
+			var at: Vector2 = _clamp_to_board(_cell_center(pos), 0.1)
 			var good: Color = ThemePalette.good()
 			layer.draw_arc(at, cell * 0.46, 0.0, TAU, 32, Color(good.r, good.g, good.b, alpha), width, true)
-		else:
-			var bad: Color = ThemePalette.danger()
-			bad.a = minf(1.0, alpha + 0.2)
-			var arm: float = cell * 0.13
-			layer.draw_line(at + Vector2(-arm, -arm), at + Vector2(arm, arm), bad, width + 1.0)
-			layer.draw_line(at + Vector2(-arm, arm), at + Vector2(arm, -arm), bad, width + 1.0)
-	_draw_stream_badges(layer)
+	var bad: Color = ThemePalette.danger()
+	bad.a = minf(1.0, alpha + 0.2)
+	var arm: float = cell * LOST_MARK_ARM
+	for at: Vector2 in lost_marks_now():
+		layer.draw_line(at + Vector2(-arm, -arm), at + Vector2(arm, arm), bad, width + 1.0)
+		layer.draw_line(at + Vector2(-arm, arm), at + Vector2(arm, -arm), bad, width + 1.0)
 	# CAP LOSS: the density a merge would destroy, written over its Kin.
 	var cap_size: int = maxi(ThemePalette.font_size(12), roundi(cell * 0.24))
 	for cap_pos: Vector2i in _cap_marks:
@@ -4641,6 +4704,120 @@ func _draw_paths() -> void:
 		if cap_half * 2.0 <= board_width:
 			cap_at.x = clampf(cap_at.x, cap_half, board_width - cap_half)
 		ThemePalette.draw_text_centered(layer, cap_at, cap_text, cap_size, UiStyle.color(&"status.warn"), 4, Color(0.0, 0.0, 0.0, 0.85))
+
+
+## LOST MARKS (header): the centre of the cross of a particle lost in the
+## cell centred on `center`, which it entered from the cell centred on
+## `from_center` (the same point when it never moved). `on_piece`: the cell
+## is an Emitter or an Observer; the cross then sits half a cell back along
+## the stream, on the cell's entry edge, clear of the cell's count. Pure.
+static func lost_mark_at(center: Vector2, from_center: Vector2, cell: float, on_piece: bool) -> Vector2:
+	if not on_piece or from_center.is_equal_approx(center):
+		return center
+	return center + (from_center - center).normalized() * cell * 0.5
+
+
+## LOST MARKS (header): `at` moved the least way that keeps a mark reaching
+## `half` px to every side of its centre inside `room` (centred along an
+## axis `room` is too small for). Pure.
+static func keep_mark_in(at: Vector2, half: float, room: Rect2) -> Vector2:
+	var out: Vector2 = at
+	for axis: int in 2:
+		var low: float = room.position[axis] + half
+		var high: float = room.end[axis] - half
+		out[axis] = room.get_center()[axis] if low > high else clampf(at[axis], low, high)
+	return out
+
+
+## LOST MARKS (header): the centre nearest to `at` at which a cross
+## reaching `half` px to every side touches none of the `avoid` rects (the
+## texts drawn in the Emitter and Observer cells). It tries `at`, then
+## steps of `half` back along the stream (`back`, a unit vector pointing
+## away from the cell the particle is lost in; ZERO for a particle that
+## never moved), on along it and to either side of it (LOST_MARK_TRIES),
+## each kept whole in `room` (keep_mark_in()); `at` itself when none is
+## free. Pure.
+static func clear_mark_at(at: Vector2, back: Vector2, half: float, avoid: Array[Rect2], room: Rect2) -> Vector2:
+	var side: Vector2 = Vector2(-back.y, back.x)
+	for offset: Vector2 in LOST_MARK_TRIES:
+		var tried: Vector2 = keep_mark_in(at + (back * offset.x + side * offset.y) * half, half, room)
+		var cross: Rect2 = Rect2(tried - Vector2(half, half), Vector2(half, half) * 2.0)
+		var free: bool = true
+		for rect: Rect2 in avoid:
+			if cross.intersects(rect):
+				free = false
+				break
+		if free:
+			return tried
+		if back == Vector2.ZERO:
+			break
+	return at
+
+
+## Where a lost mark may be drawn, in the path layer's coordinates: the
+## board's own rectangle, which fills the window (where it holds the whole
+## grid), less the side the chaos gauge lies on when the gauge is outside
+## the grid on that side (above it in the stacked board, beside it in the
+## wings), so a cross at the grid's edge never lies on the gauge.
+func _lost_mark_room() -> Rect2:
+	var to_local: Transform2D = _path_layer.get_global_transform().affine_inverse()
+	var room: Rect2 = to_local * get_global_rect()
+	var grid: Rect2 = Rect2(Vector2.ZERO, Vector2(_grid_size) * _cell_size)
+	if not room.encloses(grid):
+		# A board that scrolls as a page (or is cut by the window): the
+		# window is no limit then, the marks stay with their cells.
+		room = room.merge(grid.grow(_cell_size * 0.1 + lost_mark_reach()))
+	if _hud != null and _hud.entropy_gauge != null and _hud.entropy_gauge.is_visible_in_tree():
+		var gauge: Rect2 = to_local * _hud.entropy_gauge.get_global_rect()
+		if gauge.end.y <= grid.position.y + 0.5:
+			room = room.grow_side(SIDE_TOP, -maxf(0.0, gauge.end.y - room.position.y))
+		elif gauge.position.y >= grid.end.y - 0.5:
+			room = room.grow_side(SIDE_BOTTOM, -maxf(0.0, room.end.y - gauge.position.y))
+		elif gauge.end.x <= grid.position.x + 0.5:
+			room = room.grow_side(SIDE_LEFT, -maxf(0.0, gauge.end.x - room.position.x))
+		elif gauge.position.x >= grid.end.x - 0.5:
+			room = room.grow_side(SIDE_RIGHT, -maxf(0.0, room.end.x - gauge.position.x))
+	return room
+
+
+## The centres of the lost crosses of the wave being planned, in the path
+## layer's coordinates (LOST MARKS in the header; for the drawing and for
+## tests). Each cross reaches lost_mark_reach() px to every side.
+func lost_marks_now() -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	if session == null or not _show_paths or _replaying or _ending or session.is_finished:
+		return out
+	_ensure_preview()
+	var room: Rect2 = _lost_mark_room()
+	var half: float = lost_mark_reach()
+	# The texts the cells draw (GridCell.drawn_labels()), which a cross keeps
+	# off: only Emitters and Observers have any.
+	var texts: Array[Rect2] = []
+	for cell_pos: Vector2i in _cells:
+		var piece: GridCell = _cells[cell_pos]
+		if piece.kind == GameTypes.CellKind.SOURCE or piece.kind == GameTypes.CellKind.COLLECTOR:
+			var corner: Vector2 = _cell_rect(cell_pos).position
+			for text: Dictionary in piece.drawn_labels():
+				var rect: Rect2 = text[&"rect"]
+				texts.append(Rect2(corner + rect.position, rect.size))
+	for mark: Dictionary in _path_ends:
+		if mark["kind"] != &"lost":
+			continue
+		var pos: Vector2i = mark["pos"]
+		var from: Vector2i = mark.get("from", pos)
+		var view: GridCell = _cells.get(pos)
+		var on_piece: bool = view != null and (view.kind == GameTypes.CellKind.SOURCE or view.kind == GameTypes.CellKind.COLLECTOR)
+		var at: Vector2 = lost_mark_at(_cell_center(pos), _cell_center(from), _cell_size, on_piece)
+		at = keep_mark_in(_clamp_to_board(at, 0.1), half, room)
+		var back: Vector2 = Vector2(from - pos)
+		out.append(clear_mark_at(at, back.normalized() if back != Vector2.ZERO else back, half, texts, room))
+	return out
+
+
+## How far a lost cross reaches from its centre: its arm and half its line.
+func lost_mark_reach() -> float:
+	var width: float = STREAM_WIDTH_HC if ThemePalette.high_contrast() else STREAM_WIDTH
+	return _cell_size * LOST_MARK_ARM + (width + 1.0) * 0.5
 
 
 ## THE STREAM (header): where the wave is written on each Emitter's stream.
@@ -4836,6 +5013,8 @@ func _draw_overlay() -> void:
 		points.append(points[0])
 		layer.draw_polyline(points, Color(UiStyle.color(&"bg.base"), 0.7), width * 2.0)
 		layer.draw_polyline(points, ThemePalette.focus(), width, true)
+	# THE STREAM: the counts, above the cursor's ring.
+	_draw_stream_badges(layer)
 
 
 ## Width of the keyboard cursor ring in pixels: the focus border of the

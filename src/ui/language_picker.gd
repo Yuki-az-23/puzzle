@@ -27,8 +27,10 @@ extends BoxContainer
 ##               active language with a small chevron; pressing it opens a
 ##               popup with the same seven flags, focus on the active one.
 ##               The button is a black-glass pill (FlagButton.glass, Dark
-##               Stage Phase 2: UiStyle.pill_box()), its focus ring shown
-##               for keyboard focus only.
+##               Stage Phase 2: UiStyle.pill_box()) as tall as the button
+##               (FlagButton.full_pill: 44 px, like the round Settings
+##               button beside it), the flag in a thin edge_token rim, its
+##               focus ring shown for keyboard focus only.
 ##               Escape or a click outside closes it without a change.
 ##               The popup opens under the button, or above it when there
 ##               is no room below; it is never wider than the window - 32
@@ -135,10 +137,13 @@ class FlagButton:
 	const ThemePaletteRef := preload("res://src/ui/theme_palette.gd")
 	const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
 
-	## The glass pill's inset from the button's top and bottom, the flag
-	## rim's reach past the flag, and the room kept between the rim and the
-	## pill's edge (glass_width()).
+	## The glass pill's inset from the button's top and bottom and from its
+	## sides (none of either when full_pill), the reach past the flag that
+	## glass_width() keeps room for (a glass flag's rim, glass_rim_reach(),
+	## reaches less), and the room kept between that reach and the pill's
+	## outline (glass_width()).
 	const GLASS_INSET: float = 4.0
+	const GLASS_SIDE: float = 2.0
 	const GLASS_RIM: float = 2.0
 	const GLASS_ROOM: float = 2.0
 	## A bar item's active ring (GLASS in the picker's header): its width,
@@ -169,6 +174,12 @@ class FlagButton:
 	var glass: bool = false:
 		set(value):
 			glass = value
+			queue_redraw()
+	## The glass pill is the whole button (the HUD's opener: as tall as the
+	## round 44 px Settings button beside it), not inset by GLASS_INSET.
+	var full_pill: bool = false:
+		set(value):
+			full_pill = value
 			queue_redraw()
 	## A flag on the collapsible form's glass bar (GLASS in the picker's
 	## header): no box of its own, the light.solus ring and LED when active.
@@ -251,19 +262,40 @@ class FlagButton:
 		var caret: float = roundf(flag.y * 0.5)
 		return 4.0 + NAME_PAD_START + flag.x + NAME_GAP + label_width(text) + NAME_GAP + caret + NAME_PAD_END
 
-	## The glass pill's rect in the button (GLASS_INSET from the top and
-	## bottom, 2 px from the sides).
+	## The glass pill's rect in the button: GLASS_INSET from the top and
+	## bottom and GLASS_SIDE from the sides, or with full_pill the button.
 	func pill_rect() -> Rect2:
-		return Rect2(Vector2(2.0, GLASS_INSET), size - Vector2(4.0, GLASS_INSET * 2.0))
+		return pill_rect_in(size, full_pill)
+
+	## pill_rect() in a button of `button_size`.
+	static func pill_rect_in(button_size: Vector2, full: bool) -> Rect2:
+		if full:
+			return Rect2(Vector2.ZERO, button_size)
+		return Rect2(Vector2(GLASS_SIDE, GLASS_INSET), button_size - Vector2(GLASS_SIDE, GLASS_INSET) * 2.0)
+
+	## The width of the rim drawn round a glass button's flag: a thin 1 px
+	## line in edge_token in both contrast modes (the pill and the chevron
+	## already say what the button is, so the active language gets no heavy
+	## rim there; a 3 px one stuck out of the pill's round end).
+	const GLASS_RIM_WIDTH: float = 1.0
+
+	## How far that rim reaches past the flag: its own width, and nothing in
+	## high contrast, where the pill's edge is 2 px and a rim outside the
+	## flag ran its corners into it (the rim is then drawn on the flag's
+	## outermost pixel). Never more than GLASS_RIM.
+	static func glass_rim_reach(hc: bool) -> float:
+		return 0.0 if hc else GLASS_RIM_WIDTH
 
 	## The least width of a glass button `height` tall around content
-	## `content` (the flag and the chevron, centred): the flag's corners and
-	## its rim stay GLASS_ROOM px inside the pill's round ends.
-	static func glass_width(content: Vector2, height: float) -> float:
-		var radius: float = (height - GLASS_INSET * 2.0) * 0.5
+	## `content` (the flag and the chevron, centred), a whole number: the
+	## flag's corners and its rim stay GLASS_ROOM px inside the pill's round
+	## ends. `full`: the pill is the whole button (full_pill).
+	static func glass_width(content: Vector2, height: float, full: bool = false) -> float:
+		var side: float = 0.0 if full else GLASS_SIDE
+		var radius: float = (height - (0.0 if full else GLASS_INSET * 2.0)) * 0.5
 		var reach: float = minf(radius, content.y * 0.5 + GLASS_RIM)
 		var inset: float = radius - sqrt(maxf(0.0, radius * radius - reach * reach))
-		return content.x + 2.0 * (2.0 + inset + GLASS_ROOM)
+		return ceilf(content.x + 2.0 * (side + inset + GLASS_ROOM))
 
 	func _draw() -> void:
 		var ci: RID = get_canvas_item()
@@ -289,10 +321,16 @@ class FlagButton:
 		if named():
 			_draw_name(rect)
 			return
-		# Rim: shows the edge of a white flag on any background.
+		# Rim: shows the edge of a white flag on any background. Heavy and
+		# light round the active flag of a row; thin on a glass button.
 		var rim_width: float = 3.0 if active else 1.0
 		var rim: Color = UiStyleRef.color(&"text.primary") if active else UiStyleRef.color(edge_token)
-		draw_rect(rect.grow(rim_width * 0.5), rim, false, rim_width)
+		var rim_rect: Rect2 = rect.grow(rim_width * 0.5)
+		if glass:
+			rim_width = GLASS_RIM_WIDTH
+			rim = UiStyleRef.color(edge_token)
+			rim_rect = rect.grow(glass_rim_reach(UiStyleRef.high_contrast()) - rim_width * 0.5)
+		draw_rect(rim_rect, rim, false, rim_width)
 		if active and not chevron:
 			var bar: Rect2 = Rect2(rect.position.x + rect.size.x * 0.2, rect.end.y + 4.0, rect.size.x * 0.6, maxf(3.0, rect.size.y * 0.16))
 			UiStyleRef.box(UiStyleRef.color(&"signal"), UiStyleRef.color(&"text.primary"),
@@ -658,6 +696,7 @@ func _rebuild() -> void:
 		_opener = _make_button(I18n.language(), true)
 		_opener.name = "LanguageButton"
 		_opener.glass = true
+		_opener.full_pill = true
 		_opener.accessibility_name = I18n.t("Language")
 		_opener.accessibility_description = "%s. %s" % [I18n.native_name(I18n.language()), I18n.t("Opens the list of languages.")]
 		_opener.tooltip_text = I18n.t("Language: %s") % I18n.native_name(I18n.language())
@@ -733,10 +772,10 @@ func toggle_width(named: bool) -> float:
 	var flag: Vector2 = _toggle.flag_size
 	var height: float = maxf(ThemePalette.MIN_TOUCH_TARGET, flag.y + 20.0)
 	var extra: float = flag.y * 0.7
-	var width: float = maxf(flag.x + 14.0 + extra, FlagButton.glass_width(Vector2(flag.x + extra, flag.y), height))
+	var width: float = maxf(flag.x + 14.0 + extra, FlagButton.glass_width(Vector2(flag.x + extra, flag.y), height, _toggle.full_pill))
 	if named:
 		width = maxf(width, FlagButton.named_width(flag, I18n.native_name(I18n.language())))
-	return maxf(ThemePalette.MIN_TOUCH_TARGET, width)
+	return ceilf(maxf(ThemePalette.MIN_TOUCH_TARGET, width))
 
 
 ## The width of one flag on the open bar (a bar item), for bar_width().
@@ -917,10 +956,11 @@ func _size_buttons() -> void:
 		var height: float = maxf(target, flag.y + 20.0)
 		var width: float = flag.x + 14.0 + extra
 		if button.glass:
-			width = maxf(width, FlagButton.glass_width(Vector2(flag.x + extra, flag.y), height))
+			width = maxf(width, FlagButton.glass_width(Vector2(flag.x + extra, flag.y), height, button.full_pill))
 		if button.named():
 			width = maxf(width, FlagButton.named_width(flag, button.label))
-		button.custom_minimum_size = Vector2(maxf(target, width), height)
+		# A whole number: a fractional width put the pill's edge between pixels.
+		button.custom_minimum_size = Vector2(ceilf(maxf(target, width)), height)
 		button.queue_redraw()
 
 

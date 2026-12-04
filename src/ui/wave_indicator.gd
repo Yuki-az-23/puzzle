@@ -28,8 +28,16 @@ extends Control
 ##             carries a "play" arrow head
 ##   upcoming  a dark, unlit LED socket with a rim (hollow)
 ##   The same shapes as the tutorial's StepProgress (StepProgress.draw_pip()). They follow the text on
-##   the same line and wrap onto more rows only when the panel is too narrow
-##   (font scale 2.0, many waves).
+##   the same line.
+## NARROW (a wing 186 px wide, font scale 2.0, many waves; _layout()): when
+##   the heading, the readout and the pips do not fit on one line, the
+##   heading is dropped first ("4 of 5" and the pips on one line; the
+##   heading stays in the accessible name, and the current pip's play arrow
+##   still tells a replay). When even that does not fit, the heading comes
+##   back and ALL the pips go under the text, on rows of their own: a pip is
+##   never left alone beside the text. The choice uses the widest heading and
+##   readout of the level (as strip_size()), so it does not change between
+##   planning, replay and the end. heading_shown() tells which form is drawn.
 ##
 ## Focusable (an info control of the HUD, reached by Tab after the score, the
 ## required combos and the entropy gauge, those that are shown). Its
@@ -44,6 +52,8 @@ extends Control
 ## height follows the width it is given (the pips wrap). STRIP: the HUD's
 ## count line gives it the width of strip_size() (the same all level long;
 ## total_changed tells the HUD when it changes).
+## BASELINE: in the count line the heading and the readout are drawn on the
+## row's baseline (row_baseline, the score's), see text_baseline().
 ## Every text (heading, readout, speech) is in the active language (I18n,
 ## spec 15.22); `extra_speech` is read as given, so pass it translated.
 ## Right to left (is_layout_rtl(), Hebrew) the line is mirrored: heading at
@@ -58,6 +68,7 @@ const GameSession := preload("res://src/systems/game_session.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const RowBaseline := preload("res://src/ui/row_baseline.gd")
 const StepProgress := preload("res://src/ui/step_progress.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const Names := preload("res://src/systems/names.gd")
@@ -89,6 +100,16 @@ var extra_speech: String = "":
 		if extra_speech != value:
 			extra_speech = value
 			_update_speech()
+
+## ROW BASELINE (src/ui/row_baseline.gd): where the row this indicator sits
+## in draws its text, from the indicator's top; below 0 (the default) the
+## text is centred on its own first line. The HUD sets it for the count line.
+var row_baseline: float = -1.0:
+	set(value):
+		if is_equal_approx(row_baseline, value):
+			return
+		row_baseline = value
+		queue_redraw()
 
 var _layout_width: float = -1.0
 ## The wave the description reads (set_wave_particles()).
@@ -213,14 +234,17 @@ func caption_text() -> String:
 	return I18n.t("Next wave")
 
 
-## The readout after the heading: "4 of 5", "all 8 done", "none".
+## The readout after the heading: "4 of 5", "none". A finished level keeps
+## the planning form ("5 of 5", all pips done; "done" for one wave), so the
+## count line keeps no room for a longer end text; title_text() and
+## describe() still say "All 5 waves done".
 func short_title_text() -> String:
 	if total <= 0:
 		return I18n.t("none")
 	if finished:
 		if total == 1:
 			return I18n.t("done")
-		return I18n.tn("all %d done", "all %d done", total) % total
+		return I18n.t("%d of %d") % [total, total]
 	return I18n.t("%d of %d") % [current + 1, total]
 
 
@@ -320,24 +344,75 @@ func _pip_width(index: int) -> float:
 	return side * 2.2 if pip_state(index) == STATE_CURRENT else side
 
 
-## Lays the line out for width `width`: {line_h, heading_w, pips: [Rect2],
-## height}. The pips follow the text and wrap onto rows of their own.
+## The widest heading and the widest readout of the level, in px (the
+## headings of planning, replay and level over; "N of N" and "done").
+func _widest_texts() -> Vector2:
+	var heading: float = 0.0
+	for caption: String in [I18n.t("Next wave"), I18n.t("This wave"), I18n.t("Waves")]:
+		heading = maxf(heading, _heading_face().get_string_size(caption.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _heading_px()).x)
+	var readouts: Array[String] = [I18n.t("%d of %d") % [total, total]]
+	if total == 1:
+		readouts.append(I18n.t("done"))
+	var text_w: float = 0.0
+	for readout: String in readouts:
+		text_w = maxf(text_w, _number_face().get_string_size(readout, HORIZONTAL_ALIGNMENT_LEFT, -1.0, _font_px()).x)
+	return Vector2(heading, text_w)
+
+
+## The width of all the pips on one line: one current pip (2.2 sides wide),
+## the rest one side, GAP apart.
+func _pips_width() -> float:
+	var side: float = _pip_side()
+	return side * (2.2 + float(maxi(0, total - 1))) + GAP * float(maxi(0, total - 1))
+
+
+## NARROW: the form for `width`: &"line" (heading, readout and pips on one
+## line), &"bare" (no heading: readout and pips on one line) or &"under"
+## (heading and readout, all the pips on rows under them). Pure in the
+## level's widest texts, so the form holds through a level.
+func narrow_form(width: float) -> StringName:
+	if total <= 0:
+		return &"line"
+	var widest: Vector2 = _widest_texts()
+	var pips_w: float = _pips_width()
+	if widest.x + 8.0 + widest.y + 12.0 + pips_w + 2.0 <= width + 0.5:
+		return &"line"
+	if widest.y + 12.0 + pips_w + 2.0 <= width + 0.5:
+		return &"bare"
+	return &"under"
+
+
+## Whether the heading is drawn at the indicator's own width (NARROW).
+func heading_shown() -> bool:
+	return narrow_form(size.x) != &"bare"
+
+
+## Lays the line out for width `width`: {line_h, heading_w (0 when the
+## heading is dropped), text_x, pips: [Rect2], height, form} (NARROW in the
+## header: the pips follow the text on its line, or all go under it).
 func _layout(width: float) -> Dictionary:
 	var face: Font = _number_face()
 	var line_h: float = face.get_height(_font_px())
-	var heading_w: float = _heading_face().get_string_size(caption_text().to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _heading_px()).x
+	var form: StringName = narrow_form(width)
+	var heading_w: float = 0.0
+	if form != &"bare":
+		heading_w = _heading_face().get_string_size(caption_text().to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _heading_px()).x
+	var text_x: float = heading_w + 8.0 if heading_w > 0.0 else 0.0
 	var text_w: float = face.get_string_size(short_title_text(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _font_px()).x
 	var side: float = _pip_side()
 	var pips: Array[Rect2] = []
-	var left: float = heading_w + 8.0 + text_w + 12.0
-	var x: float = left
+	var x: float = text_x + text_w + 12.0
 	var y: float = (line_h - side) * 0.5
 	var bottom: float = line_h
+	if form == &"under":
+		# All the pips under the text, from the leading edge.
+		x = 2.0
+		y = bottom + GAP * 0.5
 	var avail: float = maxf(side * 3.0, width - 2.0)
 	for index: int in total:
 		var w: float = _pip_width(index)
-		if x > 2.0 and x + w > avail:
-			# Wrap: the next rows start at the left edge.
+		if form == &"under" and x > 2.0 and x + w > avail:
+			# More rows of pips: each starts at the leading edge.
 			x = 2.0
 			y = bottom + GAP * 0.5
 		pips.append(Rect2(x, y, w, side))
@@ -349,7 +424,7 @@ func _layout(width: float) -> Dictionary:
 			var rect: Rect2 = pips[index]
 			rect.position.x = width - rect.end.x
 			pips[index] = rect
-	return {"line_h": line_h, "heading_w": heading_w, "text_w": text_w, "pips": pips, "height": bottom + 2.0}
+	return {"line_h": line_h, "heading_w": heading_w, "text_x": text_x, "text_w": text_w, "pips": pips, "height": bottom + 2.0, "form": form}
 
 
 func _update_min_size() -> void:
@@ -369,19 +444,13 @@ func _update_min_size() -> void:
 func strip_size(max_width: float) -> Vector2:
 	if total <= 0:
 		return Vector2.ZERO
-	var heading: float = 0.0
-	for caption: String in [I18n.t("Next wave"), I18n.t("This wave"), I18n.t("Waves")]:
-		heading = maxf(heading, _heading_face().get_string_size(caption.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _heading_px()).x)
-	var readouts: Array[String] = [I18n.t("%d of %d") % [total, total],
-		I18n.t("done") if total == 1 else I18n.tn("all %d done", "all %d done", total) % total]
-	var text_w: float = 0.0
-	for readout: String in readouts:
-		text_w = maxf(text_w, _number_face().get_string_size(readout, HORIZONTAL_ALIGNMENT_LEFT, -1.0, _font_px()).x)
-	var side: float = _pip_side()
-	# One current pip (2.2 sides wide), the rest one side, GAP apart, and the
-	# 2 px _layout() keeps at the end.
-	var width: float = ceilf(heading + 8.0 + text_w + 12.0 + side * (2.2 + float(total - 1)) + GAP * float(total - 1) + 2.0)
+	var widest: Vector2 = _widest_texts()
+	# The pips, and the 2 px _layout() keeps at the end.
+	var width: float = ceilf(widest.x + 8.0 + widest.y + 12.0 + _pips_width() + 2.0)
 	var fit: float = minf(width, maxf(1.0, max_width))
+	if narrow_form(fit) == &"bare":
+		# No heading: the readout and the pips alone, on one line.
+		fit = minf(fit, ceilf(widest.y + 12.0 + _pips_width() + 2.0))
 	return Vector2(fit, float(_layout(fit)["height"]))
 
 
@@ -395,20 +464,32 @@ static func _number_face() -> Font:
 	return UiStyle.mono_font(UiStyle.WEIGHT_MEDIUM)
 
 
+## The baseline the heading and the readout are drawn on (ROW BASELINE):
+## the row's, or centred on the indicator's own first line. The pips keep
+## their place on that line.
+func text_baseline() -> float:
+	var face: Font = _number_face()
+	var font_px: int = _font_px()
+	var own: float = RowBaseline.centred(face.get_height(font_px), face, font_px)
+	if row_baseline < 0.0 or row_baseline + face.get_descent(font_px) > size.y + 0.5:
+		return own
+	return row_baseline
+
+
 func _draw() -> void:
 	var face: Font = _number_face()
 	var layout: Dictionary = _layout(size.x)
 	var font_px: int = _font_px()
-	var line_h: float = float(layout["line_h"])
-	var baseline: float = line_h * 0.5 + (face.get_ascent(font_px) - face.get_descent(font_px)) * 0.5
+	var baseline: float = text_baseline()
 	# Heading (mono capitals, "section" step, text.secondary), then the readout.
 	var heading_w: float = float(layout["heading_w"])
 	var heading_x: float = 0.0
-	var text_x: float = heading_w + 8.0
+	var text_x: float = float(layout["text_x"])
 	if is_layout_rtl():
 		heading_x = size.x - heading_w
-		text_x = maxf(0.0, heading_x - 8.0 - float(layout["text_w"]))
-	draw_string(_heading_face(), Vector2(heading_x, baseline), caption_text().to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _heading_px(), ThemePalette.text_dim())
+		text_x = maxf(0.0, size.x - text_x - float(layout["text_w"]))
+	if heading_w > 0.0:
+		draw_string(_heading_face(), Vector2(heading_x, baseline), caption_text().to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _heading_px(), ThemePalette.text_dim())
 	draw_string(face, Vector2(text_x, baseline), short_title_text(), HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, size.x - text_x), font_px, ThemePalette.text())
 	var pips: Array[Rect2] = []
 	pips.assign(layout["pips"])

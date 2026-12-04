@@ -210,6 +210,89 @@ func test_dashed_edge_runs() -> void:
 	assert_eq(GlassPillBox.dash_runs(outline, 0.0, 3.0).size(), 0, "no dash length: nothing")
 
 
+## A whole number of dash periods goes round the outline (audit 2026-12-03):
+## every dash has one length and every gap one length, also the gap where
+## the outline closes, on a circle, a capsule and the two-line rewind box.
+func test_dashes_close_evenly() -> void:
+	for case: Array in [[Rect2(0, 0, 44, 44), 12.0, 6.0], [Rect2(0, 0, 90, 44), 12.0, 6.0], [Rect2(3, 5, 48, 52), 5.0, 3.0], [Rect2(0, 0, 160, 56), 16.0, 8.0]]:
+		var rect: Rect2 = case[0]
+		var outline: PackedVector2Array = UiStyle.pill_button_box(&"glass", &"disabled", case[1], case[2]).shape_points(rect, -0.5)
+		var perimeter: float = 0.0
+		for i: int in outline.size():
+			perimeter += outline[i].distance_to(outline[(i + 1) % outline.size()])
+		var runs: Array[PackedVector2Array] = GlassPillBox.dash_runs(outline, 4.0, GlassPillBox.EDGE_GAP)
+		var fitted: Vector2 = GlassPillBox.fitted_dash(perimeter, 4.0, GlassPillBox.EDGE_GAP)
+		var what: String = str(rect.size)
+		assert_true(fitted.x <= 4.0 and fitted.x > 3.4, "%s: the dash stays near 4 px, never over (%.2f)" % [what, fitted.x])
+		assert_near(fitted.x / fitted.y, 4.0 / GlassPillBox.EDGE_GAP, "%s: dash and gap keep their ratio" % what, 0.001)
+		assert_near(float(runs.size()) * (fitted.x + fitted.y), perimeter, "%s: whole periods fill the outline" % what, 0.01)
+		for run: PackedVector2Array in runs:
+			var length: float = 0.0
+			for i: int in run.size() - 1:
+				length += run[i].distance_to(run[i + 1])
+			assert_near(length, fitted.x, "%s: every dash has one length" % what, 0.01)
+		assert_near(outline[0].distance_to(runs[0][0]), 0.0, "%s: the first dash starts the outline" % what, 0.01)
+		# The closing joint: the last dash ends one gap before the first starts.
+		var last: PackedVector2Array = runs[runs.size() - 1]
+		assert_near(last[last.size() - 1].distance_to(runs[0][0]), fitted.y, "%s: the closing gap is a gap like the others" % what, 0.05)
+
+
+## The edge is a line with soft sides (audit 2026-12-03): stroke_width()
+## is the width to give an antialiased polyline so that the line weighs
+## what a hard band of `weight` px did, and a dashed and a solid edge of
+## one edge_width are drawn with the same stroke.
+func test_edge_stroke_keeps_the_weight() -> void:
+	for weight: float in [1.0, 2.0, 3.0, 4.0]:
+		var stroke: float = GlassPillBox.stroke_width(weight)
+		assert_true(stroke > 0.0 and stroke < weight, "a %.0f px edge: the core is thinner than the weight (%.2f)" % [weight, stroke])
+		var feather: float = GlassPillBox.FEATHER * minf(1.0, stroke)
+		assert_near(stroke + feather, weight, "core plus the two half feathers is the weight")
+	assert_true(GlassPillBox.stroke_width(2.0) > GlassPillBox.stroke_width(1.0), "a pressed pill's edge stays heavier")
+	assert_eq(GlassPillBox.stroke_width(0.0), 0.0)
+	assert_true(GlassPillBox.ARC_POINTS >= 12 and GlassPillBox.ARC_POINTS <= 16, "a fine arc, one fixed count")
+
+
+## The highlight line is left out where it would be a nick (a round
+## button: about 4 px), and fades at its ends where it is drawn.
+func test_highlight_is_no_nick_on_a_circle() -> void:
+	var box: GlassPillBox = UiStyle.pill_box_for(&"normal", false, false, &"glass")
+	assert_eq(box.highlight_line(Rect2(0, 0, 44, 44)).size(), 0, "no line on a 44 px circle")
+	assert_eq(box.highlight_line(Rect2(0, 0, 48, 44)).size(), 0, "nor on a nearly round pill")
+	var line: PackedVector2Array = box.highlight_line(Rect2(10, 20, 120, 44))
+	assert_eq(line.size(), 4, "a rail pill: two faded ends and the middle")
+	assert_true(line[3].x - line[0].x >= GlassPillBox.HIGHLIGHT_MIN, "at least HIGHLIGHT_MIN long")
+	assert_near(line[0].y, line[3].y, "straight")
+	assert_true(line[0].y > 20.0 + box.edge_width and line[0].y < 26.0, "just inside the top edge")
+	assert_true(line[1].x > line[0].x and line[2].x < line[3].x and line[2].x >= line[1].x, "the ends fade over part of it")
+	assert_eq(box.highlight_line(Rect2(0, 0, 120, 6)).size(), 0, "a box under 8 px high has none")
+
+
+## The HUD's pips are capsules (audit 2026-12-03): the wave readout's
+## current pip (StepProgress.draw_pip() with `lit`) and the rewind button's
+## stamina pips share StepProgress.pip_box(). On: filled; off: a hollow
+## socket with a rim, so on and off differ by shape, not colour alone.
+func test_hud_pips_are_capsules() -> void:
+	const StepProgress := preload("res://src/ui/step_progress.gd")
+	const RewindControl := preload("res://src/ui/rewind_control.gd")
+	var lit: Color = UiStyle.color(&"light.solus")
+	for hc: bool in [false, true]:
+		var on: GlassPillBox = StepProgress.pip_box(lit, true, hc)
+		var off: GlassPillBox = StepProgress.pip_box(lit, false, hc)
+		for rect: Rect2 in [Rect2(0, 0, 39, 19.5), Rect2(0, 0, RewindControl.PIP_WIDTH, RewindControl.PIP_HEIGHT)]:
+			assert_near(on.corner_radius(rect), rect.size.y * 0.5, "a capsule: round ends of half its height")
+			assert_near(off.corner_radius(rect), rect.size.y * 0.5, "the socket too")
+		assert_eq(on.fill, lit, "on: filled with its light")
+		assert_true(on.fill.a >= GlassPillBox.OPAQUE_FILL, "opaque, so its rim is drawn smooth")
+		assert_eq(off.fill, UiStyle.color_for(&"signal.off", hc), "off: an unlit socket")
+		assert_eq(off.edge, UiStyle.color_for(&"line.control", hc), "with a rim")
+		assert_true(off.edge_width >= 1.0 and on.edge.a == 0.0, "the rim is what tells off from on")
+		assert_eq(on.highlight.a, 0.0, "no glass highlight on a pip")
+		var current: GlassPillBox = StepProgress.pip_box(lit, true, hc, UiStyle.color_for(&"text.primary", hc))
+		assert_eq(current.edge, UiStyle.color_for(&"text.primary", hc), "the current wave's pip has a text.primary rim")
+		assert_eq(current.halo.a > 0.0, not hc, "and a faint halo, not in high contrast")
+	assert_true(StepProgress.CURRENT_PIP.x > StepProgress.CURRENT_PIP.y * 1.5, "the current pip is wider than the round ones: a shape")
+
+
 func test_tray_pill_keeps_the_corner_keycap_inside() -> void:
 	var rect: Rect2 = Rect2(0, 0, 56, 66)
 	for state: StringName in [&"normal", &"pressed", &"focus"]:

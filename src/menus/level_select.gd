@@ -74,6 +74,22 @@ extends Control
 ## on screen. The arrow keys walk the visual rows as upright
 ## (_link_rows()).
 ##
+## FILL (a window taller than the list: a 4:3 tablet, laid out at 1280x960,
+## where five worlds would end at about 71 % of the height). The spare
+## height of the list (the Scroll's height less what the worlds need at
+## their own size) is shared among the card rows and the gaps between the
+## worlds, so the list fills the window evenly: fill_spare() (pure) gives
+## each card row and each gap its extra pixels, half of the spare to the
+## rows first, a card growing by at most FILL_CARD_GROW of its own height
+## and a gap by at most FILL_GAP_MAX; what is left stays under the last
+## world. A taller card keeps its number row at its top and its stars at its
+## bottom, with the name between them. It never shares more than the spare,
+## so a list that fits never starts to scroll; a list that scrolls (960x540,
+## a phone, font scale 1.5 and up) is unchanged, and 1280x720, with 4 px to
+## spare, gains 1 px a gap. _apply_fill() runs deferred after a resize of
+## the Scroll, after the cards' own height changed and after a settings
+## change; fill_extra() returns what is applied now. In every form.
+##
 ## setup(params): optional {level_number: int} puts the initial focus on that
 ## level (used when coming back from a level). focus_default() puts it there
 ## again (Main, after a layout flip).
@@ -99,6 +115,12 @@ const CARD_PAD_X: int = UiStyle.SPACE_3
 const CARD_PAD_X_COMPACT: int = UiStyle.SPACE_2
 ## Gap between the stars and the best score on a card's bottom row.
 const BOTTOM_GAP: int = UiStyle.SPACE_2
+## FILL (see the header): the share of the spare height the card rows get
+## first, the most a card grows (of its own height) and the most a gap
+## between two worlds grows (px).
+const FILL_CARD_SHARE: float = 0.5
+const FILL_CARD_GROW: float = 0.5
+const FILL_GAP_MAX: int = 40
 
 var _focus_level: int = 0
 var _level_count: int = 0
@@ -131,6 +153,12 @@ var _stacked: bool = false
 var _pad_x: int = CARD_PAD_X
 var _restack_queued: bool = false
 var _relink_queued: bool = false
+## FILL: the list of worlds, the cards' height at their own size, and the
+## extra height of a card row (x) and of a gap between worlds (y) now.
+var _worlds_box: VBoxContainer = null
+var _card_base: float = UiStyle.SIZE_TARGET
+var _fill: Vector2i = Vector2i.ZERO
+var _fill_queued: bool = false
 ## Built in the portrait form (UiStyle.portrait_form() at _ready()).
 var _portrait: bool = false
 ## Built in the sideways phone form (UiStyle.form() at _ready()).
@@ -307,6 +335,7 @@ func _fit_compact() -> void:
 			content.add_theme_constant_override(&"margin_left", _pad_x)
 			content.add_theme_constant_override(&"margin_right", _pad_x)
 	_queue_restack()
+	_queue_fill()
 
 
 ## Upright: narrower side margins and as many columns as fit (see the
@@ -491,6 +520,8 @@ func _build() -> void:
 	worlds_box.name = "Worlds"
 	worlds_box.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
 	scroll_margin.add_child(worlds_box)
+	_worlds_box = worlds_box
+	_scroll.resized.connect(_queue_fill)
 
 	_cards.resize(_level_count)
 	_contents.resize(_level_count)
@@ -630,6 +661,9 @@ func _make_card(n: int) -> Button:
 	name_label.name = "LevelName"
 	name_label.clip_text = true
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	# FILL: a taller card keeps the stars at its bottom, the name between.
+	name_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	box.add_child(name_label)
 	# A locked card says why in words (spec 15.39): the rule is one star on
 	# the level before. Hidden on every other card, so they keep their height.
@@ -828,6 +862,7 @@ func _apply_settings() -> void:
 	# Styled first: _needs_stack() measures the styled text.
 	Shell.style_tree(self)
 	_fit_titles()
+	_queue_fill()
 	for row: LedStars in _star_rows:
 		row.update_minimum_size()
 	var stacked: bool = _needs_stack()
@@ -948,10 +983,63 @@ func _fit_card(_n: int) -> void:
 	for content: MarginContainer in _contents:
 		if content != null:
 			tallest = maxf(tallest, content.get_combined_minimum_size().y)
+	if not is_equal_approx(tallest, _card_base):
+		_card_base = tallest
+		_queue_fill()
+	var height: float = tallest + float(_fill.x)
 	for card: Button in _cards:
-		if card != null and (not is_equal_approx(card.custom_minimum_size.y, tallest) or not is_equal_approx(card.custom_minimum_size.x, _card_min)):
-			card.custom_minimum_size = Vector2(_card_min, tallest)
+		if card != null and (not is_equal_approx(card.custom_minimum_size.y, height) or not is_equal_approx(card.custom_minimum_size.x, _card_min)):
+			card.custom_minimum_size = Vector2(_card_min, height)
 	_fit_sideways()
+
+
+## FILL (see the header): the extra height of each card row (x) and of each
+## gap between two worlds (y), in whole px, for a list with `spare` px of
+## height left over, `rows` card rows of `card_height` px and `gaps` gaps.
+## rows * x + gaps * y is never more than `spare`.
+static func fill_spare(spare: float, rows: int, gaps: int, card_height: float) -> Vector2i:
+	if spare <= 0.0 or rows <= 0:
+		return Vector2i.ZERO
+	var card_cap: int = maxi(0, int(floorf(card_height * FILL_CARD_GROW)))
+	var card: int = mini(card_cap, int(floorf(spare * FILL_CARD_SHARE / float(rows))))
+	var gap: int = 0
+	if gaps > 0:
+		gap = mini(FILL_GAP_MAX, int(floorf((spare - float(card * rows)) / float(gaps))))
+	card = mini(card_cap, int(floorf((spare - float(gap * gaps)) / float(rows))))
+	return Vector2i(maxi(0, card), maxi(0, gap))
+
+
+## FILL: what is applied now (x: per card row, y: per gap between worlds).
+func fill_extra() -> Vector2i:
+	return _fill
+
+
+func _queue_fill() -> void:
+	if _fill_queued:
+		return
+	_fill_queued = true
+	_apply_fill.call_deferred()
+
+
+# FILL: measures the spare height from the list's own size (what it needs
+# now less what the fill already added) and applies fill_spare().
+func _apply_fill() -> void:
+	_fill_queued = false
+	if not is_inside_tree() or _worlds_box == null or _grids.is_empty():
+		return
+	var rows: int = 0
+	for grid: GridContainer in _grids:
+		var count: int = grid.get_child_count()
+		rows += int(ceilf(float(count) / float(maxi(1, grid.columns))))
+	var gaps: int = _grids.size() - 1
+	var list: Control = _worlds_box.get_parent() as Control
+	var needed: float = list.get_combined_minimum_size().y - float(_fill.x * rows + _fill.y * gaps)
+	var extra: Vector2i = fill_spare(_scroll.size.y - needed, rows, gaps, _card_base)
+	if extra == _fill:
+		return
+	_fill = extra
+	_worlds_box.add_theme_constant_override(&"separation", UiStyle.SPACE_2 + _fill.y)
+	_fit_card(0)
 
 
 func _level_name(n: int) -> String:

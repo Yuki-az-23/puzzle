@@ -21,7 +21,7 @@ extends SceneTree
 ## fits at both sizes and at font scale 2.0. Every other kind without
 ## operators is rendered once too (denser particles and fewer operators from
 ## the old Close Call board's spoilt plays (level 9 before spec 15.38), a near miss from a made-up analysis), and a
-## failure whose pattern has no points (level 19's natural start) shows no
+## failure whose pattern has no points (level 22 with its Tide moved early) shows no
 ## points line. No mistake row ever shares the pattern's pictogram, and no
 ## mistake row's advice is repeated in the pattern's accessible name.
 ## The cards (spec 15.11): every mistake card and the pattern block are closed
@@ -220,6 +220,11 @@ func _run() -> void:
 	root.add_child(_main)
 	await _frames(4)
 
+	if OS.get_cmdline_user_args().has("--portrait"):
+		# Only the upright pass (-- --portrait).
+		await _test_portrait()
+		_finish()
+		return
 	await _test_failure_with_analysis()
 	await _test_cards()
 	await _test_card_click_announcement()
@@ -1275,15 +1280,24 @@ func _spoilt_session(level: LevelData, turn: int, index: int) -> GameSession:
 	return session
 
 
-## Level 19's natural start (its _design): Subtractor and Multiplier placed on
-## turn 0 and never swapped. It loses while scoring more than the best known
-## play, so its pattern has no points.
-func _natural_start_session() -> GameSession:
-	var level: Variant = _levels.call(&"load_level", 19)
+## Level 22 ("High Water") with its Tide moved early: the stored solution's
+## second-wave board (the Tide in front of the red Emitter at [2, 4]) placed
+## in wave 1 and kept for wave 2, the Tide removed for wave 3 as the solution
+## does. It scores more than the best known play (6650 against 6450) but ends
+## the last wave past the Equilibrium zone, so it loses, and the Prism, Kin,
+## Echo, Tide sequence it completes less often than the best known play (in
+## wave 1) is a pattern without points.
+func _tide_moved_early_session() -> GameSession:
+	var level: Variant = _levels.call(&"load_level", 22)
 	var session: GameSession = GameSession.create(level)
-	session.apply_actions([{"op": "place", "type": "subtractor", "pos": [1, 1], "dir": "up"},
-		{"op": "place", "type": "multiplier", "pos": [4, 7], "dir": "up"}])
+	session.apply_actions([{"op": "place", "type": "subtractor", "pos": [2, 4], "dir": "down"},
+		{"op": "place", "type": "divider", "pos": [5, 4], "dir": "right"},
+		{"op": "place", "type": "adder", "pos": [8, 4], "dir": "down"},
+		{"op": "place", "type": "multiplier", "pos": [8, 5], "dir": "down"},
+		{"op": "place", "type": "subtractor", "pos": [8, 6], "dir": "down"}])
 	while not session.is_finished:
+		if session.turn_index == 2:
+			session.apply_actions([{"op": "remove", "pos": [2, 4]}])
 		session.resolve_pulse()
 		if not session.is_finished:
 			session.begin_plan()
@@ -1706,7 +1720,8 @@ func _test_pattern_without_operators() -> void:
 
 ## The other kinds without operators, once each: denser particles and fewer
 ## operators (the old Close Call board spoilt), near miss (made up: no shipped solution earns
-## it), and a failure's pattern without points (level 19's natural start).
+## it), and a failure's pattern without points (level 22 with its Tide moved
+## early).
 func _test_other_pattern_kinds() -> void:
 	_section("the other patterns without operators")
 	var cases: Array = [
@@ -1720,9 +1735,9 @@ func _test_other_pattern_kinds() -> void:
 	near_pattern["text"] = MissedPattern.spoken(near_pattern)
 	(near["analysis"] as Dictionary)["pattern"] = near_pattern
 	cases.append([MissedPattern.KIND_NEAR_MISS, near, true])
-	var natural: GameSession = _natural_start_session()
-	_check(natural.outcome != &"win", "level 19's natural start loses (%s)" % natural.outcome)
-	cases.append([MissedPattern.KIND_SEQUENCE, _params(natural, true), false])
+	var early: GameSession = _tide_moved_early_session()
+	_check(early.outcome != &"win", "level 22 with its Tide moved early loses (%s)" % early.outcome)
+	cases.append([MissedPattern.KIND_SEQUENCE, _params(early, true), false])
 	for case: Array in cases:
 		var params: Dictionary = case[1]
 		var pattern: Dictionary = (params["analysis"] as Dictionary).get("pattern", {})
@@ -1827,7 +1842,8 @@ func _resize(frame: Vector2i) -> void:
 	await _frames(5)
 
 
-## The result screen upright (see the header).
+## The result screen upright (see the header). `-- --portrait` runs this
+## pass alone.
 func _test_portrait() -> void:
 	_section("portrait (spec 15.25)")
 	_compact = false
@@ -1895,7 +1911,7 @@ func _test_portrait() -> void:
 	var two_long: Dictionary = two.duplicate(true)
 	(two_long["analysis"] as Dictionary)["pattern"] = long_pattern
 	var kinds: Array = [["failure", params], ["2-star win", two], ["2-star win, four-operator pattern", two_long], ["3-star win", three]]
-	for language: StringName in [&"en", &"he"]:
+	for language: StringName in [&"en", &"he", &"ru"]:
 		if language != &"en":
 			_settings.call(&"set_language", language)
 			await _frames(4)
@@ -2065,12 +2081,17 @@ func _in_scroll(control: Control) -> bool:
 	return false
 
 
-## The width the text of `label` needs on one line.
+## The width the text of `label` needs with no wrapping: its one line, or
+## the widest of the lines it is written in (a win's score as the word over
+## the number, LevelComplete RESCUE_SCORE).
 static func _one_line_width(label: Label) -> float:
 	var face: Font = label.get_theme_font(&"font")
 	if face == null:
 		return 0.0
-	return face.get_string_size(TranslationServer.translate(label.text), HORIZONTAL_ALIGNMENT_LEFT, -1.0, label.get_theme_font_size(&"font_size")).x
+	var widest: float = 0.0
+	for line: String in TranslationServer.translate(label.text).split("\n"):
+		widest = maxf(widest, face.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1.0, label.get_theme_font_size(&"font_size")).x)
+	return widest
 
 
 ## The stacked result screen at the current size and settings.
@@ -2094,6 +2115,41 @@ func _check_portrait(where: String, english: bool) -> void:
 	_check(tabs_ok and tab_panel.get_global_rect().position.y >= below, "%s: the tabs and the page are under the outcome" % where)
 	_check(view.grow(0.5).encloses(outcome_rect), "%s: the whole outcome is on screen %s" % [where, str(outcome_rect)])
 	_check(tab_panel.size.y >= UiStyle.SIZE_TARGET - 0.5, "%s: the page has room (%.0f px)" % [where, tab_panel.size.y])
+	# At large type the page shows at least three full lines of its text
+	# (LevelComplete.PAGE_FLOOR_LINES; owner, 2026-12-03).
+	if float(_settings.get(&"font_scale")) > 1.0:
+		var open_page: ScrollContainer = null
+		for page_name: String in ["SummaryScroll", "Scroll"]:
+			var candidate: ScrollContainer = _find(page_name) as ScrollContainer
+			if candidate != null and candidate.is_visible_in_tree():
+				open_page = candidate
+		var body_px: int = UiStyle.type_px(&"body")
+		var line: float = UiStyle.font_for(&"body").get_height(body_px) + float(screen.get_theme_constant(&"line_spacing", &"Label"))
+		var three: float = float(UiStyle.SPACE_2) + 3.0 * line
+		_check(open_page != null and open_page.size.y >= three - 0.5, "%s: the page shows three full lines (%.0f px of %.0f)" % [where, open_page.size.y if open_page != null else 0.0, three])
+	# A win's score beside its stars (LevelComplete RESCUE_SCORE): the final
+	# score fits the row on one line or as the word over the number (two
+	# lines no higher than the stars), and the type is the larger of the two
+	# forms' (never the count-up's "Score 0" measured in its place).
+	var score_row: Control = _find("ScoreRow") as Control
+	if score_row != null and score_row.is_visible_in_tree():
+		var score_label: Label = score_row.get_node_or_null("Score") as Label
+		var stars_row: Control = score_row.get_node_or_null("Stars") as Control
+		var face: Font = score_label.get_theme_font(&"font")
+		var px: int = score_label.get_theme_font_size(&"font_size")
+		var widest: float = 0.0
+		for line: String in score_label.text.split("\n"):
+			widest = maxf(widest, face.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x)
+		_check(widest <= score_label.size.x + 0.5 and view.grow(0.5).encloses(score_row.get_global_rect()), "%s: the score fits beside the stars (%.0f px in %.0f)" % [where, widest, score_label.size.x])
+		if score_label.text.contains("\n"):
+			_check(score_row.size.y <= stars_row.size.y + 1.0, "%s: the score in two lines makes its row no higher than the stars (%.0f, %.0f)" % [where, score_row.size.y, stars_row.size.y])
+		_check(px >= UiStyle.MIN_TEXT_PX, "%s: the score is at least 12 px (%d)" % [where, px])
+		var one_line: String = score_label.text.replace("\n", " ")
+		var one_px: int = px
+		while one_px > UiStyle.MIN_TEXT_PX and face.get_string_size(one_line, HORIZONTAL_ALIGNMENT_LEFT, -1.0, one_px).x > score_label.size.x:
+			one_px -= 1
+		if score_label.text.contains("\n"):
+			_check(px > one_px, "%s: the score stands in two lines only where that is the larger type (%d px, one line %d px)" % [where, px, one_px])
 	_check(buttons.get_global_rect().position.y >= tab_panel.get_global_rect().end.y - 0.5, "%s: the footer is under the page" % where)
 	var page: Control = _find("Margin") as Control
 	var need: Vector2 = page.get_combined_minimum_size()

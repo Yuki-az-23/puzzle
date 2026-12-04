@@ -10,19 +10,34 @@ extends RefCounted
 ##     HudIcons.set_word(pulse_button, "")                 # the icon alone
 ##     HudIcons.attach_labelled(levels_button, &"levels", I18n.t("Levels"))
 ##
-## IDS        menu (three lines), restart (a circular arrow), settings (a
-##            gear with six teeth), hint (a bulb), tutorial (? in a circle),
-##            rewind (an arrow turning back), to_first (a bar and a triangle
-##            pointing back), rotate (an arrow round a dot), remove (a cross),
-##            skip (a triangle pointing forward and a bar), play (a
-##            triangle), levels (a 2 x 2 grid), quit (a door with an arrow),
-##            notes (a page with a folded corner and three written lines; the
-##            board's Notes toggle, spec 15.34; it means no time, and
-##            like every icon it is never mirrored).
+## IDS        menu (three lines), restart (a ring open on the right that
+##            turns clockwise into an arrowhead), settings (two slider
+##            tracks, each with a filled knob at a different place; the
+##            owner's choice over the gear, 2026-12-03), hint (a bulb), tutorial (a "?": hook, stem and a dot;
+##            no ring, the pill is one), rewind (an arrow up, over the top
+##            and down on the left), to_first (a bar and a triangle pointing
+##            back), rotate (restart's ring turned half way round, round a
+##            dot), remove (a cross), skip (a triangle pointing forward and
+##            a bar), play (a triangle), levels (2 x 2 dots), quit (a door
+##            with an arrow leaving it), notes (a page with a cut corner and
+##            two written lines; the board's Notes toggle, spec 15.34; it
+##            means no time, and like every icon it is never mirrored).
 ## strokes()  the pure picture: polylines inside the largest square centred
 ##            in `rect`, from the rect alone. It ignores layout direction on
 ##            purpose: arrows that mean time (play, skip, rewind, to_first)
 ##            point the same way in Hebrew.
+## dots()     the picture's filled dots (x, y, radius), placed the same way;
+##            an icon may be dots only (levels).
+## draw_icon() draws both: each polyline with round ends and round joints
+##            (round_points()), each dot filled.
+## THE BOX (tests/unit/test_hud_icons.gd holds it for every id but the one
+##            in its BOX_EXCEPTIONS, hint: the owner keeps the bulb as it
+##            is, 2026-12-03): a stroke is STROKE_SHARE (9%) of the side. No detail is
+##            finer than the stroke: two strokes that do not meet keep 2.2
+##            strokes between their centre lines, and strokes that meet do
+##            so at 37 degrees or more. Every icon is the same optical size:
+##            the box round its centre lines and dots has its middle within
+##            0.04 of (0.5, 0.5) and its longer side from 0.56 to 0.72.
 ## THREE FORMS (one per call; attaching again changes the id or the word)
 ##   attach()            text "", the round BUTTON_ICON pill (44 px square at
 ##                       least, UiStyle.icon_button_side()), SIZE_SHRINK_CENTER;
@@ -40,6 +55,8 @@ extends RefCounted
 ##                       sub_rect() is where the caller draws it.
 ##   attach_labelled()   the icon over one small word (the title's icon row);
 ##                       the button keeps its variation.
+##                       share_labelled_width(buttons) makes a row of them
+##                       one width, the widest word's.
 ## The word is drawn by HudIcons, so the caller passes it translated
 ## (I18n.t()); the button's `text` stays "" and its accessibility_name is
 ## never touched: the caller keeps the name, and puts the key into the
@@ -54,6 +71,11 @@ const UiStyle := preload("res://src/ui/ui_style.gd")
 
 ## The ids, in the order of the brief.
 const IDS: Array[StringName] = [&"menu", &"restart", &"settings", &"hint", &"tutorial", &"rewind", &"to_first", &"rotate", &"remove", &"skip", &"play", &"levels", &"quit", &"notes"]
+## settings: the two tracks' heights, each knob's place along its track
+## and the knobs' radius (unit square; a knob is filled, over its track).
+const SETTINGS_TRACKS: Array[float] = [0.34, 0.66]
+const SETTINGS_KNOBS: Array[float] = [0.37, 0.63]
+const SETTINGS_KNOB_R: float = 0.13
 ## The meta that marks an icon button (it holds the button's Painter).
 const META: StringName = &"hud_icon"
 ## The part of an icon button's smaller side the icon takes.
@@ -62,6 +84,12 @@ const ICON_SHARE: float = 0.6
 const WORD_ICON_SHARE: float = 0.9
 ## Gap between the icon and the word, as a share of the font size.
 const WORD_GAP_SHARE: float = 0.4
+## A stroke's width as a share of the icon's side: the brand capsule's weight.
+const STROKE_SHARE: float = 0.09
+## Length of an arrowhead's arm in the unit square.
+const ARROW_ARM: float = 0.16
+## A joint that turns by more than this is rounded (round_points()).
+const ROUND_TURN_DEG: float = 20.0
 ## Text size of the labelled form's word before the font scale.
 const LABEL_PX: int = 12
 
@@ -80,6 +108,9 @@ class Painter extends RefCounted:
 	## (set_sub_line()); `sub_shown` moves the first line up for it.
 	var sub_size: Vector2 = Vector2.ZERO
 	var sub_shown: bool = false
+	## The labelled form's row (share_labelled_width()): weak references to
+	## the buttons whose widest word sets this button's width.
+	var peers: Array[WeakRef] = []
 
 	func refit() -> void:
 		if button != null and form != FORM_ICON:
@@ -142,22 +173,54 @@ static func strokes(id: StringName, rect: Rect2) -> Array[PackedVector2Array]:
 	return out
 
 
+## The filled dots of icon `id` inside `rect`: each a Vector3 (x, y, radius),
+## placed like strokes(). Most icons have none; [] for an unknown id.
+static func dots(id: StringName, rect: Rect2) -> Array[Vector3]:
+	var side: float = minf(absf(rect.size.x), absf(rect.size.y))
+	var origin: Vector2 = rect.abs().position + (rect.abs().size - Vector2(side, side)) * 0.5
+	var out: Array[Vector3] = []
+	for dot: Vector3 in _unit_dots(id):
+		out.append(Vector3(origin.x + dot.x * side, origin.y + dot.y * side, dot.z * side))
+	return out
+
+
 ## Draws icon `id` in `rect` on `canvas` with lines `width` px wide.
 static func draw_icon(canvas: CanvasItem, id: StringName, rect: Rect2, ink: Color, width: float) -> void:
 	for line: PackedVector2Array in strokes(id, rect):
 		canvas.draw_polyline(line, ink, width, true)
 		# Round ends and joints, so a thick stroke has no notches.
-		for point: Vector2 in [line[0], line[line.size() - 1]]:
+		for point: Vector2 in round_points(line):
 			canvas.draw_circle(point, width * 0.5, ink, true, -1.0, true)
+	for dot: Vector3 in dots(id, rect):
+		canvas.draw_circle(Vector2(dot.x, dot.y), dot.z, ink, true, -1.0, true)
 
 
-## The line width for an icon `side` px square.
+## The points of polyline `line` that draw_icon() rounds with a circle as
+## wide as the stroke: both ends, and every joint that turns by more than
+## ROUND_TURN_DEG (the gentle steps of an arc need none).
+static func round_points(line: PackedVector2Array) -> PackedVector2Array:
+	var out: PackedVector2Array = PackedVector2Array()
+	if line.is_empty():
+		return out
+	out.append(line[0])
+	for index: int in range(1, line.size() - 1):
+		var before: Vector2 = line[index] - line[index - 1]
+		var after: Vector2 = line[index + 1] - line[index]
+		if before.is_zero_approx() or after.is_zero_approx() or absf(rad_to_deg(before.angle_to(after))) > ROUND_TURN_DEG:
+			out.append(line[index])
+	if line.size() > 1:
+		out.append(line[line.size() - 1])
+	return out
+
+
+## The line width for an icon `side` px square (STROKE_SHARE of it, the
+## brand capsule's weight).
 static func stroke_width(side: float) -> float:
-	return maxf(1.5, roundf(side * 0.09 * 2.0) * 0.5)
+	return maxf(1.5, roundf(side * STROKE_SHARE * 2.0) * 0.5)
 
 
-## The strokes of `id` in the unit square (y down), kept 0.08 from its edges
-## so a thick line stays inside.
+## The strokes of `id` in the unit square (y down). THE BOX in the header
+## says where they may lie.
 static func _unit_strokes(id: StringName) -> Array[PackedVector2Array]:
 	var out: Array[PackedVector2Array] = []
 	match id:
@@ -165,26 +228,18 @@ static func _unit_strokes(id: StringName) -> Array[PackedVector2Array]:
 			for y: float in [0.25, 0.5, 0.75]:
 				out.append(PackedVector2Array([Vector2(0.15, y), Vector2(0.85, y)]))
 		&"restart":
-			# A circle open at the top right, its arrowhead at the open end.
-			var arc: PackedVector2Array = _arc(Vector2(0.5, 0.52), 0.32, -60.0, 230.0)
-			out.append(arc)
-			var end: Vector2 = arc[0]
-			out.append(PackedVector2Array([end + Vector2(-0.16, -0.04), end, end + Vector2(-0.02, 0.16)]))
+			# A ring open on the right, turning clockwise into its arrowhead.
+			out.append_array(_turning_arrow(0.0))
 		&"settings":
-			# Six teeth: each a flat top on the outer circle between two
-			# notches on the inner one, and a hub.
-			var gear: PackedVector2Array = PackedVector2Array()
-			for tooth: int in 6:
-				var a: float = float(tooth) * 60.0
-				gear.append(_polar(Vector2(0.5, 0.5), 0.29, a - 22.0))
-				gear.append(_polar(Vector2(0.5, 0.5), 0.41, a - 13.0))
-				gear.append(_polar(Vector2(0.5, 0.5), 0.41, a + 13.0))
-				gear.append(_polar(Vector2(0.5, 0.5), 0.29, a + 22.0))
-			gear.append(gear[0])
-			out.append(gear)
-			out.append(_arc(Vector2(0.5, 0.5), 0.12, 0.0, 360.0))
+			# Two slider tracks, edge to edge; their knobs are dots
+			# (_unit_dots()) at different places, so it reads as settings
+			# and not as the menu's lines.
+			for y: float in SETTINGS_TRACKS:
+				out.append(PackedVector2Array([Vector2(0.18, y), Vector2(0.82, y)]))
 		&"hint":
-			# A bulb: a round top open at the bottom, its neck, two base lines.
+			# A bulb: a round top open at the bottom, its neck, two base
+			# lines. Its neck and base lines are finer than THE BOX allows;
+			# the owner keeps it as it is (2026-12-03).
 			var bulb: PackedVector2Array = _arc(Vector2(0.5, 0.4), 0.27, 135.0, 405.0)
 			var glass: PackedVector2Array = PackedVector2Array([Vector2(0.4, 0.68)])
 			glass.append_array(bulb)
@@ -193,50 +248,89 @@ static func _unit_strokes(id: StringName) -> Array[PackedVector2Array]:
 			out.append(PackedVector2Array([Vector2(0.39, 0.76), Vector2(0.61, 0.76)]))
 			out.append(PackedVector2Array([Vector2(0.43, 0.86), Vector2(0.57, 0.86)]))
 		&"tutorial":
-			out.append(_arc(Vector2(0.5, 0.5), 0.42, 0.0, 360.0))
-			var hook: PackedVector2Array = _arc(Vector2(0.5, 0.38), 0.12, 180.0, 405.0)
-			hook.append(Vector2(0.5, 0.58))
+			# The hook and stem of a "?"; its point is a dot (_unit_dots()).
+			# No ring: the button's pill is the ring.
+			var hook: PackedVector2Array = _arc(Vector2(0.5, 0.36), 0.16, 180.0, 405.0)
+			hook.append(Vector2(0.5, 0.57))
 			out.append(hook)
-			out.append(PackedVector2Array([Vector2(0.5, 0.7), Vector2(0.5, 0.72)]))
 		&"rewind":
-			# An arrow over the top from the right, turning back to the left.
-			var arc: PackedVector2Array = _arc(Vector2(0.52, 0.56), 0.3, 0.0, -180.0)
-			var tail: PackedVector2Array = PackedVector2Array([Vector2(0.82, 0.78)])
-			tail.append_array(arc)
-			out.append(tail)
-			var tip: Vector2 = arc[arc.size() - 1] + Vector2(0.0, 0.08)
-			out.append(PackedVector2Array([tip + Vector2(-0.12, -0.12), tip, tip + Vector2(0.12, -0.12)]))
+			# An arrow that goes up on the right, over the top and comes
+			# down on the left: back in time.
+			var center: Vector2 = Vector2(0.555, 0.5)
+			var line: PackedVector2Array = PackedVector2Array([center + Vector2(0.26, 0.26)])
+			line.append_array(_arc(center, 0.26, 0.0, -180.0))
+			var tip: Vector2 = center + Vector2(-0.26, 0.26)
+			line.append(tip)
+			out.append(line)
+			out.append(_chevron(tip, Vector2.DOWN))
 		&"to_first":
-			out.append(PackedVector2Array([Vector2(0.2, 0.25), Vector2(0.2, 0.75)]))
-			out.append(PackedVector2Array([Vector2(0.78, 0.25), Vector2(0.34, 0.5), Vector2(0.78, 0.75), Vector2(0.78, 0.25)]))
+			out.append(PackedVector2Array([Vector2(0.18, 0.25), Vector2(0.18, 0.75)]))
+			out.append(PackedVector2Array([Vector2(0.8, 0.25), Vector2(0.4, 0.5), Vector2(0.8, 0.75), Vector2(0.8, 0.25)]))
 		&"rotate":
-			out.append(_arc(Vector2(0.5, 0.5), 0.05, 0.0, 360.0))
-			var arc: PackedVector2Array = _arc(Vector2(0.5, 0.5), 0.33, 150.0, 420.0)
-			out.append(arc)
-			var end: Vector2 = arc[arc.size() - 1]
-			out.append(PackedVector2Array([end + Vector2(-0.15, 0.0), end, end + Vector2(0.02, 0.15)]))
+			# restart's ring turned half way round (open on the left), round
+			# a dot (_unit_dots()): the thing that turns.
+			out.append_array(_turning_arrow(180.0))
 		&"remove":
-			out.append(PackedVector2Array([Vector2(0.22, 0.22), Vector2(0.78, 0.78)]))
-			out.append(PackedVector2Array([Vector2(0.78, 0.22), Vector2(0.22, 0.78)]))
+			out.append(PackedVector2Array([Vector2(0.21, 0.21), Vector2(0.79, 0.79)]))
+			out.append(PackedVector2Array([Vector2(0.79, 0.21), Vector2(0.21, 0.79)]))
 		&"skip":
-			out.append(PackedVector2Array([Vector2(0.22, 0.25), Vector2(0.66, 0.5), Vector2(0.22, 0.75), Vector2(0.22, 0.25)]))
-			out.append(PackedVector2Array([Vector2(0.8, 0.25), Vector2(0.8, 0.75)]))
+			out.append(PackedVector2Array([Vector2(0.2, 0.25), Vector2(0.6, 0.5), Vector2(0.2, 0.75), Vector2(0.2, 0.25)]))
+			out.append(PackedVector2Array([Vector2(0.82, 0.25), Vector2(0.82, 0.75)]))
 		&"play":
-			out.append(PackedVector2Array([Vector2(0.28, 0.2), Vector2(0.8, 0.5), Vector2(0.28, 0.8), Vector2(0.28, 0.2)]))
+			out.append(PackedVector2Array([Vector2(0.27, 0.2), Vector2(0.79, 0.5), Vector2(0.27, 0.8), Vector2(0.27, 0.2)]))
 		&"levels":
-			for row: float in [0.15, 0.55]:
-				for column: float in [0.15, 0.55]:
-					out.append(PackedVector2Array([Vector2(column, row), Vector2(column + 0.3, row), Vector2(column + 0.3, row + 0.3), Vector2(column, row + 0.3), Vector2(column, row)]))
+			# Four dots only (_unit_dots()).
+			pass
 		&"notes":
-			# A page whose top right corner is folded, and three written lines.
-			out.append(PackedVector2Array([Vector2(0.62, 0.14), Vector2(0.22, 0.14), Vector2(0.22, 0.86), Vector2(0.78, 0.86), Vector2(0.78, 0.3), Vector2(0.62, 0.14), Vector2(0.62, 0.3), Vector2(0.78, 0.3)]))
-			for y: float in [0.46, 0.6, 0.74]:
-				out.append(PackedVector2Array([Vector2(0.33, y), Vector2(0.67 if y < 0.7 else 0.55, y)]))
+			# A page whose top right corner is cut, and two written lines.
+			out.append(PackedVector2Array([Vector2(0.68, 0.15), Vector2(0.18, 0.15), Vector2(0.18, 0.85), Vector2(0.82, 0.85), Vector2(0.82, 0.29), Vector2(0.68, 0.15)]))
+			for y: float in [0.43, 0.64]:
+				out.append(PackedVector2Array([Vector2(0.38, y), Vector2(0.62, y)]))
 		&"quit":
-			out.append(PackedVector2Array([Vector2(0.55, 0.32), Vector2(0.55, 0.18), Vector2(0.18, 0.18), Vector2(0.18, 0.82), Vector2(0.55, 0.82), Vector2(0.55, 0.68)]))
-			out.append(PackedVector2Array([Vector2(0.4, 0.5), Vector2(0.88, 0.5)]))
-			out.append(PackedVector2Array([Vector2(0.74, 0.36), Vector2(0.88, 0.5), Vector2(0.74, 0.64)]))
+			# A door open to the right (its jambs short, so the arrow has
+			# room) and an arrow leaving through it.
+			out.append(PackedVector2Array([Vector2(0.52, 0.28), Vector2(0.52, 0.18), Vector2(0.16, 0.18), Vector2(0.16, 0.82), Vector2(0.52, 0.82), Vector2(0.52, 0.72)]))
+			out.append(PackedVector2Array([Vector2(0.38, 0.5), Vector2(0.86, 0.5)]))
+			out.append(_chevron(Vector2(0.86, 0.5), Vector2.RIGHT))
 	return out
+
+
+## The filled dots of `id` in the unit square: Vector3 (x, y, radius).
+static func _unit_dots(id: StringName) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	match id:
+		&"levels":
+			for y: float in [0.31, 0.69]:
+				for x: float in [0.31, 0.69]:
+					out.append(Vector3(x, y, 0.1))
+		&"tutorial":
+			out.append(Vector3(0.5, 0.8, 0.055))
+		&"rotate":
+			out.append(Vector3(0.5, 0.5, 0.055))
+		&"settings":
+			for index: int in SETTINGS_TRACKS.size():
+				out.append(Vector3(SETTINGS_KNOBS[index], SETTINGS_TRACKS[index], SETTINGS_KNOB_R))
+	return out
+
+
+## An arrowhead: two ARROW_ARM arms from `tip`, 45 degrees either side of
+## the way back from `heading` (a unit vector).
+static func _chevron(tip: Vector2, heading: Vector2) -> PackedVector2Array:
+	var back: Vector2 = -heading * ARROW_ARM
+	return PackedVector2Array([tip + back.rotated(deg_to_rad(-45.0)), tip, tip + back.rotated(deg_to_rad(45.0))])
+
+
+## A ring of radius 0.30 round the middle, open on one side, that turns
+## clockwise and leaves the circle straight along its tangent into an
+## arrowhead (so the head stands clear of the ring). `turn` degrees turns
+## the whole picture round the middle (0: open on the right).
+static func _turning_arrow(turn: float) -> Array[PackedVector2Array]:
+	var center: Vector2 = Vector2(0.5, 0.5)
+	var ring: PackedVector2Array = _arc(center, 0.3, 35.0 + turn, 315.0 + turn)
+	var heading: Vector2 = Vector2.RIGHT.rotated(deg_to_rad(45.0 + turn))
+	var tip: Vector2 = ring[ring.size() - 1] + heading * 0.21
+	ring.append(tip)
+	return [ring, _chevron(tip, heading)]
 
 
 static func _polar(center: Vector2, radius: float, degrees: float) -> Vector2:
@@ -430,12 +524,34 @@ static func fit_width(button: Button) -> float:
 	return maxf(UiStyle.SIZE_TARGET, ceilf(content_width(button) + margins))
 
 
-## Size the labelled form needs: the icon over the word, with room round them.
+## Makes `buttons` (labelled forms) one row of one width: each is as wide as
+## the widest word of them all needs, whichever of them are shown. Call it
+## again with the same buttons after their words change.
+static func share_labelled_width(buttons: Array[Button]) -> void:
+	var peers: Array[WeakRef] = []
+	for button: Button in buttons:
+		if button != null and button.has_meta(META):
+			peers.append(weakref(button))
+	for button: Button in buttons:
+		if button != null and button.has_meta(META):
+			(button.get_meta(META) as Painter).peers = peers
+			refit(button)
+
+
+## Size the labelled form needs: the icon over the word (the widest word of
+## its row, share_labelled_width()), with room round them.
 static func labelled_size(button: Button) -> Vector2:
 	var font: Font = button.get_theme_font(&"font")
 	var px: int = UiStyle.text_px(LABEL_PX)
-	var word: String = word_of(button)
-	var width: float = 0.0 if word.is_empty() else font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
+	var words: PackedStringArray = PackedStringArray([word_of(button)])
+	for peer: WeakRef in (button.get_meta(META) as Painter).peers if button.has_meta(META) else []:
+		var other: Button = peer.get_ref() as Button
+		if other != null and other != button:
+			words.append(word_of(other))
+	var width: float = 0.0
+	for word: String in words:
+		if not word.is_empty():
+			width = maxf(width, font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x)
 	var side: float = label_icon_side()
 	var tall: float = side + float(UiStyle.px(3)) + ceilf(font.get_height(px)) + float(UiStyle.px(6)) * 2.0
 	return Vector2(maxf(UiStyle.icon_button_side(), ceilf(maxf(side, width) + float(UiStyle.px(8)) * 2.0)), maxf(UiStyle.icon_button_side(), ceilf(tall)))

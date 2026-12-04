@@ -41,7 +41,8 @@
   },
   "sources": [
     {"position": [1, 1], "type": "red", "direction": "right", "density": 1, "wave": [1, 2]},
-    {"position": [3, 3], "type": "red", "direction": "up", "density": 1, "wave": [1, 2]}
+    {"position": [3, 3], "type": "red", "direction": "up", "density": 1, "wave": [1, 0]},
+    {"position": [2, 2], "type": "red", "direction": "up", "density": 1, "wave": [0, 2]}
   ],
   "collection_zones": [
     {"position": [0, 1], "accepts": ["red"], "required": 6}
@@ -55,19 +56,23 @@
     "2_star": 200,
     "3_star": 280
   },
-  "allow_static": true,
   "_design": {
-    "shape": "crossing merge, 1 Kin",
+    "shape": "crossing merge, 1 Kin moved to the new crossing",
     "idea": "Merging (spec 15.38, Part E row 3): two streams that reach one Kin in the same step leave it as one particle, so one Kin serves two Emitters.",
-    "board": "4x4, one Observer [0,1] asking for 6. Emitter A [1,1] sends Amplitude right along row 1, away from the Observer; Emitter B [3,3] sends Amplitude up column 3. Both reach [3,1] at step 2, so a Kin there facing left merges them and sends the merged particle back along row 1, through A's own Emitter cell, into the Observer. 1 and 2 particles per Emitter (wave 1, wave 2). Stock 2 Kins, par 1: the spare Kin is worth 50 at the end.",
+    "board": "4x4, one Observer [0,1] asking for 6. Emitter A [1,1] sends Amplitude right along row 1, away from the Observer, 1 then 2 particles. Emitter B [3,3] sends 1 Amplitude up column 3 in wave 1 only; both reach [3,1] at step 2, so a Kin there facing left merges them and sends the merged particle back along row 1, through A's own Emitter cell, into the Observer. Emitter C [2,2] wakes in wave 2 (its plate shows x0, then x2) and sends 2 Amplitude up column 2; A's and C's streams now cross at [2,1] at step 1, so the Kin moves there, still facing left. Stock 2 Kins, par 1: the spare Kin is worth 50 at the end.",
+    "waves": [
+      "Wave 1: place one Kin where A's and B's streams cross, [3,1] facing left, so both merge and go home.",
+      "Wave 2: B is silent and C wakes in column 2; left at [3,1] the Kin turns only A's stream home and C's stream runs off the top (4 of 6), so the Kin moves to the new crossing [2,1]."
+    ],
     "trap": "The obvious cell: a Kin right after A's Emitter, at [2,1] facing left, turns A's stream back but B's stream passes by in column 3 and leaves the board.",
-    "trap_trace": "verify_levels --trace-file, Kin at [2,1] facing left: 'lost #2 @[3,-1] (exit)' in wave 1 and '#3, #4' in wave 2; the Observer gets 3 of 6, outcome incomplete, 30 points (2026-12-01).",
+    "trap_trace": "verify_levels --trace-file, Kin at [2,1] facing left (2026-12-01): 'lost #2 @[3,-1] (exit)' in wave 1, so B's particle is lost and wave 1 is not perfect (2026-12-02: this is also the right cell for wave 2, where B is silent).",
     "tutorial_trace": "Both demos traced as levels with verify_levels --trace-file (2026-12-01), on a 5x4 board so that both streams reach the Kin cell [4,1] at step 2: step 1 (Kin [3,1]): 'operate [+]@[3,1]< pass in: #1', 'lost #2 @[4,-1] (exit)'; step 2 (Kin [4,1]): 'operate [+]@[4,1]< merge in: #1,#2 out: #3 red d2 Dense' at step 2, collected.",
-    "trace": "Wave 1: step 2 the Kin at [3,1] merges #1 and #2 into density 2, step 5 collected: 20 + 100 (perfect). Wave 2: the merge is density 4: 40 + 100 + 50 (unused Kin) = 190. Total 310.",
-    "score": "Solution 310 (120 + 190). Two Kins (the second anywhere harmless) 260 = 2 stars. Stars 110 / 200 / 280; 3_star 280 > 310 - 50.",
-    "slack": "level_slack --file (2026-12-01): all 1300 static layouts played, 43 win: the stored one (310, 3 stars) and 42 with a second, idle Kin (260, 2 stars). Stars 35% / 65% / 90% of best 310."
+    "trace": "verify_levels --trace (2026-12-02). Wave 1: step 2 the Kin at [3,1] merges #1 and #2 into density 2, step 5 collected: 20 + 100 (perfect) = 120. Wave 2 (Kin moved to [2,1]): step 1 it merges A's two and C's two into density 4, step 3 collected: 40 + 100 + 50 (unused Kin) = 190. Total 310. The wave-1 board kept for wave 2: C's two leave the board, incomplete, 140, 0 stars.",
+    "score": "Solution 310 (120 + 190). Two Kins at [2,1] and [3,1], both facing left, kept all level: 260 = 2 stars (wave 1 delivers two single particles, no spare-Kin bonus). Stars 110 / 200 / 280; 3_star 280 > 310 - 50.",
+    "slack": "level_slack (2026-12-02): all 1104 static layouts played, 1 wins: two Kins at [2,1] and [3,1] facing left, 260, 2 stars; the stored wave-1 board held all level is incomplete (140). Sloppiest win found 260 = 84%, 2 stars. Stars 35% / 65% / 90% of best 310."
   },
   "solution": [
-    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [3, 1], "dir": "left"}]}
+    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [3, 1], "dir": "left"}]},
+    {"turn": 1, "actions": [{"op": "move", "from": [3, 1], "to": [2, 1]}]}
   ]
 }

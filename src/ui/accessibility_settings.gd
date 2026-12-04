@@ -49,7 +49,16 @@ extends Control
 ##                  Haptics node of Main says so; a controller plugged in or
 ##                  out updates it) and vibration is not Off; when it hides
 ##                  while it has focus, focus moves to the option. Both controls
-##                  keep their own focus ring, as the row has two. It sits on
+##                  keep their own focus ring, as the row has two. On a
+##                  touch device whose browser has no navigator.vibrate, with
+##                  no controller (every iPhone and iPad browser;
+##                  Haptics.browser_cannot_vibrate()), the option stays as it
+##                  is, never disabled or hidden, and the row's help text,
+##                  the option's description and tooltip and the status line
+##                  after a choice say that this device's browser cannot
+##                  vibrate (_vibration_help_text()). The Test button's
+##                  status says the test was "sent", and what to check when
+##                  nothing was felt: the game cannot know. It sits on
 ##                  this tab because it is a sensory setting like Reduced
 ##                  motion, and this tab has the room.
 ##   sound          Mute (AudioInit.user_muted), SFX volume and music volume
@@ -170,7 +179,9 @@ extends Control
 ## is built; Main reopens it when the form changes and calls
 ## focus_default()): side margins SPACE_4 (16) instead of 48, slimmer page
 ## and row padding. The header flows (the title on its own line when it does
-## not fit beside Back; title and readout wrap, never cut). The tab bar is a
+## not fit beside Back; title and readout wrap, never cut; a title whose
+## longest word is wider than the header gets a smaller font, as far as the
+## word needs, never below MIN_TEXT_PX, _fit_header_portrait()). The tab bar is a
 ## grid of PORTRAIT_TAB_COLUMNS (two lines of three; five tabs on a touch
 ## phone) linked with Main.link_lines(): Left/Right along a line, stopping at
 ## its ends; Up/Down to the nearest tab of the other line; Up from the first
@@ -179,7 +190,8 @@ extends Control
 ## (_fit_tab_font()). A row whose control does not fit beside its text
 ## (_fit_row(): PORTRAIT_TEXT_MIN for the text plus the control's one-line
 ## width, _wanted_width()) puts the control under the text at the row's full
-## width; option buttons and row buttons wrap their text, sliders shrink to
+## width, and a wrapping button that stays beside the text keeps that
+## one-line width (_hold_width()); option buttons and row buttons wrap their text, sliders shrink to
 ## PORTRAIT_SLIDER_MIN, binding buttons are two lines of two (their text
 ## gets smaller when a long translation would make the two columns wider
 ## than the row, _fit_binding_font()), and the
@@ -199,7 +211,7 @@ extends Control
 ## touch phone, six once a key brings the Controls tab back,
 ## _apply_key_hints()), so the page keeps most of the low window; Up from
 ## the line reaches Back, Down enters the page. Beside its text a wrapping
-## button keeps its one-line width (_hold_beside()), so a wide row never
+## button keeps its one-line width (_hold_width()), so a wide row never
 ## squeezes it into a strip.
 ## Spoken texts do not change with the form.
 ##
@@ -286,8 +298,6 @@ const CONTROL_WIDTH: float = 240.0
 const PORTRAIT_TEXT_MIN: int = 150
 ## Portrait: the tab bar's tabs per line (two lines of three).
 const PORTRAIT_TAB_COLUMNS: int = 3
-## Sideways (see the header): every tab on one line.
-const SIDEWAYS_TAB_COLUMNS: int = 6
 ## Portrait: the narrowest a slider gets under its text (px).
 const PORTRAIT_SLIDER_MIN: float = 120.0
 ## Portrait: px kept free beside a row's widest content (_portrait_row_room()).
@@ -406,6 +416,8 @@ var _graphics: OptionButton = null
 var _vibration: OptionButton = null
 var _vibration_test: Button = null
 var _vibration_box: BoxContainer = null
+## The Vibration row's help line: it says so when the browser cannot vibrate.
+var _vibration_help: Label = null
 var _preview: Control = null
 ## The particle preview and the colour-blind option: side by side, or the
 ## preview above the option at large text (_apply_settings()).
@@ -467,7 +479,7 @@ var _portrait: bool = false
 ## tab on one line.
 var _sideways: bool = false
 ## The tab bar's tabs per line in the grid: PORTRAIT_TAB_COLUMNS upright,
-## the shown tabs sideways (at most SIDEWAYS_TAB_COLUMNS).
+## the shown tabs sideways (_shown_tab_count()).
 var _tab_columns: int = PORTRAIT_TAB_COLUMNS
 ## The tab bar: an HFlowContainer, or in portrait a GridContainer of
 ## _tab_columns columns.
@@ -832,7 +844,9 @@ func _fit_header() -> void:
 
 ## Portrait (spec 15.25): the header is a flow row. The title keeps its
 ## whole width, beside Back when it fits there, else on its own line, and
-## wraps at word breaks past the header's width; the
+## wraps at word breaks past the header's width (its font shrinks while one
+## word is wider than the header, past the heading step only as far as that
+## word needs, never below UiStyle.MIN_TEXT_PX); the
 ## readout keeps its whole width up to the header's, so it moves under the
 ## title when both do not fit, and wraps past that. Nothing is cut.
 func _fit_header_portrait() -> void:
@@ -845,13 +859,39 @@ func _fit_header_portrait() -> void:
 	if room < 1.0:
 		return
 	# Beside Back when it fits there, else on a line of its own (the header
-	# flows), never squeezed so that it breaks inside the word.
+	# flows), never squeezed so that it breaks inside the word: a title whose
+	# longest word is wider than the header (Russian at font scale 2.0 on a
+	# phone) gets a smaller font until the word fits: past the heading step
+	# only as far as the word needs ("Налаштування" at 360x560, font 2.0),
+	# never below UiStyle.MIN_TEXT_PX. From the title's own size, not an
+	# override an earlier view left.
+	var title_px: int = Shell.font_px(int(_title.get_meta(Shell.META_FONT, _type_size(&"title"))))
+	var title_floor: int = mini(title_px, UiStyle.MIN_TEXT_PX)
+	while title_px > title_floor and _title_word_width(title_px) > room:
+		title_px -= 1
+	if _title.get_theme_font_size(&"font_size") != title_px:
+		_title.add_theme_font_size_override(&"font_size", title_px)
 	var title_cap: float = minf(_label_natural_width(_title), room)
 	var readout_cap: float = minf(_label_natural_width(_readout), room)
 	if not is_equal_approx(_title.custom_minimum_size.x, title_cap):
 		_title.custom_minimum_size = Vector2(title_cap, 0.0)
 	if not is_equal_approx(_readout.custom_minimum_size.x, readout_cap):
 		_readout.custom_minimum_size = Vector2(readout_cap, 0.0)
+
+
+## The width the title's longest word needs at the font size `px`, measured
+## as _label_natural_width() measures a whole text. It only measures: the
+## label's text and size are not touched.
+func _title_word_width(px: int) -> float:
+	var face: Font = _title.get_theme_font(&"font")
+	var widest: float = 0.0
+	if face != null:
+		for word: String in TranslationServer.translate(_title.text).split(" ", false):
+			widest = maxf(widest, ceilf(face.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x) + 1.0)
+	var style: StyleBox = _title.get_theme_stylebox(&"normal")
+	if style != null:
+		widest += style.get_minimum_size().x
+	return widest
 
 
 ## The name of tab `index` in the active language.
@@ -1257,8 +1297,8 @@ func _build_motion(page: VBoxContainer) -> void:
 	if _portrait:
 		_vibration.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var row: PanelContainer = _add_row(page, "VibrationRow", I18n.t("Vibration"),
-		I18n.t("Short, soft pulses on a phone or a game controller. Nothing when a try ends without a win."),
-		_vibration_box, _vibration)
+		_vibration_help_text(), _vibration_box, _vibration)
+	_vibration_help = row.find_child("RowHelp", true, false) as Label
 	# The row's second control: next after the option in the focus order.
 	# With two controls the row's ring would not say which has the focus, so
 	# both keep their own.
@@ -1611,19 +1651,14 @@ func _text_min_width() -> float:
 ## control stays beside the text while the text keeps PORTRAIT_TEXT_MIN
 ## (scaled) and its title's whole width; otherwise it goes under the text,
 ## where it takes the row's full width (the default SIZE_FILL). Decided from
-## widths only. One loop is left that widths alone cannot see: beside the
+## widths only. Beside the text its wrapping buttons get that one-line width
+## as their minimum (_hold_width()). One loop is left that widths alone cannot see: beside the
 ## text, the help wraps narrower and the page grows; the page's scroll bar
 ## then narrows the row under its need, the row goes under the text, the page
 ## shrinks, the scroll bar goes and the row fits beside again (an endless
 ## sort at 412x795, font 0.8, the Reset row). So a row that went beside at a
 ## width and had to go under again stays under at that width
 ## (_row_side_failed) until the screen's size or a setting changes.
-## Beside the text a wrapping button keeps its one-line width
-## (_wanted_width()) as its least width (_hold_beside()), so the text
-## column, which fills the row, cannot squeeze it into a strip of one letter
-## a line (seen on the Progress tab's Reset and Delete buttons on wide
-## upright and sideways pages); under the text it has none and takes the
-## row's width.
 func _fit_row(box: BoxContainer) -> void:
 	if box.get_child_count() < 2 or box.size.x < 1.0:
 		return
@@ -1644,22 +1679,28 @@ func _fit_row(box: BoxContainer) -> void:
 		if not stacked:
 			box.set_meta(META_SIDE_WIDTH, box.size.x)
 		box.vertical = stacked
-	_hold_beside(widget, not stacked)
+	_hold_width(widget, not stacked)
 
 
-## _fit_row(): a wrapping button beside the text (`beside`) keeps its
-## one-line width as its least width, none under the text; a box of
-## controls (the Vibration row's option over Test, the colour preview over
-## its option) passes it on to its children.
-func _hold_beside(control: Control, beside: bool) -> void:
-	if control is Button and (control as Button).autowrap_mode != TextServer.AUTOWRAP_OFF:
-		var least: float = ceilf(_wanted_width(control)) if beside else 0.0
-		if not is_equal_approx(control.custom_minimum_size.x, least):
-			control.custom_minimum_size.x = least
+## Portrait: the wrapping buttons of a row's `control` (the control itself,
+## or those inside its box) keep their one-line width (_wanted_width()) while
+## the row is `beside` its text, and no width of their own under it, where
+## the control fills the row. Without it a wrapping button beside the text
+## gets only its margins: a strip with one letter per line (an upright
+## tablet, 768x1024). _fit_row() puts a row beside only when that width
+## fits, so it is never more than the room the text leaves.
+func _hold_width(control: Control, beside: bool) -> void:
+	if control is Button:
+		var button: Button = control as Button
+		if button.autowrap_mode == TextServer.AUTOWRAP_OFF:
+			return
+		var width: float = _wanted_width(button) if beside else 0.0
+		if not is_equal_approx(button.custom_minimum_size.x, width):
+			button.custom_minimum_size.x = width
 	elif control is BoxContainer:
 		for child: Node in control.get_children():
-			if child is Control:
-				_hold_beside(child as Control, beside)
+			if child is Control and (child as Control).visible:
+				_hold_width(child as Control, beside)
 
 
 func _make_toggle(node_name: String, spoken_name: String) -> CheckButton:
@@ -1789,6 +1830,12 @@ func _sync() -> void:
 	if not can_test and _vibration_test.has_focus():
 		_vibration.grab_focus()
 	_vibration_test.visible = can_test
+	# A controller plugged in or out changes what the row can promise.
+	var vibration_help: String = _vibration_help_text()
+	if _vibration_help != null and _vibration_help.text != vibration_help:
+		_vibration_help.text = vibration_help
+	_vibration.accessibility_description = vibration_help
+	_vibration.tooltip_text = vibration_help
 	_mute_toggle.set_pressed_no_signal(Shell.is_muted())
 	_sfx_slider.set_value_no_signal(roundf(Shell.get_volume(&"sfx") * 100.0))
 	_music_slider.set_value_no_signal(roundf(Shell.get_volume(&"music") * 100.0))
@@ -2391,6 +2438,16 @@ func _vibration_level() -> StringName:
 	return HapticsPlan.LEVELS[index]
 
 
+## The Vibration row's help text, also the option's description and tooltip:
+## what vibrates, or, in a browser that cannot vibrate and with no
+## controller, that plainly (spec 15.18, amended 2026-12-03).
+func _vibration_help_text() -> String:
+	var driver: Haptics = _haptics()
+	if driver != null and driver.browser_cannot_vibrate():
+		return I18n.t("This device's browser cannot vibrate. iPhone and iPad browsers have no vibration.")
+	return I18n.t("Short, soft pulses on a phone or a game controller. Nothing when a try ends without a win.")
+
+
 ## Main's vibration driver, or null (the screen run on its own).
 func _haptics() -> Haptics:
 	if not is_inside_tree():
@@ -2781,6 +2838,10 @@ func _on_vibration_selected(index: int) -> void:
 	if settings_node != null:
 		settings_node.set_haptics(HapticsPlan.LEVELS[index])
 	_sync()
+	var driver: Haptics = _haptics()
+	if _vibration_level() != HapticsPlan.LEVEL_OFF and driver != null and driver.browser_cannot_vibrate():
+		_report(I18n.t("Vibration: %s. This device's browser cannot vibrate.") % HapticsPlan.level_label(_vibration_level()))
+		return
 	_report(I18n.t("Vibration: %s.") % HapticsPlan.level_label(_vibration_level()))
 
 
@@ -2901,12 +2962,17 @@ func _telemetry() -> PlayTelemetry:
 func _on_vibration_test_pressed() -> void:
 	var driver: Haptics = _haptics()
 	if driver != null and driver.play_test():
-		_report(I18n.t("Vibration test played."))
+		# "Sent", not "played": the game cannot know that anything moved (a
+		# phone in silent mode, a browser that accepts the call and does nothing).
+		_report(I18n.t("Vibration test sent. If you felt nothing, check the device's silent mode and vibration setting."))
+	elif driver != null and driver.browser_cannot_vibrate():
+		_report(_vibration_help_text())
 	else:
 		_report(I18n.t("Nothing here can vibrate right now."))
 
 
-## A controller was plugged in or out: show or hide the Test button.
+## A controller was plugged in or out: show or hide the Test button, and
+## write the row's help text again.
 func _on_vibration_availability_changed() -> void:
 	_sync()
 

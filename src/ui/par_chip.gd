@@ -29,10 +29,14 @@ extends Control
 ##     FORM_COUNTS   "2 · best 1"
 ##     FORM_SHORT    "2/1"            (numbers only; no catalog key)
 ##
-## It goes at the end of the line, or after an earlier part where that
-## keeps the line count (never before the wave readout). set_form() sets
+## It sits before the stars and score, which close the line (never
+## before the wave readout). set_form() sets
 ## the form; width_for(form) is that form's reserved width.
 ## The accessible name and the tooltip stay the full sentence in every form.
+##
+## BASELINE. In a row taller than one line the text is drawn on the row's
+## baseline (row_baseline, set by the HUD: the score's), not on the middle
+## of the chip's height; see src/ui/row_baseline.gd.
 ##
 ## SCREEN READERS. Focusable (an info control of the HUD, after the combo
 ## goals in the Tab order). accessibility_name and the tooltip are
@@ -43,6 +47,7 @@ const ParCount := preload("res://src/systems/par_count.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const RowBaseline := preload("res://src/ui/row_baseline.gd")
 
 ## The text size (before the font scale): the count line's mono 12 px.
 const TEXT_PX: int = 12
@@ -52,6 +57,16 @@ const FORM_FULL: int = 0
 const FORM_COUNTS: int = 1
 const FORM_SHORT: int = 2
 const FORMS: Array[int] = [FORM_FULL, FORM_COUNTS, FORM_SHORT]
+
+## ROW BASELINE (src/ui/row_baseline.gd): where the row this part sits in
+## draws its text, from the part's top; below 0 (the default) the part
+## centres its text on its own height. The HUD sets it for the count line.
+var row_baseline: float = -1.0:
+	set(value):
+		if is_equal_approx(row_baseline, value):
+			return
+		row_baseline = value
+		queue_redraw()
 
 var _label: String = ""
 var _used: int = 0
@@ -187,6 +202,12 @@ func _widest(of_form: int) -> float:
 	return ceilf(_face().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, _font_px()).x + 2.0)
 
 
+## The baseline the text is drawn on (ROW BASELINE): the row's, or centred
+## on the chip's own height.
+func text_baseline() -> float:
+	return RowBaseline.resolve(row_baseline, size.y, _face(), _font_px())
+
+
 func _draw() -> void:
 	if not _has_par:
 		return
@@ -194,7 +215,7 @@ func _draw() -> void:
 	var px: int = _font_px()
 	var text: String = shown_text()
 	var text_w: float = face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
-	var baseline: float = size.y * 0.5 + (face.get_ascent(px) - face.get_descent(px)) * 0.5
+	var baseline: float = text_baseline()
 	var x: float = size.x - text_w if is_layout_rtl() else 0.0
 	draw_string(face, Vector2(x, baseline), text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px, ThemePalette.text())
 	if has_focus(true):

@@ -25,7 +25,9 @@ const OperatorBase := preload("res://src/operators/operator_base.gd")
 ## synced turn plus 2 from an unsynced turn", needs a turn arrangement the
 ## stored solution never uses, so the generator now also plays each level's
 ## _design_note_plans(). 19 Hot and Cold was here until the generator learnt
-## to exchange two operators for one turn: its _design's 2-star line.)
+## to exchange two operators for one turn; since its redesign of 2026-12-02
+## its 2-star win is the _design's line that holds a board, in
+## _design_note_plans().)
 ## 6 Clean Cut (spec 15.38): par 2 = stock, so no spare operator, and its
 ## only wins are the Kin-Tide chain in either of two rows, both 340 points,
 ## 3 stars (its _design's slack: 7 one-move wins, all 340).
@@ -38,10 +40,15 @@ const NO_SUB_THREE_STAR_WIN: Array[int] = [1, 6]
 const EMPTY_PATTERN_FAILURES: Array[String] = []
 ## Levels where some spoilt FAILURE gets a pattern without points: the
 ## attempt outscored the best known play on the turns where the pattern is
-## short (MissedPattern header, "0 points"). 19 Hot and Cold: the natural
-## start that never swaps delivers more red than the best known play and
-## loses on blue. A new level here needs its reason, by hand.
-const ZERO_POINT_FAILURE_LEVELS: Array[int] = [19]
+## short (MissedPattern header, "0 points"). 22 High Water: wave 1 played
+## with wave 2's board (the Tide in front of the red Emitter, not the blue
+## one) keeps the twelve Frequency, scores more than the best known play on
+## that wave and ends one past the zone. (19 Hot and Cold was here until its
+## redesign of 2026-12-02; its line that never moves the Echo onto Frequency
+## still is such a failure, test_a_failure_that_outscored_the_best_play_gets_a_pattern_without_points,
+## but the generator no longer makes it.) A new level here needs its reason,
+## by hand.
+const ZERO_POINT_FAILURE_LEVELS: Array[int] = [22]
 ## At most this many wins of the "spare operator" kind are kept per level
 ## (there are hundreds on some levels, all of the same kind).
 const MAX_SPARE_WINS: int = 4
@@ -260,14 +267,15 @@ func _spoilt_arrangements(level: LevelData) -> Array:
 ## _spoilt_attempts() plays them too, so the generator covers them.
 func _design_note_plans(level: LevelData) -> Array:
 	if level.number == 19:
-		# Hot and Cold: "Multiplier on blue for pulse 2 then back": the two
-		# operators exchanged before turn 2 and back before turn 3.
-		return [["the design-note plan (Multiplier on blue for pulse 2)", {
+		# Hot and Cold: its _design's 2-star line that holds a board, "(Tide +
+		# Prism) twice then B, Tide + Prism": the Echo on Frequency for wave 3
+		# only (1270 points, 2 stars).
+		return [["the design-note plan (Tide and Prism, Echo on Frequency for pulse 3)", {
 			0: [{"op": "place", "type": "subtractor", "pos": [1, 1], "dir": "up"},
-				{"op": "place", "type": "multiplier", "pos": [4, 7], "dir": "up"}],
-			1: [{"op": "remove", "pos": [1, 1]}, {"op": "move", "from": [4, 7], "to": [1, 1]},
-				{"op": "place", "type": "subtractor", "pos": [4, 7], "dir": "up"}],
-			2: [{"op": "remove", "pos": [4, 7]}, {"op": "move", "from": [1, 1], "to": [4, 7]},
+				{"op": "place", "type": "divider", "pos": [4, 7], "dir": "up"}],
+			2: [{"op": "remove", "pos": [1, 1]},
+				{"op": "place", "type": "multiplier", "pos": [1, 1], "dir": "up"}],
+			3: [{"op": "remove", "pos": [1, 1]},
 				{"op": "place", "type": "subtractor", "pos": [1, 1], "dir": "up"}],
 		}, 2]]
 	if level.number == 12:
@@ -747,15 +755,23 @@ func test_design_note_wins_have_a_pattern() -> void:
 	assert_eq(played, 2, "both design-note plans")
 
 
-## Level 19's "natural start" (its _design: the layout players hold, never
-## swapped) loses on blue while scoring more than the best known play: its
+## Level 19 played without ever moving the Echo onto Frequency (its _design's
+## boards A, Tide + Prism, A, A: the Echo on Amplitude, a Prism there for
+## wave 2) loses on blue while scoring more than the best known play: its
 ## pattern has no points and no points text, and still a change.
 func test_a_failure_that_outscored_the_best_play_gets_a_pattern_without_points() -> void:
 	var level: LevelData = _level(19)
-	var plan: Dictionary = {0: [{"op": "place", "type": "subtractor", "pos": [1, 1], "dir": "up"},
-		{"op": "place", "type": "multiplier", "pos": [4, 7], "dir": "up"}]}
+	var plan: Dictionary = {
+		0: [{"op": "place", "type": "subtractor", "pos": [1, 1], "dir": "up"},
+			{"op": "place", "type": "multiplier", "pos": [4, 7], "dir": "up"}],
+		1: [{"op": "remove", "pos": [4, 7]}, {"op": "place", "type": "divider", "pos": [4, 7], "dir": "up"}],
+		2: [{"op": "remove", "pos": [4, 7]}, {"op": "place", "type": "multiplier", "pos": [4, 7], "dir": "up"}],
+	}
 	var session: GameSession = _play_plan(level, plan)
-	assert_false(session.outcome == GameTypes.OUTCOME_WIN, "the natural start loses")
+	assert_false(session.outcome == GameTypes.OUTCOME_WIN, "the line that never moves the Echo loses")
+	assert_true(session.score > int(MissedPattern.reference_patterns(level)["score"]), "and outscores the best known play")
+	var blue_zone: Dictionary = (session.get_attempt_record()["zones"] as Array)[0]
+	assert_true(int(blue_zone["delivered"]) < int(blue_zone["need"]), "Frequency is short (%s)" % str(blue_zone))
 	var pattern: Dictionary = MissedPattern.find(level, session.get_attempt_record())
 	assert_false(pattern.is_empty(), "a pattern")
 	assert_eq(int(pattern.get("points", -1)), 0, "no points")
@@ -763,8 +779,8 @@ func test_a_failure_that_outscored_the_best_play_gets_a_pattern_without_points()
 	assert_false(str(pattern.get("change", "")).is_empty(), "a change")
 	assert_eq(str(pattern.get("text", "")), "A pattern to try: %s. %s" % [pattern["name"], pattern["change"]], "spoken without points")
 	# It loses on blue: the shortfall is the blue wave through a Multiplier
-	# (its _design: "Multiplier on blue"), not the red wave's Divider that a
-	# chain-only match once named.
+	# (its _design: the Echo must take Frequency), not the red wave's Prism
+	# that a chain-only match once named.
 	assert_eq(int(pattern.get("wave", -1)), int(GameTypes.ParticleType.BLUE), "the blue wave")
 	assert_eq(pattern.get("sequence"), [int(GameTypes.OpType.MULTIPLIER)], "through a Multiplier")
 

@@ -38,10 +38,19 @@ extends Control
 ##   button's accessibility_description names its key as text.
 ##
 ## LOOK AND FIT (Dark Stage: no box, light on a near-black stage)
-##   The note has no panel and no border. The screen paints its own ground
-##   ("Ground", a flat ColorRect in the token board.bg) and the drawing and
-##   the text sit straight on it; the drawing's own ground token is the same
-##   (BlanketIllustration.ROLE_TOKENS). Colours and fonts come from UiStyle
+##   The note has no panel and no border. The screen paints its own ground,
+##   the board's and the title's: "Ground", an EntropyBackdrop
+##   (src/ui/entropy_backdrop.gd; configure(null) and no floor: the stage
+##   alone, never fed a pill, so no wash and no reflection; its colour and
+##   its flat high-contrast ground are the token board.bg), and over it
+##   "FilmLayer" (src/ui/look/film_layer.gd, the title's film: the vignette
+##   and the fixed grain). Both follow LookLevel by themselves: the stage's
+##   grain steps at Full only and stands still at Light and under reduced
+##   motion, and in high contrast the ground is flat and the film is gone
+##   (eased, never cut). At Full the stepping grain is a Full look, so
+##   GraphicsGuard watches this screen too. The drawing and the text sit
+##   straight on the ground, above the film; the drawing's own ground token
+##   is the same (BlanketIllustration.ROLE_TOKENS). Colours and fonts come from UiStyle
 ##   (the Theme's type variations, and the tokens stage.muted and stage.ink
 ##   set on two labels by _refresh_colors()), so contrast, colour-blind mode
 ##   and font scale follow live.
@@ -125,6 +134,8 @@ const BlanketIllustration := preload("res://src/ui/blanket_illustration.gd")
 const BalancedText := preload("res://src/ui/balanced_text.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
+const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
+const FilmLayer := preload("res://src/ui/look/film_layer.gd")
 
 
 const HEADING: String = "Best with headphones"
@@ -165,7 +176,8 @@ const EDGE_MAX: int = 32
 ## Seconds of the note's arrival (see ARRIVAL).
 const ARRIVAL_SEC: float = 0.6
 
-var _ground: ColorRect = null
+var _ground: EntropyBackdrop = null
+var _film: FilmLayer = null
 var _scroll: ScrollContainer = null
 var _footer: MarginContainer = null
 var _frame: MarginContainer = null
@@ -441,11 +453,18 @@ static func _column(node_name: String) -> VBoxContainer:
 
 
 func _build() -> void:
-	_ground = ColorRect.new()
+	# The board's own ground, as on the title: the stage alone (no entropy
+	# patterns, no floor, never a pill), flat board.bg in high contrast.
+	_ground = EntropyBackdrop.new()
 	_ground.name = "Ground"
-	_ground.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ground.flat_token = GROUND_TOKEN
 	add_child(_ground)
-	_ground.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_ground.configure(null)
+	_ground.set_floor(EntropyBackdrop.NO_FLOOR, 48.0, 0.0)
+
+	_film = FilmLayer.new()
+	_film.use_title_film()
+	add_child(_film)
 
 	# Sideways (the phone held sideways, spec 15.35 amended 2026-12-03)
 	# takes the upright build too: the note scrolls above the Continue strip.
@@ -534,7 +553,7 @@ func _build() -> void:
 ## The colours that are not the Theme's: the ground, the eyebrow and the
 ## content note (tokens, so they follow contrast and colour-blind mode).
 func _refresh_colors() -> void:
-	_ground.color = UiStyle.color(GROUND_TOKEN)
+	_ground.apply_theme()
 	_signature.add_theme_color_override(&"font_color", UiStyle.color(SIGNATURE_TOKEN))
 	_content_note().add_theme_color_override(&"font_color", UiStyle.color(NOTE_TOKEN))
 

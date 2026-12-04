@@ -230,7 +230,22 @@ extends Control
 ## At font scales above 1.0 the parts that never scroll (the outcome, the
 ## tabs and the footer) give up type, a step a frame, down to their size at
 ## font scale 1.0, until the screen fits the window with the page at least
-## SIZE_TARGET tall (_squeeze_upright(); the page keeps its full type). A
+## SIZE_TARGET tall (_squeeze_upright(); the page keeps its full type).
+## THREE LINES (owner, 2026-12-03): at font scales above 1.0 the page's
+## floor is not SIZE_TARGET but PAGE_FLOOR_LINES (3) full lines of its body
+## text (page_floor()). The parts around it give way in a fixed order,
+## RESCUE_STEPS, one a frame and only while the floor is not met, before any
+## type is squeezed: `heading_step` (the heading one type step down, to the
+## heading step), `score_line` (a failure's "Score 140. Best score 140."
+## shrinks until it is one line; a win's score stands beside its stars, on
+## one line or as the word over the number, whichever is the larger type),
+## `short_label` ("Retry with notes on the board" reads "Retry with notes";
+## its accessible name and tooltip keep the long words). rescue_steps()
+## says which were taken. Then the squeeze above runs against the same
+## floor, and, when the type has reached its size at font scale 1.0 and the
+## floor is still not met, on down to UiStyle.MIN_TEXT_PX (`_squeeze` under
+## 1 / scale: the last resort on the smallest phones). The page scroll, the
+## footer and the pages' own scrolling are as before. A
 ## [label, value] grid too narrow for a label's longest word beside its
 ## value's puts each value under its label. A card that gets the focus is
 ## scrolled fully into view once its "what happened" line is laid out
@@ -361,6 +376,20 @@ const SQUEEZE_STEP_MAX: float = 0.5
 const SQUEEZE_STEP_MIN: float = 0.05
 ## Upright: frames a fitting screen is measured again (_squeeze_checks).
 const SQUEEZE_SETTLE_FRAMES: int = 3
+## Upright at font scales above 1.0: the lines of body text the tab page
+## shows at least (THREE LINES in the header).
+const PAGE_FLOOR_LINES: int = 3
+## What gives way for those lines before any type is squeezed, in order.
+const RESCUE_HEADING: StringName = &"heading_step"
+const RESCUE_SCORE: StringName = &"score_line"
+const RESCUE_LABEL: StringName = &"short_label"
+const RESCUE_STEPS: Array[StringName] = [RESCUE_HEADING, RESCUE_SCORE, RESCUE_LABEL]
+## The type's last floor under the squeeze, as a share of its size at font
+## scale 1.0 (never under MIN_TEXT_PX, _squeezed_px()).
+const SQUEEZE_LAST_SHARE: float = 0.6
+## A screen short by more than this share of the window's height takes every
+## rescue step at once (_squeeze_upright()).
+const RESCUE_ALL_SHARE: float = 0.2
 ## The page margins of the compact layout.
 const PAGE_MARGIN_COMPACT: float = 16.0
 const PAGE_MARGIN_V_COMPACT: float = 12.0
@@ -445,6 +474,13 @@ var _squeeze: float = 1.0
 ## Upright: frames _squeeze_upright() still looks after the screen fits, as
 ## wrapped text settles its height a frame after its width.
 var _squeeze_checks: int = 0
+## How many of RESCUE_STEPS are taken (upright, font scale above 1.0).
+var _rescue: int = 0
+## Upright, RESCUE_SCORE on a win: the row the stars and the score share.
+var _score_row: HBoxContainer = null
+## Upright, RESCUE_SCORE on a win: the score is written in two lines, the
+## word over the number (_set_score_stacked()).
+var _score_stacked: bool = false
 var _panel: PanelContainer = null
 var _page: MarginContainer = null
 ## An HBoxContainer (landscape: outcome | tabs) or, upright, a VBoxContainer.
@@ -860,8 +896,11 @@ static func explain_failure(p_outcome: StringName, p_summary: Dictionary, limits
 			tips.append(I18n.t("Collecting particles, merging them with %s and resolving them with %s all lower chaos.") % [kin, tide])
 			tips.append(I18n.t("Keep some energy in the grid: use fewer %s and %s, or add %s or %s, which raise chaos.") % [fewer_kin, fewer_tides, echo, prism])
 		_:
-			if turns_total > 0:
-				lead = I18n.tn("All %d turn were played, but not every goal was met.", "All %d turns were played, but not every goal was met.", turns_total) % turns_total
+			if turns_total == 1:
+				# A level of one turn (level 1): its own sentence.
+				lead = I18n.t("The one turn was played, but not every goal was met.")
+			elif turns_total > 0:
+				lead = I18n.tn("The %d turn was played, but not every goal was met.", "All %d turns were played, but not every goal was met.", turns_total) % turns_total
 			else:
 				lead = I18n.t("The last turn was played, but not every goal was met.")
 			var zones: Variant = p_summary.get("zones", [])
@@ -2188,6 +2227,9 @@ func _fit_heading() -> void:
 		return
 	var px: int = _heading.get_theme_font_size(&"font_size")
 	var squeezed: int = _squeezed_px(px)
+	if _rescued(RESCUE_HEADING):
+		# THREE LINES: one type step down.
+		squeezed = _squeezed_px(mini(px, UiStyle.type_px(&"heading")))
 	var widest: float = _longest_word(_heading) * float(squeezed) / float(px)
 	if widest > width:
 		squeezed = maxi(UiStyle.MIN_TEXT_PX, floori(float(squeezed) * width / widest * 0.98))
@@ -2705,6 +2747,7 @@ func _apply_upright_type() -> void:
 	if _score_label != null:
 		squeezable.append(_score_label)
 	squeezable.append_array(_side_buttons)
+	var stacked: bool = false
 	for control: Control in squeezable:
 		if control != null:
 			control.remove_theme_font_size_override(&"font_size")
@@ -2712,8 +2755,23 @@ func _apply_upright_type() -> void:
 			if is_win() and control == _score_label:
 				px = UiStyle.type_px(&"title")
 			var squeezed: int = _squeezed_px(px)
+			if control == _score_label and _rescued(RESCUE_SCORE):
+				if is_win() and _star_row != null:
+					# Beside the stars: on one line, or the word over the
+					# number where that is the larger type. Measured with
+					# the final score, not the one the intro is counting.
+					var stars_size: Vector2 = _star_row.get_combined_minimum_size()
+					var room: float = _portrait_inner - stars_size.x - float(UiStyle.SPACE_3)
+					var one: int = _one_line_px(_score_label, _score_text(score), squeezed, room)
+					var two: int = _two_line_px(_score_label, _score_lines(score), squeezed, room, stars_size.y)
+					stacked = two > one
+					squeezed = maxi(one, two)
+				else:
+					# A failure's sentence: one line of the whole width.
+					squeezed = _one_line_px(_score_label, TranslationServer.translate(_score_label.text), squeezed, _portrait_inner)
 			if squeezed != px or (is_win() and control == _score_label):
 				control.add_theme_font_size_override(&"font_size", squeezed)
+	_set_score_stacked(stacked)
 	if _primary_button != null:
 		_primary_button.add_theme_font_size_override(&"font_size", _squeezed_px(UiStyle.type_px(&"heading")))
 	if _sideways:
@@ -2728,6 +2786,73 @@ func _squeezed_px(px: int) -> int:
 	if not _portrait or _squeeze >= 1.0:
 		return px
 	return mini(px, maxi(UiStyle.MIN_TEXT_PX, roundi(float(px) * _squeeze)))
+
+
+## Upright, RESCUE_SCORE: the largest size from `px` down to MIN_TEXT_PX at
+## which `text`, in `label`'s font, is one line of `width` px.
+func _one_line_px(label: Label, text: String, px: int, width: float) -> int:
+	var face: Font = label.get_theme_font(&"font")
+	if face == null or width <= 0.0:
+		return px
+	var fitted: int = px
+	while fitted > UiStyle.MIN_TEXT_PX and face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fitted).x > width:
+		fitted -= 1
+	return fitted
+
+
+## Upright, RESCUE_SCORE on a win: the largest size from `px` down at which
+## the two lines of `text` ("Score" over "4,210", _score_lines()) are each
+## at most `width` px wide and together no higher than `height` (the stars
+## beside them, so the row does not grow). 0 when `text` is not two lines or
+## they fit at no size from MIN_TEXT_PX up.
+func _two_line_px(label: Label, text: String, px: int, width: float, height: float) -> int:
+	var face: Font = label.get_theme_font(&"font")
+	var lines: PackedStringArray = text.split("\n")
+	if face == null or width <= 0.0 or lines.size() != 2:
+		return 0
+	var spacing: float = float(label.get_theme_constant(&"line_spacing"))
+	var fitted: int = px
+	while fitted >= UiStyle.MIN_TEXT_PX:
+		var widest: float = 0.0
+		# Each line's own height: a fallback font's (Hebrew, Cyrillic) may
+		# be more than the face's.
+		var tall: float = spacing
+		for line: String in lines:
+			var line_size: Vector2 = face.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fitted)
+			widest = maxf(widest, line_size.x)
+			tall += maxf(line_size.y, face.get_height(fitted))
+		if widest <= width and tall <= height + 0.5:
+			return fitted
+		fitted -= 1
+	return 0
+
+
+## The win's score in two lines, the word over the number ("Score" over
+## "4,210"): the template's break is where its number begins or ends.
+func _score_lines(value: int) -> String:
+	var template: String = I18n.t("Score %s")
+	if template.contains(" %s"):
+		template = template.replace(" %s", "\n%s")
+	else:
+		template = template.replace("%s ", "%s\n")
+	return template % Shell.format_score(value)
+
+
+## The win's score as it is written now: _score_text(), or its two lines
+## while the score stands stacked beside the stars (RESCUE_SCORE).
+func _shown_score(value: int) -> String:
+	return _score_lines(value) if _score_stacked else _score_text(value)
+
+
+## Upright, RESCUE_SCORE on a win: whether the score is written in two lines.
+## The label is rewritten at once unless the intro is counting (its next
+## frame writes it).
+func _set_score_stacked(on: bool) -> void:
+	if on == _score_stacked:
+		return
+	_score_stacked = on
+	if _score_label != null and is_win() and not (_tween != null and _tween.is_valid() and _tween.is_running()):
+		_score_label.text = _shown_score(score)
 
 
 ## Upright, at font scales above 1.0: while the screen does not fit the
@@ -2762,9 +2887,29 @@ func _squeeze_upright() -> void:
 	var view: Vector2 = get_viewport_rect().size
 	var need: Vector2 = _page.get_combined_minimum_size()
 	var tab_panel: Control = _tab_bar.get_parent().get_node_or_null("TabPanel") as Control
+	var page_floor_now: float = page_floor()
 	if tab_panel != null:
-		need.y += maxf(0.0, float(UiStyle.SIZE_TARGET) - tab_panel.get_combined_minimum_size().y)
+		need.y += maxf(0.0, page_floor_now - tab_panel.get_combined_minimum_size().y)
 	var fits: bool = need.x <= view.x + 0.5 and need.y <= view.y + 0.5
+	if not fits and need.x <= view.x + 0.5 and _rescue < RESCUE_STEPS.size() and Shell.font_scale() > 1.0:
+		# THREE LINES: the next rescue step, before any type is squeezed;
+		# all that are left at once where the screen is short by more than
+		# RESCUE_ALL_SHARE of the window (they would all be taken one frame
+		# after another, and the fit must settle within a few frames).
+		if need.y > view.y * (1.0 + RESCUE_ALL_SHARE):
+			_rescue = RESCUE_STEPS.size()
+		else:
+			_rescue += 1
+		_squeeze_checks = SQUEEZE_SETTLE_FRAMES
+		_apply_rescue()
+		_apply_upright_type()
+		_arrange_portrait()
+		_queue_squeeze()
+		return
+	# With the three lines still missing at the type of font scale 1.0, the
+	# squeeze goes on to its last floor.
+	if not fits and page_floor_now > float(UiStyle.SIZE_TARGET) and _squeeze <= floor_share + 0.001:
+		floor_share *= SQUEEZE_LAST_SHARE
 	if fits or _squeeze <= floor_share + 0.001:
 		if _squeeze_checks > 0:
 			_squeeze_checks -= 1
@@ -2777,6 +2922,78 @@ func _squeeze_upright() -> void:
 	_apply_upright_type()
 	_arrange_portrait()
 	_queue_squeeze()
+
+
+## Upright: the height the tab panel ("TabPanel") gets at least:
+## UiStyle.SIZE_TARGET, and at font scales above 1.0 PAGE_FLOOR_LINES lines
+## of the page's body text with the page's top margin and the panel's own
+## edges (THREE LINES in the header).
+func page_floor() -> float:
+	var least: float = float(UiStyle.SIZE_TARGET)
+	if not _portrait or Shell.font_scale() <= 1.0 or _tab_bar == null:
+		return least
+	var px: int = UiStyle.type_px(&"body")
+	var line: float = UiStyle.font_for(&"body").get_height(px) + float(get_theme_constant(&"line_spacing", &"Label"))
+	var edges: float = 0.0
+	var tab_panel: Control = _tab_bar.get_parent().get_node_or_null("TabPanel") as Control
+	if tab_panel != null:
+		var box: StyleBox = tab_panel.get_theme_stylebox(&"panel")
+		edges = box.get_minimum_size().y if box != null else 0.0
+	return maxf(least, ceilf(float(UiStyle.SPACE_2) + float(PAGE_FLOOR_LINES) * line + edges))
+
+
+## The RESCUE_STEPS taken so far (THREE LINES in the header; for tests).
+func rescue_steps() -> Array[StringName]:
+	return RESCUE_STEPS.slice(0, _rescue)
+
+
+func _rescued(step: StringName) -> bool:
+	return _portrait and _rescue > RESCUE_STEPS.find(step)
+
+
+## Applies the rescue steps that are not type (the type ones are in
+## _apply_upright_type() and _fit_heading()): the short label, and a win's
+## score beside its stars.
+func _apply_rescue() -> void:
+	if _retry_mistakes_button != null:
+		var long_text: String = I18n.t("Retry with notes on the board")
+		if _rescued(RESCUE_LABEL):
+			_retry_mistakes_button.text = I18n.t("Retry with notes")
+			_retry_mistakes_button.accessibility_name = long_text
+			_retry_mistakes_button.tooltip_text = long_text
+		elif _retry_mistakes_button.text != long_text:
+			_retry_mistakes_button.text = long_text
+			_retry_mistakes_button.tooltip_text = _retry_mistakes_button.accessibility_description
+	if _star_row == null or _score_label == null or not is_win():
+		return
+	var beside: bool = _rescued(RESCUE_SCORE)
+	if beside == (_score_row != null):
+		return
+	if beside:
+		_score_row = HBoxContainer.new()
+		_score_row.name = "ScoreRow"
+		_score_row.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
+		var at: int = _star_row.get_index()
+		_outcome_box.add_child(_score_row)
+		_outcome_box.move_child(_score_row, at)
+		AriaSupport.move_subtree(_star_row, _score_row, false)
+		AriaSupport.move_subtree(_score_label, _score_row, false)
+		_star_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_score_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_score_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	else:
+		var at: int = _score_row.get_index()
+		AriaSupport.move_subtree(_star_row, _outcome_box, false)
+		AriaSupport.move_subtree(_score_label, _outcome_box, false)
+		_outcome_box.move_child(_star_row, at)
+		_outcome_box.move_child(_score_label, at + 1)
+		_score_label.size_flags_horizontal = Control.SIZE_FILL
+		_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_score_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+		_set_score_stacked(false)
+		_score_row.queue_free()
+		_score_row = null
 
 
 ## Runs _squeeze_upright() on the next frame (once).
@@ -2829,6 +3046,9 @@ func _restyle() -> void:
 	var scale: float = Shell.font_scale()
 	_squeeze = 1.0
 	_squeeze_checks = SQUEEZE_SETTLE_FRAMES
+	if _rescue != 0:
+		_rescue = 0
+		_apply_rescue()
 	var compact: bool = _is_compact()
 	var inner: float = _inner_width()
 	var page_v: int = int(PAGE_MARGIN_V_COMPACT if compact else PAGE_MARGIN_V)
@@ -3010,11 +3230,11 @@ func _play_intro() -> void:
 	if not is_win():
 		return
 	_star_row.reveal = 3.0
-	_score_label.text = _score_text(score)
+	_score_label.text = _shown_score(score)
 	if Shell.is_reduced_motion() or stars <= 0:
 		return
 	_star_row.reveal = 0.0
-	_score_label.text = _score_text(0)
+	_score_label.text = _shown_score(0)
 	_tween = create_tween()
 	_tween.set_parallel(true)
 	_tween.tween_property(_star_row, ^"reveal", float(stars), STAR_SEC * float(stars)).set_delay(0.15)
@@ -3022,7 +3242,7 @@ func _play_intro() -> void:
 
 
 func _set_counted_score(value: float) -> void:
-	_score_label.text = _score_text(roundi(value))
+	_score_label.text = _shown_score(roundi(value))
 
 
 func _finish_intro() -> void:
@@ -3031,7 +3251,7 @@ func _finish_intro() -> void:
 	_tween = null
 	if is_win():
 		_star_row.reveal = 3.0
-		_score_label.text = _score_text(score)
+		_score_label.text = _shown_score(score)
 
 
 func _find_next_level() -> int:

@@ -23,8 +23,9 @@ extends Control
 ##   Skip     the Skip button; the board also closes the tutorial on Back
 ##            (ui_cancel) through close().
 ##   A tap on the picture while it is still moving finishes the animation.
-##   Pips     the step progress (step_progress.gd) sits centred under the
-##            picture, above the buttons: one pip per step (done / current /
+##   Pips     the step progress (step_progress.gd) sits under the picture
+##            at the panel's leading edge (with the caption; owner
+##            2026-12-02), above the buttons: one pip per step (done / current /
 ##            upcoming by shape) and "Step 2 of 5". A click, a tap or Confirm
 ##            on a pip shows that step; Tab reaches the pips first, then the
 ##            buttons, and a focused pip is announced ("Step 2 of 5, done.
@@ -530,7 +531,7 @@ func _build() -> void:
 	else:
 		column.add_child(_stage)
 
-	# Step progress: centred under the picture, above the buttons.
+	# Step progress: under the picture at the leading edge, above the buttons.
 	_progress = StepProgress.new()
 	_progress.step_chosen.connect(_on_pip_chosen)
 	_progress.pip_focused.connect(_on_pip_focused)

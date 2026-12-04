@@ -113,7 +113,7 @@ Before each turn, the UI shows:
 - Which source zones they'll enter from
 - This allows strategic placement before committing
 
-The HUD shows this once, per source: one chip per emitting source with the particle shape in its type colour, the count, the density when above 1, the source number and the travel direction (`src/ui/wave_preview.gd`). Its heading is the wave readout right above it (15.14): "NEXT WAVE 4 of 5" while planning, "THIS WAVE 4 of 5" while that wave's pulse is replayed (the chips then show what was emitted), "WAVES all 5 done" with "No more waves." once the level is over. The source cells on the grid also show their next count. There is no second, per-type list and no separate turn counter: a turn is a wave.
+The HUD shows this once, per source: one chip per emitting source with the particle shape in its type colour, the count, the density when above 1, the source number and the travel direction (`src/ui/wave_preview.gd`). Its heading is the wave readout right above it (15.14): "NEXT WAVE 4 of 5" while planning, "THIS WAVE 4 of 5" while that wave's pulse is replayed (the chips then show what was emitted), "WAVES 5 of 5" with "No more waves." once the level is over. The source cells on the grid also show their next count. There is no second, per-type list and no separate turn counter: a turn is a wave.
 
 ---
 
@@ -815,6 +815,7 @@ Extends 7 and 15.8. Every pulse round of a level must ask more than the round be
 **Static play.** The verifier replays the stored solution's round-1 arrangement, unchanged, for every round. If that reaches 3 stars, the level **fails**. Only a level with `"allow_static": true` is exempt, and only level 1 may set it; on a later level it is a warning. A static win below 3 stars is a warning. So is any other arrangement from the solution that reaches 3 stars when held from round 1. The report also counts how many rounds of the solution change the arrangement. This check uses the solution's own arrangements only; it does not search every possible static arrangement.
 - **Amendment (2026-11-28): static play up to level 3.** From the simpler start (`docs/superpowers/specs/2026-11-27-simpler-start-design.md`, Pacing). `LAST_LEVEL_ALLOWED_STATIC` goes from 1 to 3: levels 1, 2 and 3 may set `"allow_static": true` and be won with one arrangement; re-planning is the limit level 4 brings, so the escalation rule starts there. Levels 4 and later may not set it (a warning).
 - **Amendment (2026-11-30): levels 1-10 rebuilt, `allow_static` unchanged.** From the first run, clean board design (Part E). The rebuilt levels 1, 2 and 3 set `"allow_static": true` (level 1 has one wave; 2 and 3 can be won with one arrangement held); levels 4-10 do not, and each of their stored solutions re-plans at least once. `LAST_LEVEL_ALLOWED_STATIC` stays 3. See 15.38.
+- **Amendment (2026-12-02): every wave asks for a move.** Owner: a wave in which the player only presses Pulse again "should not even be"; such waves are changed, not removed. The verifier fails a level when, for any round after the first, holding the round before's arrangement for that one round (every other round as the stored solution plays it) still reaches 3 stars (`idle_rounds()` in `tests/level_verifier.gd`; printed "every wave asks for a move: yes" or "no, idle r2", and "idle N" in the summary). A move the solution makes but the 3-star line does not need counts as no move. There is no exception: `allow_static` excuses only static play, and only level 1 (one wave) may set it again, so `LAST_LEVEL_ALLOWED_STATIC` goes back from 3 to 1. A later wave asks for its move through the level's own idea, in a way the player can see while planning (a new Emitter count, a new stream or side, a type that needs another Observer, a count over 9, density, the gauge), never by an operator nudged a cell for no visible reason.
 
 
 **The solution is the best play.** A level's stored `solution` must be the best play found for every turn, not just a winning one. The on-board hints and the result screen's comparison (15.11) are computed from it.
@@ -840,7 +841,7 @@ Extends 6.1, 9 and 14. On a level with entropy the background, the reverb and th
 
 Extends 8, 14 and 15.12. The rules are `src/systems/wave_clock.gd` (pure, unit-tested); the board's driver is `src/main/wave_pacer.gd`, and the HUD parts are `src/ui/wave_indicator.gd` and `src/ui/pulse_timer.gd`. Time is UI state only: `GameSession`, the cascade and the verifier never see it.
 
-**Wave indicator.** The HUD's one wave / turn readout is a single line: a heading, the wave number and one pip per wave ("NEXT WAVE 4 of 5" and five pips while planning, "THIS WAVE 4 of 5" while its pulse is replayed, "WAVES all 5 done" at the end). The heading titles the per-source wave list right under it (5.3); the indicator itself lists no particles. Pips differ by shape, never by colour alone: a done wave is a filled circle with a tick, the current wave a wide outlined pill (with a play arrow while it is replayed), an upcoming wave a hollow ring; they wrap onto a row of their own only when the panel is too narrow. The indicator is focusable; its accessibility name says the wave, whether it is next or running, how many are done and to come, and the timer ("Wave 4 of 5, next to pulse. 3 done, 1 to come. Planning time 12 seconds."); the wave list reads the particles per source. When a replay ends, the board makes one announcement: the turn result followed by the next wave ("Next: wave 3 of 4, 4 red circles and 3 blue squares."), so the next wave never replaces the turn result in the live region.
+**Wave indicator.** The HUD's one wave / turn readout is a single line: a heading, the wave number and one pip per wave ("NEXT WAVE 4 of 5" and five pips while planning, "THIS WAVE 4 of 5" while its pulse is replayed, "WAVES 5 of 5" at the end; amended 2026-12-02, the readout no longer says "all done"). The heading titles the per-source wave list right under it (5.3); the indicator itself lists no particles. Pips differ by shape, never by colour alone: a done wave is a filled circle with a tick, the current wave a wide outlined pill (with a play arrow while it is replayed), an upcoming wave a hollow ring; they wrap onto a row of their own only when the panel is too narrow. The indicator is focusable; its accessibility name says the wave, whether it is next or running, how many are done and to come, and the timer ("Wave 4 of 5, next to pulse. 3 done, 1 to come. Planning time 12 seconds."); the wave list reads the particles per source. When a replay ends, the board makes one announcement: the turn result followed by the next wave ("Next: wave 3 of 4, 4 red circles and 3 blue squares."), so the next wave never replaces the turn result in the live region.
 
 **HUD fit.** At font scale 1.0 everything the player needs while playing (level name, score with the star marks, required combos, entropy gauge, wave readout and list, collectors, status line, operator tray, Rotate / Remove, timer, Pulse and the button row) fits a 1280x720 screen on every level without scrolling (`tests/ui/test_hud_layout_smoke.gd`). The info part of the panel scrolls only with a larger font scale or a shorter window; the controls under it never scroll. Under each of the three stars beside the score its mark is written small: "win" for the first star, then the 2-star and 3-star scores. A level with `required_combos` shows them under the score ("NEEDS" and each combo's name), each with a hollow ring until it has been triggered and a filled disc with a tick once done (`src/ui/combo_goals.gd`); the tooltip and the accessible description give the operator order of each combo.
 
@@ -916,6 +917,7 @@ These record where the build deliberately differs from sections 1-14. Each one w
 - **Perfect-turn vocal.** The game ships no audio files (section 9 and 15.13 synthesise every sound), so the "EQUILIBRIUM" vocal is a synthesised vowel-like swell over the resolution chord, and the word itself is the on-screen flash and the screen-reader announcement.
 - **Equilibrium Wave.** Section 3.2 says Full Spectrum triggers the Equilibrium Wave and clears the board; 8.2 ties the wave to a perfect turn. The build follows 8.2 and 15 (Full Spectrum is a x5 combo worth 400, nothing more): the wave plays after the replay of a perfect turn, and not on a last wave that ends the level without a win. By then the turn's particles have been collected or lost, so "all particles crystallize" is drawn as a crystal on every cell where one was collected, over the grid's flood of `status.good` light (only the flood under reduced motion).
 - **Vibration (an addition; sections 1-14 do not have it).** A phone and a game controller (Xbox, PlayStation and others) give short, soft pulses, and the player chooses Off, Soft (the default) or Strong in Settings, Motion & time, "Vibration", with a Test button where something can vibrate. Soft: the pulse fired is one pulse (25 ms on a phone; on a controller the light motor at 0.25 for 0.08 s), a collected particle a tick (10 ms; 0.12 for 0.04 s) at most once per 120 ms, a combo slightly longer (35 ms; 0.3 light and 0.1 heavy for 0.12 s) at most once per 300 ms, a perfect turn two pulses 0.09 s apart, a won level one warm pulse (40 ms; 0.3 light and 0.25 heavy for 0.16 s). Strong multiplies amplitude and length by 1.5; nothing exceeds 0.6 on either motor, 60 ms on a phone or 0.3 s. A phone pulse has the strength 0.35 at Soft and 0.525 at Strong (at most 0.6), passed to `Input.vibrate_handheld()` so the device's own default strength is never used; a browser's `navigator.vibrate` has no strength. A lost particle, an overload, a stasis and a level that was not won give nothing, and neither does a perfect last wave of a level that is lost: a bad result is never felt in the body. While one pattern plays, further pulses, ticks and combos are dropped, and a perfect turn or a win waits for it to end, so patterns never pile up (reduced motion replays a turn in one frame). Vibration is its own setting; reduced motion does not turn it off. Rules: `src/systems/haptics_plan.gd`; driver: `src/systems/haptics.gd`. The controller has no dedicated buttons for the game's own actions yet: it moves the focus and confirms through Godot's built-in `ui_*` actions.
+  - **Amendment 2026-12-03 (owner: yes): the web's lengths, and saying so when a browser cannot vibrate.** Found by the audit of 2026-12-03, by reading the code and the web documentation; no real device was used. (1) A browser's `navigator.vibrate` takes a length and no strength, and many Android phones do not produce a pulse of 10-40 ms at all. So for the web's `navigator.vibrate` only, the 60 ms cap above is replaced: the driver sends `HapticsPlan.web_ms(ms)` = twice the phone length, never under 30 ms and never over 120 ms (`clampi(ms * 2, 30, 120)`; 0 stays 0). Soft sends 30 ms (collect), 40 (rewind), 50 (pulse, and each pulse of a perfect turn), 70 (combo) and 80 (win); Strong sends 30, 60, 76, 106 and 120. A whole pattern on the web is at most its pulses times 120 ms, 240 ms of vibration, still under the 0.3 s cap, and every web pulse ends inside its pattern's own controller length, so patterns still never pile up. Native phones (`Input.vibrate_handheld()` with its strength) and controllers keep every number above; the rate limits (one tick per 120 ms, one combo per 300 ms) and the events that never vibrate are the same everywhere. The numbers were not tuned on a phone. (2) No browser on an iPhone or iPad has `navigator.vibrate`, so the web build can send nothing there; the hidden-switch trick of Safari is not used. On a touch device whose browser has no `navigator.vibrate`, with no controller connected (`Haptics.browser_cannot_vibrate()`; a desktop browser without it keeps the usual help text, which names the game controller), the Vibration option stays as it is, never disabled or hidden, and the row's help text, the option's accessible description and tooltip read "This device's browser cannot vibrate. iPhone and iPad browsers have no vibration."; choosing Soft or Strong there reports "Vibration: Soft. This device's browser cannot vibrate.". (3) The Test button's status is "Vibration test sent. If you felt nothing, check the device's silent mode and vibration setting.", because the game cannot know that anything moved (a phone in silent mode, or a browser that accepts the call and does nothing, such as Firefox for Android).
 
 ### 15.19 Rewind and stamina
 
@@ -1189,6 +1191,96 @@ full. The wave list leaves the screen; the Emitter
 plates (15.32) show the counts and the wave readout speaks the whole next wave
 (amends 5.3 and 15.14). From level 2 the count line also shows par (15.38).
 
+Amendment (owner 2026-12-02: help sentence and level title lead; the same
+day, the count and combo lines too). The level line, the count line, the
+combo line and the help sentence start at the leading edge (left in left to right,
+right in Hebrew), never centred, in every form. Stacked they share the
+board's leading edge, so the text lines up with the board and the gauge; a
+line wider than the board centres the whole block of lines on the screen
+instead (equal margins on both sides; owner, the same day). The count line
+reads wave readout, Observers, par chip, then the stars and the score last,
+so the room the score keeps for a four-digit score and its gain sits at the
+line's trailing end, not as a gap in the middle. Only their horizontal place changes: widths, heights and
+the give-way order stay as above. A count or combo line that wraps starts
+each line at the leading edge too. The control rows stay centred. The tutorial's caption words and its step line
+("Step 2 of 5" with its pips) lead the same way (amends 15.10); its picture
+stays centred and its buttons stay where they are.
+
+Amendment (owner 2026-12-03, after the HUD audit; replaces the stacked part
+of the amendment above). Stacked (landscape and upright), the level line,
+the count line, the combo line and the help sentence are each centred on the
+screen's middle, rect and text alike, so the header, the gauge, the board
+and the control row share one axis (the leading column gave the screen three
+left edges). In the wings the lines still lead from the wing's leading edge,
+and the tutorial's caption and step line still lead. The order on the count
+line is unchanged. On the count line the wave readout, the Observers
+readout, the par chip and the score stand on one text baseline (the
+score's); the three stars stand an equal distance apart, each mark centred
+under its star. A count line on one line is centred by what is seen: the
+score keeps room at its end for a longer score and the gain, and the line
+moves by half of that room toward its end (never past the screen's edge), so
+its ink, not its box, is on the axis. The help sentence's two lines have no extra line spacing, so
+both fit the two line heights the plan reserves. In the landscape stacked
+control row every gap is 8: between the two rewind buttons, between the
+buttons, and before Pulse. The context buttons (Turn, Remove) also keep off
+Emitter, Observer and Barrier cells where a side allows it (trailing,
+leading, above, then below; the pieces give way before another operator
+does), and stand on an opaque ground so the stream is not seen through them.
+
+Amendment (owner's yes, 2026-12-03, after the HUD audit: the side layout on
+tablets). It replaces the sentence above "When the stacked form would put
+the cell under the level's floor and the side form gives a larger cell".
+In the landscape form the plan takes the wings whenever they give the larger
+cell and the stacked plan is cramped, which means any one of: its cell is
+under the level's floor (as before); it took a give-way step past "gaps"
+(the level line in the corners, one line of help, ...); or its cell is under
+0.8 of the wings cell (`BoardLayout.prefers_wings()`, `WINGS_CELL_SHARE`,
+`WINGS_AFTER_STEPS`). A tie stays stacked. Before, stacked was kept whenever
+its cell reached 44 px: level 13 at 1024x768 had a 45 px board where the
+wings give 62, level 18 45 against 56. `WINGS_MIDDLE_MIN` and the step
+`wings_refused` stay; upright never takes the wings; the sideways phone form
+is unchanged (always wings, the same wing widths and cells).
+
+Settled the same day to the owner's words, "use the side layout when the
+board comes out clearly larger": a step past "gaps" sends the plan to the
+wings only when the wings cell is at least 1.15 times the stacked cell
+(`WINGS_STEP_GAIN`). The floor and the 0.8 share are unchanged and need no
+gain beyond theirs (a stacked cell under the floor still takes the wings
+for any larger cell: 1024x768 at font 1.5, levels 13-17, 41 against 42).
+After a step, a smaller gain never takes the wings: the first reading
+also flipped on a 1 px gain (level 11 at 1024x768, font 1.5: 46 against
+45), and the wings never show the key line and cut the cue's "Press T for
+the tutorial." Against that reading, 1024x768 levels 23 and 24 (45 against
+48) and, at font 1.5, levels 11 and 12 (45 against 46) are stacked again;
+every other level at 960x540, 1024x600, 1024x768, 1280x720, 1366x1024 and
+1180x820, at font 1.0 and 1.5, keeps its arrangement (most of them are
+wings by the 0.8 share alone, levels 7-10 at 1280x720 among them).
+
+The same day, the wing itself:
+- The level line may take two lines in a landscape wing, when even its short
+  form ("Lv 25: ...") would be cut at the wing's width. It gives the second
+  line back first when the wing is too tall: the new first wings step
+  `level_one_line`. A sideways phone keeps one line and never takes the step.
+- The wave readout no longer wraps its pips one by one. Too narrow for one
+  line it drops its heading ("NEXT WAVE"; the accessible name keeps it, the
+  current pip's play arrow still tells a replay); narrower still, the heading
+  stays and all the pips go under the text together. This holds in every
+  form; on a phone held sideways the count line is a row shorter, so some
+  wings take fewer give-way steps (never more).
+- A landscape left wing grows into the width the board does not use (up to
+  300 at scale 1; `BoardLayout.wings_spare()`): never when that would cost a
+  pixel of cell, a give-way step, or the par chip. A sideways wing never
+  widens.
+- The par chip may take a line of its own, in its widest form that fits, in
+  two cases: in a wing, when that costs the board nothing (the same cell, no
+  new give-way step); and wherever the wave readout dropped its heading and
+  no form of the chip fits on the other parts' lines, where the chip takes
+  the row that saved (it stood beside the Observers readout under the wrapped
+  pips before). A form that fits on the other parts' lines always comes
+  before a line of its own. Otherwise it never adds a line (15.38).
+- A required combo whose name is too wide to stand beside "Needs:" goes
+  under it, so it stays inside the wing.
+
 ### 15.35 Phones, old to new
 
 An addition (2026-11-30, Part C). Amends 15.16 and 15.25.
@@ -1277,7 +1369,7 @@ The play data card gains a fourth button of the same size, "Not now", which has 
 
 An addition (2026-11-30, design `2026-11-30-first-run-clean-board-design.md`, Part E; owner decided items 5, 8 and 13, 2026-12-01). Amends section 7's World 1 and World 2 tables, 15.5, 15.12's note on `allow_static`, 15.30's cue list and the simpler-start design's level table (`2026-11-27-simpler-start-design.md`, Pacing).
 
-**The levels.** Levels 1-10 are replaced in place (25 levels in all; levels 11-25 keep their boards and solutions). Each teaches one idea, said in one sentence by its "New: ..." cue (at most 40 characters, no keys, no device-specific verbs), on a board of 3x3 to 6x6: Kin (1), facing (2), merging (3), one type per Observer (4), the cap of 9 and Rewind (5), Tide (6), the gauge and its Overlord end (7), the Perfect Loop and the Tide's halving of density 5 or more (8), the Basis end and the Equilibrium edge bonus (9), then a practice level with both gauge ends, the cap and a type that has no Observer (10, no cue). The tables are in section 7's amendments. From level 2 the obvious move is wrong and the path preview shows why before the pulse; each level's `_design` records its solution's shape, and no two stored solutions share a shape. Level 1 has one wave and keeps `"guide": true` (guide glow, silent arming, facing right). `"entropy": null` on 1-6; the gauge from 7. `allow_static` stays on 1-3 only (15.12). `required_combos: ["perfect_loop"]` stays on level 8, so combo goals show on 8, 18, 23 and 25. Level 5 teaches Rewind with a tutorial step and its hint; `HudReveal` is unchanged (Rotate from 2, score from 3, Remove and Rewind from 5). On levels 1-5 the intro is at most 15 words and the hint at most 20. Every tutorial plays the obvious move first, then the fix.
+**The levels.** Levels 1-10 are replaced in place (25 levels in all; levels 11-25 keep their boards and solutions). Each teaches one idea, said in one sentence by its "New: ..." cue (at most 40 characters, no keys, no device-specific verbs), on a board of 3x3 to 6x6: Kin (1), facing (2), merging (3), one type per Observer (4), the cap of 9 and Rewind (5), Tide (6), the gauge and its Overlord end (7), the Perfect Loop and the Tide's halving of density 5 or more (8), the Basis end and the Equilibrium edge bonus (9), then a practice level with both gauge ends, the cap and a type that has no Observer (10, no cue). The tables are in section 7's amendments. From level 2 the obvious move is wrong and the path preview shows why before the pulse; each level's `_design` records its solution's shape, and no two stored solutions share a shape. Level 1 has one wave and keeps `"guide": true` (guide glow, silent arming, facing right). `"entropy": null` on 1-6; the gauge from 7. `allow_static` stays on 1-3 only (15.12; since 2026-12-02 level 1 only, and every later wave asks for a move). `required_combos: ["perfect_loop"]` stays on level 8, so combo goals show on 8, 18, 23 and 25. Level 5 teaches Rewind with a tutorial step and its hint; `HudReveal` is unchanged (Rotate from 2, score from 3, Remove and Rewind from 5). On levels 1-5 the intro is at most 15 words and the hint at most 20. Every tutorial plays the obvious move first, then the fix.
 
 **Level 1 stays 3x3** at the 104 px cell cap (owner decided, item 13). A 3x3 board at that cap may look empty; it is watched in the playtests (Part G) and the cap is lowered only if players say so.
 
@@ -1286,7 +1378,7 @@ An addition (2026-11-30, design `2026-11-30-first-run-clean-board-design.md`, Pa
 **Par** (owner decided, item 5). From level 2 the header's count line shows par: the operators used and the stored solution's count, "Kin 2 · best 1" (the level's one operator type by its display name, "Operators" on a level that offers two or more). The rules are the pure `src/systems/par_count.gd` (`ParCount`); the view is `src/ui/par_chip.gd`, node and `HudReveal` id `&"ParChip"`, shown from level 2 (ruling F11: the design's id `par` is this id; "Show all controls" shows it on level 1 too). Par is display only: no rule, score, star, sound, action-log event or play data field reads it, and there is no new level key.
 
 - **"Used" is the peak:** the most operators on the board at once in any wave of the try, counted the same way for the player and for the stored solution (`ParCount.of_solution()`). While a wave is planned it is the peak so far: the finished waves' peaks and the most on the board in the wave being planned. A move or a turn costs nothing, an operator placed and removed still counts, and a rewind gives back the count of the wave it returns to.
-- **Fit.** The chip sits in the count line where the other parts leave room (at the end, or after an earlier part where that keeps the line count; never before the wave readout). Where there is too little it drops the name ("2 · best 1"), then the words ("2/1"). It never adds a header line: where the other parts fill one whole line, the chip is put away at that size, hidden and no Tab stop, and the result screen's Summary still gives the count (upright tablets and font 2.0; never a phone at font 1.0; each case pinned in `test_hud_layout_smoke`'s `PAR_CHIP_AWAY`).
+- **Fit.** The chip sits in the count line where the other parts leave room (just before the stars and score, which close the line, or after an earlier part where that keeps the line count; never before the wave readout; amended 2026-12-02). Where there is too little it drops the name ("2 · best 1"), then the words ("2/1"). It never adds a header line: where the other parts fill one whole line, the chip is put away at that size, hidden and no Tab stop, and the result screen's Summary still gives the count (upright tablets and font 2.0; never a phone at font 1.0; each case pinned in `test_hud_layout_smoke`'s `PAR_CHIP_AWAY`).
 - **Screen readers.** Its accessible name and tooltip are always the whole sentence ("2 operators used; the best solution uses 1."), and it is a Tab stop in the count line's drawn order, before the combo goals.
 - **Result screen.** The Summary adds "You used 2; best is 2." It never names a cell, place or direction of the solution.
 - **Stars stay score-based** (amends 15.5). A level that shows par usually gives one spare operator (levels 6, 9 and 10 give none by design: par = stock) and sets its 3-star score above the stored solution's score less 50, so three stars and matching par come together. `verify_levels.gd` warns when a level 2-10 sets its 3-star score at or under the solution's score less 50; on levels 11-25, whose stars this programme does not change, it prints the same gap as a note (raising them is the owner's call). *(Amended 2026-12-01, owner: the stars of 11-25 were raised to fit par, and the gap is a warning on 2-25; see 15.5.)*

@@ -911,6 +911,10 @@ static func restyle(control: Control) -> void:
 static func _style_button(button: Button, kind: StringName) -> void:
 	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]:
 		button.add_theme_stylebox_override(state, UiStyle.button_box(kind, state))
+	if button is OptionButton:
+		# Right to left an OptionButton draws its *_mirrored boxes.
+		for state: StringName in UiStyle.MIRRORED_BUTTON_STATES:
+			button.add_theme_stylebox_override(UiStyle.mirrored_state(state), UiStyle.button_box(kind, state))
 	var colors: Dictionary = UiStyle.button_font_colors(kind)
 	for key: StringName in colors.keys():
 		button.add_theme_color_override(key, colors[key])

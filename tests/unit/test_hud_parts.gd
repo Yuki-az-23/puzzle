@@ -1,7 +1,8 @@
 extends "res://tests/test_base.gd"
 ## The HUD parts' pure rules: flow_lines() matches HFlowContainer (the
 ## header's count and combo lines are HFlowContainers), portrait_floor() the
-## cell floor an upright board keeps, the wave readout's spoken wave, and the level line's short
+## cell floor an upright board keeps, the wave readout's spoken wave and its
+## narrow forms (no heading before a pip wraps), and the level line's short
 ## form ("Lv 25: ...") only when the full one does not fit. Also the Dark
 ## Stage boxes: UiStyle.calm_box() (never bordered, a soft edge no wider than
 ## its padding, flat in high contrast) and UiStyle.pill_box() (the glass
@@ -77,6 +78,52 @@ func test_wave_readout_speaks_the_wave() -> void:
 	indicator.free()
 
 
+## NARROW (WaveIndicator's header): too narrow for one line, the readout
+## drops its heading before a pip wraps; narrower still, the heading stays
+## and all the pips go under the text together.
+func test_wave_readout_drops_its_heading_before_a_pip_wraps() -> void:
+	var indicator: WaveIndicator = WaveIndicator.new()
+	indicator.set_waves(0, 3)
+	var full: Vector2 = indicator.strip_size(INF)
+	assert_eq(indicator.narrow_form(full.x), &"line", "its natural width: one line with the heading")
+	var one_line: float = full.y
+	var layout: Dictionary = indicator._layout(full.x)
+	assert_true(float(layout["heading_w"]) > 0.0, "the heading is drawn")
+	# A wing: narrower than the heading + readout + pips.
+	var wing: float = full.x - 20.0
+	assert_eq(indicator.narrow_form(wing), &"bare", "20 px short: the heading goes")
+	var bare: Vector2 = indicator.strip_size(wing)
+	assert_eq(bare.y, one_line, "still one line high")
+	assert_true(bare.x <= wing, "inside the width given (%s)" % str(bare))
+	layout = indicator._layout(bare.x)
+	assert_eq(float(layout["heading_w"]), 0.0, "no heading")
+	assert_eq(float(layout["text_x"]), 0.0, "the readout leads")
+	var pips: Array = layout["pips"]
+	assert_eq(pips.size(), 3)
+	for pip: Rect2 in pips:
+		assert_eq(pip.position.y, (pips[0] as Rect2).position.y, "every pip on the text's line")
+		assert_true(pip.end.x <= bare.x + 0.5, "every pip inside the width (%s in %.0f)" % [str(pip), bare.x])
+	# The same form in every state of the level.
+	indicator.set_waves(1, 3, true)
+	assert_eq(indicator.narrow_form(wing), &"bare", "the replay keeps the form")
+	indicator.set_waves(3, 3, false, true)
+	assert_eq(indicator.narrow_form(wing), &"bare", "the level's end keeps the form")
+	assert_true(indicator.describe().length() > 0, "the accessible name is still said")
+	# Too narrow even without the heading: heading back, all pips under.
+	indicator.set_waves(0, 8)
+	var tight: float = 110.0
+	assert_eq(indicator.narrow_form(tight), &"under", "8 waves in 110 px")
+	layout = indicator._layout(tight)
+	assert_true(float(layout["heading_w"]) > 0.0, "the heading is back")
+	pips = layout["pips"]
+	var line_h: float = float(layout["line_h"])
+	for pip: Rect2 in pips:
+		assert_true(pip.position.y >= line_h, "no pip is left beside the text (%s)" % str(pip))
+		assert_true(pip.end.x <= tight + 0.5, "every pip inside the width (%s)" % str(pip))
+	assert_eq(indicator.strip_size(tight).y, float(layout["height"]), "strip_size() gives that height")
+	indicator.free()
+
+
 func test_calm_box_is_never_bordered() -> void:
 	var box: CalmShadeBox = UiStyle.calm_box_for(8.0, 6.0, false)
 	assert_near(box.get_margin(SIDE_LEFT), 8.0, "its padding")
@@ -119,18 +166,30 @@ func test_pill_box_has_no_halo_in_high_contrast_or_reduced_motion() -> void:
 
 
 func test_glass_flag_stays_inside_the_pill() -> void:
-	# The HUD's language button: a 30 x 20 flag and its chevron (14 px), 44 high.
+	# A glass language button: a 30 x 20 flag and its chevron (14 px), 44
+	# high. `full`: the HUD's opener, whose pill is the whole button; else
+	# the title's toggle, inset by GLASS_INSET. The rim checked is the one
+	# the button draws (glass_rim_reach()), in both contrast modes.
 	var content: Vector2 = Vector2(44.0, 20.0)
 	var height: float = 44.0
-	var width: float = LanguagePicker.FlagButton.glass_width(content, height)
-	var size: Vector2 = Vector2(width, height)
-	var pill: Rect2 = Rect2(Vector2(2.0, LanguagePicker.FlagButton.GLASS_INSET), size - Vector2(4.0, LanguagePicker.FlagButton.GLASS_INSET * 2.0))
-	var shape: PackedVector2Array = GlassPillBox.capsule_points(pill)
-	var origin: Vector2 = ((size - content) * 0.5).round()
-	var rim: Rect2 = Rect2(origin, Vector2(30.0, 20.0)).grow(LanguagePicker.FlagButton.GLASS_RIM)
-	for corner: Vector2 in [rim.position, Vector2(rim.end.x, rim.position.y), Vector2(rim.position.x, rim.end.y)]:
-		assert_true(Geometry2D.is_point_in_polygon(corner, shape), "flag corner %s inside the pill %s" % [str(corner), str(pill)])
-	assert_true(width > 58.0, "wider than the old 58 px button (%.1f)" % width)
+	for full: bool in [true, false]:
+		var width: float = LanguagePicker.FlagButton.glass_width(content, height, full)
+		assert_eq(width, ceilf(width), "a whole number of pixels (%.2f)" % width)
+		var size: Vector2 = Vector2(width, height)
+		var pill: Rect2 = LanguagePicker.FlagButton.pill_rect_in(size, full)
+		assert_eq(pill.size.y, 44.0 if full else 44.0 - 2.0 * LanguagePicker.FlagButton.GLASS_INSET, "full %s: the pill's height" % str(full))
+		# The rim's corners clear the pill's edge in both contrast modes (1 px
+		# wide, 2 px in high contrast).
+		var origin: Vector2 = ((size - content) * 0.5).round()
+		for hc: bool in [false, true]:
+			var reach: float = LanguagePicker.FlagButton.glass_rim_reach(hc)
+			assert_true(reach <= LanguagePicker.FlagButton.GLASS_RIM, "the drawn rim is within the reach glass_width() keeps room for")
+			var rim: Rect2 = Rect2(origin, Vector2(30.0, 20.0)).grow(reach)
+			var edge_px: float = UiStyle.pill_box_for(&"normal", hc, false).edge_width
+			var inside_edge: PackedVector2Array = GlassPillBox.capsule_points(pill.grow(-edge_px))
+			for corner: Vector2 in [rim.position, Vector2(rim.end.x, rim.position.y), Vector2(rim.position.x, rim.end.y)]:
+				assert_true(Geometry2D.is_point_in_polygon(corner, inside_edge), "full %s hc %s: rim corner %s inside the pill's edge %s" % [str(full), str(hc), str(corner), str(pill)])
+	assert_true(LanguagePicker.FlagButton.glass_width(content, height) > 58.0, "the inset pill is wider than the old 58 px button")
 
 
 func test_pill_box_rings_focus_with_a_gap() -> void:
@@ -226,3 +285,14 @@ func test_level_title_shortens_only_when_it_does_not_fit() -> void:
 	assert_eq(Hud.short_level_title(3, "Two Gaps", null, px, 10.0), "Level 3: Two Gaps", "no font yet: full form")
 	assert_eq(Hud.short_level_title(3, "Two Gaps", font, px, 0.0), "Level 3: Two Gaps", "not laid out yet: full form")
 
+
+
+## THE SCORE'S ROOM (Hud's HEADER TEXT): a centred one-line count line
+## moves by half the score's trailing room, never past the view's edge and
+## never backwards, by whole pixels.
+func test_count_line_ink_shift() -> void:
+	assert_eq(Hud.ink_shift(98.0, 400.0), 49.0, "half the room")
+	assert_eq(Hud.ink_shift(99.0, 400.0), 49.0, "whole pixels")
+	assert_eq(Hud.ink_shift(98.0, 20.0), 20.0, "at most the room to the view's edge")
+	assert_eq(Hud.ink_shift(98.0, -5.0), 0.0, "none when the line is at the edge")
+	assert_eq(Hud.ink_shift(0.0, 400.0), 0.0, "none without trailing room")

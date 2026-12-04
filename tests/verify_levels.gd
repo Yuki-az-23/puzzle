@@ -26,7 +26,12 @@ extends SceneTree
 ##   4. playing with NO operators at all does not win
 ##      (unless the level sets "allow_trivial": true);
 ##   5. ESCALATION (spec 15.12): keeping the solution's round-1 arrangement for
-##      every round does not reach 3 stars (unless "allow_static": true).
+##      every round does not reach 3 stars (unless "allow_static": true,
+##      level 1 only);
+##   6. EVERY WAVE ASKS FOR A MOVE (spec 15.12, amended 2026-12-02): skipping
+##      the solution's move before any one round (holding the round before's
+##      arrangement for it) does not reach 3 stars. Printed as "every wave
+##      asks for a move: yes" or "no, idle r2, r3"; "idle N" in the summary.
 ## It prints outcome, score, stars, per-turn scores and final chaos, every
 ## warning, every note ("note: ...", information only, such as a waiting
 ## Observer the stored solution never leaves with a mark, spec 15.29; a note

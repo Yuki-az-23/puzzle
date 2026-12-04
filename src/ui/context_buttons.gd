@@ -27,6 +27,17 @@ extends Control
 ##   goes below it instead, clamped too. So the chosen rect never covers the
 ##   operator, stays inside the view, and touches no other operator unless no
 ##   side is free and an operator sits above too.
+##   PIECES (owner 2026-12-03). With `pieces` (the board gives the Emitter,
+##   Observer and Barrier cells) a side must be clear of them too, and the
+##   order is trailing, leading, above, &"below" (under the operator, GAP
+##   away, centred on its column; clamped like "above", and above instead
+##   when the clamp would push it onto the operator). When no side is clear
+##   of the pieces they give way: trailing or leading clear of the other
+##   operators, else above, as without pieces.
+## THE GROUND  The buttons are glass pills, and the board's dotted stream
+##   runs under them; so each shown button stands on an opaque plate in the
+##   board's ground colour (token board.bg), drawn by this control under its
+##   buttons. The stream is never seen through a button.
 ## ORDER  Turn, then Remove, always left to right (layout_direction LTR) in
 ##   every language; Tab order and arrow keys run the same way. The board
 ##   links them into the Tab chain: cell -> Turn -> Remove -> the next control
@@ -42,6 +53,7 @@ const I18n := preload("res://src/systems/i18n.gd")
 const SIDE_TRAILING: StringName = &"trailing"
 const SIDE_LEADING: StringName = &"leading"
 const SIDE_ABOVE: StringName = &"above"
+const SIDE_BELOW: StringName = &"below"
 ## Space between the operator's cell and the buttons.
 const GAP: float = 4.0
 ## Space between Turn and Remove (the HUD's row gap).
@@ -81,10 +93,22 @@ func _make_button(node_name: String, icon: StringName) -> Button:
 
 ## The side the buttons take beside `op` (see PLACE in the header): trailing,
 ## else leading, else above.
-static func side_for(op: Rect2, board: Rect2, view: Rect2, blocked: Array[Rect2], size_wanted: Vector2, rtl: bool = false) -> StringName:
+## With `pieces` (the Emitter, Observer and Barrier cells): a side must be
+## clear of them too, and above and below are tried as well; only when no
+## side is clear of the pieces do they give way (an operator never does).
+static func side_for(op: Rect2, board: Rect2, view: Rect2, blocked: Array[Rect2], size_wanted: Vector2, rtl: bool = false, pieces: Array[Rect2] = []) -> StringName:
+	var all: Array[Rect2] = blocked.duplicate()
+	all.append_array(pieces)
 	for candidate: StringName in [SIDE_TRAILING, SIDE_LEADING]:
-		var rect: Rect2 = rect_for(candidate, op, size_wanted, rtl)
-		if _free(rect, op, board, view, blocked):
+		if _free(rect_for(candidate, op, size_wanted, rtl), op, board, view, all):
+			return candidate
+	if pieces.is_empty():
+		return SIDE_ABOVE
+	for candidate: StringName in [SIDE_ABOVE, SIDE_BELOW]:
+		if _free(rect_for(candidate, op, size_wanted, rtl), op, board, view, all):
+			return candidate
+	for candidate: StringName in [SIDE_TRAILING, SIDE_LEADING]:
+		if _free(rect_for(candidate, op, size_wanted, rtl), op, board, view, blocked):
 			return candidate
 	return SIDE_ABOVE
 
@@ -101,6 +125,8 @@ static func rect_for(chosen: StringName, op: Rect2, size_wanted: Vector2, rtl: b
 			rect = left if rtl else right
 		SIDE_LEADING:
 			rect = right if rtl else left
+		SIDE_BELOW:
+			rect = Rect2(Vector2(center.x - size_wanted.x * 0.5, op.end.y + GAP), size_wanted)
 		_:
 			rect = Rect2(Vector2(center.x - size_wanted.x * 0.5, op.position.y - GAP - size_wanted.y), size_wanted)
 	if not view.has_area():
@@ -109,6 +135,9 @@ static func rect_for(chosen: StringName, op: Rect2, size_wanted: Vector2, rtl: b
 	if chosen == SIDE_ABOVE and clamped.intersects(op):
 		var below: Rect2 = Rect2(Vector2(rect.position.x, op.end.y + GAP), size_wanted)
 		clamped = _clamped(below, view)
+	elif chosen == SIDE_BELOW and clamped.intersects(op):
+		var above: Rect2 = Rect2(Vector2(rect.position.x, op.position.y - GAP - size_wanted.y), size_wanted)
+		clamped = _clamped(above, view)
 	return clamped
 
 
@@ -164,15 +193,16 @@ func _button_size(button: Button) -> Vector2:
 
 ## Shows the buttons beside `op` (all rects in this control's parent's
 ## coordinates): `board` is the board's area, `view` the screen, `blocked`
-## the other operators' cells. Hides them when no button is revealed.
-func place(op: Rect2, board: Rect2, view: Rect2, blocked: Array[Rect2]) -> void:
-	_last = [op, board, view, blocked]
+## the other operators' cells, `pieces` the Emitter, Observer and Barrier
+## cells. Hides them when no button is revealed.
+func place(op: Rect2, board: Rect2, view: Rect2, blocked: Array[Rect2], pieces: Array[Rect2] = []) -> void:
+	_last = [op, board, view, blocked, pieces]
 	var wanted: Vector2 = pair_size()
 	if wanted.x <= 0.0:
 		hide_buttons(false)
 		return
 	var rtl: bool = I18n.is_rtl()
-	side = side_for(op, board, view, blocked, wanted, rtl)
+	side = side_for(op, board, view, blocked, wanted, rtl, pieces)
 	var rect: Rect2 = rect_for(side, op, wanted, rtl, view)
 	size = rect.size
 	position = rect.position.round()
@@ -183,16 +213,19 @@ func place(op: Rect2, board: Rect2, view: Rect2, blocked: Array[Rect2]) -> void:
 		button.position = Vector2(x, floorf((rect.size.y - one.y) * 0.5))
 		x += one.x + BUTTON_GAP
 	visible = true
+	queue_redraw()
 
 
 ## Places the buttons again with the last place() arguments (a reveal or a
 ## theme changed their size); nothing while hidden.
 func refit() -> void:
-	if not visible or _last.size() != 4:
+	if not visible or _last.size() != 5:
 		return
 	var blocked: Array[Rect2] = []
 	blocked.assign(_last[3])
-	place(_last[0] as Rect2, _last[1] as Rect2, _last[2] as Rect2, blocked)
+	var pieces: Array[Rect2] = []
+	pieces.assign(_last[4])
+	place(_last[0] as Rect2, _last[1] as Rect2, _last[2] as Rect2, blocked, pieces)
 
 
 ## Hides the buttons. `forget`: the last placement is dropped too.
@@ -201,6 +234,22 @@ func hide_buttons(forget: bool = true) -> void:
 	side = &""
 	if forget:
 		_last = []
+
+
+## THE GROUND: an opaque plate in the board's ground colour under each
+## shown button, in the button's own shape (a glass pill lets what is under
+## it show through, and the buttons stand on the board).
+func _draw() -> void:
+	var ground: Color = UiStyle.color(&"board.bg")
+	ground.a = 1.0
+	for button: Button in shown_buttons():
+		var rect: Rect2 = Rect2(button.position, button.size)
+		var radius: float = minf(rect.size.x, rect.size.y) * 0.5
+		var style: StyleBoxFlat = StyleBoxFlat.new()
+		style.bg_color = ground
+		style.set_corner_radius_all(int(ceilf(radius)))
+		style.anti_aliasing = true
+		draw_style_box(style, rect)
 
 
 ## True while one of the buttons has the keyboard focus.

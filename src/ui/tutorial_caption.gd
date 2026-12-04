@@ -19,6 +19,8 @@ extends Control
 ## Parts: the part after "|" follows the first after one space when the
 ## whole caption fits on one line; when it has to wrap anyway, it starts on
 ## a line of its own.
+## Lines lead (owner 2026-12-02): each line starts at the leading edge of
+## the control, the left in left to right, never centred (line_extents()).
 ## Right to left (is_layout_rtl(), Hebrew): the words run from the right,
 ## the picture of an emphasised word sits on its right (in front of it) and
 ## its line grows from the right; the texts are shaped right to left.
@@ -236,6 +238,24 @@ func mark_progress(kind: StringName) -> float:
 	return 0.0
 
 
+## Each drawn line's horizontal extent in the control's own coordinates,
+## top to bottom: Vector2(from x, to x). The lines lead (see the header):
+## from x is 0 in left to right, to x is the width in right to left.
+func line_extents() -> Array[Vector2]:
+	var by_line: Dictionary = {}
+	for box: Dictionary in _boxes:
+		var rect: Rect2 = box["rect"]
+		var key: int = roundi(rect.position.y)
+		var span: Vector2 = by_line.get(key, Vector2(rect.position.x, rect.end.x))
+		by_line[key] = Vector2(minf(span.x, rect.position.x), maxf(span.y, rect.end.x))
+	var keys: Array = by_line.keys()
+	keys.sort()
+	var spans: Array[Vector2] = []
+	for key: int in keys:
+		spans.append(by_line[key])
+	return spans
+
+
 ## The height this caption needs at `width` pixels.
 func height_for(words: Array[TutorialData.Word], width: float) -> float:
 	var measured: Dictionary = _measure(words, width)
@@ -392,7 +412,7 @@ func _offset_y() -> float:
 	return maxf(0.0, (size.y - _content_height) * 0.5)
 
 
-## Lays `words` out in lines centred in `width` pixels:
+## Lays `words` out in lines from the leading edge of `width` pixels:
 ## {boxes: Array[Dictionary], font: int, lines: int, height: float}.
 func _measure(words: Array[TutorialData.Word], width: float) -> Dictionary:
 	var wanted: int = ThemePalette.font_size(BASE_FONT_SIZE)
@@ -446,7 +466,6 @@ func _wrap(words: Array[TutorialData.Word], width: float, font_px: int) -> Dicti
 		var gap: float = space if i > line_start else 0.0
 		var new_part: bool = word.segment != segment and i > line_start
 		if i > line_start and (x + gap + total > width or (new_part and wraps)):
-			_center_line(boxes, line_start, i, width)
 			line += 1
 			line_start = i
 			x = 0.0
@@ -460,7 +479,6 @@ func _wrap(words: Array[TutorialData.Word], width: float, font_px: int) -> Dicti
 			"icon": icon, "text_px": text_px,
 		})
 		x += total
-	_center_line(boxes, line_start, words.size(), width)
 	if is_layout_rtl():
 		# Right to left: every line mirrored, so the first word is on the right.
 		for box: Dictionary in boxes:
@@ -478,20 +496,6 @@ static func _text_width(face: Font, text: String, font_px: int) -> float:
 	if text.is_empty():
 		return 0.0
 	return face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px).x
-
-
-static func _center_line(boxes: Array[Dictionary], from: int, to: int, width: float) -> void:
-	if to <= from or to > boxes.size():
-		return
-	var last: Rect2 = boxes[to - 1]["rect"]
-	var shift: float = maxf(0.0, (width - last.end.x) * 0.5)
-	for i: int in range(from, to):
-		var rect: Rect2 = boxes[i]["rect"]
-		var mark: Rect2 = boxes[i]["mark"]
-		rect.position.x += shift
-		mark.position.x += shift
-		boxes[i]["rect"] = rect
-		boxes[i]["mark"] = mark
 
 
 # ----------------------------------------------------------------------------

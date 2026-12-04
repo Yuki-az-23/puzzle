@@ -39,6 +39,20 @@ extends RefCounted
 ## HANDHELD_AMPLITUDE at Soft, scaled and capped at Strong, so the device's
 ## own default strength (often full) is never used.
 ##
+## The web (owner's decision 2026-12-03, amending spec 15.18's 60 ms cap for
+## the browser only): navigator.vibrate takes a length and no strength, and
+## many phones do not produce a pulse of 10-40 ms at all. So the driver sends
+## web_ms(handheld_ms) to the browser: twice the length, never under
+## MIN_WEB_MS (30) and never over MAX_WEB_MS (120). Soft then sends 30
+## (collect), 40 (rewind), 50 (pulse), 70 (combo) and 80 ms (win), Strong 30,
+## 60, 76, 106 and 120 ms. The web bound of a whole pattern is its pulses
+## times MAX_WEB_MS: at most 240 ms of vibration (a perfect turn's two
+## pulses), still under MAX_SECONDS, and every web pulse ends inside its
+## pattern's own length (length_msec), so patterns never overlap. Native
+## phones (Input.vibrate_handheld with an amplitude) and controllers keep the
+## table and the caps above; the rate limit and QUIET_EVENTS are the same
+## everywhere.
+##
 ## Rate limit: allows(event, now_msec, last_msec) is false while the last
 ## pattern of the same event started less than MIN_INTERVAL_MSEC[event] ago,
 ## so a wave of collected particles gives at most one tick per 120 ms and
@@ -96,6 +110,11 @@ const MAX_HANDHELD_AMPLITUDE: float = 0.6
 ## Strength of every phone pulse at Soft (0-1); Strong scales it.
 const HANDHELD_AMPLITUDE: float = 0.35
 const MAX_SECONDS: float = 0.3
+## The browser's navigator.vibrate only (see the header): the native length
+## times WEB_SCALE, kept between MIN_WEB_MS and MAX_WEB_MS.
+const WEB_SCALE: int = 2
+const MIN_WEB_MS: int = 30
+const MAX_WEB_MS: int = 120
 
 ## Shortest time between two patterns of the same event, in milliseconds.
 const MIN_INTERVAL_MSEC: Dictionary = {
@@ -122,6 +141,16 @@ static func pattern(event: StringName, level: StringName) -> Dictionary:
 		"pulses": int(row[4]),
 		"gap_seconds": float(row[5]),
 	}
+
+
+## The length the browser's navigator.vibrate is asked for, for a phone pulse
+## of `ms` milliseconds (a pattern's handheld_ms): clampi(ms * 2, 30, 120),
+## and 0 for 0 or less (no pulse stays no pulse). The web path of the driver
+## only; a native phone gets `ms` itself.
+static func web_ms(ms: int) -> int:
+	if ms <= 0:
+		return 0
+	return clampi(ms * WEB_SCALE, MIN_WEB_MS, MAX_WEB_MS)
 
 
 ## False while a pattern of the same `event` started less than its minimum

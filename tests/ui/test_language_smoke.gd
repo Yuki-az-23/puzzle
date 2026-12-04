@@ -69,6 +69,7 @@ const LevelData := preload("res://src/levels/level_data.gd")
 const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const LanguagePicker := preload("res://src/ui/language_picker.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const BoardLayout := preload("res://src/ui/board_layout.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_language_smoke_save.cfg"
@@ -723,6 +724,73 @@ func _test_hud_picker() -> void:
 		_check(tiles[0].get_global_rect().position.x < tiles[1].get_global_rect().position.x, "tray: the first type is drawn left of the second in right to left")
 		await _check_arrow(tiles[0], &"ui_right", tiles[1], "tray: Right from the first tile moves to the second, drawn on its right")
 	_check(grid != null and not grid.is_layout_rtl(), "the grid stays left to right")
+	await _check_leading_rtl(reloaded, new_hud, grid_rect)
+
+
+## HEADER TEXT (owner 2026-12-03) in Hebrew: stacked, the help sentence, the
+## level title and the count line are centred on the view's middle (the
+## grid's axis), so right to left changes nothing there; in the wings they
+## lead from the right (their text ends on the label's right edge). The
+## tutorial's caption lines and its pips and step line lead from the right.
+func _check_leading_rtl(board: Control, hud: Control, grid_rect: Rect2) -> void:
+	var stacked: bool = hud != null and (hud.call("layout_plan") as Dictionary).get(&"arrangement", &"") == BoardLayout.STACKED
+	var view_w: float = board.get_viewport_rect().size.x
+	for node_name: String in ["LevelLabel", "Status"]:
+		var text_label: Label = hud.find_child(node_name, true, false) as Label if hud != null else null
+		if not _check(text_label != null and text_label.is_visible_in_tree(), "Hebrew: %s is shown" % node_name):
+			continue
+		var ink: Rect2 = Rect2()
+		for i: int in text_label.text.length():
+			var r: Rect2 = text_label.get_character_bounds(i)
+			if r.size.x > 0.0:
+				ink = r if ink.size.x <= 0.0 else ink.merge(r)
+		if stacked:
+			var slack: float = maxf(8.0, float(text_label.get_theme_font_size(&"font_size")))
+			_check(text_label.is_layout_rtl() and text_label.horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER and ink.size.x > 0.0
+				and (absf(ink.get_center().x - text_label.size.x * 0.5) <= slack or ink.size.x >= text_label.size.x - slack),
+				"Hebrew: %s is centred in its box (ink %s in %.0f)" % [node_name, str(ink), text_label.size.x])
+		else:
+			_check(text_label.is_layout_rtl() and text_label.horizontal_alignment == HORIZONTAL_ALIGNMENT_LEFT and ink.size.x > 0.0
+				and text_label.size.x - ink.end.x <= 8.0,
+				"Hebrew: %s leads from the right (ink %s in %.0f)" % [node_name, str(ink), text_label.size.x])
+	if stacked:
+		for node_name: String in ["Status", "CountLine"]:
+			var line: Control = hud.find_child(node_name, true, false) as Control
+			if line == null or not line.is_visible_in_tree():
+				continue
+			var box: Rect2 = line.get_global_rect()
+			if node_name == "CountLine":
+				# THE SCORE'S ROOM (Hud's HEADER TEXT): the line stands its
+				# ink shift from the axis, toward the left in Hebrew.
+				var shift: float = float(hud.call("count_line_shift"))
+				_check(shift <= 0.0, "Hebrew: the count line's ink shift is toward the left (%.0f)" % shift)
+				box.position.x -= shift
+			_check(absf(box.get_center().x - view_w * 0.5) <= 1.0 and absf(grid_rect.get_center().x - view_w * 0.5) <= 1.0,
+				"Hebrew: %s is centred on the grid's axis (%s, grid %s)" % [node_name, box, grid_rect])
+	# The tutorial: caption lines end on the caption's right edge, the pips
+	# and "Step 1 of N" start from the panel's right.
+	board.call("open_tutorial")
+	await _frames(3)
+	var player: Control = board.call("get_tutorial") as Control
+	if not _check(player != null and bool(player.call("is_open")), "Hebrew: the tutorial opens"):
+		return
+	player.call("finish_animation")
+	await _frames(2)
+	var caption: Control = player.call("get_caption") as Control
+	var spans: Array = caption.call("line_extents") as Array
+	var ends_right: bool = not spans.is_empty()
+	for span: Vector2 in spans:
+		ends_right = ends_right and absf(span.y - caption.size.x) <= 1.0
+	_check(caption.is_layout_rtl() and ends_right, "Hebrew: every caption line leads from the right (%s, width %.0f)" % [str(spans), caption.size.x])
+	var progress: Control = player.call("get_progress") as Control
+	var shown: Rect2 = (progress.call("label") as Control).get_global_rect()
+	for pip: Button in progress.call("pips"):
+		shown = shown.merge(pip.get_global_rect())
+	var row: Rect2 = progress.get_global_rect()
+	_check(absf(shown.end.x - row.end.x) <= 3.0 and shown.get_center().x > row.get_center().x,
+		"Hebrew: the pips and the step line lead from the right (%s in %s)" % [shown, row])
+	player.call("skip")
+	await _frames(2)
 
 
 # ----------------------------------------------------------------------------

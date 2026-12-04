@@ -314,16 +314,35 @@ func _test_tutorial(where: String) -> void:
 
 
 ## Spec 15.30: level 7's cue on a touch phone is written without the key
-## and points to the Tutorial button; its spoken form keeps the key.
+## and points to the Tutorial button; its spoken form keeps the key. When
+## the whole written line would be cut with "..." the help sentence writes
+## the cue alone (Hud._fit_help_text()) and the Tutorial pill on screen is
+## the pointer; the tooltip keeps the whole key-free line.
 func _test_cue(where: String) -> void:
 	_section("level 7 cue %s" % where)
 	var board: Control = await _start_level(7)
 	if not _check(board != null and bool(board.call("is_cue_shown")), "%s: level 7 shows its cue" % where):
 		return
-	var status: Label = board.get_node("HUD").find_child("Status", true, false) as Label
+	var hud: Control = board.get_node("HUD")
+	var status: Label = hud.find_child("Status", true, false) as Label
 	var key: String = KeyBindings.label(KeyBindings.TUTORIAL)
-	_check(status.text.contains("The Tutorial button shows how it works.") and not status.text.contains("Press %s" % key),
-		"%s: the written cue has no key ('%s')" % [where, status.text])
+	var pointer: String = "The Tutorial button shows how it works."
+	var full: String = str(board.call("cue_text", true))
+	var bare: String = str(board.call("cue_bare_text"))
+	_check(full.contains(pointer) and not full.contains("Press %s" % key) and status.tooltip_text == full,
+		"%s: the whole written cue points to the Tutorial button with no key, kept whole in the tooltip ('%s')" % [where, status.tooltip_text])
+	if status.text == bare and not bare.is_empty():
+		var probe: Label = status.duplicate(0) as Label
+		hud.add_child(probe)
+		probe.size = status.size
+		probe.text = full
+		var full_lines: int = probe.get_line_count()
+		probe.free()
+		var pill: Button = hud.get("tutorial_button") as Button
+		_check(full_lines > status.max_lines_visible and pill != null and pill.is_visible_in_tree(),
+			"%s: the written cue drops its pointer only when the whole line would be cut and the Tutorial pill is on screen (%d lines of %d: '%s')" % [where, full_lines, status.max_lines_visible, status.text])
+	else:
+		_check(status.text == full, "%s: the written cue has no key ('%s')" % [where, status.text])
 	_check(status.accessibility_name.contains("Press %s for the tutorial." % key), "%s: the spoken cue names the key ('%s')" % [where, status.accessibility_name])
 
 

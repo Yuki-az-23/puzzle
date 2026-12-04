@@ -27,7 +27,7 @@ extends SceneTree
 ##   3-star win has only Summary), and every step of a tutorial (--tutorial,
 ##   default level 5: three steps, one with key and touch captions).
 ## On each it runs the layout measurer (screens/layout_measurer.gd): one row
-## per fixed region ("page", "squeeze", "parent", every scroll, "text"), each
+## per fixed region ("page", "squeeze", "parent", every scroll, "text", "collapsed"), each
 ## "short by N" px. On the board and the tutorial it also checks that the HUD
 ## has no side rail (spec 15.34: row "rail", short by 1 while a HUD/Panel is
 ## there). The layout form follows --size (UiStyle.form_for(); with --touch
@@ -878,4 +878,3 @@ func _shoot(shot: String, kind: StringName) -> void:
 			_shots += 1
 		else:
 			print("  could not save %s" % path)
-
