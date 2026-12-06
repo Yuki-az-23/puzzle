@@ -32,8 +32,9 @@ extends Control
 ##
 ## FADING OUT. stop() removes the effect in one frame; fade_out() lets what
 ## is showing fade to nothing over FADE_SECONDS first (the board uses it when
-## a rewind interrupts a perfect turn's flood, so a grid-wide fill is never
-## cut in one frame). While it fades the wave stands still, so the light
+## a rewind or the next pulse interrupts a perfect turn's flood, so a
+## grid-wide fill is never cut in one frame; stop() only where the grid is
+## rebuilt: a load, a restart, leaving the level). While it fades the wave stands still, so the light
 ## only gets weaker. Under reduced motion and in high contrast there is no
 ## fill to cut, and fade_out() stops at once.
 ##

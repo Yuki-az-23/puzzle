@@ -5170,7 +5170,9 @@ func _begin_replay(result: TurnResult) -> void:
 	_shown_points = 0
 	_shown_multiplier = 1
 	_turn_collect_cells.clear()
-	_crystal.stop()
+	# A perfect turn's flood still on the grid fades out, as on a rewind; it
+	# is never cut in one frame (stop() only where the grid is rebuilt).
+	_crystal.fade_out()
 	_armed = -1
 	_selected = NO_CELL
 	_hover = NO_CELL

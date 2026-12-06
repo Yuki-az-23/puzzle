@@ -1670,6 +1670,25 @@ func _test_look() -> void:
 	crystal.set_process(false)
 	_check(bool(board.call("rewind", false)) and not crystal.is_active(), "high contrast: a rewind removes the facets at once")
 	_settings.call("set_high_contrast", false)
+	await _free_board(board)
+
+	# Audit A3: a pulse during the flood lets it fade as well; the next
+	# replay never cuts a grid-wide fill in one frame.
+	board = await _board_on_wave_three()
+	crystal = _crystal_of(board)
+	board.call("_show_perfect_turn")
+	crystal.set_process(false)
+	crystal.step(0.4)
+	bright = board.call("get_crystal_state")["flood_alpha"]
+	board.call("_process", 10.0)
+	board.call("start_pulse")
+	crystal.set_process(false)
+	now = board.call("get_crystal_state")["flood_alpha"]
+	_check(crystal.is_active() and crystal.is_fading() and now > bright * 0.95,
+		"a pulse during the flood: it fades, it is not cut in one frame (%.2f, was %.2f)" % [now, bright])
+	crystal.step(CrystalField.FADE_SECONDS + 0.01)
+	_check(not crystal.is_active(), "after the fade it is gone")
+	board.call("skip_replay")
 	_check_no_errors("in the look")
 	await _free_board(board)
 
