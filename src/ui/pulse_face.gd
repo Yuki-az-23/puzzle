@@ -26,10 +26,13 @@ extends RefCounted
 ##   drop_word(width)  true on a view narrower than WORD_MIN_WIDTH: narrow
 ##                     phones drop Pulse's word before the time (the time is
 ##                     the information)
-##   time_size() / time_width() / time_samples()  the reserved line's size:
-##                     the widest time line Pulse can show ("‖ 10:00",
-##                     "10:00!" with the warning triangle) in TIME_PX mono,
-##                     plus the gap and the line under it
+##   time_size() / time_width() / face_width() / time_samples()  the
+##                     reserved line's size: the widest time line Pulse can
+##                     show ("‖ 10:00", "10:00!" and "‖ 0:10" with the
+##                     warning triangle) in TIME_PX mono, plus the gap and
+##                     the line under it. The triangle is part of a line's
+##                     width whenever the state warns (face_width()), held
+##                     too, exactly as _paint() draws it
 ##
 ## THE VIEW (an instance; not a node). attach() connects to the button's
 ## `draw` signal after HudIcons, which draws the icon and the word, and
@@ -152,9 +155,17 @@ static func drop_word(width: float) -> bool:
 	return width > 0.0 and width < WORD_MIN_WIDTH - 0.5
 
 
-## The widest time lines Pulse can show (minutes up to 10).
-static func time_samples() -> Array[String]:
-	return ["%s 10:00" % MARK_HELD, "10:00" + MARK_WARN, "%s 0:00" % MARK_HELD, "0:00" + MARK_WARN]
+## The widest time lines Pulse can show (minutes up to 10), as face states
+## ({time, mark, warn}): held, warning, and held in the warning (the line
+## "‖ 0:10" with the triangle).
+static func time_samples() -> Array[Dictionary]:
+	return [
+		{&"time": "10:00", &"mark": MARK_HELD, &"warn": false},
+		{&"time": "10:00", &"mark": MARK_WARN, &"warn": true},
+		{&"time": "0:10", &"mark": MARK_HELD, &"warn": true},
+		{&"time": "0:00", &"mark": MARK_HELD, &"warn": true},
+		{&"time": "0:00", &"mark": MARK_WARN, &"warn": true},
+	]
 
 
 static func time_px() -> int:
@@ -174,21 +185,27 @@ static func warn_shape_gap() -> float:
 	return roundf(float(time_px()) * 0.3)
 
 
-## Width of `line` as drawn, the warning triangle included when it ends with
-## the warning mark.
-static func time_width(line: String) -> float:
+## Width of `line` as drawn, the warning triangle included when `warn` is
+## true or the line ends with the warning mark.
+static func time_width(line: String, warn: bool = false) -> float:
 	var width: float = ceilf(time_font().get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1.0, time_px()).x)
-	if line.ends_with(MARK_WARN):
+	if warn or line.ends_with(MARK_WARN):
 		width += warn_shape_side() + warn_shape_gap()
 	return width
+
+
+## Width of a face state's time line as _paint() draws it: the triangle
+## whenever the state warns, also while held ("‖ 0:08").
+static func face_width(face_state: Dictionary) -> float:
+	return time_width(time_line(face_state), bool(face_state.get(&"warn", false)))
 
 
 ## The reserved line under Pulse's icon and word: the widest sample, and the
 ## time's height plus the line under it.
 static func time_size() -> Vector2:
 	var widest: float = 0.0
-	for sample: String in time_samples():
-		widest = maxf(widest, time_width(sample))
+	for sample: Dictionary in time_samples():
+		widest = maxf(widest, face_width(sample))
 	var tall: float = ceilf(time_font().get_height(time_px())) + float(small_px(LINE_GAP_PX) + small_px(LINE_PX) + small_px(LINE_BOTTOM_PX))
 	return Vector2(widest, tall)
 
@@ -312,7 +329,7 @@ func _paint() -> void:
 	var font: Font = time_font()
 	var px: int = time_px()
 	var warn: bool = bool(face[&"warn"])
-	var width: float = time_width(text)
+	var width: float = face_width(face)
 	var x: float = roundf((button.size.x - width) * 0.5)
 	if warn:
 		var side: float = warn_shape_side()

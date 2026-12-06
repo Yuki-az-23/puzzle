@@ -47,6 +47,25 @@ func test_held_shows_the_held_mark() -> void:
 	assert_true(bool(late[&"warn"]), "the warning shape stays while held")
 
 
+## Audit A6: held in the last 10 s the line is "‖ 0:08" and the warning
+## triangle is drawn before it (held wins the mark, the shape stays). Its
+## width counts the triangle, so the line is centred and reserved as drawn.
+func test_held_in_the_last_seconds_counts_the_triangle() -> void:
+	var late: Dictionary = PulseFace.state(8.0, 60.0, true, false, false, false)
+	assert_eq(PulseFace.time_line(late), "‖ 0:08")
+	var shape: float = PulseFace.warn_shape_side() + PulseFace.warn_shape_gap()
+	assert_near(PulseFace.face_width(late), PulseFace.time_width("‖ 0:08") + shape, "the triangle is part of the width")
+	assert_near(PulseFace.face_width(late), PulseFace.time_width("‖ 0:08", true))
+	var running: Dictionary = PulseFace.state(42.0, 60.0, true, false, false, false)
+	assert_near(PulseFace.face_width(running), PulseFace.time_width("‖ 0:42"), "held with no warning: no triangle")
+	var held_warn: bool = false
+	for sample: Dictionary in PulseFace.time_samples():
+		if sample[&"mark"] == PulseFace.MARK_HELD and bool(sample[&"warn"]):
+			held_warn = true
+	assert_true(held_warn, "the samples hold a held line in the warning")
+	assert_true(PulseFace.face_width(late) <= PulseFace.time_size().x + 0.5, "and it fits the reserved width")
+
+
 func test_replay_is_skip_with_no_time() -> void:
 	var s: Dictionary = PulseFace.state(42.0, 60.0, false, true, false, false)
 	assert_eq(s[&"word"], "Skip")
@@ -111,9 +130,9 @@ func test_the_time_and_mark_fit_the_pulse_face_in_every_language_at_96_px() -> v
 		I18n.apply(code)
 		var reserve: Vector2 = PulseFace.time_size()
 		assert_true(reserve.x > 0.0 and reserve.y > 0.0, "%s: the time line has a size" % code)
-		for sample: String in PulseFace.time_samples():
-			assert_true(PulseFace.time_width(sample) <= reserve.x + 0.5,
-				"%s: \"%s\" fits the reserved %.0f px" % [code, sample, reserve.x])
+		for sample: Dictionary in PulseFace.time_samples():
+			assert_true(PulseFace.face_width(sample) <= reserve.x + 0.5,
+				"%s: \"%s\" fits the reserved %.0f px" % [code, PulseFace.time_line(sample), reserve.x])
 		assert_true(reserve.x + margins <= float(BoardLayout.PULSE_MIN_W) + 0.5,
 			"%s: the bare face (time %.0f + margins %.0f) fits %d px" % [code, reserve.x, margins, BoardLayout.PULSE_MIN_W])
 	I18n.apply(I18n.ENGLISH)
