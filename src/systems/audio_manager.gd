@@ -250,6 +250,8 @@ var auto_bind: bool = true
 ## rate limit or a full pool (debug overlay, tests).
 var play_counts: Dictionary[StringName, int] = {}
 var skip_counts: Dictionary[StringName, int] = {}
+## How often the MusicC / MusicF volumes were written (tests: only on change).
+var key_bus_writes: int = 0
 ## Total synthesis time so far, in microseconds.
 var synthesis_usec: int = 0
 ## Tests: when >= 0 this replaces the real clock (milliseconds) for rate
@@ -304,6 +306,9 @@ var _mood_chaos: float = 50.0
 # reverb was last set to.
 var _mood_position: float = 0.0
 var _mood_applied: float = INF
+# The C and F gains last written to MusicC / MusicF (INF: write again). Each
+# write crosses the JavaScript bridge on the web, so it is made on change only.
+var _key_gains_applied: Vector2 = Vector2(INF, INF)
 
 
 func _ready() -> void:
@@ -930,9 +935,15 @@ func _apply_reverb() -> void:
 
 
 # Equal-power gains of the C and F layers; C alone while no music plays.
+# Written only when they changed (_key_gains_applied).
 func _apply_key_volumes() -> void:
 	var gain_c: float = key_cycle.gain_c() if _music_started else 1.0
 	var gain_f: float = key_cycle.gain_f() if _music_started else 0.0
+	var gains: Vector2 = Vector2(gain_c, gain_f)
+	if gains == _key_gains_applied:
+		return
+	_key_gains_applied = gains
+	key_bus_writes += 1
 	_set_bus_linear(MUSIC_C_BUS, gain_c)
 	_set_bus_linear(MUSIC_F_BUS, gain_f)
 
@@ -1211,6 +1222,7 @@ func _ensure_buses() -> void:
 		_reverb.dry = 1.0
 		AudioServer.add_bus_effect(reverb_index, _reverb)
 	_mood_applied = INF
+	_key_gains_applied = Vector2(INF, INF)
 	_apply_reverb()
 	_apply_key_volumes()
 

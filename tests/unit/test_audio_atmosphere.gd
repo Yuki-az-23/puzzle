@@ -202,6 +202,31 @@ func test_layers_sit_on_their_key_bus() -> void:
 	assert_true(keyed[&"C"] >= 2 and keyed[&"F"] >= 2, "both keys have their own layers")
 
 
+## Audit A7: the MusicC / MusicF volumes are written only when their gains
+## change (on the web each write crosses the JavaScript bridge), not on
+## every frame; a crossfade still writes them as they move.
+func test_key_bus_volumes_are_written_only_on_change() -> void:
+	var audio: AudioManagerScript = _make()
+	_advance(audio, 16)
+	var writes: int = audio.key_bus_writes
+	for i: int in range(120):
+		_advance(audio, 16)
+	assert_eq(audio.key_bus_writes, writes, "no music: two seconds of frames write nothing")
+	assert_near(_bus_db(&"MusicC"), 0.0, "C still full", 0.001)
+	_playing_audio(audio)
+	var before: int = audio.key_bus_writes
+	var changes: int = 0
+	var last: Vector2 = Vector2(audio.key_cycle.gain_c(), audio.key_cycle.gain_f())
+	for i: int in range(3000):
+		_advance(audio, 50)
+		var now: Vector2 = Vector2(audio.key_cycle.gain_c(), audio.key_cycle.gain_f())
+		if now != last:
+			changes += 1
+		last = now
+	assert_true(audio.key_bus_writes - before <= changes + 1, "one write per change of the gains (%d writes, %d changes)" % [audio.key_bus_writes - before, changes])
+	assert_true(audio.key_bus_writes > before, "a crossfade writes")
+
+
 func test_key_buses_crossfade_with_equal_power() -> void:
 	var audio: AudioManagerScript = _make()
 	_advance(audio, 16)
