@@ -63,6 +63,8 @@ class WebPhone:
 	extends Haptics.Platform
 	var has_vibrate: bool = true
 	var touch: bool = true
+	## The primary pointer is coarse (a finger): false on a touch laptop.
+	var coarse: bool = true
 	var pads: Array[int] = []
 	## Every script the driver ran in the "page", in order.
 	var scripts: Array[String] = []
@@ -75,7 +77,13 @@ class WebPhone:
 
 	func web_eval(code: String) -> Variant:
 		scripts.append(code)
+		if code == Haptics.Platform.WEB_COARSE_POINTER:
+			return 1 if coarse else 0
 		return 1 if has_vibrate else 0
+
+	## How many times the page ran `code`.
+	func asked(code: String) -> int:
+		return scripts.count(code)
 
 	## The real can_handheld() and web_without_vibrate() run on this answer.
 	func has_touch() -> bool:
@@ -450,7 +458,9 @@ func test_a_browser_without_vibrate_sends_nothing_and_says_so() -> void:
 	assert_false(driver.notify(HapticsPlan.EVENT_PULSE))
 	assert_false(driver.play_test())
 	assert_true(web.vibrate_lengths().is_empty(), "no navigator.vibrate call at all")
-	assert_eq(web.scripts, [Haptics.Platform.WEB_CAN_VIBRATE] as Array[String], "the page is asked once")
+	assert_eq(web.asked(Haptics.Platform.WEB_CAN_VIBRATE), 1, "the page is asked once for navigator.vibrate")
+	assert_eq(web.asked(Haptics.Platform.WEB_COARSE_POINTER), 1, "and once for the pointer")
+	assert_eq(web.scripts.size(), 2, "and nothing else")
 	# A controller can still rumble, so the device is not "cannot vibrate".
 	web.pads = [0]
 	assert_true(driver.can_vibrate())
@@ -479,6 +489,54 @@ func test_browser_cannot_vibrate_is_about_the_browser_only() -> void:
 	assert_true(mac.vibrate_lengths().is_empty())
 	desktop.platform = null
 	assert_false(desktop.browser_cannot_vibrate())
+
+
+## Audit A5: a touch laptop or a Chromebook in a desktop browser has a touch
+## screen and navigator.vibrate, but its body cannot vibrate. A web device
+## counts only with a coarse primary pointer (matchMedia "(pointer: coarse)",
+## the query KeyHints uses too), asked once; Test then says nothing was
+## sent, and Settings keeps the usual help (it is no phone).
+func test_a_touch_laptop_is_not_a_phone() -> void:
+	var web: WebPhone = WebPhone.new()
+	web.coarse = false
+	var driver: Haptics = _web_driver(HapticsPlan.LEVEL_STRONG, web)
+	assert_false(driver.can_vibrate(), "touch screen and navigator.vibrate, but a fine pointer")
+	assert_false(driver.play_test(), "Test sends nothing")
+	assert_false(driver.notify(HapticsPlan.EVENT_PULSE))
+	assert_true(web.vibrate_lengths().is_empty(), "no navigator.vibrate call")
+	assert_false(driver.browser_cannot_vibrate(), "not a phone: no 'this browser cannot vibrate'")
+	web.has_vibrate = false
+	var mac_touch: Haptics = _web_driver(HapticsPlan.LEVEL_SOFT, web)
+	assert_false(mac_touch.browser_cannot_vibrate(), "a fine pointer without navigator.vibrate is still no phone")
+	assert_eq(web.asked(Haptics.Platform.WEB_COARSE_POINTER), 1, "the pointer is asked once")
+	# A phone with a finger and navigator.vibrate still vibrates.
+	var phone: WebPhone = WebPhone.new()
+	var phone_driver: Haptics = _web_driver(HapticsPlan.LEVEL_SOFT, phone)
+	assert_true(phone_driver.can_vibrate())
+	assert_true(phone_driver.play_test())
+	assert_eq(phone.vibrate_lengths().size(), 1)
+
+
+## Counts how often the page's navigator interface is looked up.
+class CountingWeb:
+	extends Haptics.Platform
+	var lookups: int = 0
+
+	func is_web() -> bool:
+		return true
+
+	func lookup_web_interface() -> bool:
+		lookups += 1
+		return false
+
+
+## Audit A7b: the navigator interface is looked up once, not on every eval.
+func test_the_web_interface_is_looked_up_once() -> void:
+	var web: CountingWeb = CountingWeb.new()
+	for i: int in 5:
+		assert_null(web.web_eval("1"))
+	assert_false(web.has_web_interface())
+	assert_eq(web.lookups, 1, "one lookup for six questions")
 
 
 func test_the_web_scripts_are_guarded() -> void:

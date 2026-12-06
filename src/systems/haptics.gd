@@ -46,8 +46,12 @@ extends Node
 ##           Input.start_joy_vibration(device, weak, strong, seconds) for
 ##           every id of Input.get_connected_joypads()
 ##   web     JavaScriptBridge, only with OS.has_feature("web") and a
-##           `navigator` interface: navigator.vibrate(HapticsPlan.web_ms(ms))
-##           on a touch device (the browser API has no amplitude; the
+##           `navigator` interface (looked up once): navigator.vibrate(
+##           HapticsPlan.web_ms(ms)) on a phone or tablet: a touch screen AND
+##           a coarse primary pointer (matchMedia "(pointer: coarse)", the
+##           query KeyHints uses too, asked once), so a touch laptop or a
+##           Chromebook in a desktop browser, which has navigator.vibrate
+##           but no motor, gets nothing (the browser API has no amplitude; the
 ##           strength is the device's, so the length is doubled, 30-120 ms:
 ##           owner's decision 2026-12-03, see HapticsPlan's header). No
 ##           browser on an iPhone or iPad has navigator.vibrate, so nothing
@@ -60,8 +64,9 @@ extends Node
 ## Public: notify(event) -> bool (true when a pattern was started or queued),
 ## play_test() -> bool (the pulse pattern at the current level, for the
 ## settings screen's Test button; ignores the rate limit), can_vibrate(),
-## browser_cannot_vibrate() (a web build on a touch device whose browser has
-## no navigator.vibrate, and no controller: Settings says so),
+## browser_cannot_vibrate() (a web build on a phone or tablet, touch screen
+## and coarse pointer, whose browser has no navigator.vibrate, and no
+## controller: every iPhone and iPad browser; Settings says so),
 ## level(), step() (plays queued pulses that are due; _process calls it),
 ## and the signal availability_changed (a controller was plugged in or out).
 ## Tests set `platform`, `clock` (a Callable returning milliseconds) and
@@ -93,17 +98,31 @@ class Platform:
 	const WEB_RUMBLE: String = "(function(){try{if(typeof navigator==='undefined'||typeof navigator.getGamepads!=='function')return 0;var n=0;var pads=navigator.getGamepads();for(var i=0;i<pads.length;i++){var p=pads[i];if(!p)continue;try{if(p.vibrationActuator&&typeof p.vibrationActuator.playEffect==='function'){var r=p.vibrationActuator.playEffect('dual-rumble',{startDelay:0,duration:%d,weakMagnitude:%f,strongMagnitude:%f});if(r&&typeof r.catch==='function')r.catch(function(){});n++;}else if(p.hapticActuators&&p.hapticActuators.length>0&&typeof p.hapticActuators[0].pulse==='function'){var q=p.hapticActuators[0].pulse(%f,%d);if(q&&typeof q.catch==='function')q.catch(function(){});n++;}}catch(e){}}return n;}catch(e){return 0;}})()"
 	const WEB_VIBRATE: String = "(function(){try{if(typeof navigator!=='undefined'&&typeof navigator.vibrate==='function'){navigator.vibrate(%d);return true;}}catch(e){}return false;})()"
 	const WEB_CAN_VIBRATE: String = "(typeof navigator!=='undefined'&&typeof navigator.vibrate==='function')"
+	## The primary pointer is a finger (a phone or tablet), as KeyHints asks.
+	const WEB_COARSE_POINTER: String = "(function(){try{return typeof window!=='undefined'&&typeof window.matchMedia==='function'&&window.matchMedia('(pointer: coarse)').matches;}catch(e){}return false;})()"
 
 	## 1 / 0 once the browser was asked whether it has navigator.vibrate.
 	var _web_vibrate: int = -1
+	## 1 / 0 once the page was asked whether its primary pointer is coarse.
+	var _web_coarse: int = -1
+	## 1 / 0 once the page's navigator interface was looked up.
+	var _web_interface: int = -1
 
 	func is_web() -> bool:
 		return OS.has_feature("web")
 
 	## True when JavaScript can be reached at all: a web build whose page has
-	## a `navigator` object.
+	## a `navigator` object (looked up once, not on every eval).
 	func has_web_interface() -> bool:
-		return is_web() and JavaScriptBridge.get_interface("navigator") != null
+		if not is_web():
+			return false
+		if _web_interface < 0:
+			_web_interface = 1 if lookup_web_interface() else 0
+		return _web_interface == 1
+
+	## Looks the page's navigator interface up (has_web_interface() caches it).
+	func lookup_web_interface() -> bool:
+		return JavaScriptBridge.get_interface("navigator") != null
 
 	## Runs `code` in the page and returns its value; null without a page.
 	func web_eval(code: String) -> Variant:
@@ -112,30 +131,45 @@ class Platform:
 		return JavaScriptBridge.eval(code, true)
 
 	## True on a device whose body can vibrate: a phone or tablet (Android,
-	## iOS), or a touch device in a browser that has navigator.vibrate.
+	## iOS), or in a browser a phone or tablet (is_handheld_web()) that has
+	## navigator.vibrate.
 	func can_handheld() -> bool:
 		if is_web():
-			return has_touch() and has_web_vibrate()
+			return is_handheld_web() and has_web_vibrate()
 		return OS.has_feature("mobile")
 
-	## True when the device has a touch screen (a phone or a tablet).
+	## True when the device has a touch screen. On the web that is
+	## "ontouchstart" in window, also true on a touch laptop.
 	func has_touch() -> bool:
 		return DisplayServer.is_touchscreen_available()
 
-	## True when the page has navigator.vibrate (asked once). Chrome and
-	## Firefox on Android have it; no browser on an iPhone or iPad does.
+	## True on the web for a phone or tablet: a touch screen and a coarse
+	## primary pointer. A touch laptop or a Chromebook has a fine one.
+	func is_handheld_web() -> bool:
+		return has_touch() and has_coarse_pointer()
+
+	## True when the page's primary pointer is coarse (asked once).
+	func has_coarse_pointer() -> bool:
+		if _web_coarse < 0:
+			_web_coarse = 1 if WebValue.truthy(web_eval(WEB_COARSE_POINTER)) else 0
+		return _web_coarse == 1
+
+	## True when the page has navigator.vibrate (asked once). Chrome, Edge
+	## and Samsung Internet on Android have it (Firefox removed it); no
+	## browser on an iPhone or iPad does.
 	func has_web_vibrate() -> bool:
 		if _web_vibrate < 0:
 			var answer: Variant = web_eval(WEB_CAN_VIBRATE)
 			_web_vibrate = 1 if WebValue.truthy(answer) else 0
 		return _web_vibrate == 1
 
-	## True in a web build on a touch device whose browser has no
-	## navigator.vibrate: the device's body can never vibrate there, whatever
-	## the setting. A desktop browser without it is not meant: nobody expects
-	## a desktop to vibrate, and its player can still plug in a controller.
+	## True in a web build on a phone or tablet (is_handheld_web()) whose
+	## browser has no navigator.vibrate: the device's body can never vibrate
+	## there, whatever the setting. A desktop browser without it is not
+	## meant, a touch laptop included: nobody expects a desktop to vibrate,
+	## and its player can still plug in a controller.
 	func web_without_vibrate() -> bool:
-		return is_web() and has_touch() and not has_web_vibrate()
+		return is_web() and is_handheld_web() and not has_web_vibrate()
 
 	## The device ids of the connected game controllers.
 	func joypads() -> Array[int]:
