@@ -205,6 +205,7 @@ func _run() -> void:
 	await _test_auto_pulse_fires()
 	await _test_last_moment_and_early_pulse()
 	await _test_holds()
+	await _test_away()
 	await _test_timer_settings()
 	await _test_level_one_countdown()
 	await _test_guide_hold()
@@ -649,6 +650,61 @@ func _test_holds() -> void:
 	_check(is_equal_approx(pacer.clock.time_left(), left - 1.0), "it runs on afterwards (%.1f s left)" % pacer.clock.time_left())
 	await _free(board)
 	_check_no_errors("in the hold tests")
+
+
+## The game is away (an inactive window, an app in the background, a hidden
+## browser tab that comes back): the countdown never eats the time.
+## A long frame from the frame loop moves the clock at most
+## WavePacer.MAX_FRAME_SEC; an application focus-out or pause notification
+## holds it (HOLD_AWAY, Pulse shows "‖") until the matching focus-in or
+## resume; a window focus-out alone (an embedded popup took the focus) does
+## not. On the web a focus-out holds only when the page itself lost the
+## focus.
+func _test_away() -> void:
+	_section("the countdown waits while the game is away")
+	var board: Control = await _make_board({"level_number": TIMED_LEVEL})
+	var pacer: WavePacer = _inject_auto(board, AUTO_SECONDS)
+	var face: PulseFace = _face_of(board)
+	_check(pacer.hold_reason() == WavePacer.HOLD_NONE, "headless, the game starts not away ('%s')" % pacer.hold_reason())
+	pacer.step(5.0)
+	var left: float = pacer.clock.time_left()
+	pacer.frame_step(1000.0)
+	_check(pacer.fired_count == 0 and is_equal_approx(pacer.clock.time_left(), left - WavePacer.MAX_FRAME_SEC),
+		"one long frame (a tab that comes back) moves the clock %.2f s only (%.2f s left)" % [WavePacer.MAX_FRAME_SEC, pacer.clock.time_left()])
+	left = pacer.clock.time_left()
+	pacer.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	_check(not pacer.is_away(), "a window focus-out alone (an embedded popup) is not away")
+	for what: int in [Node.NOTIFICATION_APPLICATION_FOCUS_OUT, Node.NOTIFICATION_APPLICATION_PAUSED]:
+		pacer.notification(what)
+		pacer.step(500.0)
+		_check(pacer.fired_count == 0 and is_equal_approx(pacer.clock.time_left(), left) and pacer.hold_reason() == WavePacer.HOLD_AWAY and pacer.is_away(),
+			"notification %d holds it (%s, %.1f s left)" % [what, pacer.hold_reason(), pacer.clock.time_left()])
+		_check(face != null and face.time_line_text().begins_with("‖"), "Pulse shows the held mark while away ('%s')" % (face.time_line_text() if face != null else ""))
+		var back: int = Node.NOTIFICATION_APPLICATION_RESUMED if what == Node.NOTIFICATION_APPLICATION_PAUSED else Node.NOTIFICATION_APPLICATION_FOCUS_IN
+		pacer.notification(back)
+		_check(not pacer.is_away() and pacer.hold_reason() == WavePacer.HOLD_NONE, "notification %d resumes it" % back)
+		pacer.step(1.0)
+		_check(is_equal_approx(pacer.clock.time_left(), left - 1.0), "it runs on afterwards (%.1f s left)" % pacer.clock.time_left())
+		left = pacer.clock.time_left()
+	# The web: the canvas loses the focus to a page element (godot-aria, the
+	# virtual keyboard): not away. The page itself loses it: away, until the
+	# page has it again, also with no focus-in for the canvas.
+	WavePacer.web_override = 1
+	var page_focused: Array[bool] = [true]
+	pacer.page_focus_probe = func() -> bool: return page_focused[0]
+	pacer.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	_check(not pacer.is_away(), "web: focus moving inside the page is not away")
+	page_focused[0] = false
+	pacer.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	pacer.step(500.0)
+	_check(pacer.is_away() and pacer.fired_count == 0 and is_equal_approx(pacer.clock.time_left(), left), "web: the page lost the focus: away (%.1f s left)" % pacer.clock.time_left())
+	page_focused[0] = true
+	pacer.step(WavePacer.AWAY_POLL_SEC)
+	_check(not pacer.is_away(), "web: the page has the focus again: no longer away")
+	WavePacer.web_override = -1
+	pacer.page_focus_probe = Callable()
+	await _free(board)
+	_check_no_errors("in the away tests")
 
 
 func _test_timer_settings() -> void:

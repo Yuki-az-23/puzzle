@@ -39,6 +39,26 @@ extends Node
 ##               wave 1's countdown starts at the first placement; until
 ##               then the clock is held and Pulse shows "‖" with the full
 ##               time)
+##   &"away"     the game is away (is_away()): the application lost the
+##               focus (NOTIFICATION_APPLICATION_FOCUS_OUT, alt-tab on a
+##               desktop) or was paused (NOTIFICATION_APPLICATION_PAUSED, a
+##               phone's app in the background), until the matching
+##               APPLICATION_FOCUS_IN or RESUMED (or WM_WINDOW_FOCUS_IN).
+##               NOTIFICATION_WM_WINDOW_FOCUS_OUT alone does not mean away
+##               off the web: the root window also gets it whenever one of
+##               the game's own embedded popups (the HUD's language popup)
+##               takes the focus. Not away at first; the headless display
+##               server sends no application notification, so the --script
+##               tests start and stay not away. On the web the canvas's blur
+##               arrives as WM_WINDOW_FOCUS_OUT, also when the focus only
+##               moved to an element of the page itself (godot-aria's
+##               screen-reader mirror, the virtual keyboard's input) or to an
+##               embedded popup, so there a focus-out holds only when the page
+##               lost it too (`document.hasFocus()` false or
+##               `document.hidden`, read through JavaScriptBridge and
+##               WebValue.truthy()), and while away step() asks the page
+##               again every AWAY_POLL_SEC, because the focus may come back
+##               onto a page element and never to the canvas.
 ##   &"test"     hold_for_test is true
 ## Settings and Menu free the board, which stops everything; Settings carries
 ## the clock over in the resume state (WaveClock.restore()).
@@ -57,10 +77,21 @@ extends Node
 ## fire a second time in the same wave. A change of the setting applies at
 ## once (SettingsManager.setting_changed).
 ##
+## A LONG FRAME never eats the countdown: the frame loop moves the clock
+## through frame_step(), which takes at most MAX_FRAME_SEC of a frame. A
+## hidden browser tab, a locked phone or an app in the background runs no
+## frames at all, so its first frame back is one long delta; capped, the
+## time away costs at most MAX_FRAME_SEC. (A web page sends no notification
+## when its tab is hidden; the cap is what holds the clock there.) step()
+## itself is not capped, so tests can move the clock by whole seconds.
+##
 ## TESTS drive time with step(delta) (set_process(false) first if the frame
 ## loop must not add real time) and may change the level's Standard time
 ## with set_base_seconds(). `fired_count`, `tick_count` and `last_spoken`
-## report what happened.
+## report what happened. `notification(...)` with the focus and pause
+## notifications drives is_away(); `web_override` (static: 1 web, 0 not,
+## -1 decide) and `page_focus_probe` (a Callable -> bool) stand in for the
+## page on the web.
 
 const WaveClock := preload("res://src/systems/wave_clock.gd")
 const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
@@ -68,6 +99,7 @@ const PulseFace := preload("res://src/ui/pulse_face.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const I18n := preload("res://src/systems/i18n.gd")
+const WebValue := preload("res://src/systems/web_value.gd")
 
 const SETTING_KEY: StringName = &"auto_pulse_timer"
 const TICK_SFX: StringName = &"countdown_tick"
@@ -83,6 +115,17 @@ const HOLD_CONSOLE: StringName = &"console"
 const HOLD_TEST: StringName = &"test"
 const HOLD_LANGUAGE: StringName = &"language"
 const HOLD_GUIDE: StringName = &"guide"
+const HOLD_AWAY: StringName = &"away"
+
+## The most time one frame of the frame loop moves the clock (see A LONG
+## FRAME in the header).
+const MAX_FRAME_SEC: float = 0.25
+## On the web, how often step() asks the page whether it has the focus again
+## while the game is away.
+const AWAY_POLL_SEC: float = 0.5
+
+## Tests: 1 behaves as the web, 0 as not the web, -1 (the default) decides.
+static var web_override: int = -1
 
 var clock: WaveClock = WaveClock.new()
 var indicator: WaveIndicator = null
@@ -95,6 +138,9 @@ var fired_count: int = 0
 var tick_count: int = 0
 ## The last text this pacer announced (tests).
 var last_spoken: String = ""
+## Tests: answers whether the web page has the focus and is shown, instead
+## of asking the page (an empty Callable asks the page).
+var page_focus_probe: Callable = Callable()
 
 var _host: Node = null
 var _session: GameSession = null
@@ -105,6 +151,10 @@ var _stopped: bool = true
 ## ..." line (the WaveIndicator's description speaks the wave per source).
 var _types: Array[Dictionary] = []
 var _settings_connected: bool = false
+## The game is away (see &"away" in the header).
+var _away: bool = false
+## Seconds since the page was last asked (web, while away).
+var _away_poll: float = 0.0
 
 
 ## Connects the pacer to its board and the two HUD views.
@@ -132,7 +182,28 @@ func _exit_tree() -> void:
 
 
 func _process(delta: float) -> void:
-	step(delta)
+	frame_step(delta)
+
+
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED:
+			_set_away(true)
+		NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+			# Off the web a window focus-out may be an embedded popup taking
+			# the focus; on the web the focus may only have moved to another
+			# element of the page (see &"away" in the header).
+			if _is_web():
+				_set_away(not _page_has_focus())
+			elif what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+				_set_away(true)
+		NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED:
+			_set_away(false)
+
+
+## True while the game is away (the clock is held, &"away").
+func is_away() -> bool:
+	return _away
 
 
 # ----------------------------------------------------------------------------
@@ -235,12 +306,24 @@ func stop() -> void:
 # Time
 # ----------------------------------------------------------------------------
 
-## Moves the clock on by `delta` seconds (the frame loop calls it; tests may
-## too) and acts on its events. Returns them.
+## One frame of the frame loop: step() with at most MAX_FRAME_SEC (A LONG
+## FRAME in the header). Returns step()'s events.
+func frame_step(delta: float) -> Array[Dictionary]:
+	return step(minf(delta, MAX_FRAME_SEC))
+
+
+## Moves the clock on by `delta` seconds (tests call it directly; the frame
+## loop through frame_step()) and acts on its events. Returns them.
 func step(delta: float) -> Array[Dictionary]:
 	var events: Array[Dictionary] = []
 	if _stopped or _session == null:
 		return events
+	if _away and _is_web():
+		_away_poll += delta
+		if _away_poll >= AWAY_POLL_SEC - 0.0001:
+			_away_poll = 0.0
+			if _page_has_focus():
+				_set_away(false)
 	_resync()
 	events = clock.advance(delta, hold_reason() != HOLD_NONE)
 	for event: Dictionary in events:
@@ -253,6 +336,8 @@ func step(delta: float) -> Array[Dictionary]:
 func hold_reason() -> StringName:
 	if hold_for_test:
 		return HOLD_TEST
+	if _away:
+		return HOLD_AWAY
 	if _host != null and _host.is_inside_tree():
 		if _host is CanvasItem and not (_host as CanvasItem).is_visible_in_tree():
 			return HOLD_HIDDEN
@@ -355,6 +440,36 @@ func _resync() -> void:
 	if planning and _session.phase == GameSession.PHASE_PLAN and clock.wave != _session.turn_index:
 		clock.begin_wave(_session.turn_index)
 		_refresh_views(true)
+
+
+func _set_away(value: bool) -> void:
+	if value == _away:
+		return
+	_away = value
+	_away_poll = 0.0
+	if not _stopped and _session != null:
+		# Hold (or free) the clock now, so Pulse shows "‖" at once.
+		clock.advance(0.0, hold_reason() != HOLD_NONE)
+		_refresh_views(false)
+
+
+func _is_web() -> bool:
+	if web_override >= 0:
+		return web_override == 1
+	return OS.has_feature("web")
+
+
+## The web page has the focus and is shown (true off the web, or when the
+## page cannot be asked).
+func _page_has_focus() -> bool:
+	if page_focus_probe.is_valid():
+		return bool(page_focus_probe.call())
+	if not OS.has_feature("web"):
+		return true
+	var answer: Variant = JavaScriptBridge.eval("document.hasFocus() && !document.hidden", true)
+	if answer == null:
+		return true
+	return WebValue.truthy(answer)
 
 
 func _on_setting_changed(key: StringName, value: Variant) -> void:
