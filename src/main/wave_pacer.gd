@@ -42,8 +42,11 @@ extends Node
 ##   &"away"     the game is away (is_away()): the application lost the
 ##               focus (NOTIFICATION_APPLICATION_FOCUS_OUT, alt-tab on a
 ##               desktop) or was paused (NOTIFICATION_APPLICATION_PAUSED, a
-##               phone's app in the background), until the matching
-##               APPLICATION_FOCUS_IN or RESUMED (or WM_WINDOW_FOCUS_IN).
+##               phone's app in the background), until any focus-in or
+##               resume (APPLICATION_FOCUS_IN, WM_WINDOW_FOCUS_IN, RESUMED)
+##               or any key, button or touch press (a press proves the
+##               player is there, also where the page never reports its
+##               focus back, e.g. inside another site's frame).
 ##               NOTIFICATION_WM_WINDOW_FOCUS_OUT alone does not mean away
 ##               off the web: the root window also gets it whenever one of
 ##               the game's own embedded popups (the HUD's language popup)
@@ -81,8 +84,9 @@ extends Node
 ## through frame_step(), which takes at most MAX_FRAME_SEC of a frame. A
 ## hidden browser tab, a locked phone or an app in the background runs no
 ## frames at all, so its first frame back is one long delta; capped, the
-## time away costs at most MAX_FRAME_SEC. (A web page sends no notification
-## when its tab is hidden; the cap is what holds the clock there.) step()
+## time away costs at most MAX_FRAME_SEC. (On the web a hidden tab usually
+## blurs the canvas first, &"away"; the cap is the fallback when no blur
+## arrives.) step()
 ## itself is not capped, so tests can move the clock by whole seconds.
 ##
 ## TESTS drive time with step(delta) (set_process(false) first if the frame
@@ -199,6 +203,13 @@ func _notification(what: int) -> void:
 				_set_away(true)
 		NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED:
 			_set_away(false)
+
+
+## Any press ends away: the player is there (see &"away" in the header).
+## The event is not consumed.
+func _input(event: InputEvent) -> void:
+	if _away and event.is_pressed() and not event.is_echo() and (event is InputEventKey or event is InputEventMouseButton or event is InputEventScreenTouch or event is InputEventJoypadButton):
+		_set_away(false)
 
 
 ## True while the game is away (the clock is held, &"away").

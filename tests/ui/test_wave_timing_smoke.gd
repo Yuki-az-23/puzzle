@@ -686,6 +686,17 @@ func _test_away() -> void:
 		pacer.step(1.0)
 		_check(is_equal_approx(pacer.clock.time_left(), left - 1.0), "it runs on afterwards (%.1f s left)" % pacer.clock.time_left())
 		left = pacer.clock.time_left()
+	# Any press proves the player is there, also with no focus-in.
+	pacer.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	var tap := InputEventScreenTouch.new()
+	tap.pressed = true
+	pacer._input(tap)
+	_check(not pacer.is_away(), "a press ends away with no focus-in")
+	pacer.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	var lift := InputEventScreenTouch.new()
+	pacer._input(lift)
+	_check(pacer.is_away(), "a release alone does not end away")
+	pacer.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
 	# The web: the canvas loses the focus to a page element (godot-aria, the
 	# virtual keyboard): not away. The page itself loses it: away, until the
 	# page has it again, also with no focus-in for the canvas.

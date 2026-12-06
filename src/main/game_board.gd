@@ -1443,6 +1443,10 @@ func is_ending() -> bool:
 func skip_replay(by_player: bool = true) -> void:
 	if _replaying:
 		if by_player:
+			# A player's skip is a UI press on every path (Pulse, Enter,
+			# Escape, a tap on the board), as on every other HUD button;
+			# its catch-up burst is quiet (audit A4).
+			_ui_pressed()
 			_log_add("skip", {"step": _replay_step + 1, "steps": _replay_result.steps.size()})
 		_replay_instant = true
 		_end_replay_lights()
@@ -3995,7 +3999,6 @@ func _ui_pressed() -> void:
 
 func _on_pulse_pressed() -> void:
 	if _replaying or _ending:
-		_ui_pressed()
 		skip_replay()
 	else:
 		start_pulse()
