@@ -12,6 +12,10 @@ extends Node
 ##   cascade_event "collect"            -> collect
 ##   cascade_event "combo"              -> combo
 ##   cascade_event "lost"               -> lost            (nothing)
+##   a cascade_event marked "skipped": true -> nothing (the burst the board
+##                                         emits in one frame when the player
+##                                         skips a replay; vibrating it would
+##                                         be one buzz of ticks and combos)
 ##   turn_finished with result.perfect  -> perfect_turn, but only when the
 ##                                         turn's outcome (TurnResult.outcome)
 ##                                         is &"" (the level continues) or
@@ -332,6 +336,8 @@ func _on_wave_rewound(_turn: int, _to_first: bool) -> void:
 
 
 func _on_cascade_event(event: Dictionary) -> void:
+	if event.get("skipped", false) == true:
+		return
 	match StringName(str(event.get("t", ""))):
 		&"collect":
 			notify(HapticsPlan.EVENT_COLLECT)

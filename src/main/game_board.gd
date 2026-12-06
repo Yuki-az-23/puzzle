@@ -328,7 +328,9 @@ extends Control
 ##
 ## GameEvents emitted here: level_started, operator_placed, operator_removed,
 ## operator_rotated, placement_rejected, pulse_started, cascade_event (one per
-## replayed event), turn_finished, level_finished, level_left, wave_rewound,
+## replayed event; the events a skip catches up in one frame are copies with
+## "skipped": true, so AudioManager and Haptics stay quiet for that burst
+## instead of playing it as one cluster), turn_finished, level_finished, level_left, wave_rewound,
 ## navigate, announce, ui_pressed, ui_focus_moved.
 ##
 ## INPUT
@@ -693,6 +695,9 @@ var _operator_layer: Control = null
 var _particle_layer: ParticleSpawner = null
 ## Perfect-turn flood and level 25 finale over the grid.
 var _crystal: CrystalField = null
+## True while skip_replay() catches up the rest of a replay (its cascade
+## events are emitted marked "skipped").
+var _skipping: bool = false
 var _overlay: Control = null
 var _hud: Hud = null
 ## The stage behind everything: always shown (spec 15.13 entropy patterns
@@ -1428,7 +1433,9 @@ func is_ending() -> bool:
 
 
 ## Finishes the running replay at once: every remaining event is applied (and
-## emitted as cascade_event) without animation, then the turn ends as usual.
+## emitted as cascade_event, a copy marked "skipped": true, so the sound and
+## the vibration stay quiet for the burst) without animation, then the turn
+## ends as usual (turn_finished and level_finished are not marked).
 ## Called while the end-of-level banner is shown, it opens the level-complete
 ## screen immediately. Does nothing otherwise. `by_player` false is the game
 ## finishing the replay itself (before Settings, a reload, a refresh): it is
@@ -1440,12 +1447,14 @@ func skip_replay(by_player: bool = true) -> void:
 		_replay_instant = true
 		_end_replay_lights()
 		_looks.finish()
+		_skipping = true
 		if not _replay_landed:
 			_land_step()
 		var last: int = _replay_result.steps.size() - 1
 		while _replaying and _replay_step < last:
 			_replay_step += 1
 			_start_step(_replay_step)
+		_skipping = false
 		if _replaying:
 			_finish_replay()
 	elif _ending:
@@ -3986,6 +3995,7 @@ func _ui_pressed() -> void:
 
 func _on_pulse_pressed() -> void:
 	if _replaying or _ending:
+		_ui_pressed()
 		skip_replay()
 	else:
 		start_pulse()
@@ -5229,7 +5239,9 @@ func _spawned_wave(result: TurnResult) -> Array[Dictionary]:
 func _emit_cascade(event: Dictionary) -> void:
 	var events: GameEventsScript = _events()
 	if events != null:
-		events.cascade_event.emit(event)
+		# A skip's burst is marked on a copy; the turn's own events stay as
+		# they are.
+		events.cascade_event.emit(event.merged({"skipped": true}) if _skipping else event)
 
 
 func _start_step(index: int) -> void:

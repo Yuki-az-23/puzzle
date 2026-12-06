@@ -56,6 +56,9 @@ extends Node
 ##              combo_3 (Fragment-Gather-Resolve), combo_5 (Full Spectrum)
 ##     entropy -> overload_warning / stasis_warning, once each time chaos
 ##                comes within WARNING_MARGIN of the level's threshold
+##   A cascade_event marked "skipped": true (the burst the board emits in one
+##   frame when the player skips a replay) plays nothing: its chaos still
+##   moves the mood and the warning state, quietly.
 ##   turn_finished -> perfect_turn when result.perfect
 ##   level_finished, by summary.outcome:
 ##     win -> near_miss first when near_miss_bonus > 0, then the level-complete
@@ -674,6 +677,15 @@ func _on_ui_focus_moved() -> void:
 
 
 func _on_cascade_event(event: Dictionary) -> void:
+	if _as_bool(event.get("skipped")):
+		# A skip's burst: no cluster of sounds (see the header).
+		if _as_name(event.get("t")) == &"entropy":
+			var skipped_chaos: Variant = event.get("chaos")
+			if typeof(skipped_chaos) == TYPE_FLOAT or typeof(skipped_chaos) == TYPE_INT:
+				var skipped_value: float = skipped_chaos
+				_check_chaos(skipped_value, true)
+				_mood_chaos = skipped_value
+		return
 	match _as_name(event.get("t")):
 		&"spawn":
 			play(&"spawn")
@@ -808,8 +820,9 @@ func _max_output_density(event: Dictionary) -> int:
 	return best
 
 
-# Warns once each time chaos enters the band next to a threshold.
-func _check_chaos(chaos: float) -> void:
+# Warns once each time chaos enters the band next to a threshold; `quiet`
+# (a skipped burst) moves the state only.
+func _check_chaos(chaos: float, quiet: bool = false) -> void:
 	var limits: Vector2 = _chaos_limits()
 	var alarm: int = 0
 	if chaos >= limits.y - WARNING_MARGIN:
@@ -818,6 +831,8 @@ func _check_chaos(chaos: float) -> void:
 		alarm = -1
 	if alarm != _chaos_alarm:
 		_chaos_alarm = alarm
+		if quiet:
+			return
 		if alarm > 0:
 			play(&"overload_warning")
 		elif alarm < 0:

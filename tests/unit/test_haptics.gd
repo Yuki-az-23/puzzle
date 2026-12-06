@@ -196,6 +196,17 @@ func test_collections_at_the_same_instant_give_one_tick() -> void:
 	assert_eq(_recorder(driver).count("joy"), 2, "one tick on each of the two controllers")
 
 
+## Audit A4: the burst a skip emits in one frame ("skipped": true on each
+## event) gives no tick and no combo pulse; unmarked events still do.
+func test_a_skipped_burst_makes_no_calls() -> void:
+	var driver: Haptics = _driver(HapticsPlan.LEVEL_STRONG)
+	driver._on_cascade_event(_collect().merged({"skipped": true}))
+	driver._on_cascade_event({"t": &"combo", "name": &"perfect_loop", "skipped": true})
+	assert_eq(_recorder(driver).calls.size(), 0, "a skipped burst vibrates nothing")
+	driver._on_cascade_event(_collect())
+	assert_true(_recorder(driver).count("handheld") == 1, "an unmarked collect still ticks")
+
+
 func test_a_lost_level_makes_no_calls() -> void:
 	var driver: Haptics = _driver(HapticsPlan.LEVEL_STRONG)
 	driver._on_cascade_event({"t": &"lost", "id": 4, "pos": Vector2i.ZERO, "reason": &"exit"})

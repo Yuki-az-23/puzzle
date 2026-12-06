@@ -55,7 +55,9 @@ signal pulse_started(turn: int)
 ## listeners that keep a session must read current_session again.
 signal wave_rewound(turn: int, to_first: bool)
 ## Emitted by the board for each simulation event as it is replayed. `event`
-## is one event Dictionary from TurnResult.steps (see turn_result.gd).
+## is one event Dictionary from TurnResult.steps (see turn_result.gd); the
+## events a skip catches up in one frame are copies with "skipped": true
+## (AudioManager and Haptics stay quiet for them).
 signal cascade_event(event: Dictionary)
 ## The replay of a turn has finished. `result` is the TurnResult.
 signal turn_finished(result: RefCounted)

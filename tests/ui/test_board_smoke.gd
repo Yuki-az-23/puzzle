@@ -397,6 +397,7 @@ func _run() -> void:
 	await _test_missing_level()
 	await _test_failed_outcomes()
 	await _test_lost_particle_is_not_red()
+	await _test_skip_is_quiet()
 	await _test_cap_loss_is_shown()
 	await _test_start_policy()
 	await _test_guided_start()
@@ -4310,6 +4311,63 @@ func _test_lost_particle_is_not_red() -> void:
 	board.call("skip_replay")
 	await _free_board(board)
 	_check_no_errors("with a lost particle")
+
+
+## SKIP (audit A4): pressing Pulse during a replay is a UI press like every
+## other HUD button (GameEvents.ui_pressed), and the burst of cascade events
+## the skip catches up in one frame carries "skipped": true, so the sound
+## and the vibration stay quiet for it (AudioManager, Haptics). Every event
+## of the turn is still emitted once, so what counts them stays right.
+func _test_skip_is_quiet() -> void:
+	print("")
+	print("--- a skip is a UI press; its burst is quiet ---")
+	var board: Control = _make_board({"level_number": 10})
+	await _frames(3)
+	board.call("close_dialog")
+	board.call("set_cascade_speed", 1.0)
+	board.call("play_solution_step")
+	var heard: Array[Dictionary] = []
+	var presses: Array[int] = [0]
+	var on_event: Callable = func(event: Dictionary) -> void: heard.append(event)
+	var on_press: Callable = func() -> void: presses[0] += 1
+	_events.connect("cascade_event", on_event)
+	_events.connect("ui_pressed", on_press)
+	board.call("start_pulse")
+	var result: TurnResult = board.get("_replay_result") as TurnResult
+	await _frames(2)
+	_check(bool(board.call("is_replaying")), "the replay runs")
+	var before: int = heard.size()
+	var loud_before: bool = true
+	for event: Dictionary in heard:
+		if event.get("skipped", false):
+			loud_before = false
+	presses[0] = 0
+	board.call("_on_pulse_pressed")
+	_events.disconnect("cascade_event", on_event)
+	_events.disconnect("ui_pressed", on_press)
+	_check(not bool(board.call("is_replaying")), "Pulse during the replay skips it")
+	_check(presses[0] == 1, "the skip is a UI press (%d)" % presses[0])
+	_check(loud_before, "the events played before the skip are not marked")
+	var burst: Array[Dictionary] = heard.slice(before)
+	var all_marked: bool = not burst.is_empty()
+	for event: Dictionary in burst:
+		if not event.get("skipped", false):
+			all_marked = false
+	_check(all_marked, "every event of the skip's burst carries skipped (%d)" % burst.size())
+	var total: int = 0
+	if result != null:
+		for step: Array in result.steps:
+			total += step.size()
+	_check(heard.size() == total, "every event of the turn is emitted once (%d of %d)" % [heard.size(), total])
+	var marked_in_log: bool = false
+	if result != null:
+		for step: Array in result.steps:
+			for event: Dictionary in step:
+				if event.has("skipped"):
+					marked_in_log = true
+	_check(not marked_in_log, "the turn's own events are not changed")
+	await _free_board(board)
+	_check_no_errors("with a skipped replay")
 
 
 ## CAP LOSS (spec 15.5): level 5's second wave (of three, so the wave banner

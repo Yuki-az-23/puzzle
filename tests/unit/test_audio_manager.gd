@@ -787,6 +787,29 @@ func test_chaos_warnings_sound_once_per_approach() -> void:
 	assert_eq(_plays(audio, &"stasis_warning"), 2)
 
 
+## Audit A4: a skip emits the rest of the replay in one frame, each event
+## marked "skipped": true. None of them plays a sound (no cluster); the
+## chaos they carry still moves the mood and the warning state, quietly.
+func test_a_skipped_burst_is_quiet() -> void:
+	var audio: AudioManagerScript = _make()
+	var burst: Array[Dictionary] = [
+		{"t": &"spawn", "id": 1, "type": RED, "density": 1, "state": DRIFTING, "pos": Vector2i(0, 3), "dir": RIGHT, "source_index": 0},
+		{"t": &"move", "id": 1, "from": Vector2i(0, 3), "to": Vector2i(1, 3), "path": [Vector2i(1, 3)]},
+		{"t": &"collect", "id": 1, "pos": Vector2i(1, 3), "density": 3},
+		{"t": &"lost", "id": 2, "pos": Vector2i(7, 3), "reason": &"exit"},
+		{"t": &"combo", "name": &"perfect_loop"},
+		{"t": &"entropy", "chaos": 90.0},
+	]
+	for event: Dictionary in burst:
+		_events.emit_signal(&"cascade_event", event.merged({"skipped": true}))
+	assert_eq(_total_plays(audio), 0, "a skipped burst plays nothing")
+	_advance(audio, 2000)
+	_events.emit_signal(&"cascade_event", {"t": &"entropy", "chaos": 92.0})
+	assert_eq(_plays(audio, &"overload_warning"), 0, "the skipped chaos set the warning state: no late warning in the same band")
+	_events.emit_signal(&"cascade_event", {"t": &"spawn", "id": 3, "type": RED, "density": 1, "state": DRIFTING, "pos": Vector2i(0, 3), "dir": RIGHT, "source_index": 0})
+	assert_eq(_plays(audio, &"spawn"), 1, "an unmarked event plays as before")
+
+
 func test_turn_finished() -> void:
 	var audio: AudioManagerScript = _make()
 	var plain: TurnResult = TurnResult.new()
