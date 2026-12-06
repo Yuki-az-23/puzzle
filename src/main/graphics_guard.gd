@@ -18,7 +18,14 @@ extends Node
 ## the screens that draw the Full look (the title's stage, film, pills and
 ## auras since the entry menu plan, section 2.6, T4c; the splash's ground is
 ## the same stage with its stepping grain, owner 2026-12-03). Other screens
-## draw no Full shader, so slow frames there would switch nothing.
+## draw no Full shader, so slow frames there would switch nothing. Nor does
+## it count while AudioManager is still synthesising its sounds (its
+## is_synthesis_finished() false; it spends a few milliseconds of every frame
+## on that until it is done, so those frames are slow because of the sound,
+## not the graphics): such a frame is fed as not watched, which works as a
+## settle, so the count starts SETTLE_SEC after the synthesis ends. Once
+## finished it is not asked again; with no AudioManager (or none with that
+## method) nothing waits.
 ## The effective level is read again only on setting_changed, never per
 ## frame. Anything that makes frames slow for a moment without the device
 ## being slow settles the count: the guard's own start, Main's
@@ -66,6 +73,8 @@ var settings_override: Node = null:
 	set(value):
 		settings_override = value
 		_level_dirty = true
+## Tests: an AudioManager to use instead of the autoload.
+var audio_override: Node = null
 ## The screen on screen (Main's screen_changed); tests set it.
 var screen: StringName = &""
 
@@ -73,6 +82,8 @@ var _switched: bool = false
 ## The effective look level, read again after setting_changed.
 var _level: StringName = LookLevel.FULL
 var _level_dirty: bool = true
+## AudioManager answered that its synthesis is finished (never asked again).
+var _audio_ready: bool = false
 
 
 func _init() -> void:
@@ -116,7 +127,7 @@ func step(delta: float, now: float, watching: bool) -> bool:
 	if delta > HITCH_SEC:
 		budget.settle(now)
 		return false
-	budget.feed(delta, now, watching and WATCHED_SCREENS.has(screen) and _is_full())
+	budget.feed(delta, now, watching and WATCHED_SCREENS.has(screen) and _is_full() and not _audio_busy())
 	if not budget.should_switch():
 		return false
 	_switched = true
@@ -157,6 +168,19 @@ func _is_full() -> bool:
 		_level = LookLevel.of_settings(_settings())
 		_level_dirty = false
 	return _level == LookLevel.FULL
+
+
+## AudioManager is still synthesising its sounds (see the header).
+func _audio_busy() -> bool:
+	if _audio_ready:
+		return false
+	var audio: Node = audio_override
+	if audio == null and is_inside_tree():
+		audio = get_node_or_null(^"/root/AudioManager")
+	if audio == null or not audio.has_method(&"is_synthesis_finished"):
+		return false
+	_audio_ready = bool(audio.call(&"is_synthesis_finished"))
+	return not _audio_ready
 
 
 func _settings() -> Node:

@@ -31,7 +31,8 @@ extends SceneTree
 ##     plays again;
 ##   - Light graphics (a new visit): the QUIET arrangement, the stage hidden
 ##     and without a model;
-##   - GraphicsGuard on the title: slow frames switch to Light once, the
+##   - GraphicsGuard on the title (its sounds synthesised first, audit A2):
+##     slow frames switch to Light once, the
 ##     switch is announced, the arrangement and the focus stay, the band
 ##     eases dark (no light cut, no new rise), then stops processing; the
 ##     next visit shows QUIET;
@@ -618,6 +619,12 @@ func _test_guard() -> void:
 	var announced: Array[String] = []
 	var on_announce: Callable = func(text: String) -> void: announced.append(text)
 	_events.connect(&"announce", on_announce)
+	# Audit A2: the guard counts nothing while AudioManager still synthesises
+	# its sounds; the sounds are made now, as they would be a few seconds
+	# after the launch.
+	var audio: Node = root.get_node_or_null("AudioManager")
+	if audio != null:
+		audio.call(&"synthesize_all")
 	var budget: RefCounted = guard.get(&"budget") as RefCounted
 	budget.call(&"settle", 0.0)
 	var now: float = 0.0

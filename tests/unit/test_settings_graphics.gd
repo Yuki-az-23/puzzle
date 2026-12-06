@@ -241,3 +241,42 @@ func test_guard_switches_on_the_title() -> void:
 	assert_true(heard[0].begins_with("Graphics set to Light"), "the one switch text")
 	guard.call(&"_on_screen_changed", GraphicsGuard.BOARD_SCREEN)
 	assert_eq(_feed(guard, 16.0, 12.0, 0.045), 0, "never a second time, not on the board either")
+
+
+## Stands in for AudioManager: answers is_synthesis_finished().
+class AudioStub:
+	extends Node
+	var finished: bool = false
+	var asked: int = 0
+
+	func is_synthesis_finished() -> bool:
+		asked += 1
+		return finished
+
+
+## Audit A2: AudioManager synthesises its sounds a few milliseconds a frame
+## until it is done; those frames are slow because of the sound, not the
+## graphics, so the guard counts nothing while synthesis runs, and starts
+## the count again (FrameBudget.SETTLE_SEC) once it is done. It stops asking
+## once synthesis is finished, and works with no AudioManager at all.
+func test_guard_waits_for_audio_synthesis() -> void:
+	var guard: GraphicsGuard = _guard()
+	var audio: AudioStub = AudioStub.new()
+	_nodes.append(audio)
+	guard.audio_override = audio
+	guard.budget.settle(0.0)
+	assert_eq(_feed(guard, 0.0, 12.0, 0.045), 0, "slow frames while the sounds are synthesised: no switch")
+	assert_eq(guard.budget.counted(), 0, "none of them counted")
+	audio.finished = true
+	assert_eq(_feed(guard, 12.0, FrameBudget.SETTLE_SEC + FrameBudget.WINDOW_SEC - 0.3, 0.045), 0,
+		"the count starts again after the synthesis: not before a settle and a window")
+	assert_eq(_feed(guard, 16.7, 6.0, 0.045), 1, "slow frames after the synthesis: one switch")
+	var asked: int = audio.asked
+	var other: GraphicsGuard = _guard()
+	other.audio_override = audio
+	other.budget.settle(0.0)
+	_feed(other, 0.0, 1.0, 0.016)
+	assert_true(audio.asked <= asked + 1, "once finished, the guard stops asking (%d asks)" % (audio.asked - asked))
+	var alone: GraphicsGuard = _guard()
+	alone.budget.settle(0.0)
+	assert_eq(_feed(alone, 0.0, 12.0, 0.045), 1, "no AudioManager: the guard still works")
