@@ -227,7 +227,6 @@ const COLOR_BACKGROUND: Color = Color("#0a0a1a")
 const COLOR_GRID_LINES: Color = Color("#1a1a3a")
 const COLOR_EQUILIBRIUM: Color = Color("#34d399")
 const COLOR_OVERLOAD: Color = Color("#dc2626")
-const COLOR_STASIS: Color = Color("#6b7280")
 ## High contrast mode (14.6).
 const COLOR_BACKGROUND_HIGH_CONTRAST: Color = Color("#1a1a1a")
 const COLOR_GRID_LINES_HIGH_CONTRAST: Color = Color("#3a3a6a")

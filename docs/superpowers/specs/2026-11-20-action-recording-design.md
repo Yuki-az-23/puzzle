@@ -6,9 +6,9 @@ written into the main spec as section **15.28** of
 `2026-05-14-operator-matrix-design.md`, which extends 15.21 (play data). The
 owner answered section 7 on 2026-11-20. Of the two facts to be supplied, 7.7
 is settled (the database and the API run in the EU, `europe-west4`, the
-Netherlands) and 7.5 in part (the holder is "the Equilibrium playtest
-(solorpunk.com)"; a contact address is still needed, and the site build
-refuses to run until it is filled in). One more release blocker is open: the
+Netherlands) and 7.5 too (the holder is "the Equilibrium playtest (solorpunk.com)", contact
+az@noit2.com, filled in on 2026-11-24, commit f56b84b; the site build refuses
+a page with a placeholder left). One more release blocker is open: the
 queue write of 4.2 measured on a phone in a debug web build (`telemetry fill`,
 under 16 ms). Task 7b of the plan was built (a file per queued attempt's
 events; 2.7-3.0 ms per queued attempt on a desktop Mac); the phone run is
@@ -457,8 +457,8 @@ players tried that the game has no action for; the count of `place` then
 3. **Levels a player gives up on:** yes, at Detailed leaving for the menu sends
    the attempt as `incomplete` with its log. A closed tab sends nothing.
 4. **Leaving the test list** also deletes the linked play data.
-5. **Who holds the data:** still to be supplied (a name and a contact address
-   for the privacy text).
+5. **Who holds the data:** "the Equilibrium playtest (solorpunk.com)", contact
+   az@noit2.com (supplied 2026-11-24).
 6. **Age: 16 and over.** A player under 16 can play everything; nothing that
    could profile them is ever collected (4.4). *Reading made here, to
    confirm:* "Level counts only" stays open to them, because a count has no

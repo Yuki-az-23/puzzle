@@ -34,8 +34,8 @@ extends BoxContainer
 ##               Escape or a click outside closes it without a change.
 ##               The popup opens under the button, or above it when there
 ##               is no room below; it is never wider than the window - 32
-##               (spec 15.25, a phone held upright): when six flags in a
-##               row would be, they sit in two rows of three (Up / Down
+##               (spec 15.25, a phone held upright): when the seven flags in a
+##               row would be, they sit in two rows of four and three (Up / Down
 ##               move between the rows).
 ##   collapsible (collapsible = true; the title screen's bar at the bottom)
 ##               the row, folded to one "LanguageToggle" button (the active
@@ -69,7 +69,7 @@ extends BoxContainer
 ##               and open bar use the neutral UiStyle.PILL_EDGE_STAGE edge.
 ##               UPRIGHT (spec 15.25): the title sets max_row_width to the
 ##               window's width, and the flags grow less with the font scale
-##               so the six fit in one row (never below 44 px).
+##               so the seven fit in one row (never below 44 px).
 ##               FIRST SHOW: start_first_show() opens it once per launch (a
 ##               static flag) for FIRST_SHOW_SECONDS and folds it after
 ##               that; the countdown waits while any of its buttons has the

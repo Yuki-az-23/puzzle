@@ -80,7 +80,8 @@ extends Control
 ##   longest word and all its lines fit the board. Behind it a full-screen
 ##   tint rises from 0 to FLASH_TINT_ALPHA over LIGHT_EASE_MIN (real
 ##   seconds, in every mode) and holds; Overlord's tint is stage.chaos (a
-##   violet, never red), Basis keeps the grey GameTypes.COLOR_STASIS. The
+##   violet, never red), Basis keeps the grey token board.stasis
+##   (board.stasis.dim greys the grid and the operators). The
 ##   board never shakes. Light (operator auras, cell and cursor halos) is
 ##   additive LightTextures quads, off in high contrast and under reduced
 ##   motion. Effects (ParticleSpawner) ease in and out on real seconds; a
@@ -5776,10 +5777,11 @@ func _begin_ending() -> void:
 			_show_flash(I18n.t(Names.ENDING_OVERLORD).to_upper(), ThemePalette.stage_chaos())
 			spoken = I18n.t("%s at %d percent: chaos rules. This try is over; Retry starts fresh.") % [I18n.t(Names.ENDING_OVERLORD), roundi(session.chaos)]
 		GameTypes.OUTCOME_STASIS:
-			_show_flash(I18n.t(Names.ENDING_BASIS).to_upper(), GameTypes.COLOR_STASIS)
+			_show_flash(I18n.t(Names.ENDING_BASIS).to_upper(), UiStyle.color(&"board.stasis"))
 			# Everything greys out.
-			_grid.modulate = Color(0.55, 0.57, 0.62)
-			_operator_layer.modulate = Color(0.55, 0.57, 0.62)
+			var dim: Color = UiStyle.color(&"board.stasis.dim")
+			_grid.modulate = dim
+			_operator_layer.modulate = dim
 			spoken = I18n.t("%s at %d percent chaos: the board is all order. This try is over; Retry starts fresh.") % [I18n.t(Names.ENDING_BASIS), roundi(session.chaos)]
 		_:
 			_show_flash(I18n.t("NOT YET"), ThemePalette.text_dim())

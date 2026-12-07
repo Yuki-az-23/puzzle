@@ -8,6 +8,13 @@ A Cloudflare Worker with static assets that serves **equilibrium.solorpunk.com**
 | `/play/` | The game (Godot web export) | the "Web" preset in `export_presets.cfg` |
 | `/api/*` | The Railway API, proxied | `services/equilibrium-api/` |
 
+The landing page is the Dark Stage look (a shader canvas, grain, glass pills)
+and opens with the face: a sound player whose left eye is Listen, right eye
+Restart and mouth the volume, silent until pressed. In the page the title and
+Play come before the face, so keyboard and screen readers meet them first.
+`test/landing.test.ts` pins its texts, its Privacy words and its order;
+`scripts/build-site.sh` adds the `<head>` (description, link preview card).
+
 The Worker (`src/worker.ts` is the entry, the rules are in `src/site.ts`):
 
 - Forwards `/api/*` to `RAILWAY_URL` with `/api` removed. It keeps the method,

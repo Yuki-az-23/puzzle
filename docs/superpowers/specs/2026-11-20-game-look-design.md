@@ -1,6 +1,8 @@
 # The landing page's look in the game: "Dark Stage" (design)
 
-Date: 2026-11-20. Status: draft, waiting for the owner's approval.
+Date: 2026-11-20. Status: approved and built in part (Phase 1 the board, Phase 2 the HUD in
+part, Phase 3 the splash and title; see section 8 and the visual style spec
+section 9). Two shader loops of section 7 still wait for the owner's yes.
 Rulings: design spec 15.26. Amends: visual style spec section 9.
 Reference: the landing page on `master` (`docs/landing/index.html`, the
 "dark stage" version; the copy on the `portrait-layout` branch is the older

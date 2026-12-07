@@ -967,7 +967,9 @@ func _leftover(text: String) -> PackedStringArray:
 		var word: String = found.get_string()
 		if word.length() <= 1:
 			continue
-		if _allowed_words.has(word.to_lower()):
+		# Exact case (or all capitals, as a heading may set it): a lower-case
+		# "decay" or "observer" is an English word left untranslated, not a name.
+		if _allowed_words.has(word):
 			continue
 		if _roman_re.search(word) != null:
 			continue
@@ -989,6 +991,8 @@ func _self_test() -> bool:
 		"Nederlands עברית Русский": [],
 		"Solution step failed: Kin": ["Solution", "step", "failed"],
 		"Table": ["Table"],
+		# Names count only in their own case (or all capitals).
+		"decay, observer, kin, DECAY": ["decay", "observer", "kin"],
 	}
 	var ok: bool = true
 	for text: String in cases:
@@ -1020,7 +1024,8 @@ func _build_matchers() -> void:
 	single.append_array(EXTRA_KEY_WORDS)
 	single.append_array(UNIT_WORDS)
 	for word: String in single:
-		_allowed_words[word.to_lower()] = true
+		_allowed_words[word] = true
+		_allowed_words[word.to_upper()] = true
 	# Longest first, so "Up arrow" goes before "Up".
 	phrases.sort_custom(func(a: String, b: String) -> bool: return a.length() > b.length())
 	var escaped: PackedStringArray = PackedStringArray()

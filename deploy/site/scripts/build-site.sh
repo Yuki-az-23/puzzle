@@ -141,12 +141,24 @@ fi
 # token (it no longer writes one) runs no other script.
 # inline-script-hash.mjs fails on a second script or an inline event handler.
 SCRIPT_HASH="$(node "$SITE_DIR/scripts/inline-script-hash.mjs" "$LANDING")"
+PAGE_DESCRIPTION="A turn-based puzzle: place four operators, send a pulse, and keep the board between order and chaos. Play it in your browser."
 {
   printf '<!doctype html>\n<html lang="en">\n<head>\n'
   printf '<meta charset="utf-8">\n'
   printf '<meta http-equiv="Content-Security-Policy" content="script-src %s">\n' "$SCRIPT_HASH"
   printf '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n'
-  printf '<meta name="description" content="Equilibrium: a turn-based logic puzzle. Play it in your browser.">\n'
+  printf '<meta name="description" content="%s">\n' "$PAGE_DESCRIPTION"
+  printf '<meta name="theme-color" content="#040405">\n'
+  # A shared link shows a card: the site's own icon (absolute URL, as the
+  # link previewers ask) and the same words as the description.
+  printf '<meta property="og:type" content="website">\n'
+  printf '<meta property="og:site_name" content="Equilibrium">\n'
+  printf '<meta property="og:title" content="Equilibrium: a puzzle about balance">\n'
+  printf '<meta property="og:description" content="%s">\n' "$PAGE_DESCRIPTION"
+  printf '<meta property="og:url" content="https://equilibrium.solorpunk.com/">\n'
+  printf '<meta property="og:image" content="https://equilibrium.solorpunk.com/favicon.png">\n'
+  printf '<meta property="og:image:alt" content="The Equilibrium symbol: a light between two dim ends.">\n'
+  printf '<meta name="twitter:card" content="summary">\n'
   printf '<link rel="icon" type="image/png" href="/favicon.png">\n'
   cat "$LANDING"
   printf '</html>\n'

@@ -1,7 +1,7 @@
 # Waiting Observers — design
 
-Date: 2026-11-22. Status: draft for the owner's approval. It becomes spec
-section **15.29** of `2026-05-14-operator-matrix-design.md` when built.
+Date: 2026-11-22. Status: approved and built on master (8a43087, review fixes c2bcd4a); written into the main spec
+as section **15.29** of `2026-05-14-operator-matrix-design.md`.
 Branch / worktree: `observer-waiting` (`.claude/worktrees/observer-waiting`).
 
 ## 1. Intent and the why

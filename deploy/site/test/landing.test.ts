@@ -394,10 +394,10 @@ test("pixel ratio capped at 2, still frames under reduced motion, a fallback wit
 // ---- the four operators ----
 
 const OPERATORS = [
-  { op: "kin", name: "Kin", sign: "[+]", words: "merge · gather", rule: "Merges particles of the same kind that arrive together." },
+  { op: "kin", name: "Kin", sign: "[+]", words: "merge · gather", rule: "Merges particles of the same type that arrive together." },
   { op: "tide", name: "Tide", sign: "[-]", words: "refine · clear", rule: "Removes the smallest particles and refines the large ones." },
-  { op: "echo", name: "Echo", sign: "[*]", words: "split · copy", rule: "Splits a particle into two or three copies of the same kind that share its density." },
-  { op: "prism", name: "Prism", sign: "[/]", words: "split · shift", rule: "Splits a particle into pieces of density 2 or 1. Every second piece changes to the next kind." },
+  { op: "echo", name: "Echo", sign: "[*]", words: "split · copy", rule: "Splits a particle into two or three copies of the same type that share its density." },
+  { op: "prism", name: "Prism", sign: "[/]", words: "split · shift", rule: "Splits a particle into pieces of density 2 or 1. Every second piece changes to the next type." },
 ];
 
 test("four pill buttons, one active, each with its words and its rule", () => {
@@ -439,10 +439,10 @@ test("the live region is not written on page load", () => {
 test("how it works: five lean rule lines and the gauge note", () => {
   const lines = (innerHtml("how").match(/<li>[\s\S]*?<\/li>/g) ?? []).map((li) => li.replace(/<[^>]*>/g, "").trim());
   expect(lines).toEqual([
-    "Emitters send particles onto the grid in waves. Each has a kind and a density, 1 to 9.",
+    "Emitters send particles onto the grid in waves. Each has a type and a density, 1 to 9.",
     "Before each wave you place, turn, move or remove operators. You see what comes next.",
     "You fire the pulse. The wave resolves step by step.",
-    "Particles must reach Observers. Each Observer takes certain kinds and needs a total density.",
+    "Particles must reach Observers. Each Observer takes certain types and needs a total density.",
     "From level 7 a chaos gauge moves with every choice. Fill the Observers and end in its middle band.",
   ]);
   expect(sectionText("gauge-note")).toBe(
@@ -473,8 +473,9 @@ test("the Play link sits in the opening, under the title (owner, 2026-12-02)", (
   expect(markup().match(/play-link/g)).toHaveLength(1);
   expect(innerHtml("world")).not.toMatch(/play-link|Play now|\/play\//);
   expect(markup().match(/Play now/g)).toHaveLength(1);
-  // on a phone the title and Play come before the face
-  expect(page()).toMatch(/@media \(max-width: 899px\) { \.hero-copy { order: -1; } }/);
+  // the title and Play come first in the page (keyboard and reading order); wide screens draw the face left
+  expect(page()).toMatch(/@media \(min-width: 900px\) { \.face-col { order: -1; } }/);
+  expect(page().indexOf('class="hero-copy"')).toBeLessThan(page().indexOf('class="face-col"'));
 });
 
 test("the reading sections start closed; the heading opens them", () => {
@@ -698,4 +699,16 @@ test("build-site.sh refuses a page that still has a placeholder", () => {
   expect(PLACEHOLDER.test(page())).toBe(false); // every placeholder is filled in, so the guard passes
   expect(PLACEHOLDER.test(page() + "[[DATA HOLDER: x]]")).toBe(true); // and it would catch one again
   expect(page().includes("[[")).toBe(true); // the page's script keeps its own "[[" (the light falloff table)
+});
+
+test("build-site.sh gives the page a description and a link preview card", () => {
+  const sh = readFileSync(fileURLToPath(new URL("../scripts/build-site.sh", import.meta.url)), "utf8");
+  for (const tag of ["og:type", "og:title", "og:description", "og:url", "og:image", "og:image:alt"]) {
+    expect(sh, tag).toContain(`<meta property="${tag}"`);
+  }
+  expect(sh).toContain('<meta name="twitter:card" content="summary">');
+  expect(sh).toContain('<meta name="theme-color" content="#040405">');
+  // the image is the icon the script itself copies to /favicon.png, as an absolute URL
+  expect(sh).toContain('content="https://equilibrium.solorpunk.com/favicon.png"');
+  expect(sh).toMatch(/cp "\$DIST\/play\/index\.icon\.png" "\$DIST\/favicon\.png"/);
 });

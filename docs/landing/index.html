@@ -387,7 +387,9 @@ button.quiet[hidden] { display: none; }
 .play-note { font-size: 14px; color: var(--mute); }
 .hero-copy .play { margin-top: 28px; }
 @media (min-width: 900px) { .hero-copy .play { align-items: flex-start; text-align: left; } }
-@media (max-width: 899px) { .hero-copy { order: -1; } }
+/* The copy comes first in the page, so keyboard and screen-reader order is
+   title, Play, then the sound player; on wide screens the face is drawn left. */
+@media (min-width: 900px) { .face-col { order: -1; } }
 
 /* the reading sections start closed: the heading is the button that opens them */
 .fold > summary { list-style: none; cursor: pointer; position: relative; }
@@ -430,6 +432,17 @@ footer p { font: 400 12px/1.6 var(--mono); letter-spacing: 0.14em; text-transfor
 <!-- ================= 1. THE FACE ================= -->
 <section class="hero" id="hero" aria-labelledby="title">
   <div class="hero-in">
+    <div class="hero-copy">
+      <h1 id="title">Equilibrium</h1>
+      <p class="sub">Quantum Equilibrium State of Notion</p>
+      <p class="lede" id="sound-line">This is the sound of the sanctuary. <span class="g">Guilt's cool current</span> and <span class="f">Grief's warm one</span> move through it. It starts only when you press.</p>
+      <div class="play" id="play">
+        <a class="cta play-link" id="play-hero" href="https://equilibrium.solorpunk.com/play/" aria-describedby="play-note">Play now in your browser
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </a>
+        <p class="play-note" id="play-note">Best on a computer with a keyboard. Phones work too.</p>
+      </div>
+    </div>
     <div class="face-col">
       <div class="face" id="face" role="group" aria-label="Sound player">
         <svg class="face-ghost" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
@@ -460,17 +473,6 @@ footer p { font: 400 12px/1.6 var(--mono); letter-spacing: 0.14em; text-transfor
         <p class="legend"><span>Left eye <b id="rest-legend">listen</b></span><span>Right eye <b>restart</b></span><span>Mouth <b>volume <span id="rest-volume-num">40</span>%</b></span></p>
       </div>
     </div>
-    <div class="hero-copy">
-      <h1 id="title">Equilibrium</h1>
-      <p class="sub">Quantum Equilibrium State of Notion</p>
-      <p class="lede" id="sound-line">This is the sound of the sanctuary. <span class="g">Guilt's cool current</span> and <span class="f">Grief's warm one</span> move through it. It starts only when you press.</p>
-      <div class="play" id="play">
-        <a class="cta play-link" id="play-hero" href="https://equilibrium.solorpunk.com/play/" aria-describedby="play-note">Play now in your browser
-          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-        </a>
-        <p class="play-note" id="play-note">Best on a computer with a keyboard. Phones work too.</p>
-      </div>
-    </div>
   </div>
 </section>
 
@@ -481,7 +483,7 @@ footer p { font: 400 12px/1.6 var(--mono); letter-spacing: 0.14em; text-transfor
     <h2 id="ops-h">Four ways to hold the middle</h2>
   </header>
   <div class="pills" role="group" aria-label="The four operators">
-    <button class="pill op-kin on" type="button" data-op="kin" aria-pressed="true" data-name="Kin" data-sign="[+]" data-rule="Merges particles of the same kind that arrive together.">
+    <button class="pill op-kin on" type="button" data-op="kin" aria-pressed="true" data-name="Kin" data-sign="[+]" data-rule="Merges particles of the same type that arrive together.">
       <span class="fill" aria-hidden="true"></span>
       <span class="sign" aria-hidden="true">[ + ]</span>
       <svg class="ico" viewBox="0 0 64 64" focusable="false" aria-hidden="true">
@@ -504,7 +506,7 @@ footer p { font: 400 12px/1.6 var(--mono); letter-spacing: 0.14em; text-transfor
       <span class="name">Tide<span class="sr">, minus.</span></span>
       <span class="words">refine · clear</span>
     </button>
-    <button class="pill op-echo" type="button" data-op="echo" aria-pressed="false" data-name="Echo" data-sign="[*]" data-rule="Splits a particle into two or three copies of the same kind that share its density.">
+    <button class="pill op-echo" type="button" data-op="echo" aria-pressed="false" data-name="Echo" data-sign="[*]" data-rule="Splits a particle into two or three copies of the same type that share its density.">
       <span class="fill" aria-hidden="true"></span>
       <span class="sign" aria-hidden="true">[ * ]</span>
       <svg class="ico" viewBox="0 0 64 64" focusable="false" aria-hidden="true">
@@ -516,7 +518,7 @@ footer p { font: 400 12px/1.6 var(--mono); letter-spacing: 0.14em; text-transfor
       <span class="name">Echo<span class="sr">, times.</span></span>
       <span class="words">split · copy</span>
     </button>
-    <button class="pill op-prism" type="button" data-op="prism" aria-pressed="false" data-name="Prism" data-sign="[/]" data-rule="Splits a particle into pieces of density 2 or 1. Every second piece changes to the next kind.">
+    <button class="pill op-prism" type="button" data-op="prism" aria-pressed="false" data-name="Prism" data-sign="[/]" data-rule="Splits a particle into pieces of density 2 or 1. Every second piece changes to the next type.">
       <span class="fill" aria-hidden="true"></span>
       <span class="sign" aria-hidden="true">[ / ]</span>
       <svg class="ico" viewBox="0 0 64 64" focusable="false" aria-hidden="true">
@@ -531,7 +533,7 @@ footer p { font: 400 12px/1.6 var(--mono); letter-spacing: 0.14em; text-transfor
   </div>
   <div class="rule" id="rule" aria-live="polite">
     <p class="rule-name"><span id="rule-name">Kin</span> <span id="rule-sign">[+]</span></p>
-    <p class="rule-text" id="rule-text">Merges particles of the same kind that arrive together.</p>
+    <p class="rule-text" id="rule-text">Merges particles of the same type that arrive together.</p>
   </div>
   <div class="floor" id="floor" aria-hidden="true"></div>
 </section>
@@ -546,10 +548,10 @@ footer p { font: 400 12px/1.6 var(--mono); letter-spacing: 0.14em; text-transfor
       <span class="fold-mark" aria-hidden="true"></span>
     </summary>
     <ol class="rules">
-      <li><span>Emitters send particles onto the grid in waves. Each has a kind and a density, 1 to 9.</span></li>
+      <li><span>Emitters send particles onto the grid in waves. Each has a type and a density, 1 to 9.</span></li>
       <li><span>Before each wave you place, turn, move or remove operators. You see what comes next.</span></li>
       <li><span>You fire the pulse. The wave resolves step by step.</span></li>
-      <li><span>Particles must reach Observers. Each Observer takes certain kinds and needs a total density.</span></li>
+      <li><span>Particles must reach Observers. Each Observer takes certain types and needs a total density.</span></li>
       <li><span>From level 7 a chaos gauge moves with every choice. Fill the Observers and end in its middle band.</span></li>
     </ol>
     <div class="gauge" role="img" aria-label="Chaos gauge: Basis at the low end, Equilibrium in the middle, Overlord at the high end">
