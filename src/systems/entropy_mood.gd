@@ -32,7 +32,6 @@ extends RefCounted
 ## Bad input (NaN, limits in the wrong order, an empty band) is cleaned up,
 ## never an error.
 
-const GameTypes := preload("res://src/systems/game_types.gd")
 const EntropyManager := preload("res://src/systems/entropy_manager.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 

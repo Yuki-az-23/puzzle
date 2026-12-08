@@ -158,10 +158,9 @@ const TOKENS_NORMAL: Dictionary = {
 	# rose red apart from Kin's orange light and from Amplitude's red. Only
 	# ever an edge on a cell, never a dot or a fill; not a chrome accent.
 	&"board.refused": Color("#ff4d6a"),
-	# Basis (stasis) ends a try: `board.stasis` tints the flash and its
-	# ground, `board.stasis.dim` is the modulate that greys the grid and the
-	# operators out. Tokens, so high contrast keeps the greyed board legible.
-	&"board.stasis": Color("#6b7280"),
+	# Basis (stasis) ends a try: its flash is `status.stasis`, and
+	# `board.stasis.dim` is the modulate that greys the grid and the
+	# operators out (a token, so high contrast keeps the greyed board legible).
 	&"board.stasis.dim": Color("#8c919e"),
 	# Dark Stage Phase 2 (game look spec section 8): the calm backing behind
 	# the portrait info strip (`calm.shade`, a soft dark shade that is never
@@ -238,7 +237,6 @@ const TOKENS_HIGH_CONTRAST: Dictionary = {
 	&"collector.ring": Color("#ffffff"),
 	&"collector.fill": Color("#ffe14d"),
 	&"board.refused": Color("#ff4d6a"),
-	&"board.stasis": Color("#a3a9b4"),
 	&"board.stasis.dim": Color("#c4c8cf"),
 	&"calm.shade": Color("#000000"),
 	&"calm.ground": Color("#000000"),
@@ -354,7 +352,7 @@ const CONTRAST_PAIRS: Array = [
 	# The refused-move edge (look port T5) on the board and on a glass cell.
 	[&"board.refused", &"board.bg", 3.0], [&"board.refused", &"cell.glass", 3.0],
 	# Basis's flash plate text and tint on the board.
-	[&"board.stasis", &"board.bg", 3.0],
+	[&"status.stasis", &"board.bg", 4.5],
 	# The title (entry menu plan T3a): its text, the symbol's lights and the
 	# filled Play pill straight on its ground, which is board.bg in both
 	# modes (the pairs against board.bg are above); held against bg.base

@@ -87,7 +87,6 @@ signal closed()
 ## A step is now showing.
 signal step_changed(index: int)
 
-const GameTypes := preload("res://src/systems/game_types.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const TutorialData := preload("res://src/levels/tutorial_data.gd")
 const TutorialDemo := preload("res://src/systems/tutorial_demo.gd")

@@ -72,8 +72,8 @@ const PULSE_NOT_BUTTON: PackedStringArray = [
 
 ## The state abbreviations drawn on a bead under reduced motion.
 const STATE_LETTERS: Dictionary = {
-	&"ru": {"Ex": "Бс", "Fr": "Рщ", "Excited": "Быстрая", "Fragmented": "Расщеплённая"},
-	&"uk": {"Ex": "Шв", "Fr": "Рщ", "Excited": "Швидка", "Fragmented": "Розщеплена"},
+	&"ru": {"Fa": "Бс", "Fr": "Рщ", "Fast": "Быстрая", "Fragmented": "Расщеплённая"},
+	&"uk": {"Fa": "Шв", "Fr": "Рщ", "Fast": "Швидка", "Fragmented": "Розщеплена"},
 }
 
 

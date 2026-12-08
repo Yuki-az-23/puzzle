@@ -1,5 +1,7 @@
 # Action Recording: the Path of an Attempt — Implementation Plan
 
+**Status (2026-12-08):** built and merged (f59c8e5, build 0.27.0). Since then the holder's contact address (az@noit2.com, f56b84b, 2026-11-24) and the data location are filled in, so the site build no longer refuses on a placeholder. Still open before release: blocker 5 (the queue write measured on a phone) and the owner's release steps (deploy, `RETENTION_START`). The release blocker lines below are kept as written at the time.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** At "Detailed", and only under the new consent text, each attempt carries every board action as a timed event with its input kind, plus the interface context; the server stores it for 3 months, publishes anonymous totals, and deletes it on request.

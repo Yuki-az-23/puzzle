@@ -4,7 +4,7 @@
   "name": "Wave Collapse",
   "world": 2,
   "intro": "Kin, then Tide, on the same particles: Perfect Loop, x2.",
-  "hint": "Merge the busier stream with a Kin, then refine it with the Tide. When the other stream gets busier, move both to it: the Tide halves density 5 or more.",
+  "hint": "Merge the busier stream with a Kin, then refine it with the Tide. When the other stream gets busier, move both to it: the Tide shrinks density 5 or more to half.",
   "cue": "New: Kin, then Tide: a Perfect Loop.",
   "tutorial": [
     {

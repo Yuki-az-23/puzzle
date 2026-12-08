@@ -157,6 +157,10 @@ func mark_tutorial_seen(n: int) -> void:
 ## finished once (an attempt or a star) counts as seen, so a returning player
 ## is not shown level 1 or 2's tutorial again. A stored "seen_<n>" (true, or
 ## the false that reset_tutorials() writes) always wins over that guess.
+## Legacy: since the 2026-11-28 amendment no rule opens a tutorial on a
+## first visit (TutorialPolicy.AUTO_LEVELS is empty), so nothing decides on
+## this answer any more (TutorialPolicy still receives it); it is kept so
+## the saved fact stays readable.
 func tutorial_seen(n: int) -> bool:
 	if n < 1 or n > LEVEL_COUNT:
 		return false

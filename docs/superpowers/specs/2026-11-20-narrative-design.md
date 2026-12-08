@@ -1,7 +1,7 @@
 # Equilibrium: Story and Narrative Design
 
-Date: 2026-11-20. Status: draft for approval. Becomes spec section **15.27** of
-`2026-05-14-operator-matrix-design.md`. Where it disagrees with 15.20 (display
+Date: 2026-11-20. Status: Phase 1 (the names) approved and built as spec section **15.27** of
+`2026-05-14-operator-matrix-design.md`; Phases 2-5 are not built. Where it disagrees with 15.20 (display
 names) it overrides it; every override is listed in A.13.
 
 This document has two parts. **Part A** is the story bible: what the story is,

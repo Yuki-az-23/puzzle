@@ -187,10 +187,10 @@ const PARTICLE_COLORS_TRITANOPIA: Array[Color] = [
 	Color("#ef4444"), Color("#06b6d4"), Color("#166534"), Color("#f9a8d4"),
 ]
 
-const PARTICLE_STATE_KEYS: Array[String] = ["drifting", "excited", "dense", "refined", "fragmented"]
-const PARTICLE_STATE_NAMES: Array[String] = ["Drifting", "Excited", "Dense", "Refined", "Fragmented"]
+const PARTICLE_STATE_KEYS: Array[String] = ["drifting", "fast", "dense", "refined", "fragmented"]
+const PARTICLE_STATE_NAMES: Array[String] = ["Drifting", "Fast", "Dense", "Refined", "Fragmented"]
 ## Two-letter labels for reduced-motion mode (14.5).
-const PARTICLE_STATE_ABBREVIATIONS: Array[String] = ["Dr", "Ex", "De", "Re", "Fr"]
+const PARTICLE_STATE_ABBREVIATIONS: Array[String] = ["Dr", "Fa", "De", "Re", "Fr"]
 
 ## Level-file keys for operator types. These working names are the internal
 ## ids; what the player reads ("Kin", "Tide", "Echo", "Prism") is op_name(),
@@ -225,8 +225,6 @@ const OP_COLORS_TRITANOPIA: Array[Color] = [
 
 const COLOR_BACKGROUND: Color = Color("#0a0a1a")
 const COLOR_GRID_LINES: Color = Color("#1a1a3a")
-const COLOR_EQUILIBRIUM: Color = Color("#34d399")
-const COLOR_OVERLOAD: Color = Color("#dc2626")
 ## High contrast mode (14.6).
 const COLOR_BACKGROUND_HIGH_CONTRAST: Color = Color("#1a1a1a")
 const COLOR_GRID_LINES_HIGH_CONTRAST: Color = Color("#3a3a6a")

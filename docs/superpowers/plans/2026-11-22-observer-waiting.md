@@ -1,5 +1,7 @@
 # Waiting Observers Implementation Plan
 
+**Status (2026-12-08):** done on master, from c5cb368 (2026-11-22) to 1bfe242 (waiting marks as beads, 2026-11-26); spec 15.29. Later rulings replaced some steps: the owner put it on levels 19 and 20 only, and spec 15.34 removed the info strip (`test_hud_strip` became `test_hud_parts`). The checkboxes below were never ticked.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Opted-in Observers gain a waiting mark (+1 need, cap 3) for each wave they could have been fed but were not, lose one for each wave they are fed, and the turn score carries a care refund (-50 per mark gained, +50 per mark lost); retrofitted onto at least two of levels 16, 19, 20, 21.

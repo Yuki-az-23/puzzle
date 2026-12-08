@@ -19,7 +19,7 @@ Current release: **v0.21.1**, the first public test release.
 ## The game
 
 - **Four operators:** Kin [+], Tide [-], Echo [*] and Prism [/].
-- **25 levels in 5 worlds.** Each level is a few waves; World 5 adds an auto-pulse timer.
+- **25 levels in 5 worlds.** Each level is a few waves, each with a countdown on the Pulse button (Settings can lengthen it or turn it off).
 - **Help that teaches, not tells:** short animated tutorials, hints that win if you follow them, and a "What went wrong" screen after any attempt short of 3 stars.
 - **Rewind** one wave or back to wave 1, limited by stamina.
 - **Accessible from the start:** full keyboard play with rebindable keys, screen-reader support on the web, high contrast, colour-blind modes, reduced motion, font scale up to 2x, a 960x540 compact layout, and gentle vibration (on by default, can be turned off).

@@ -631,6 +631,10 @@ func _fit() -> void:
 				if not bool(candidates[i][0]) and bool(candidates[i][3]):
 					chosen = i
 					break
+		# The note scrolls, so its scroll bar takes width from it: without
+		# this a full-width column pushes the page past the window (360x560
+		# at font scale 1.5 was 5 px too wide).
+		bar = _scroll.get_v_scroll_bar().get_combined_minimum_size().x
 	if not fits and _scroll != null and UiStyle.form() == UiStyle.FORM_SIDEWAYS:
 		bar = _scroll.get_v_scroll_bar().get_combined_minimum_size().x
 		_apply(view, candidates[chosen], bar)

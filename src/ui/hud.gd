@@ -374,7 +374,6 @@ const OperatorTray := preload("res://src/ui/operator_tray.gd")
 const ScoreDisplay := preload("res://src/ui/score_display.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
-const Names := preload("res://src/systems/names.gd")
 const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
 const PulseFace := preload("res://src/ui/pulse_face.gd")
 const ComboGoals := preload("res://src/ui/combo_goals.gd")
@@ -388,7 +387,6 @@ const RewindControl := preload("res://src/ui/rewind_control.gd")
 const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
 const LanguagePicker := preload("res://src/ui/language_picker.gd")
 const I18n := preload("res://src/systems/i18n.gd")
-const Shell := preload("res://src/main/main.gd")
 const HudReveal := preload("res://src/systems/hud_reveal.gd")
 ## KEY LINE: the text size (before the font scale) and the items, in order:
 ## the control's reveal id, its action and its template with the key token
@@ -822,12 +820,6 @@ func _fit_help_text() -> void:
 		_status_label.text = _status_bare
 
 
-## The help sentence's written text now (help_label().text): the whole line or,
-## for a cue that would be cut, the cue alone (_fit_help_text()).
-func help_text_shown() -> String:
-	return _status_label.text if _status_label != null else ""
-
-
 ## Shows `text` as the help sentence for `seconds`, then puts the previous
 ## sentence back (a later set_status() ends the loan and keeps its own text).
 ## The touch readout of the gauge uses it (spec 15.34, B.3). The time
@@ -1004,12 +996,6 @@ func set_rewind_state(wave_index: int, turns_total: int, planning: bool) -> void
 func set_hint_note(text: String) -> void:
 	_hint_note = text.strip_edges()
 	refresh_key_hints()
-
-
-## "Rotate (R)", or just "Rotate" when `key` is empty. Plain text only: the
-## HUD's buttons show no key (ICON BUTTONS); their tooltips draw it as a cap.
-static func with_key(text: String, key: String) -> String:
-	return text if key.is_empty() else "%s (%s)" % [text, key]
 
 
 ## " Shortcut: X, Delete or Backspace." for the current keys of `action`, ""
@@ -1246,12 +1232,6 @@ func first_focus() -> Control:
 ## Last stop of the Tab order (Settings); Tab from it goes to Levels.
 func last_focus() -> Control:
 	return settings_button
-
-
-## First stop of the Tab order (Levels).
-func info_first_focus() -> Control:
-	var chain: Array[Control] = info_chain()
-	return chain[0] if not chain.is_empty() else menu_button
 
 
 ## Last stop before the board: the last shown of info_chain() (the gauge
@@ -1524,10 +1504,6 @@ static func _collect_focusable(node: Node, into: Array[Control]) -> void:
 ## The numbers live in BoardLayout (spec 15.34); these are aliases.
 const SMALL_PHONE_MIN_W: float = BoardLayout.SMALL_PHONE_MIN_W
 const SMALL_PHONE_MIN_H: float = BoardLayout.SMALL_PHONE_MIN_H
-## The upright cell floors (spec 15.25 amendment 2026-11-21).
-const PORTRAIT_FLOOR_EARLY: float = BoardLayout.FLOOR
-const PORTRAIT_FLOOR_LATE: float = BoardLayout.FLOOR_LATE
-const PORTRAIT_FLOOR_LAST_EARLY: int = BoardLayout.FLOOR_LAST_EARLY
 
 
 ## The upright cell floor (pure): the plan keeps the board's cell at least

@@ -59,7 +59,6 @@ extends RefCounted
 ## again, a restored wave 1 without one (its EVENT_START comes again on the
 ## first advance()), and neither with less than RESUME_GRACE seconds left.
 
-const Self := preload("res://src/systems/wave_clock.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 
 const PHASE_IDLE: StringName = &"idle"

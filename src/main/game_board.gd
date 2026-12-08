@@ -80,7 +80,7 @@ extends Control
 ##   longest word and all its lines fit the board. Behind it a full-screen
 ##   tint rises from 0 to FLASH_TINT_ALPHA over LIGHT_EASE_MIN (real
 ##   seconds, in every mode) and holds; Overlord's tint is stage.chaos (a
-##   violet, never red), Basis keeps the grey token board.stasis
+##   violet, never red), Basis keeps the grey token status.stasis
 ##   (board.stasis.dim greys the grid and the operators). The
 ##   board never shakes. Light (operator auras, cell and cursor halos) is
 ##   additive LightTextures quads, off in high contrast and under reduced
@@ -113,8 +113,9 @@ extends Control
 ##   It can be skipped at any moment and the level is playable at once. A
 ##   fresh start (load_level() with show_intro) asks TutorialPolicy
 ##   (src/systems/tutorial_policy.gd) with SaveManager's facts:
-##     - levels 1 and 2 open it on the first visit only (tutorial_seen(),
-##       set by every opening, any route);
+##     - no level opens it on the first visit (spec 15.30 as amended
+##       2026-11-28; tutorial_seen() is still set by every opening, any
+##       route, and passed in, but no rule reads it);
 ##     - after two finished tries that were not won (note_fail() in
 ##       _begin_ending(); a win or leaving for the menu does not count) the
 ##       next fresh start opens it once per level (mark_tutorial_popped()),
@@ -1189,8 +1190,8 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	return true
 
 
-## A fresh start (spec 15.30, TutorialPolicy): the tutorial on the first
-## visit of levels 1-2 and once after two tries that were not won, else the
+## A fresh start (spec 15.30 as amended, TutorialPolicy): the tutorial once
+## after two tries that were not won (never on a first visit), else the
 ## level's cue on the status line, else straight onto the board.
 func _start_by_policy() -> void:
 	var saves: SaveScript = _saves()
@@ -2173,14 +2174,6 @@ func get_mistake_markers(turn: int = -1) -> Array[Dictionary]:
 		if marker_turn == 0 or marker_turn == wanted:
 			found.append(marker)
 	return found
-
-
-## Shows or hides the mistake markers (the HUD toggle does the same).
-func set_show_mistakes(on: bool) -> void:
-	_show_mistakes = on
-	if _hud != null:
-		_hud.set_mistakes_available(not _mistakes.is_empty(), on)
-	_after_mistakes_changed()
 
 
 ## True when the board has markers and shows them.
@@ -5045,11 +5038,6 @@ func cursor_halo_allowed() -> bool:
 	return not _wireframe and not UiStyle.high_contrast() and not _reduced()
 
 
-## The cursor halo's level 0..1 (0 when it is hidden).
-func cursor_halo_level() -> float:
-	return _cursor_halo_level if _cursor_halo != null and _cursor_halo.visible else 0.0
-
-
 ## Eases the cursor halo towards the focused cell's: in over
 ## LIGHT_EASE_MIN when a cell takes focus, out the same way when the grid
 ## loses it; it follows the cursor from cell to cell at its level. Hidden at
@@ -5777,7 +5765,7 @@ func _begin_ending() -> void:
 			_show_flash(I18n.t(Names.ENDING_OVERLORD).to_upper(), ThemePalette.stage_chaos())
 			spoken = I18n.t("%s at %d percent: chaos rules. This try is over; Retry starts fresh.") % [I18n.t(Names.ENDING_OVERLORD), roundi(session.chaos)]
 		GameTypes.OUTCOME_STASIS:
-			_show_flash(I18n.t(Names.ENDING_BASIS).to_upper(), UiStyle.color(&"board.stasis"))
+			_show_flash(I18n.t(Names.ENDING_BASIS).to_upper(), ThemePalette.muted())
 			# Everything greys out.
 			var dim: Color = UiStyle.color(&"board.stasis.dim")
 			_grid.modulate = dim

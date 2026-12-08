@@ -1,6 +1,6 @@
 # First run and the clean board — unified design
 
-Date: 2026-11-30. Status: draft. On 2026-12-01 the owner answered all 13 open
+Date: 2026-11-30. Status: built (releases 1-4, merged in bf3ab16); the Part G watched sessions have not been run. On 2026-12-01 the owner answered all 13 open
 items with "Take all": every recommendation in section 7 is now the owner's
 decision, and the body below states the decided rules. It brings
 together everything decided on 2026-11-30 (the clean board, the timer on every
@@ -505,8 +505,8 @@ must not be re-done twice: coordinate with that work.
 #### B.4 Cell floors
 
 - Landscape: 44 px (15.16), level 25 (12 rows) at 960x540 included (B.2).
-- Upright: 44 px on levels 1-12, 28 px after (`PORTRAIT_FLOOR_EARLY` /
-  `_LATE`, `hud.gd:1877-1878`), never below 24 (`PORTRAIT_MIN_CELL`).
+- Upright: 44 px on levels 1-12, 28 px after (`BoardLayout.FLOOR` /
+  `FLOOR_LATE`; the old `Hud.PORTRAIT_FLOOR_*` aliases are gone), never below 24 (`PORTRAIT_MIN_CELL`).
   *Amended 2026-12-01 (R4-scroll, owner: "Allow 24-25 px cells"):* on levels
   13-25 the last upright rescue step, `cell_to_least` (B.2), may take the cell
   under 28 px, down to 24, before the page scrolls (375x635: level 23 at

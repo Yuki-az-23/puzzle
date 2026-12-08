@@ -1,6 +1,6 @@
 # The Operator Matrix: Visual Style Design
 
-**Status: APPROVED 2026-11-17: direction C "Synth Console".** The owner chose direction C, Space Grotesk + JetBrains Mono, tabbed Settings, a tabbed result screen, and kept both HUD buttons (section 8). The token foundation is implemented (`src/ui/ui_style.gd`, `src/ui/chamfer_stylebox.gd`, the bundled fonts, the Theme at Main, both widget kits ported); the screen layouts of section 4 are not built yet (section 7). Spec sections 15.15 (visual style tokens) and 15.16 (layout rules) of `2026-05-14-operator-matrix-design.md` summarise this document, and the 8.3 sketch points to them.
+**Status: APPROVED 2026-11-17: direction C "Synth Console".** The owner chose direction C, Space Grotesk + JetBrains Mono, tabbed Settings, a tabbed result screen, and kept both HUD buttons (section 8). The token foundation is implemented (`src/ui/ui_style.gd`, `src/ui/chamfer_stylebox.gd`, the bundled fonts, the Theme at Main, both widget kits ported); the screen layouts of section 4 are built (section 7). Section 9 (2026-11-20) replaces the look with "Dark Stage", phase by phase; see its status. Spec sections 15.15 (visual style tokens) and 15.16 (layout rules) of `2026-05-14-operator-matrix-design.md` summarise this document, and the 8.3 sketch points to them.
 
 Date: 2026-11-17. Inputs: the UI audit (48 headless screenshots at 1280×720 and 960×540, layout measurements, font and spacing counts), `src/ui/theme_palette.gd`, the Shell half of `src/main/main.gd`, `src/ui/hud.gd`, and spec sections 8, 14 and 15.
 
@@ -206,7 +206,7 @@ The owner chose the direction, the fonts and the layouts of Settings and the res
 | `surface.glass` | white at 5 % | #0b0b0b | pill and cell fill |
 | `glass.highlight` | white at 16 % | none (alpha 0) | pill and cell top edge |
 | `light.solus` | #fff4e0 | #ffffff | warm light: a lit pill, the Observer light, the particle core, the cursor halo (≥ 3:1 on `board.bg`) |
-| `stage.fill` | #fff4e0 | #ffffff | the filled pill of Phases 2-3 (no Phase 1 code draws it yet; ≥ 3:1 on `board.bg`; a `CHROME_ACCENTS` token; Phase 3 folds it into `action.primary`) |
+| `stage.fill` | #fff4e0 | #ffffff | the filled pill: Pulse, Continue on the splash and Play on the title (≥ 3:1 on `board.bg`; a `CHROME_ACCENTS` token; Phase 3 folds it into `action.primary`) |
 | `stage.chaos` | #6619ff | #6e19ff | chaos on the stage (the Overlord flash), never red (≥ 3:1 on `board.bg`; a `CHROME_ACCENTS` token) |
 | `stage.muted` | #8f979c | #a6a6a6 | quiet marks: a lost particle, a refused cell (≥ 3:1 on `board.bg`) |
 
@@ -654,7 +654,7 @@ Built:
 
 1. **Foundation.** Fonts under `assets/fonts/` (Space Grotesk, JetBrains Mono, OFL texts), weights keyed by the integer `wght` tag. `src/ui/ui_style.gd` (tokens, type scale, sizes, motion, box builders, LEDs, LED tabs, chevron, Theme builder) and `src/ui/chamfer_stylebox.gd`. Main applies `UiStyle.theme()` and rebuilds it when high contrast, font scale or colour-blind mode change. `theme_palette.gd` and the Shell kit read everything from `UiStyle`; `Shell.make_box` and `UiStyle.line_px` are gone.
 2. **Title (4.1)** and **level select (4.2)**, as described in their "As built" notes; all five worlds fit 1280×720.
-3. **Board and HUD (4.3)**: the rail and board plate in the Synth Console look (chamfered plate with column / row ticks, sockets, LED wave pips, keycaps). The turn banner sits below the board when there is room, else above it, else on the edge row with fewer pieces; the end flash ("SYSTEM BREACH", ...) is a note plate centred on the board, wrapped to its width. The tutorial's mini board has a chamfered rim in the board's rim colour.
+3. **Board and HUD (4.3)**: the rail and board plate in the Synth Console look (chamfered plate with column / row ticks, sockets, LED wave pips, keycaps). The turn banner sits below the board when there is room, else above it, else on the edge row with fewer pieces; the end flash is a note plate centred on the board, wrapped to its width. *(History: the rail is gone since spec 15.34, and the flash no longer reads "SYSTEM BREACH" but the ending clauses of 15.20.)* The tutorial's mini board has a chamfered rim in the board's rim colour.
 4. **Result screen (4.4 / 4.5)**: Summary / What went wrong tabs with LEDs, footer buttons, fits 720 px at font scale 1.0 and 2.0 and in high contrast.
 5. **Settings (4.6)**: six tabs with LEDs, remembered for the session, Tab order through the open page, Ctrl+Tab (not on the web), footer key hint, fits 720 px.
 6. The screen-reader text toast uses the `note` panel and the UI font.
@@ -725,8 +725,8 @@ Decided by the implementer (see 3.0; the owner may overrule):
 
 Still open:
 
-5. **Status strip under the board:** acceptable that the grid shrinks from 57 to 54 px cells on 12×12 levels to make room, or should the status stay in the rail (and the rail scroll on the largest levels)?
-9. **Section titles:** drop the all-caps HUD section titles for sentence case (proposed)?
+5. **Status strip under the board:** *(Settled by spec 15.34: there is no rail or strip; `BoardLayout` places every HUD part.)* acceptable that the grid shrinks from 57 to 54 px cells on 12×12 levels to make room, or should the status stay in the rail (and the rail scroll on the largest levels)?
+9. **Section titles:** *(Settled: the HUD section titles were removed with `LABEL_SECTION`.)* drop the all-caps HUD section titles for sentence case (proposed)?
 10. **Light theme:** is a light mode wanted at all, now or later?
 
 ## 9. Amendment 2026-11-20: "Dark Stage" replaces "Synth Console"

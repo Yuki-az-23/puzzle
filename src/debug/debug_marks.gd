@@ -36,7 +36,6 @@ extends Control
 ## track_points() are the centres it drew them at, in viewport coordinates
 ## (the space of the board's get_cell_rect()).
 
-const GameTypes := preload("res://src/systems/game_types.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const OperatorBase := preload("res://src/operators/operator_base.gd")
 const DebugCommands := preload("res://src/debug/debug_commands.gd")

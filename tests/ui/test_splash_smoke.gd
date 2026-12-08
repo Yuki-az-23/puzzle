@@ -48,8 +48,8 @@ extends SceneTree
 ##     above it on a window taller than wide;
 ##   - portrait (spec 15.25; Main flips the form when the window is
 ##     resized): at 390x664, 360x560, 430x740 and 768x1024 (laid out at
-##     600x800), at font scales 0.8, 1.0 and 2.0 in both contrast modes, the
-##     same fit checks, with the drawing stacked above the text; Continue is
+##     600x800), at font scales 0.8, 1.0, 1.5 and 2.0 in both contrast modes, the
+##     same fit checks (Scroll never wider than the window), with the drawing stacked above the text; Continue is
 ##     in the "Footer" strip under the ScrollContainer "Scroll", never inside
 ##     it, and whole on screen also where the note scrolls (above font scale
 ##     1.0); there Down, Page Down, End, Up and Home on Continue scroll the
@@ -734,7 +734,7 @@ func _test_portrait() -> void:
 		await _frames(4)
 		var view: Rect2 = root.get_visible_rect()
 		for hc: bool in [false, true]:
-			for scale: float in [0.8, 1.0, 2.0]:
+			for scale: float in [0.8, 1.0, 1.5, 2.0]:
 				_settings.set(&"high_contrast_mode", hc)
 				_settings.set(&"font_scale", scale)
 				_settings.emit_signal(&"setting_changed", &"high_contrast_mode", hc)
@@ -753,6 +753,10 @@ func _test_portrait() -> void:
 				if in_footer:
 					var strip: Rect2 = footer.get_global_rect()
 					_check(scroll.get_global_rect().end.y <= strip.position.y + 0.5 and is_equal_approx(strip.end.y, view.end.y) and strip.grow(0.5).encloses(pill.get_global_rect()), "%s: the footer is the bottom of the window, under Scroll (%.0f px tall)" % [where, strip.size.y])
+				# The note's scroll bar takes width from the note, never from the
+				# window (360x560 at 1.5 was once 5 px too wide).
+				if scroll != null:
+					_check(scroll.get_global_rect().end.x <= view.end.x + 0.5, "%s: Scroll stays inside the window (%.0f px wide)" % [where, scroll.size.x])
 				var bar: VScrollBar = scroll.get_v_scroll_bar() if scroll != null else null
 				var overflow: float = (bar.max_value - bar.page) if bar != null else 0.0
 				if scale <= 1.0:
