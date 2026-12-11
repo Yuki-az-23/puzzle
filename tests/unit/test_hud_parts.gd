@@ -19,6 +19,7 @@ const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const CalmShadeBox := preload("res://src/ui/calm_shade_box.gd")
 const LanguagePicker := preload("res://src/ui/language_picker.gd")
+const StageLight := preload("res://src/ui/stage_light.gd")
 
 
 func test_flow_lines_wrap_like_hflowcontainer() -> void:
@@ -296,3 +297,84 @@ func test_count_line_ink_shift() -> void:
 	assert_eq(Hud.ink_shift(98.0, 20.0), 20.0, "at most the room to the view's edge")
 	assert_eq(Hud.ink_shift(98.0, -5.0), 0.0, "none when the line is at the edge")
 	assert_eq(Hud.ink_shift(0.0, 400.0), 0.0, "none without trailing room")
+
+
+## PULSE READY (Hud's header): the lifted halo's level rises and falls at
+## the stage lights' pace, never faster than UiStyle.LIGHT_EASE_MIN, and
+## ends exactly on 0 or 1.
+func test_pulse_ready_level_eases() -> void:
+	assert_true(StageLight.RISE_SECONDS >= UiStyle.LIGHT_EASE_MIN and StageLight.FALL_SECONDS >= UiStyle.LIGHT_EASE_MIN)
+	assert_near(Hud.pulse_ready_step(0.0, true, StageLight.RISE_SECONDS * 0.5), 0.5, "half way after half the rise")
+	assert_eq(Hud.pulse_ready_step(0.0, true, StageLight.RISE_SECONDS), 1.0, "full after the rise")
+	assert_eq(Hud.pulse_ready_step(0.9, true, 10.0), 1.0, "never above 1")
+	assert_near(Hud.pulse_ready_step(1.0, false, StageLight.FALL_SECONDS * 0.25), 0.75, "a quarter down after a quarter of the fall")
+	assert_eq(Hud.pulse_ready_step(1.0, false, StageLight.FALL_SECONDS), 0.0, "dark after the fall")
+	assert_eq(Hud.pulse_ready_step(0.1, false, 10.0), 0.0, "never below 0")
+	assert_eq(Hud.pulse_ready_step(0.4, true, 0.0), 0.4, "no time, no change")
+	assert_eq(Hud.pulse_ready_step(0.4, false, -1.0), 0.4, "time never runs backwards")
+	# No frame moves it faster than the slowest allowed ease.
+	var level: float = 0.0
+	var seconds: float = 0.0
+	while level < 1.0 and seconds < 5.0:
+		level = Hud.pulse_ready_step(level, true, 1.0 / 60.0)
+		seconds += 1.0 / 60.0
+	assert_true(seconds >= UiStyle.LIGHT_EASE_MIN - 0.02, "0 to full took %.3f s" % seconds)
+
+
+## The ready halo is the planning halo made stronger and wider: more alpha
+## and more reach, the same colour, and nothing at all where the planning
+## halo is off (high contrast, reduced motion: UiStyle.glow_color() gives
+## alpha 0).
+func test_pulse_ready_halo_is_stronger_only() -> void:
+	var base: Color = Color(UiStyle.color(&"stage.fill"), UiStyle.GLOW_ALPHA_MAX)
+	assert_eq(Hud.pulse_ready_halo(base, 0.0), base, "level 0: the planning halo itself")
+	var full: Color = Hud.pulse_ready_halo(base, 1.0)
+	assert_true(full.a > base.a + 0.1, "level 1 is clearly brighter (%.2f against %.2f)" % [full.a, base.a])
+	assert_true(full.a <= 1.0)
+	assert_eq(Color(full, 1.0), Color(base, 1.0), "the same colour")
+	var half: Color = Hud.pulse_ready_halo(base, 0.5)
+	assert_true(half.a > base.a and half.a < full.a, "it eases between the two")
+	assert_eq(Hud.pulse_ready_halo(base, 7.0), full, "the level is held to 0..1")
+	assert_eq(Hud.pulse_ready_halo(Color(base, 0.0), 1.0).a, 0.0, "no halo where the planning halo is off")
+	var dim: Color = Color(UiStyle.color(&"stage.fill"), UiStyle.GLOW_ALPHA_MIN)
+	assert_true(Hud.pulse_ready_halo(dim, 1.0).a > UiStyle.GLOW_ALPHA_MAX, "ready at the breath's low point is still above the planning peak")
+	assert_eq(Hud.pulse_ready_halo_width(0.0), UiStyle.GLOW_WIDTH * 1.5, "level 0: the planning halo's width")
+	assert_true(Hud.pulse_ready_halo_width(1.0) > Hud.pulse_ready_halo_width(0.0), "level 1 reaches further")
+	assert_true(Hud.pulse_ready_halo_width(0.5) > Hud.pulse_ready_halo_width(0.0) and Hud.pulse_ready_halo_width(0.5) < Hud.pulse_ready_halo_width(1.0))
+
+
+## set_pulse_ready() on a real HUD: the level follows it through
+## step_pulse_ready(), the Pulse button keeps its size, and it is dropped
+## at once when the HUD leaves planning.
+func test_set_pulse_ready_on_the_hud() -> void:
+	var hud: Hud = _built_hud()
+	hud.set_process(false)
+	assert_false(hud.pulse_ready(), "not ready at first")
+	assert_eq(hud.pulse_ready_level(), 0.0)
+	var size_before: Vector2 = hud.pulse_button.get_combined_minimum_size()
+	hud.set_pulse_ready(true)
+	assert_true(hud.pulse_ready())
+	if UiStyle.reduced_motion() or UiStyle.high_contrast():
+		assert_eq(hud.pulse_ready_level(), 1.0, "no ease where nothing is drawn")
+	else:
+		assert_eq(hud.pulse_ready_level(), 0.0, "it does not jump")
+		hud.step_pulse_ready(StageLight.RISE_SECONDS * 0.5)
+		assert_near(hud.pulse_ready_level(), 0.5)
+		hud.step_pulse_ready(StageLight.RISE_SECONDS)
+		assert_eq(hud.pulse_ready_level(), 1.0)
+		hud.set_pulse_ready(false)
+		assert_eq(hud.pulse_ready_level(), 1.0, "it does not cut")
+		hud.step_pulse_ready(StageLight.FALL_SECONDS * 0.5)
+		assert_near(hud.pulse_ready_level(), 0.5)
+		hud.set_pulse_ready(true)
+		hud.step_pulse_ready(StageLight.RISE_SECONDS)
+	assert_eq(hud.pulse_button.get_combined_minimum_size(), size_before, "Pulse keeps its size")
+	hud.set_mode(Hud.MODE_REPLAY)
+	assert_true(hud.pulse_ready(), "the replay does not forget what was asked")
+	assert_eq(hud.pulse_ready_level(), 1.0, "the level waits at its target while the HUD does not plan")
+	hud.set_pulse_ready(false)
+	assert_eq(hud.pulse_ready_level(), 0.0, "outside planning nothing is drawn, so it is dropped at once")
+	hud.set_mode(Hud.MODE_PLAN)
+	hud.set_process(false)
+	assert_eq(hud.pulse_ready_level(), 0.0, "the next wave starts with no lifted halo")
+	hud.free()

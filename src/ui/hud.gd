@@ -282,7 +282,19 @@ extends Control
 ##   on a phone leaves no ring. While planning a faint warm halo breathes
 ##   around Pulse with the music phrase (UiStyle.glow_level, one breath per
 ##   4 s, never a flash; still under reduced motion, absent in high
-##   contrast). The gauge colours, the banner and flash, the dialogs and the
+##   contrast). PULSE READY: set_pulse_ready(true) lifts that halo (the
+##   board's "Now Pulse." moment: the follow-me demo's moves are all
+##   repeated, spec 15.30 as amended 2026-12-11): the same halo, brighter
+##   and reaching further (pulse_ready_halo(), pulse_ready_halo_width(),
+##   pure), never a change of Pulse's size, colour or place, and no new
+##   part. Its level (pulse_ready_level(), 0..1) eases at the stage lights'
+##   pace (pulse_ready_step(), pure: StageLight's rise and fall, so never
+##   faster than UiStyle.LIGHT_EASE_MIN); the frame loop moves it, a test
+##   calls step_pulse_ready(delta) after set_process(false). Where the
+##   planning halo is off (high contrast, reduced motion) there is no
+##   lifted halo either: the ready cue is then the status line's words
+##   alone. Outside planning nothing is drawn and the level waits at its
+##   target. The gauge colours, the banner and flash, the dialogs and the
 ##   tutorial stage keep the Synth Console look for now (spec section 8).
 ##
 ## ICON BUTTONS (src/ui/hud_icons.gd, HudIcons): Levels, Restart, Settings,
@@ -388,6 +400,7 @@ const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
 const LanguagePicker := preload("res://src/ui/language_picker.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const HudReveal := preload("res://src/systems/hud_reveal.gd")
+const StageLight := preload("res://src/ui/stage_light.gd")
 ## KEY LINE: the text size (before the font scale) and the items, in order:
 ## the control's reveal id, its action and its template with the key token
 ## (catalog keys, each a whole phrase of its own).
@@ -430,6 +443,12 @@ const PULSE_WORD_MIN_WIDTH: float = PulseFace.WORD_MIN_WIDTH
 const ROW_GAP: int = 8
 ## Redraws of the Pulse button's halo per second (it breathes slowly).
 const GLOW_FPS: float = 20.0
+## PULSE READY: the lifted halo at level 1. Its alpha is the planning
+## halo's plus this much (the planning halo breathes between
+## UiStyle.GLOW_ALPHA_MIN and _MAX, so ready is always above its peak), and
+## it reaches this many times as far.
+const PULSE_READY_ALPHA_LIFT: float = 0.26
+const PULSE_READY_WIDTH_GAIN: float = 2.0
 ## Upright tablets (BoardLayout, Pulse's rect): Pulse's widest width in
 ## points (253 px at 1024x1366), so the largest tablet keeps a Pulse of a
 ## comfortable size; a longer label keeps its own width. BoardLayout's
@@ -529,6 +548,9 @@ var _compact: bool = false
 var _pulse_glow: GlassPillBox = null
 var _glow_clock: float = 0.0
 var _glow_redraw: float = 0.0
+## PULSE READY: what set_pulse_ready() asked for, and the eased level.
+var _pulse_ready: bool = false
+var _pulse_ready_level: float = 0.0
 var _level_label: Label = null
 ## The level line's number and name (set_level_title()).
 var _level_number: int = 0
@@ -610,6 +632,7 @@ func _process(delta: float) -> void:
 	if _glow_redraw <= 0.0 and pulse_button != null and pulse_button.is_visible_in_tree():
 		_glow_redraw = 1.0 / GLOW_FPS
 		pulse_button.queue_redraw()
+	step_pulse_ready(delta)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED and pulse_button != null and not _laying_out:
@@ -879,6 +902,72 @@ func language_popup_open() -> bool:
 	return language_picker != null and is_instance_valid(language_picker) and language_picker.popup_open()
 
 
+## PULSE READY (LOOK in the header): lifts (true) or lowers the halo round
+## Pulse. The level eases in the frame loop; where no halo is drawn (not
+## planning, high contrast, reduced motion) it goes to its target at once.
+func set_pulse_ready(on: bool) -> void:
+	if _pulse_ready == on:
+		return
+	_pulse_ready = on
+	_settle_pulse_ready()
+	if pulse_button != null:
+		pulse_button.queue_redraw()
+
+
+## What set_pulse_ready() last asked for.
+func pulse_ready() -> bool:
+	return _pulse_ready
+
+
+## The lifted halo's eased level, 0 (the planning halo) to 1 (ready).
+func pulse_ready_level() -> float:
+	return _pulse_ready_level
+
+
+## Moves the lifted halo's level by `delta` seconds (the frame loop's step;
+## tests call it after set_process(false)). Redraws Pulse while it moves.
+func step_pulse_ready(delta: float) -> void:
+	var next: float = pulse_ready_step(_pulse_ready_level, _pulse_ready, delta)
+	if is_equal_approx(next, _pulse_ready_level):
+		return
+	_pulse_ready_level = next
+	if pulse_button != null:
+		pulse_button.queue_redraw()
+
+
+## The level goes straight to its target while no halo is drawn at all, so
+## nothing eases unseen and a later wave never starts with a falling halo.
+func _settle_pulse_ready() -> void:
+	if _mode != MODE_PLAN or UiStyle.reduced_motion() or UiStyle.high_contrast():
+		_pulse_ready_level = 1.0 if _pulse_ready else 0.0
+
+
+## PULSE READY, pure: `level` (0..1) after `delta` seconds on its way to 1
+## (`on`) or 0, at StageLight's pace: 0 to full over RISE_SECONDS, full to 0
+## over FALL_SECONDS, both at least UiStyle.LIGHT_EASE_MIN.
+static func pulse_ready_step(level: float, on: bool, delta: float) -> float:
+	var held: float = clampf(level, 0.0, 1.0)
+	if delta <= 0.0:
+		return held
+	if on:
+		return minf(held + delta / StageLight.RISE_SECONDS, 1.0)
+	return maxf(held - delta / StageLight.FALL_SECONDS, 0.0)
+
+
+## PULSE READY, pure: the planning halo `base` lifted by `level` (0..1): the
+## same colour with more alpha. A halo that is off (alpha 0: high contrast,
+## reduced motion) stays off.
+static func pulse_ready_halo(base: Color, level: float) -> Color:
+	if base.a <= 0.0:
+		return base
+	return Color(base, minf(base.a + PULSE_READY_ALPHA_LIFT * clampf(level, 0.0, 1.0), 1.0))
+
+
+## PULSE READY, pure: how far the halo reaches at `level` (0..1).
+static func pulse_ready_halo_width(level: float) -> float:
+	return UiStyle.GLOW_WIDTH * 1.5 * lerpf(1.0, PULSE_READY_WIDTH_GAIN, clampf(level, 0.0, 1.0))
+
+
 ## MODE_PLAN, MODE_REPLAY or MODE_LOCKED.
 func set_mode(mode: StringName) -> void:
 	_mode = mode
@@ -892,6 +981,7 @@ func set_mode(mode: StringName) -> void:
 		set_edit_enabled(false)
 		hide_context()
 	set_process(plan and not UiStyle.reduced_motion() and not UiStyle.high_contrast())
+	_settle_pulse_ready()
 	if pulse_button != null:
 		pulse_button.queue_redraw()
 
@@ -1260,6 +1350,7 @@ func apply_theme() -> void:
 	ThemePalette.restyle_tree(self)
 	_style_rail()
 	set_process(_mode == MODE_PLAN and not UiStyle.reduced_motion() and not UiStyle.high_contrast())
+	_settle_pulse_ready()
 	set_status(_status_full, _status_is_error, _status_label.accessibility_name, _status_cue, "", _status_bare)
 	entropy_gauge.apply_theme()
 	operator_tray.apply_theme()
@@ -1595,14 +1686,17 @@ func _style_rail() -> void:
 
 
 ## The halo around the Pulse button while planning: it breathes with the
-## music phrase (UiStyle.glow_level); still under reduced motion, none in high
-## contrast or while the button is disabled.
+## music phrase (UiStyle.glow_level); none under reduced motion, in high
+## contrast or while the button is disabled. PULSE READY lifts it
+## (pulse_ready_halo(), pulse_ready_halo_width()); the halo is drawn outside
+## the button's rect, so Pulse never changes its size.
 func _draw_pulse_glow() -> void:
 	if _pulse_glow == null or pulse_button.disabled or _mode != MODE_PLAN:
 		return
-	var halo: Color = UiStyle.glow_color(UiStyle.color(&"stage.fill"), _glow_clock)
+	var halo: Color = pulse_ready_halo(UiStyle.glow_color(UiStyle.color(&"stage.fill"), _glow_clock), _pulse_ready_level)
 	if halo.a <= 0.0:
 		return
+	_pulse_glow.halo_width = pulse_ready_halo_width(_pulse_ready_level)
 	# The same shape as the pill it lights (its corners follow its padding).
 	var pill: GlassPillBox = pulse_button.get_theme_stylebox(&"normal") as GlassPillBox
 	_pulse_glow.max_radius = pill.max_radius if pill != null else -1.0

@@ -69,6 +69,10 @@ extends Control
 ## the chip moves away; otherwise it stays put while the cursor moves.
 ## chip_rect() and piece_rects() report the result in this overlay's
 ## coordinates (for tests).
+##
+## The dashed outline, the dashed arrow and the turn glyph are drawn by
+## src/ui/board_marks.gd (BoardMarks), which other board marks share: a
+## change there changes this picture.
 
 ## The Hide button was pressed.
 signal hide_pressed()
@@ -85,6 +89,7 @@ const HintPlanner := preload("res://src/systems/hint_planner.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
 const I18n := preload("res://src/systems/i18n.gd")
+const BoardMarks := preload("res://src/ui/board_marks.gd")
 
 ## Seconds for one slow breath of the glow (without reduced motion).
 const BREATH_SECONDS: float = 2.4
@@ -701,27 +706,14 @@ func _cell_rect(pos: Vector2i, cell_size: float) -> Rect2:
 	return Rect2(Vector2(pos) * cell_size, Vector2(cell_size, cell_size))
 
 
+## The dashed outline, the dashed arrow and the turn glyph are BoardMarks'
+## (shared with the other board marks); these only pass this overlay on.
 func _dashed_rect(rect: Rect2, color: Color, width: float, cell_size: float) -> void:
-	var backing: Color = Color(UiStyle.color(&"bg.base"), 0.85 if ThemePalette.high_contrast() else 0.6)
-	var corners: Array[Vector2] = [rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)]
-	var dash: float = maxf(5.0, cell_size * 0.12)
-	for i: int in 4:
-		draw_line(corners[i], corners[(i + 1) % 4], backing, width + 2.5)
-		draw_dashed_line(corners[i], corners[(i + 1) % 4], color, width, dash)
+	BoardMarks.dashed_rect(self, rect, color, width, cell_size)
 
 
 func _dashed_arrow(from: Vector2, to: Vector2, color: Color, width: float, cell_size: float) -> void:
-	var direction: Vector2 = to - from
-	if direction.length() < 2.0:
-		return
-	var forward: Vector2 = direction.normalized()
-	var tip: Vector2 = to - forward * cell_size * 0.34
-	var start: Vector2 = from + forward * cell_size * 0.34
-	var backing: Color = Color(UiStyle.color(&"bg.base"), 0.7)
-	draw_line(start, tip, backing, width + 3.0)
-	draw_dashed_line(start, tip, color, width + 0.5, maxf(5.0, cell_size * 0.12))
-	ThemePalette.draw_arrow_head(self, tip + forward * 2.0, forward, cell_size * 0.2 + 3.0, cell_size * 0.22 + 5.0, backing)
-	ThemePalette.draw_arrow_head(self, tip, forward, cell_size * 0.18, cell_size * 0.2, color)
+	BoardMarks.dashed_arrow(self, from, to, color, width, cell_size)
 
 
 ## A bold arrow from the cell centre past its edge in `dir`.
@@ -741,15 +733,7 @@ func _bold_arrow(rect: Rect2, dir: Vector2i, color: Color, width: float) -> void
 
 ## A curved "turn it" arrow around the cell (for &"rotate").
 func _turn_glyph(rect: Rect2, color: Color, width: float) -> void:
-	var center: Vector2 = rect.get_center()
-	var radius: float = minf(rect.size.x, rect.size.y) * 0.44
-	var backing: Color = Color(UiStyle.color(&"bg.base"), 0.8)
-	draw_arc(center, radius, -PI * 0.85, PI * 0.35, 28, backing, width + 3.0)
-	draw_arc(center, radius, -PI * 0.85, PI * 0.35, 28, color, width + 0.5)
-	var end_angle: float = PI * 0.35
-	var tip: Vector2 = center + Vector2(cos(end_angle), sin(end_angle)) * radius
-	var tangent: Vector2 = Vector2(-sin(end_angle), cos(end_angle))
-	ThemePalette.draw_arrow_head(self, tip + tangent * radius * 0.18, tangent, radius * 0.32, radius * 0.36, color)
+	BoardMarks.turn_glyph(self, rect, color, width)
 
 
 func _cross(at: Vector2, arm: float, color: Color, width: float) -> void:

@@ -20,7 +20,12 @@ extends SceneTree
 ##   wave that left its waiting Observer unfed, WAITING_UNFED), a board
 ##   with its level cue on the status line (board_cue, spec 15.30: level
 ##   CUE_LEVEL just opened), a board with the HUD's Tutorial pill focused
-##   (board_tutorial_pill, spec 15.30: level PILL_LEVEL), the result
+##   (board_tutorial_pill, spec 15.30: level PILL_LEVEL), the follow-me
+##   demo (spec 15.30 as amended 2026-12-11) on level FOLLOW_LEVEL with one
+##   try that was not won and no star, motion on and its animation frozen
+##   by hand at a fixed time (board_follow: wave 1, the second Kin being
+##   turned, FollowPlan times; board_follow_move: wave 2, the Kin half way
+##   along its slide), the result
 ##   screen of three attempts
 ##   (each with an analysis: a failure, a win below 3 stars and a 3-star win;
 ##   both tabs, Summary and What went wrong, where the screen has them: a
@@ -92,6 +97,7 @@ const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
 const TitleStage := preload("res://src/systems/title_stage.gd")
+const FollowPlan := preload("res://src/systems/follow_plan.gd")
 ## Where title_living freezes the stage: the lead of dark, then five steps
 ## (the pulses in the glass, about to cross).
 const STAGE_FREEZE_AT: float = TitleStage.LEAD_SECONDS + 5.0 * TitleStage.STEP_SECONDS
@@ -176,6 +182,10 @@ const WAITING_LEVEL: int = 19
 const CUE_LEVEL: int = 7
 const PILL_LEVEL: int = 9
 const WAITING_UNFED: Array = [{"op": "remove", "pos": [4, 7]}]
+## board_follow / board_follow_move (spec 15.30 as amended 2026-12-11): the
+## level whose follow-me demo is shot (wave 1: two placements, one turned;
+## wave 2: a move).
+const FOLLOW_LEVEL: int = 2
 ## Short regions the sideways phone tutorial may still have at font scale
 ## 2.0 (spec 15.35), by name: size -> {tutorial level: {"<region> <node>":
 ## px}}. The region is a measurer row ("page", "parent", "squeeze", "text")
@@ -465,7 +475,7 @@ func _run() -> void:
 		if not _only_matched.has(part):
 			unmatched.append(part)
 	if not unmatched.is_empty():
-		print("FAIL  --only %s matched no shot (names: splash, title, title_quiet, title_still, title_living, title_consent, title_age, title_terms, level_select, settings_<tab>, game_level_NN, board_waiting, board_cue, board_tutorial_pill, result_<fail|win|win3>_<summary|mistakes>, tutorial_level_NN_step_N)" % ",".join(unmatched))
+		print("FAIL  --only %s matched no shot (names: splash, title, title_quiet, title_still, title_living, title_consent, title_age, title_terms, level_select, settings_<tab>, game_level_NN, board_waiting, board_cue, board_tutorial_pill, board_follow, board_follow_move, result_<fail|win|win3>_<summary|mistakes>, tutorial_level_NN_step_N)" % ",".join(unmatched))
 		quit(253)
 		return
 	quit(mini(_short, 250))
@@ -643,6 +653,8 @@ func _visit_all() -> void:
 		await _visit_board_cue()
 	if _wanted("board_tutorial_pill"):
 		await _visit_board_pill()
+	if _any_wanted(PackedStringArray(["board_follow", "board_follow_move"])):
+		await _visit_board_follow()
 	var result_shots: PackedStringArray = PackedStringArray()
 	for tag: String in RESULT_TAGS:
 		for tab: String in RESULT_TABS:
@@ -738,6 +750,88 @@ func _visit_board_pill() -> void:
 	pill.grab_focus()
 	await _frames(3)
 	await _shoot("board_tutorial_pill", &"game")
+
+
+## The follow-me demo (spec 15.30 as amended 2026-12-11) on FOLLOW_LEVEL:
+## the save gets one try that was not won and no star (the run's own save is
+## put back after), motion is on for these two shots only (the shots run
+## with reduced motion, which has no animation), and the board's own frame
+## loop is stopped, so the animation stands where _follow_freeze() puts it.
+func _visit_board_follow() -> void:
+	_saves.call(&"reset_progress")
+	_saves.call(&"note_fail", FOLLOW_LEVEL)
+	_settings.call(&"set_reduced_motion", false)
+	if _wanted("board_follow"):
+		var board: Control = await _open_follow_board("board_follow")
+		if board != null:
+			# Wave 1, in the last step's first tap beat: the first Kin's
+			# ghost stands, the second shows its tap ring before it turns.
+			var steps: Array = board.call(&"follow_steps_now")
+			var at: float = FollowPlan.duration(steps) - FollowPlan.SETTLE_SEC - FollowPlan.REST_SEC - 0.75 * FollowPlan.TAP_SEC
+			await _follow_freeze(board, at, "board_follow")
+	if _wanted("board_follow_move"):
+		var board_2: Control = await _open_follow_board("board_follow_move")
+		if board_2 != null:
+			# Wave 1 as stored, pulsed; the wave banner run out; then wave
+			# 2's demo, half way along the slide.
+			board_2.call(&"play_solution_step")
+			board_2.call(&"start_pulse")
+			board_2.call(&"skip_replay")
+			board_2.call(&"_process", 10.0)
+			board_2.call(&"_process", 1.0 / 60.0)
+			await _follow_freeze(board_2, FollowPlan.LEAD_SEC + FollowPlan.APPEAR_SEC + 0.5 * FollowPlan.SLIDE_SEC, "board_follow_move")
+	_settings.call(&"set_reduced_motion", true)
+	_saves.call(&"reset_progress")
+	_saves.call(&"record_result", 1, 230, 3)
+	_saves.call(&"record_result", 2, 170, 2)
+	await _frames(2)
+
+
+## Opens FOLLOW_LEVEL for `shot` with its frame loop and its wave clock
+## stopped and Main's cover fade (motion is on) waited out. Returns null,
+## reported, when the board did not open.
+func _open_follow_board(shot: String) -> Control:
+	await _navigate(&"game", {"level_number": FOLLOW_LEVEL})
+	var board: Control = _screen()
+	if board == null or not board.has_method(&"follow_hold"):
+		_report_missing(shot)
+		return null
+	board.set_process(false)
+	var pacer: Node = board.get_node_or_null("WavePacer")
+	if pacer != null:
+		pacer.set_process(false)
+	await create_timer(MainScript.FADE_SEC + 0.1).timeout
+	# The demo starts once the game has been quiet for a moment
+	# (GameBoard.FOLLOW_QUIET_SEC after the entry line and the cue): one
+	# long frame by hand is that moment and the start.
+	board.call(&"_process", 1.0)
+	return board
+
+
+## Moves the follow-me animation that plays on `board` to `seconds` after
+## its start by hand and shoots it as `shot`; a board with no animation
+## playing, or one already past that time, is reported as short.
+func _follow_freeze(board: Control, seconds: float, shot: String) -> void:
+	var now: float = float(board.get(&"_follow_time"))
+	if not bool(board.call(&"follow_hold")) or now > seconds:
+		_note_match(shot)
+		_short += 1
+		print("  SHORT %s: the board opened, but the follow-me animation is not playing before %.2f s (%.2f)" % [shot, seconds, now])
+		return
+	# One frame moves the animation on by GameBoard.FOLLOW_MAX_FRAME_SEC at
+	# most, so the time is run in frames.
+	var left: float = seconds - now
+	while left > 0.0001:
+		board.call(&"_process", minf(0.05, left))
+		left -= 0.05
+	var pose: Dictionary = board.call(&"follow_pose")
+	if pose.is_empty() or pose.get("done", true) == true:
+		_note_match(shot)
+		_short += 1
+		print("  SHORT %s: the follow-me animation ended before its pose at %.2f s" % [shot, seconds])
+		return
+	await _frames(3)
+	await _shoot(shot, &"game")
 
 
 ## Plays level `number` headless: `plan` "none" (nothing placed), "solution"

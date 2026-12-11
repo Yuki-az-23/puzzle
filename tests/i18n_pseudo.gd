@@ -38,6 +38,13 @@ extends SceneTree
 ## its mark, need and waiting sentence, "Waiting: -50", the wave-end line)
 ## and game_waiting_back (the next wave feeds it: "Care: +50", "You came
 ## back to ...");
+## follow me (spec 15.30 as amended 2026-12-11; its own visit of
+## FOLLOW_LEVEL (2) after every other state, on a save with one try of that
+## level that was not won and no star): game_level_02_follow (the demo's
+## announcement and the cells' notes: place here, then turn it and not
+## needed), game_level_02_follow_ready (the last edit's announcement that
+## ends with "Now Pulse." and the status line) and game_level_02_follow_wave_2
+## (the move: its announcement and the "goes to" note);
 ## for the attempts fail (level 5, nothing placed), win (the first level whose
 ## first-turn layout left in place wins below 3 stars) and win3 (level 5's
 ## solution), each played on the real board: board_ending_<tag>,
@@ -128,6 +135,13 @@ const HINT_PRESSES: int = 3
 const WAITING_LEVEL: int = 19
 const WAITING_UNFED: Array = [{"op": "remove", "pos": [4, 7]}]
 const WAITING_FED: Array = [{"op": "place", "type": "divider", "pos": [4, 7], "dir": "up"}]
+## Follow me (spec 15.30 as amended 2026-12-11): the level, the two cells of
+## its stored wave 1 in the order the demo plays them, and a free cell for a
+## third Kin the stored wave does not need.
+const FOLLOW_LEVEL: int = 2
+const FOLLOW_FIRST: Vector2i = Vector2i(2, 2)
+const FOLLOW_SECOND: Vector2i = Vector2i(2, 0)
+const FOLLOW_SPARE: Vector2i = Vector2i(1, 1)
 ## Script file name -> zero-argument methods that return a text the widget
 ## draws itself (draw_string), so the sweep can read it.
 const DRAWN_PROBES: Dictionary = {
@@ -297,6 +311,7 @@ func _run() -> void:
 	await _visit_boards()
 	await _visit_waiting()
 	await _visit_results()
+	await _visit_follow()
 
 	_main.queue_free()
 	await _frames(2)
@@ -678,6 +693,81 @@ func _visit_waiting() -> void:
 		_offenders["waiting|back"] = line_back
 		_lines.append(line_back)
 	if _wanted("game_waiting_back"):
+		_scan()
+
+
+## Records that a state could not be reached, as an offender.
+func _missed(key: String, line: String) -> void:
+	_offenders[key] = line
+	_lines.append(line)
+
+
+## Follow me (spec 15.30 as amended 2026-12-11): FOLLOW_LEVEL on a save with
+## one try that was not won and no star. Reduced motion is on in this sweep,
+## so the demo shows its still marks at once and holds no clock. It runs
+## after every other visit, because it needs its own save; the save of the
+## run is put back after it.
+func _visit_follow() -> void:
+	var prefix: String = "game_level_%02d_follow" % FOLLOW_LEVEL
+	var states: PackedStringArray = PackedStringArray([prefix, prefix + "_ready", prefix + "_wave_2"])
+	if not _any_wanted(states):
+		return
+	_saves.call(&"reset_progress")
+	_saves.call(&"note_fail", FOLLOW_LEVEL)
+	_begin(prefix)
+	var board: Control = await _open_board(FOLLOW_LEVEL)
+	if board == null:
+		print("  could not open level %d" % FOLLOW_LEVEL)
+	else:
+		await _visit_follow_board(board, prefix)
+	_saves.call(&"reset_progress")
+	_saves.call(&"record_result", 1, 230, 3)
+	_saves.call(&"record_result", 2, 170, 2)
+
+
+func _visit_follow_board(board: Control, prefix: String) -> void:
+	board.call(&"close_dialog")
+	# The demo starts once the game has been quiet for a moment
+	# (GameBoard.FOLLOW_QUIET_SEC after the entry line and the cue): one
+	# long frame by hand is that moment and the start.
+	board.call(&"_process", 1.0)
+	await _frames(3)
+	if not bool(board.call(&"follow_active")) or (board.call(&"follow_marks_now") as Array).size() != 2:
+		_missed(prefix + "|demo", "%s | - | follow | the demo did not start with its two marks" % prefix)
+		return
+	# The start: the announcement and the two "place here" notes.
+	if _wanted(prefix):
+		_scan()
+	# Both placed and a third Kin beside them: "turn it" and "not needed".
+	board.call(&"place_operator_at", FOLLOW_FIRST)
+	board.call(&"place_operator_at", FOLLOW_SECOND)
+	board.call(&"place_operator_at", FOLLOW_SPARE)
+	await _frames(2)
+	if (board.call(&"follow_marks_now") as Array).size() != 2:
+		_missed(prefix + "|notes", "%s | - | follow | no turn mark and no spare mark after three placements" % prefix)
+	if _wanted(prefix):
+		_scan()
+	# The stored wave exactly: the edit's announcement ends with "Now Pulse.".
+	board.call(&"remove_operator_at", FOLLOW_SPARE)
+	_begin(prefix + "_ready")
+	board.call(&"rotate_operator_at", FOLLOW_SECOND)
+	await _frames(2)
+	if not bool(board.call(&"follow_ready")):
+		_missed(prefix + "|ready", "%s_ready | - | follow | the board did not reach the stored wave" % prefix)
+		return
+	if _wanted(prefix + "_ready"):
+		_scan()
+	# Wave 2: the move, announced once the wave banner has gone.
+	board.call(&"start_pulse")
+	board.call(&"skip_replay")
+	_begin(prefix + "_wave_2")
+	board.call(&"_process", 10.0)
+	await _frames(3)
+	var marks: Array = board.call(&"follow_marks_now")
+	if not bool(board.call(&"follow_active")) or marks.size() != 1:
+		_missed(prefix + "|wave_2", "%s_wave_2 | - | follow | wave 2's demo did not start with its one mark" % prefix)
+		return
+	if _wanted(prefix + "_wave_2"):
 		_scan()
 
 

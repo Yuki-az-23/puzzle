@@ -1562,5 +1562,13 @@
 	"End in Equilibrium: Overlord above and Basis below end the try.": "Закончите в Equilibrium: Overlord выше него и Basis ниже него заканчивают попытку.",
 	"Remove the [subtractor:Tide]: | hold it, or {key:remove_operator}": "Убрать [subtractor:Tide]: | удерживайте его или {key:remove_operator}",
 	"Remove the [subtractor:Tide]: | hold it": "Убрать [subtractor:Tide]: | удерживайте его",
-	"Settings can give more time.": "В настройках можно получить больше времени."
+	"Settings can give more time.": "В настройках можно получить больше времени.",
+	"Follow me.": "Повторяйте за мной.",
+	"Place the %s on %s, facing %s.": "Поставьте %s на клетку (%s) так, чтобы он смотрел %s.",
+	"Take the %s from %s and place it on %s.": "Возьмите %s с клетки (%s) и поставьте его на клетку (%s).",
+	"Turn the %s on %s to face %s.": "Поверните %s на клетке (%s) так, чтобы он смотрел %s.",
+	"Follow me: place the %s here, facing %s.": "Повторяйте за мной: поставьте сюда %s так, чтобы он смотрел %s.",
+	"Follow me: turn it to face %s.": "Повторяйте за мной: поверните его так, чтобы он смотрел %s.",
+	"Follow me: this %s is not needed.": "Повторяйте за мной: этот %s здесь не нужен.",
+	"Follow me: this %s goes to %s.": "Повторяйте за мной: этот %s переходит на клетку (%s)."
 }

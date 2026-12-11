@@ -38,6 +38,13 @@ extends SceneTree
 ## the wave banner still shows and an operator placed only in the undone
 ## wave is selected: the banner hides, the selection clears, and the cell
 ## texts and the path preview are those of the wave returned to.
+## Follow me (spec 15.30 as amended 2026-12-11, _test_follow_me_rewind()):
+## on level 2 after one try that was not won, a rewind in the middle of
+## wave 2's demo ends the animation and its hold; wave 1 comes back as it
+## was fired, so on the stored line it is ready at once ("Now Pulse.",
+## nothing replayed) and wave 2's demo plays again after the next pulse;
+## with wave 1 fired one Kin short, wave 2 is quiet and the Rewind button
+## brings back the demo of what is left of wave 1.
 ## Part 5, the controls: the Rewind button's tap, a release at 0.5 s (also a
 ## tap: any release before the hold completes), a full hold (wave 1), the To
 ## wave 1 button (no hold), the rewind key (tap and hold), a mouse press on
@@ -82,6 +89,8 @@ const WavePacer := preload("res://src/main/wave_pacer.gd")
 const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const HintPlanner := preload("res://src/systems/hint_planner.gd")
+const FollowPlan := preload("res://src/systems/follow_plan.gd")
+const GameBoardScript := preload("res://src/main/game_board.gd")
 const DebugCommands := preload("res://src/debug/debug_commands.gd")
 const LevelComplete := preload("res://src/menus/level_complete.gd")
 const StageLight := preload("res://src/ui/stage_light.gd")
@@ -230,6 +239,7 @@ func _run() -> void:
 	await _test_stamina()
 	await _test_wave_two_cost()
 	await _test_hint_state()
+	await _test_follow_me_rewind()
 	await _test_views_after_rewind()
 	await _test_controls()
 	await _test_slide_off()
@@ -917,6 +927,137 @@ func _test_hint_state() -> void:
 
 ## One rewind made while the result banner of the wave before still shows
 ## and an operator that exists only in the undone wave is selected.
+## The announcements since `from` that start with "Follow me.".
+func _follow_said(from: int) -> PackedStringArray:
+	var said: PackedStringArray = PackedStringArray()
+	for index: int in range(from, _announced.size()):
+		if _announced[index].begins_with("Follow me."):
+			said.append(_announced[index])
+	return said
+
+
+## Runs the board's frame loop by hand through the quiet time a due
+## follow-me demo waits for (GameBoard.FOLLOW_QUIET_SEC after the game's
+## last announcement), then one frame more: the demo starts in that frame.
+func _follow_start(board: Control) -> void:
+	var quiet: float = GameBoardScript.FOLLOW_QUIET_SEC
+	while quiet > 0.0001:
+		board.call("_process", 1.0 / 60.0)
+		quiet -= 1.0 / 60.0
+	board.call("_process", 1.0 / 60.0)
+
+
+## Runs the board's frame loop by hand until the wave banner is gone, then
+## through the quiet time and one frame more (_follow_start()): a follow-me
+## demo that is due starts in that frame.
+func _follow_past_banner(board: Control) -> void:
+	var guard: int = 0
+	while float(board.get("_banner_left")) > 0.0 and guard < 200:
+		guard += 1
+		board.call("_process", 0.1)
+	_follow_start(board)
+
+
+## Follow me and the rewind: a rewind replays the demo of the wave gone back
+## to (the wave's demo is due again; what it plays is what is left between
+## the board and the stored wave).
+func _test_follow_me_rewind() -> void:
+	_section("follow me: a rewind brings the demo of the wave gone back to")
+	const FIRST: Vector2i = Vector2i(2, 2)
+	const SECOND: Vector2i = Vector2i(2, 0)
+	const MOVE_LINE: String = "Follow me. Take the Kin from row 3, column 3 and place it on row 4, column 4. Turn the Kin on row 4, column 4 to face up."
+	_fresh_stamina()
+	_saves.call("reset_progress")
+	_saves.call("note_fail", 2)
+	var from: int = _announced.size()
+	var board: Control = await _make_board(2)
+	board.set_process(false)
+	var pacer: WavePacer = _pacer_of(board)
+	var control: RewindControl = _control_of(board)
+	_follow_start(board)
+	_check(bool(board.call("follow_active")) and _follow_said(from).size() == 1 and (board.call("follow_steps_now") as Array).size() == 2,
+		"level 2 after one fail: wave 1's demo started (%s)" % [_follow_said(from)])
+	# On the stored line: wave 1 as stored, then wave 2's demo plays.
+	board.call("play_solution_step")
+	_check(bool(board.call("follow_ready")), "wave 1 as stored: ready")
+	board.call("start_pulse")
+	board.call("skip_replay")
+	from = _announced.size()
+	_follow_past_banner(board)
+	var steps: Array = board.call("follow_steps_now")
+	_check(_session_of(board).turn_index == 1 and bool(board.call("follow_hold")) and pacer.hold_reason() == WavePacer.HOLD_FOLLOW,
+		"wave 2: its demo plays and holds the clock ('%s')" % pacer.hold_reason())
+	_check(steps.size() == 1 and steps[0]["kind"] == FollowPlan.KIND_MOVE and _follow_said(from).size() == 1 and _follow_said(from)[0] == MOVE_LINE,
+		"wave 2: it is the move (%s)" % [_follow_said(from)])
+	# A rewind in the middle of the animation.
+	board.call("_process", 0.5)
+	_check(bool(board.call("follow_hold")) and bool(board.call("can_rewind", false)), "the rewind is allowed while the animation plays")
+	from = _announced.size()
+	_check(bool(board.call("rewind", false)), "rewind: one wave back, mid-animation")
+	var session: GameSession = _session_of(board)
+	_check(session.turn_index == 0 and not bool(board.call("follow_hold")) and (board.call("follow_pose") as Dictionary).is_empty()
+		and pacer.hold_reason() != WavePacer.HOLD_FOLLOW, "rewind: the animation and its hold end at once ('%s')" % pacer.hold_reason())
+	_check(_stamina.stamina == RewindStamina.MAX_STAMINA - 1, "rewind: it costs its 1 stamina as always (%d left)" % _stamina.stamina)
+	_follow_past_banner(board)
+	_check(session.get_operator(FIRST) != null and session.get_operator(SECOND) != null and bool(board.call("follow_active")) and bool(board.call("follow_ready")),
+		"rewind: wave 1 is back as it was fired, the stored wave, so it is ready")
+	# The status line keeps the rewind's own sentence, as after any rewind;
+	# the ready cue is Pulse's lifted halo.
+	_check(_status_of(board).begins_with("Rewound to wave 1 of 2.") and bool(_hud_of(board).call("pulse_ready")),
+		"rewind: the status is the rewind's own line and Pulse is lifted ('%s')" % _status_of(board))
+	_check(not bool(board.call("follow_hold")) and (board.call("follow_marks_now") as Array).is_empty() and _follow_said(from).is_empty(),
+		"rewind: with nothing left to do, nothing plays and nothing is announced (%s)" % [_follow_said(from)])
+	# Wave 2 again: its demo plays a second time.
+	board.call("start_pulse")
+	board.call("skip_replay")
+	from = _announced.size()
+	_follow_past_banner(board)
+	_check(_session_of(board).turn_index == 1 and bool(board.call("follow_hold")) and _follow_said(from).size() == 1 and _follow_said(from)[0] == MOVE_LINE,
+		"wave 2 after the rewind: its demo plays again (%s)" % [_follow_said(from)])
+	var seconds: float = FollowPlan.duration(board.call("follow_steps_now"))
+	# (One frame moves the animation on by GameBoard.FOLLOW_MAX_FRAME_SEC at
+	# most, so its time is run in frames.)
+	var left: float = seconds + 0.1
+	while left > 0.0001:
+		board.call("_process", minf(0.05, left))
+		left -= 0.05
+	_check(not bool(board.call("follow_hold")) and (board.call("follow_marks_now") as Array).size() == 1, "wave 2: after its %.2f s the one mark stays" % seconds)
+	# Off the stored line: wave 1 fired one Kin short; the Rewind button
+	# brings back the demo of what is left of wave 1.
+	_check(bool(board.call("rewind", false)) and _session_of(board).turn_index == 0, "back on wave 1")
+	_check(bool(board.call("remove_operator_at", SECOND)), "wave 1: the second Kin is taken off")
+	board.call("start_pulse")
+	board.call("skip_replay")
+	from = _announced.size()
+	_follow_past_banner(board)
+	board.call("_process", 0.5)
+	_check(_session_of(board).turn_index == 1 and not _session_of(board).is_finished, "one Kin short: wave 2 is planned")
+	_check(not bool(board.call("follow_active")) and not bool(board.call("follow_hold")) and (board.call("follow_marks_now") as Array).is_empty() and _follow_said(from).is_empty(),
+		"one Kin short: the stored line no longer wins, so wave 2 is quiet")
+	_fresh_stamina()
+	from = _announced.size()
+	var rewinds_before: int = int(board.call("get_rewinds_used"))
+	control.rewind_button.pressed.emit()
+	session = _session_of(board)
+	_check(session.turn_index == 0 and int(board.call("get_rewinds_used")) == rewinds_before + 1, "the Rewind button goes back to wave 1")
+	_check(bool(board.call("follow_active")) and not bool(board.call("follow_hold")), "the demo of wave 1 is due again, nothing plays before the next frame")
+	_follow_past_banner(board)
+	steps = board.call("follow_steps_now")
+	_check(bool(board.call("follow_hold")) and pacer.hold_reason() == WavePacer.HOLD_FOLLOW, "then it plays and holds the clock ('%s')" % pacer.hold_reason())
+	_check(steps.size() == 1 and steps[0]["kind"] == FollowPlan.KIND_PLACE and steps[0]["pos"] == SECOND and int(steps[0]["taps"]) == 1,
+		"it plays what is left of wave 1: the second Kin (%s)" % [steps])
+	_check(_follow_said(from).size() == 1 and _follow_said(from)[0] == "Follow me. Place the Kin on row 1, column 3, facing down.",
+		"and says so once (%s)" % [_follow_said(from)])
+	var notes: Dictionary = board.get("_cells")
+	_check((notes[SECOND] as Control).accessibility_description.ends_with("Follow me: place the Kin here, facing down."),
+		"the cell's note is back ('%s')" % (notes[SECOND] as Control).accessibility_description)
+	_check(int(session.hints_used) == 0, "none of it counts a hint (%d)" % int(session.hints_used))
+	_check_no_errors("in the follow-me rewind pass")
+	await _free_board(board)
+	_saves.call("reset_progress")
+	_fresh_stamina()
+
+
 func _test_views_after_rewind() -> void:
 	_section("banner, selection, cell texts and path preview after a rewind")
 	_fresh_stamina()

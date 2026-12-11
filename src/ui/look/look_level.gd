@@ -47,6 +47,17 @@ extends RefCounted
 ##   guide_glow          breath    breath    steady    edge (focus.ring on the
 ##                                                          cell's glass)
 ##
+## The follow-me demo on levels 1-4 (follow design 4.4; the board's FOLLOW
+## block and its painter):
+##                       FULL      LIGHT     REDUCED   CONTRAST
+##   follow_motion       play      play      still     play (still when
+##                                                     reduced motion is on)
+##   follow_ghost        glass     glass     glass     outline (focus.ring,
+##                                                     the cursor ring's
+##                                                     width, pill alpha 0.6)
+##     follow_motion(level, reduced_motion) also takes the reduced motion
+##     setting itself, because CONTRAST wins over REDUCED in effective().
+##
 ## The countdown line on the Pulse button (spec 15.34 / 15.36, Part D;
 ## src/ui/pulse_face.gd):
 ##                       FULL      LIGHT     REDUCED   CONTRAST
@@ -96,6 +107,16 @@ const GUIDE_BREATH: StringName = &"breath"
 const GUIDE_STEADY: StringName = &"steady"
 const GUIDE_EDGE: StringName = &"edge"
 const GUIDE_GLOWS: Array[StringName] = [GUIDE_BREATH, GUIDE_STEADY, GUIDE_EDGE]
+
+## Whether the follow-me demo moves (follow_motion()).
+const FOLLOW_PLAY: StringName = &"play"
+const FOLLOW_STILL: StringName = &"still"
+const FOLLOW_MOTIONS: Array[StringName] = [FOLLOW_PLAY, FOLLOW_STILL]
+
+## How the follow-me demo's ghost pill is drawn (follow_ghost()).
+const GHOST_GLASS: StringName = &"glass"
+const GHOST_OUTLINE: StringName = &"outline"
+const FOLLOW_GHOSTS: Array[StringName] = [GHOST_GLASS, GHOST_OUTLINE]
 
 ## Rings round a lead particle (spec 15.33): the most a level draws.
 const RINGS_FULL: int = 3
@@ -226,6 +247,26 @@ static func guide_glow(level: StringName) -> StringName:
 	if level == REDUCED:
 		return GUIDE_STEADY
 	return GUIDE_BREATH
+
+
+## Whether the follow-me demo moves (FOLLOW_MOTIONS): it plays at Full,
+## Light and in high contrast, and shows its still marks under reduced
+## motion. `reduced_motion` is the setting itself: in high contrast the level
+## is CONTRAST whatever that setting says, so the level alone cannot answer.
+## An unknown level reads as Full.
+static func follow_motion(level: StringName, reduced_motion: bool) -> StringName:
+	if reduced_motion or level == REDUCED:
+		return FOLLOW_STILL
+	return FOLLOW_PLAY
+
+
+## How the follow-me demo's ghost pill is drawn (FOLLOW_GHOSTS): glass, and
+## in high contrast an outline (focus.ring at the cursor ring's width, the
+## pill at alpha 0.6). An unknown level reads as Full.
+static func follow_ghost(level: StringName) -> StringName:
+	if level == CONTRAST:
+		return GHOST_OUTLINE
+	return GHOST_GLASS
 
 
 ## How the countdown line on Pulse is drawn (PULSE_LINES): it drains at Full

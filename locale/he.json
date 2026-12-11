@@ -1509,5 +1509,13 @@
 	"End in Equilibrium: Overlord above and Basis below end the try.": "סיימו ב־Equilibrium: Overlord מעליו ו־Basis מתחתיו מסיימים את הניסיון.",
 	"Remove the [subtractor:Tide]: | hold it, or {key:remove_operator}": "להסיר את [subtractor:Tide]: | להחזיק אותו, או {key:remove_operator}",
 	"Remove the [subtractor:Tide]: | hold it": "להסיר את [subtractor:Tide]: | להחזיק אותו",
-	"Settings can give more time.": "בהגדרות אפשר לקבל יותר זמן."
+	"Settings can give more time.": "בהגדרות אפשר לקבל יותר זמן.",
+	"Follow me.": "לעקוב אחריי.",
+	"Place the %s on %s, facing %s.": "להציב את %s ב%s, כשהוא פונה %s.",
+	"Take the %s from %s and place it on %s.": "לקחת את %s מ%s ולהציב אותו ב%s.",
+	"Turn the %s on %s to face %s.": "לסובב את %s ב%s כך שיפנה %s.",
+	"Follow me: place the %s here, facing %s.": "לעקוב אחריי: להציב כאן את %s, כשהוא פונה %s.",
+	"Follow me: turn it to face %s.": "לעקוב אחריי: לסובב אותו כך שיפנה %s.",
+	"Follow me: this %s is not needed.": "לעקוב אחריי: אין צורך ב%s הזה.",
+	"Follow me: this %s goes to %s.": "לעקוב אחריי: %s הזה עובר ל%s."
 }

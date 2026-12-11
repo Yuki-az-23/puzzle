@@ -1516,5 +1516,13 @@
 	"End in Equilibrium: Overlord above and Basis below end the try.": "Eindig in Equilibrium: Overlord erboven en Basis eronder beëindigen de poging.",
 	"Remove the [subtractor:Tide]: | hold it, or {key:remove_operator}": "De [subtractor:Tide] weghalen: | houd hem vast, of {key:remove_operator}",
 	"Remove the [subtractor:Tide]: | hold it": "De [subtractor:Tide] weghalen: | houd hem vast",
-	"Settings can give more time.": "In Opties kun je meer tijd krijgen."
+	"Settings can give more time.": "In Opties kun je meer tijd krijgen.",
+	"Follow me.": "Doe mij na.",
+	"Place the %s on %s, facing %s.": "Plaats de %s op %s, wijzend %s.",
+	"Take the %s from %s and place it on %s.": "Pak de %s van %s en plaats hem op %s.",
+	"Turn the %s on %s to face %s.": "Draai de %s op %s zodat hij %s wijst.",
+	"Follow me: place the %s here, facing %s.": "Doe mij na: plaats de %s hier, wijzend %s.",
+	"Follow me: turn it to face %s.": "Doe mij na: draai hem zodat hij %s wijst.",
+	"Follow me: this %s is not needed.": "Doe mij na: deze %s is niet nodig.",
+	"Follow me: this %s goes to %s.": "Doe mij na: deze %s gaat naar %s."
 }

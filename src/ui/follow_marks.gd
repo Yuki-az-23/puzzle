@@ -1,0 +1,318 @@
+extends RefCounted
+## FollowMarks: the painter of the follow-me demo (levels 1-4 after a try
+## that was not won, spec 15.30 as amended 2026-12-11). Static functions
+## only, no state and no clock: the board owns the demo (its FOLLOW block),
+## src/systems/follow_plan.gd (FollowPlan) says WHAT to show, and this
+## script draws it on the canvas it is given, in that canvas's coordinates.
+##
+##     const FollowMarks := preload("res://src/ui/follow_marks.gd")
+##     # In GameBoard._draw_overlay(), first, under the placement ghost and
+##     # the cursor ring (cells map as _cell_rect(): pos * cell size):
+##     var form: StringName = LookLevel.follow_ghost(level_now)
+##     if playing:
+##         FollowMarks.draw_pose(layer, FollowPlan.pose_at(steps, time), steps, _cell_size, form, ghost_cell, _place_dir)
+##     else:
+##         FollowMarks.draw_still(layer, marks, _cell_size, form, ghost_cell, _place_dir)
+##
+## `cell` is the cell size in pixels and `origin` the pixel of cell (0, 0)
+## (cell_rect(), the board's own mapping). `form` is LookLevel.follow_ghost():
+## GHOST_GLASS or GHOST_OUTLINE. Whether anything is drawn at all, and
+## whether it moves, is the board's question to LookLevel
+## (follow_motion()); nothing here reads a setting.
+##
+## THE STILL PICTURE: draw_still(canvas, marks, ...) draws FollowPlan.marks()
+## at FollowPlan.STILL_ALPHA. What a mark is made of is mark_parts() (pure):
+##   STATE_EMPTY  the dashed edge of the cell (PART_EDGE), a ghost pill of
+##                the wanted operator with the target chevron (PART_PILL)
+##                and the facing tick on the cell's own edge (PART_TICK).
+##                When the operator comes from another cell (`from` != `pos`,
+##                a move) also a dim dashed edge on that cell (PART_SOURCE)
+##                and a dashed arrow from it (PART_ARROW), so the still
+##                picture, which is all of the demo under reduced motion,
+##                says where the operator comes from.
+##   STATE_TURN   the turn glyph (PART_GLYPH) and the facing tick; no pill,
+##                the real operator is there.
+##   STATE_EXTRA  a dim dashed edge (PART_DIM_EDGE).
+## ONE PILL, ONE CHEVRON: where the board's own placement ghost sits on an
+## empty target cell (`ghost_cell`), the follow pill is left out and the
+## cell shows the turn form instead: its edge, the tick, and the turn glyph
+## unless the ghost already faces the wanted way (`ghost_dir`; Vector2i.ZERO
+## = not known, which reads as a turn).
+##
+## THE PLAYED PICTURE: draw_pose(canvas, pose, steps, ...) draws one
+## FollowPlan.pose_at(steps, t). `steps` are the same steps the pose was
+## made from.
+##   - Every finished step (pose.done_steps) is drawn as the still mark it
+##     leaves (mark_of_step()) at pose.alpha. A finished TURN also keeps its
+##     ghost pill on the real operator, and that pill fades out over the
+##     settle (settle_share()), so the picture arrives on the still one
+##     with no cut. `ghost_cell` applies to the finished steps.
+##   - The step being played (pose.ghost not empty) shows its mark without
+##     the pill at the ghost's own strength (so edge, tick and a move's
+##     arrow ease in with the ghost and the arrow stays through the taps),
+##     then the ghost pill at pose.ghost.at (fractional while it slides)
+##     facing pose.ghost.dir, then the tap ring of pose.tap
+##     (BoardMarks.tap_ring()). pose.arrow is not read: the step's kind
+##     says the same and lasts longer.
+##   - A pose that is `done` draws every step as its still mark; the board
+##     then usually switches to draw_still() with the live marks, which is
+##     the same picture.
+##
+## THE FORMS. GHOST_GLASS: the pill is OperatorView.draw_operator() at the
+## given strength and every line is light.solus (the guide's colour, so the
+## marks do not read as the accent-coloured hint), a little stronger than
+## the pill (LINE_GAIN). GHOST_OUTLINE (high contrast): every line is
+## focus.ring at full strength and the cursor ring's high-contrast width,
+## and the pill is drawn at OUTLINE_PILL_ALPHA with its outline in
+## focus.ring over it. Both still ease in from nothing (line_alpha(),
+## pill_alpha()). No red, no drawn text: shapes carry the meaning, and the
+## words are the board's cell notes and announcement.
+##
+## THE LIGHT RULE (spec 15.30 as amended: nothing of the demo rises from
+## nothing to whole in less than UiStyle.LIGHT_EASE_MIN). The ghost being
+## played is drawn at its own strength, which FollowPlan eases from nothing
+## to PLAY_ALPHA over APPEAR_SEC; line_alpha() and pill_alpha() take
+## `played` for it, and in the outline form such a ghost is whole only at
+## PLAY_ALPHA, the end of its appear (a still picture is whole from
+## STILL_ALPHA up, so the settle does not dim an outline). The unit test
+## measures the rise of both forms over the real timeline. The one stated
+## exception is the tap ring (BoardMarks.tap_ring()): a pointer mark, not a
+## light, as the cursor ring is.
+
+const BoardMarks := preload("res://src/ui/board_marks.gd")
+const FollowPlan := preload("res://src/systems/follow_plan.gd")
+const LookLevel := preload("res://src/ui/look/look_level.gd")
+const OperatorView := preload("res://src/operators/operator_view.gd")
+const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
+
+## "No placement ghost on the board" (GameBoard.NO_CELL).
+const NO_CELL: Vector2i = Vector2i(-1, -1)
+
+## The parts a mark can be made of (mark_parts()).
+const PART_EDGE: StringName = &"edge"
+const PART_DIM_EDGE: StringName = &"dim_edge"
+const PART_SOURCE: StringName = &"source"
+const PART_ARROW: StringName = &"arrow"
+const PART_PILL: StringName = &"pill"
+const PART_GLYPH: StringName = &"glyph"
+const PART_TICK: StringName = &"tick"
+const PARTS: Array[StringName] = [PART_EDGE, PART_DIM_EDGE, PART_SOURCE, PART_ARROW, PART_PILL, PART_GLYPH, PART_TICK]
+
+## Glass form: a line is this much stronger than the pill beside it.
+const LINE_GAIN: float = 1.5
+## Glass form: the line width in pixels.
+const GLASS_LINE_WIDTH: float = 2.0
+## A dim edge (an extra, a move's source) against a full one, glass form.
+const DIM_SHARE: float = 0.6
+## Outline form: the pill's strength under its outline.
+const OUTLINE_PILL_ALPHA: float = 0.6
+## How far a dashed edge sits inside its cell, and a dim one, in pixels (the
+## hint's own insets).
+const EDGE_INSET: float = 3.0
+const DIM_EDGE_INSET: float = 6.0
+
+
+# ----------------------------------------------------------------------------
+# The pure rules
+# ----------------------------------------------------------------------------
+
+## The rect of the cell at `at` (in cells; fractional while a ghost slides)
+## for cells of `cell` pixels, cell (0, 0) at `origin`.
+static func cell_rect(at: Vector2, cell: float, origin: Vector2 = Vector2.ZERO) -> Rect2:
+	return Rect2(origin + at * cell, Vector2(cell, cell))
+
+
+## What the mark `mark` (FollowPlan.marks()) is made of, in drawing order
+## (THE STILL PICTURE and ONE PILL, ONE CHEVRON in the header). `ghost_cell`:
+## the cell of the board's own placement ghost, `ghost_dir` its facing.
+static func mark_parts(mark: Dictionary, ghost_cell: Vector2i = NO_CELL, ghost_dir: Vector2i = Vector2i.ZERO) -> Array[StringName]:
+	var parts: Array[StringName] = []
+	var state: StringName = StringName(mark.get("state", &""))
+	var pos: Vector2i = mark.get("pos", NO_CELL)
+	if state == FollowPlan.STATE_EXTRA:
+		parts.append(PART_DIM_EDGE)
+	elif state == FollowPlan.STATE_TURN:
+		parts.append(PART_GLYPH)
+		parts.append(PART_TICK)
+	elif state == FollowPlan.STATE_EMPTY:
+		var from: Vector2i = mark.get("from", pos)
+		var dir: Vector2i = mark.get("dir", Vector2i.ZERO)
+		if from != pos:
+			parts.append(PART_SOURCE)
+			parts.append(PART_ARROW)
+		parts.append(PART_EDGE)
+		if ghost_cell == pos and pos != NO_CELL:
+			if ghost_dir != dir:
+				parts.append(PART_GLYPH)
+		else:
+			parts.append(PART_PILL)
+		parts.append(PART_TICK)
+	return parts
+
+
+## The still mark a played step (FollowPlan.steps()) leaves on the board: a
+## place or a move wants an operator on its target cell, a turn wants the
+## one there turned.
+static func mark_of_step(step: Dictionary) -> Dictionary:
+	var kind: StringName = StringName(step.get("kind", FollowPlan.KIND_PLACE))
+	var pos: Vector2i = step.get("pos", NO_CELL)
+	return {
+		"state": FollowPlan.STATE_TURN if kind == FollowPlan.KIND_TURN else FollowPlan.STATE_EMPTY,
+		"type": int(step.get("type", 0)),
+		"pos": pos,
+		"dir": step.get("dir", Vector2i.ZERO),
+		"have_dir": step.get("dir_from", Vector2i.ZERO),
+		"from": step.get("from", pos),
+	}
+
+
+## How far the picture has settled from the played strength
+## (FollowPlan.PLAY_ALPHA, 0) to the still one (STILL_ALPHA, 1).
+static func settle_share(alpha: float) -> float:
+	var span: float = FollowPlan.PLAY_ALPHA - FollowPlan.STILL_ALPHA
+	if span <= 0.0:
+		return 1.0
+	return clampf((FollowPlan.PLAY_ALPHA - alpha) / span, 0.0, 1.0)
+
+
+## The colour of every line of `form`: light.solus, or focus.ring for the
+## high-contrast outline.
+static func mark_color(form: StringName) -> Color:
+	return ThemePalette.focus() if form == LookLevel.GHOST_OUTLINE else ThemePalette.solus()
+
+
+## The line width of `form` in pixels (outline: the cursor ring's width in
+## high contrast).
+static func line_width(form: StringName) -> float:
+	return float(UiStyle.BORDER_FOCUS_HIGH_CONTRAST) if form == LookLevel.GHOST_OUTLINE else GLASS_LINE_WIDTH
+
+
+## The share of full strength an outline has at picture strength `alpha`.
+## A STILL picture (the marks, the finished steps: STILL_ALPHA up to
+## PLAY_ALPHA) is whole. The ghost being PLAYED (`played`: its own strength,
+## nothing up to PLAY_ALPHA over FollowPlan.APPEAR_SEC) is whole only at the
+## end of its appear, so the outline rises over the whole appear and no
+## faster than UiStyle.LIGHT_EASE_MIN.
+static func _outline_share(alpha: float, played: bool) -> float:
+	var whole_at: float = FollowPlan.PLAY_ALPHA if played else FollowPlan.STILL_ALPHA
+	if whole_at <= 0.0:
+		return 1.0
+	return clampf(alpha / whole_at, 0.0, 1.0)
+
+
+## A line's alpha at picture strength `alpha` (a FollowPlan alpha). `played`:
+## `alpha` is the strength of the ghost being played (pose.ghost.alpha), not
+## of a still picture; the two differ in the outline form only.
+static func line_alpha(form: StringName, alpha: float, played: bool = false) -> float:
+	if form == LookLevel.GHOST_OUTLINE:
+		return _outline_share(alpha, played)
+	return clampf(alpha * LINE_GAIN, 0.0, 1.0)
+
+
+## The ghost pill's alpha at picture strength `alpha` (`played` as
+## line_alpha()).
+static func pill_alpha(form: StringName, alpha: float, played: bool = false) -> float:
+	if form == LookLevel.GHOST_OUTLINE:
+		return OUTLINE_PILL_ALPHA * _outline_share(alpha, played)
+	return clampf(alpha, 0.0, 1.0)
+
+
+# ----------------------------------------------------------------------------
+# Drawing
+# ----------------------------------------------------------------------------
+
+## THE STILL PICTURE: `marks` (FollowPlan.marks()) at strength `alpha`.
+static func draw_still(
+		canvas: CanvasItem, marks: Array, cell: float, form: StringName,
+		ghost_cell: Vector2i = NO_CELL, ghost_dir: Vector2i = Vector2i.ZERO,
+		origin: Vector2 = Vector2.ZERO, alpha: float = FollowPlan.STILL_ALPHA) -> void:
+	if canvas == null or cell <= 0.0:
+		return
+	for mark: Dictionary in marks:
+		_draw_mark(canvas, mark, mark_parts(mark, ghost_cell, ghost_dir), cell, origin, form, alpha)
+
+
+## THE PLAYED PICTURE: one `pose` of FollowPlan.pose_at(steps, t).
+static func draw_pose(
+		canvas: CanvasItem, pose: Dictionary, steps: Array, cell: float, form: StringName,
+		ghost_cell: Vector2i = NO_CELL, ghost_dir: Vector2i = Vector2i.ZERO,
+		origin: Vector2 = Vector2.ZERO) -> void:
+	if canvas == null or cell <= 0.0 or pose.is_empty():
+		return
+	var done_steps: int = clampi(int(pose.get("done_steps", 0)), 0, steps.size())
+	var alpha: float = float(pose.get("alpha", FollowPlan.PLAY_ALPHA))
+	var turn_pill: float = pill_alpha(form, alpha) * (1.0 - settle_share(alpha))
+	for i: int in done_steps:
+		var step: Dictionary = steps[i]
+		var mark: Dictionary = mark_of_step(step)
+		_draw_mark(canvas, mark, mark_parts(mark, ghost_cell, ghost_dir), cell, origin, form, alpha)
+		if StringName(mark["state"]) == FollowPlan.STATE_TURN and turn_pill > 0.0:
+			var turned: Vector2i = mark["pos"]
+			var turned_dir: Vector2i = mark["dir"]
+			_draw_pill(canvas, cell_rect(Vector2(turned), cell, origin), int(mark["type"]), turned_dir, form, turn_pill, line_alpha(form, alpha) * (1.0 - settle_share(alpha)))
+
+	var ghost: Dictionary = pose.get("ghost", {})
+	if not ghost.is_empty():
+		var strength: float = float(ghost.get("alpha", alpha))
+		if done_steps < steps.size():
+			var playing: Dictionary = mark_of_step(steps[done_steps])
+			var parts: Array[StringName] = mark_parts(playing)
+			parts.erase(PART_PILL)
+			_draw_mark(canvas, playing, parts, cell, origin, form, strength, true)
+		var at: Vector2 = ghost.get("at", Vector2.ZERO)
+		var facing: Vector2i = ghost.get("dir", Vector2i.ZERO)
+		_draw_pill(canvas, cell_rect(at, cell, origin), int(ghost.get("type", 0)), facing, form, pill_alpha(form, strength, true), line_alpha(form, strength, true))
+
+	var tap: Dictionary = pose.get("tap", {})
+	if not tap.is_empty():
+		var tap_cell: Vector2i = tap.get("pos", NO_CELL)
+		BoardMarks.tap_ring(canvas, cell_rect(Vector2(tap_cell), cell, origin).get_center(), cell, float(tap.get("t", 0.0)))
+
+
+## The `parts` of `mark` at picture strength `alpha` (`played` as
+## line_alpha(): the mark of the step being played, at its ghost's strength).
+static func _draw_mark(canvas: CanvasItem, mark: Dictionary, parts: Array[StringName], cell: float, origin: Vector2, form: StringName, alpha: float, played: bool = false) -> void:
+	var strength: float = line_alpha(form, alpha, played)
+	if strength <= 0.0 or parts.is_empty():
+		return
+	var pos: Vector2i = mark.get("pos", NO_CELL)
+	var from: Vector2i = mark.get("from", pos)
+	var dir: Vector2i = mark.get("dir", Vector2i.ZERO)
+	var rect: Rect2 = cell_rect(Vector2(pos), cell, origin)
+	var from_rect: Rect2 = cell_rect(Vector2(from), cell, origin)
+	var width: float = line_width(form)
+	var ink: Color = Color(mark_color(form), strength)
+	# In the outline form a dim line would lose its contrast: it is whole.
+	var dim: Color = ink if form == LookLevel.GHOST_OUTLINE else Color(ink, strength * DIM_SHARE)
+	for part: StringName in parts:
+		match part:
+			PART_SOURCE:
+				BoardMarks.dashed_rect(canvas, from_rect.grow(-DIM_EDGE_INSET), dim, width * 0.8, cell)
+			PART_ARROW:
+				BoardMarks.dashed_arrow(canvas, from_rect.get_center(), rect.get_center(), ink, width, cell)
+			PART_EDGE:
+				BoardMarks.dashed_rect(canvas, rect.grow(-EDGE_INSET), ink, width, cell)
+			PART_DIM_EDGE:
+				BoardMarks.dashed_rect(canvas, rect.grow(-DIM_EDGE_INSET), dim, width * 0.8, cell)
+			PART_PILL:
+				_draw_pill(canvas, rect, int(mark.get("type", 0)), dir, form, pill_alpha(form, alpha, played), strength)
+			PART_GLYPH:
+				BoardMarks.turn_glyph(canvas, rect, ink, width)
+			PART_TICK:
+				BoardMarks.facing_tick(canvas, rect, dir, ink, width)
+
+
+## The ghost pill in `rect`: the real operator drawing at `alpha`, and in
+## the outline form its outline in focus.ring at `outline_alpha` over it.
+static func _draw_pill(canvas: CanvasItem, rect: Rect2, op_type: int, dir: Vector2i, form: StringName, alpha: float, outline_alpha: float) -> void:
+	if alpha <= 0.0:
+		return
+	OperatorView.draw_operator(canvas, rect, op_type, dir, alpha)
+	if form != LookLevel.GHOST_OUTLINE or outline_alpha <= 0.0:
+		return
+	var outline: PackedVector2Array = OperatorView.pill_points(rect, dir)
+	if outline.size() < 3:
+		return
+	outline.append(outline[0])
+	canvas.draw_polyline(outline, Color(mark_color(form), outline_alpha), line_width(form), true)

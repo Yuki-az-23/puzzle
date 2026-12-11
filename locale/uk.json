@@ -1564,5 +1564,13 @@
 	"End in Equilibrium: Overlord above and Basis below end the try.": "Закінчіть в Equilibrium: Overlord вище нього й Basis нижче нього закінчують спробу.",
 	"Remove the [subtractor:Tide]: | hold it, or {key:remove_operator}": "Прибрати [subtractor:Tide]: | утримуйте його або {key:remove_operator}",
 	"Remove the [subtractor:Tide]: | hold it": "Прибрати [subtractor:Tide]: | утримуйте його",
-	"Settings can give more time.": "У налаштуваннях можна отримати більше часу."
+	"Settings can give more time.": "У налаштуваннях можна отримати більше часу.",
+	"Follow me.": "Повторюйте за мною.",
+	"Place the %s on %s, facing %s.": "Поставте %s на клітинку (%s) так, щоб він дивився %s.",
+	"Take the %s from %s and place it on %s.": "Візьміть %s із клітинки (%s) і поставте його на клітинку (%s).",
+	"Turn the %s on %s to face %s.": "Поверніть %s на клітинці (%s) так, щоб він дивився %s.",
+	"Follow me: place the %s here, facing %s.": "Повторюйте за мною: поставте сюди %s так, щоб він дивився %s.",
+	"Follow me: turn it to face %s.": "Повторюйте за мною: поверніть його так, щоб він дивився %s.",
+	"Follow me: this %s is not needed.": "Повторюйте за мною: цей %s тут не потрібен.",
+	"Follow me: this %s goes to %s.": "Повторюйте за мною: цей %s переходить на клітинку (%s)."
 }

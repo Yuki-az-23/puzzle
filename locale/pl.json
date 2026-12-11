@@ -1548,5 +1548,13 @@
 	"End in Equilibrium: Overlord above and Basis below end the try.": "Zakończ w Equilibrium: Overlord powyżej i Basis poniżej kończą próbę.",
 	"Remove the [subtractor:Tide]: | hold it, or {key:remove_operator}": "Zdejmij [subtractor:Tide]: | przytrzymaj go lub {key:remove_operator}",
 	"Remove the [subtractor:Tide]: | hold it": "Zdejmij [subtractor:Tide]: | przytrzymaj go",
-	"Settings can give more time.": "W ustawieniach możesz dostać więcej czasu."
+	"Settings can give more time.": "W ustawieniach możesz dostać więcej czasu.",
+	"Follow me.": "Powtarzaj za mną.",
+	"Place the %s on %s, facing %s.": "Postaw %s na polu (%s) i skieruj go %s.",
+	"Take the %s from %s and place it on %s.": "Weź %s z pola (%s) i postaw go na polu (%s).",
+	"Turn the %s on %s to face %s.": "Obróć %s na polu (%s) %s.",
+	"Follow me: place the %s here, facing %s.": "Powtarzaj za mną: postaw tu %s i skieruj go %s.",
+	"Follow me: turn it to face %s.": "Powtarzaj za mną: obróć go %s.",
+	"Follow me: this %s is not needed.": "Powtarzaj za mną: ten %s nie jest potrzebny.",
+	"Follow me: this %s goes to %s.": "Powtarzaj za mną: ten %s idzie na pole (%s)."
 }

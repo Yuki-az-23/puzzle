@@ -114,6 +114,32 @@ func test_guide_glow() -> void:
 	assert_eq(LookLevel.guide_glow(&"unknown"), &"breath", "an unknown level reads as Full")
 
 
+## The follow-me demo's motion (follow design 4.4): it plays at Full and
+## Light and stands still under reduced motion. High contrast wins over
+## reduced motion in the level, so the setting itself is asked there.
+func test_follow_motion_row() -> void:
+	assert_eq(LookLevel.follow_motion(F, false), LookLevel.FOLLOW_PLAY)
+	assert_eq(LookLevel.follow_motion(L, false), LookLevel.FOLLOW_PLAY)
+	assert_eq(LookLevel.follow_motion(R, true), LookLevel.FOLLOW_STILL)
+	assert_eq(LookLevel.follow_motion(C, false), LookLevel.FOLLOW_PLAY, "high contrast alone still plays")
+	assert_eq(LookLevel.follow_motion(C, true), LookLevel.FOLLOW_STILL, "high contrast with reduced motion on")
+	assert_eq(LookLevel.follow_motion(R, false), LookLevel.FOLLOW_STILL, "the REDUCED level is still whatever the flag says")
+	assert_eq(LookLevel.follow_motion(F, true), LookLevel.FOLLOW_STILL, "the setting alone is enough")
+	assert_eq(LookLevel.follow_motion(L, true), LookLevel.FOLLOW_STILL)
+	assert_eq(LookLevel.follow_motion(&"unknown", false), LookLevel.FOLLOW_PLAY, "an unknown level reads as Full")
+	assert_eq(LookLevel.FOLLOW_MOTIONS, [&"play", &"still"] as Array[StringName])
+
+
+## The follow-me demo's ghost pill: glass, an outline in high contrast.
+func test_follow_ghost_row() -> void:
+	var expected: Array[StringName] = [&"glass", &"glass", &"glass", &"outline"]
+	for i: int in LookLevel.LEVELS.size():
+		assert_eq(LookLevel.follow_ghost(LookLevel.LEVELS[i]), expected[i], "follow ghost at %s" % LookLevel.LEVELS[i])
+	assert_eq(LookLevel.follow_ghost(&"unknown"), LookLevel.GHOST_GLASS, "an unknown level reads as Full")
+	assert_eq(LookLevel.GHOST_OUTLINE, &"outline")
+	assert_eq(LookLevel.FOLLOW_GHOSTS, [&"glass", &"outline"] as Array[StringName])
+
+
 func test_labels() -> void:
 	assert_eq(LookLevel.graphics_label(F), "Full")
 	assert_eq(LookLevel.graphics_label(L), "Light")

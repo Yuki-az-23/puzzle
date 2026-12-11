@@ -40,6 +40,11 @@ extends SceneTree
 ##   - a guided level 1 (simpler start; its file sets "guide"): landscape -> portrait -> landscape keeps the
 ##     guide glow's cell, the silently armed Kin, the cursor on the glow and
 ##     the facing (right, as after a fresh load);
+##   - follow me (spec 15.30 as amended 2026-12-11): level 2 after one try
+##     that was not won, flipped while the demo's animation plays and again
+##     with one Kin placed: the reopened board has the still marks and the
+##     cells' notes at once, plays no animation again, holds no clock for
+##     it and says "Follow me." no second time;
 ##   - 390x664 -> 390x750 -> 390x664 (Safari's toolbar) mid-wave: the base
 ##     re-fits, the screen is the same node and the focus owner is the same;
 ##   - the sideways phone form (spec 15.35; KeyHints forced to a touch phone,
@@ -285,6 +290,7 @@ func _run() -> void:
 	await _test_guided_flip()
 	await _test_consent()
 	await _test_sideways()
+	await _test_follow_flip()
 
 	_section("teardown")
 	await _turn(LANDSCAPE)
@@ -892,6 +898,73 @@ func _test_consent() -> void:
 		var last: Object = _screen().call(&"consent_dialog")
 		if last != null and spec[1] != &"":
 			_check(StringName(last.get(&"age_for")) == spec[1], "%s card: the choice waiting for the age survives" % spec[0])
+
+
+## Follow me (spec 15.30 as amended 2026-12-11): a flip reopens the board
+## with "follow_shown" in its resume state, so the still marks and the
+## cells' notes are there at once and the demo neither plays nor is
+## announced a second time. A flip is not held back by the animation.
+func _test_follow_flip() -> void:
+	_section("follow me on level 2 across a flip")
+	const FIRST: Vector2i = Vector2i(2, 2)
+	const SECOND: Vector2i = Vector2i(2, 0)
+	await _turn(LANDSCAPE)
+	_save.call(&"reset_tutorials")
+	_save.call(&"note_fail", 2)
+	if not _check(int(_save.call(&"get_stars", 2)) == 0 and int(_save.call(&"get_fails", 2)) == 1, "level 2 has one try that was not won and no star"):
+		return
+	var said: Array[String] = []
+	var listen: Callable = func(text: String) -> void:
+		if text.begins_with("Follow me."):
+			said.append(text)
+	_events.connect(&"announce", listen)
+	await _navigate(&"game", {"level_number": 2})
+	var board: Control = _screen()
+	if not _check(_screen_id() == &"game" and board != null and not UiStyle.portrait_form(), "level 2 opens in landscape"):
+		_events.disconnect(&"announce", listen)
+		return
+	_hold_time(board)
+	# The demo starts once the game has been quiet for FOLLOW_QUIET_SEC (the
+	# entry line and the cue are heard first): the board's own frames may
+	# have run part of it; the rest and one frame more by hand.
+	var quiet: float = GameBoardScript.FOLLOW_QUIET_SEC
+	while quiet > -1.0 / 60.0 and not bool(board.call(&"follow_hold")):
+		board.call(&"_process", 1.0 / 60.0)
+		quiet -= 1.0 / 60.0
+	_check(bool(board.call(&"follow_active")) and bool(board.call(&"follow_hold")) and (board.call(&"follow_steps_now") as Array).size() == 2,
+		"landscape: the demo's animation plays (%d steps)" % (board.call(&"follow_steps_now") as Array).size())
+	_check(said.size() == 1 and (board.call(&"follow_marks_now") as Array).size() == 2, "landscape: one announcement, two marks (%s)" % [said])
+	_check(not bool(board.call(&"layout_flip_blocked")), "the animation does not hold a flip back")
+	var marks: int = 2
+	for form: String in ["portrait", "landscape"]:
+		var went: String = await _flip()
+		var now: Control = _screen()
+		if not _check(went == form and _screen_id() == &"game" and now != board, "-> %s: the board was reopened" % form):
+			break
+		_hold_time(now)
+		now.call(&"_process", 0.5)
+		var shown: Array = now.call(&"follow_marks_now")
+		_check(bool(now.call(&"follow_active")) and shown.size() == marks, "-> %s: the marks are kept (%d, want %d)" % [form, shown.size(), marks])
+		_check(not bool(now.call(&"follow_hold")) and (now.call(&"follow_pose") as Dictionary).is_empty() and (now.call(&"follow_steps_now") as Array).is_empty(),
+			"-> %s: no animation plays again" % form)
+		_check(StringName(_pacer_of(now).call(&"hold_reason")) != &"follow", "-> %s: the clock is not held for it ('%s')" % [form, _pacer_of(now).call(&"hold_reason")])
+		_check(said.size() == 1, "-> %s: no second announcement (%d)" % [form, said.size()])
+		var cells: Dictionary = now.get(&"_cells")
+		var note: String = (cells[SECOND] as Control).accessibility_description
+		_check(note.ends_with("Follow me: place the Kin here, facing down."), "-> %s: the cell's note is there ('%s')" % [form, note])
+		var resume: Dictionary = now.call(&"get_resume_state")
+		_check(resume.get("follow_shown") == 0, "-> %s: the resume state still says wave 1's demo was shown (%s)" % [form, str(resume.get("follow_shown"))])
+		_check_board_focus(now, "-> %s" % form)
+		if form == "portrait":
+			# One Kin of the two is placed: the next flip keeps it and one mark.
+			_check(bool(now.call(&"place_operator_at", FIRST)) and (now.call(&"follow_marks_now") as Array).size() == 1,
+				"-> portrait: one Kin placed, one mark left")
+			marks = 1
+		else:
+			_check(_session_of(now).call(&"get_operator", FIRST) != null, "-> landscape: the placed Kin is kept")
+		board = now
+	_events.disconnect(&"announce", listen)
+	_save.call(&"reset_tutorials")
 
 
 ## The board's action log (spec 15.28): its events, and their kinds.

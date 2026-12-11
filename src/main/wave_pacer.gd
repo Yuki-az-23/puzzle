@@ -39,6 +39,14 @@ extends Node
 ##               wave 1's countdown starts at the first placement; until
 ##               then the clock is held and Pulse shows "‖" with the full
 ##               time)
+##   &"follow"   the follow-me demo's animation is playing (levels 1-4 after
+##               a try that was not won, spec 15.36 as amended 2026-12-11):
+##               the host's follow_hold() is true. Asked after the guide,
+##               so level 1 keeps reporting &"guide" until its first
+##               placement. Only the animation holds: while the player
+##               repeats the moves the clock runs, and under reduced motion
+##               there is no animation and so no hold. A host without
+##               follow_hold() is never held by it.
 ##   &"away"     the game is away (is_away()): the application lost the
 ##               focus (NOTIFICATION_APPLICATION_FOCUS_OUT, alt-tab on a
 ##               desktop) or was paused (NOTIFICATION_APPLICATION_PAUSED, a
@@ -119,6 +127,7 @@ const HOLD_CONSOLE: StringName = &"console"
 const HOLD_TEST: StringName = &"test"
 const HOLD_LANGUAGE: StringName = &"language"
 const HOLD_GUIDE: StringName = &"guide"
+const HOLD_FOLLOW: StringName = &"follow"
 const HOLD_AWAY: StringName = &"away"
 
 ## The most time one frame of the frame loop moves the clock (see A LONG
@@ -367,6 +376,8 @@ func hold_reason() -> StringName:
 			return HOLD_LANGUAGE
 		if _host.has_method(&"guide_hold") and bool(_host.call(&"guide_hold")):
 			return HOLD_GUIDE
+		if _host.has_method(&"follow_hold") and bool(_host.call(&"follow_hold")):
+			return HOLD_FOLLOW
 	return HOLD_NONE
 
 

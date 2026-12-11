@@ -38,6 +38,12 @@ extends SceneTree
 ## the countdown, nothing fires). Then level 5 with the countdown reaching
 ## 0:00 mid-drag, mid-hold and with a context button focused: one pulse,
 ## the operator on its old cell or its drop cell, no refusal in the log.
+## Follow me (spec 15.30 / 15.36 as amended 2026-12-11, _test_follow_hold()):
+## on level 2 after one try that was not won the clock is held
+## (WavePacer.HOLD_FOLLOW) exactly while the board's demo animation plays,
+## however long the pacer is stepped meanwhile; after it the usual 60 s run
+## and the pulse fires once. Under reduced motion there is no animation and
+## so no hold.
 ## Part 4, the shell: the "Auto-pulse timer" setting round trip through a
 ## scratch settings file and the settings screen, and the result screen's
 ## time rows (WaveTimes), also through Main (game -> Settings -> game ->
@@ -53,6 +59,8 @@ const GameSession := preload("res://src/systems/game_session.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const WaveClock := preload("res://src/systems/wave_clock.gd")
 const WavePacer := preload("res://src/main/wave_pacer.gd")
+const FollowPlan := preload("res://src/systems/follow_plan.gd")
+const GameBoardScript := preload("res://src/main/game_board.gd")
 const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
 const PulseFace := preload("res://src/ui/pulse_face.gd")
 const HudIcons := preload("res://src/ui/hud_icons.gd")
@@ -209,6 +217,7 @@ func _run() -> void:
 	await _test_timer_settings()
 	await _test_level_one_countdown()
 	await _test_guide_hold()
+	await _test_follow_hold()
 	await _test_auto_pulse_mid_drag()
 	await _test_reduced_motion()
 	await _test_timed_level_looks()
@@ -895,6 +904,126 @@ func _test_guide_hold() -> void:
 	board.call("skip_replay")
 	await _free(board)
 	_check_no_errors("in the guide hold tests")
+
+
+## A board on level `n` whose own frame loop and whose pacer's are stopped
+## before the first frame, so the follow-me demo moves only with
+## board._process(delta) and the clock only with WavePacer.step().
+func _follow_board(n: int) -> Control:
+	var packed: PackedScene = load(BOARD_SCENE) as PackedScene
+	var board: Control = packed.instantiate() as Control
+	board.call("setup", {"level_number": n})
+	root.add_child(board)
+	board.set_process(false)
+	_pacer_of(board).set_process(false)
+	await _frames(2)
+	return board
+
+
+## Runs the board's frame loop by hand through the quiet time a due
+## follow-me demo waits for (GameBoard.FOLLOW_QUIET_SEC after the game's
+## last announcement), then one frame more: the demo starts in that frame.
+func _follow_start(board: Control) -> void:
+	var quiet: float = GameBoardScript.FOLLOW_QUIET_SEC
+	while quiet > 0.0001:
+		board.call("_process", 1.0 / 60.0)
+		quiet -= 1.0 / 60.0
+	board.call("_process", 1.0 / 60.0)
+
+
+## The announcements since `from` that start with "Follow me.".
+func _follow_said(from: int) -> int:
+	var count: int = 0
+	for index: int in range(from, _announced.size()):
+		if _announced[index].begins_with("Follow me."):
+			count += 1
+	return count
+
+
+## Spec 15.36 as amended 2026-12-11: the follow-me demo (levels 1-4 after a
+## try that was not won) holds the clock only while its animation plays
+## (WavePacer.HOLD_FOLLOW). Nothing fires in that time however long the
+## pacer is stepped; once it is over the wave's usual time runs and the
+## pulse fires once, with the player's repeat not held. Reduced motion has no
+## animation, so no hold at all.
+func _test_follow_hold() -> void:
+	_section("follow me: the clock waits for the demo animation only")
+	const FRAME: float = 1.0 / 60.0
+	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_STANDARD)
+	_settings.call("set_reduced_motion", false)
+	_saves.call("reset_progress")
+	_saves.call("note_fail", 2)
+	var from: int = _announced.size()
+	var board: Control = await _follow_board(2)
+	var pacer: WavePacer = _pacer_of(board)
+	var face: PulseFace = _face_of(board)
+	_check(bool(board.call("follow_active")) and not bool(board.call("follow_hold")) and pacer.hold_reason() != WavePacer.HOLD_FOLLOW,
+		"level 2 after one fail: the demo is due, nothing is held before the board's first frame ('%s')" % pacer.hold_reason())
+	# The demo waits for the quiet time after the level's entry line and
+	# cue; nothing is held meanwhile, so the clock would run.
+	board.call("_process", FRAME)
+	_check(not bool(board.call("follow_hold")) and pacer.hold_reason() != WavePacer.HOLD_FOLLOW,
+		"the board's first frame starts nothing yet: the entry line and the cue are heard first ('%s')" % pacer.hold_reason())
+	_follow_start(board)
+	_check(bool(board.call("follow_hold")) and pacer.hold_reason() == WavePacer.HOLD_FOLLOW,
+		"after the quiet time the animation starts and the hold is the demo's ('%s')" % pacer.hold_reason())
+	var pulses_before: int = _pulses
+	pacer.step(120.0)
+	face.refresh()
+	_check(pacer.fired_count == 0 and _pulses == pulses_before and not bool(board.call("is_replaying")),
+		"no pulse after 120 s while the animation plays (%d fired)" % pacer.fired_count)
+	_check(is_equal_approx(pacer.clock.time_left(), 60.0) and face.current_state().get(&"mark", "") == PulseFace.MARK_HELD and face.time_line_text() == "‖ 1:00",
+		"Pulse shows held with the full 60 s ('%s', %.1f s left)" % [face.time_line_text(), pacer.clock.time_left()])
+	# Half way through it is still held, for however long the pacer is stepped.
+	var seconds: float = FollowPlan.duration(board.call("follow_steps_now"))
+	var left: float = seconds * 0.5
+	while left > 0.0001:
+		board.call("_process", minf(0.05, left))
+		left -= 0.05
+	pacer.step(1000.0)
+	_check(seconds > 0.5 and seconds < FollowPlan.MAX_SEC and bool(board.call("follow_hold")) and pacer.fired_count == 0
+		and is_equal_approx(pacer.clock.time_left(), 60.0),
+		"half way through its %.2f s, 1000 s more fire nothing (%d fired, %.1f s left)" % [seconds, pacer.fired_count, pacer.clock.time_left()])
+	# The animation ends: the clock runs, the repeat is not held.
+	left = seconds * 0.5 + 0.1
+	while left > 0.0001:
+		board.call("_process", minf(0.05, left))
+		left -= 0.05
+	_check(not bool(board.call("follow_hold")) and pacer.hold_reason() != WavePacer.HOLD_FOLLOW and (board.call("follow_marks_now") as Array).size() == 2,
+		"after the animation the hold is gone and the two still marks stay ('%s')" % pacer.hold_reason())
+	pacer.step(10.0)
+	face.refresh()
+	_check(is_equal_approx(pacer.clock.time_left(), 50.0) and face.current_state().get(&"mark", "") != PulseFace.MARK_HELD,
+		"10 s later 50 s are left: the repeat is not held (%.1f, '%s')" % [pacer.clock.time_left(), face.time_line_text()])
+	pacer.step(51.0)
+	_check(pacer.fired_count == 1 and _pulses == pulses_before + 1, "after the usual 61 s the pulse fires once (%d)" % pacer.fired_count)
+	_check(_follow_said(from) == 1, "the demo was announced once (%d)" % _follow_said(from))
+	board.call("skip_replay")
+	await _free(board)
+	# Reduced motion: no animation, so the clock is never held.
+	_settings.call("set_reduced_motion", true)
+	_saves.call("reset_progress")
+	_saves.call("note_fail", 2)
+	from = _announced.size()
+	board = await _follow_board(2)
+	pacer = _pacer_of(board)
+	_follow_start(board)
+	_check(bool(board.call("follow_active")) and not bool(board.call("follow_hold")) and pacer.hold_reason() != WavePacer.HOLD_FOLLOW,
+		"reduced motion: the demo is on and nothing is held ('%s')" % pacer.hold_reason())
+	_check((board.call("follow_marks_now") as Array).size() == 2 and _follow_said(from) == 1,
+		"reduced motion: the still marks and the announcement come together, after the quiet time (%d marks, %d said)" % [(board.call("follow_marks_now") as Array).size(), _follow_said(from)])
+	pulses_before = _pulses
+	pacer.step(10.0)
+	board.call("_process", FRAME)
+	_check(is_equal_approx(pacer.clock.time_left(), 50.0) and pacer.hold_reason() != WavePacer.HOLD_FOLLOW,
+		"reduced motion: the countdown runs from the start (%.1f s left)" % pacer.clock.time_left())
+	pacer.step(51.0)
+	_check(pacer.fired_count == 1 and _pulses == pulses_before + 1, "reduced motion: the pulse fires once after 61 s (%d)" % pacer.fired_count)
+	board.call("skip_replay")
+	await _free(board)
+	_settings.call("set_reduced_motion", false)
+	_saves.call("reset_progress")
+	_check_no_errors("in the follow-me hold tests")
 
 
 func _refusals(board: Control) -> int:

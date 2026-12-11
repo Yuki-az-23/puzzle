@@ -193,6 +193,81 @@ extends Control
 ##     hold again. "guide_hold" in the resume state keeps it over Settings, a
 ##     language change or a flip.
 ##
+## FOLLOW ME (spec 15.30 as amended 2026-12-11; the FOLLOW block after
+## _find_guide_target())
+##   On levels 1-4, on a visit that starts with at least one finished try
+##   that was not won and no star yet, the board plays the stored solution's
+##   moves of each wave itself, and the player repeats them. Whether a visit
+##   has it is TutorialPolicy.follow_at_start(), asked on every load (a
+##   restart too) from SaveManager's fails and stars; nothing is stored.
+##   WHAT to show is the pure FollowPlan (src/systems/follow_plan.gd: the
+##   steps, the still marks, the timeline), the painter is FollowMarks
+##   (src/ui/follow_marks.gd), and LookLevel says whether it moves
+##   (follow_motion()) and how the ghost is drawn (follow_ghost(),
+##   follow_form() here). This block is only the driver.
+##   - It is a look and a sentence, never a hint and never a rule: no
+##     hints_used, no ActionLog event, no play data, no score. GameSession
+##     knows nothing of it. It never sets hint_visible.
+##   - Each wave (_follow_begin_wave(): load_level(), _enter_plan() and
+##     rewind()) takes its target from HintPlanner.target_arrangement() and
+##     asks once whether the stored line can still win: wave 1 always,
+##     later waves when every fired wave was the stored one
+##     (FollowPlan.on_line()) or HintPlanner.line_wins() says so. When it
+##     cannot, the wave is quiet (follow_active() false); a rewind or a
+##     restart asks again.
+##   - The demo of a wave is due once (`_follow_pending`; `_follow_shown` is
+##     the wave whose demo has started, "follow_shown" in the resume state).
+##     It starts in the frame loop (_step_follow(), so a board whose loop
+##     is stopped never holds the clock) when the board can be edited, no
+##     pointer is down, the wave banner is gone, no hint shows, neither the
+##     HUD's language popup nor the debug console is open (_follow_waits())
+##     and the game has announced nothing for FOLLOW_QUIET_SEC (the web's
+##     live region has no queue: the entry line and the cue, the tutorial's
+##     close and a rewind's line are heard first); so with two fails it
+##     starts when the tutorial closes. At the start the steps
+##     are built from the board as it stands and the placement facing, the
+##     still marks and the cells' notes appear, and one announcement says
+##     "Follow me." and one whole sentence per step. Then the animation
+##     plays (FollowPlan.pose_at()), unless LookLevel.follow_motion() is
+##     still (reduced motion) or there is no step. A restart plays wave 1's
+##     demo again, a rewind the demo of the wave gone back to; a board
+##     resumed after Settings, a language change or a flip shows the marks
+##     only: no replay, no announcement.
+##   - follow_hold() is true exactly while the animation plays: the
+##     WavePacer holds the clock (WavePacer.HOLD_FOLLOW, asked after the
+##     guide hold). The clock runs while the player repeats the moves. One
+##     frame moves the animation on by FOLLOW_MAX_FRAME_SEC at most (the
+##     clock's own cap), so a hidden tab or a locked phone coming back does
+##     not end it unseen; behind the language popup or the debug console it
+##     stands still.
+##   - Input is never held back. The first board action ends the animation
+##     and counts (_follow_cut(): any player event or pulse of the action
+##     log, a pointer press on the grid, a turn of the armed operator, any
+##     change of the operators); so do a dialog or the tutorial opening and
+##     reduced motion switched on. A cut never ends the wait for a demo
+##     that has not started: closing the tutorial is a player event too.
+##   - The still marks (FollowPlan.marks(), follow_marks_now()) stay on the
+##     cells that do not match yet and are computed again on every change
+##     of the operators (_follow_refresh()); a pulse takes them, the cells'
+##     notes and the ready cue away. They are drawn first on the
+##     Overlay, under the placement ghost and the cursor ring
+##     (_draw_follow()); where the board's own placement ghost stands on a
+##     target cell the mark leaves its pill out. While the animation plays
+##     the board's placement ghost is not drawn. A visible hint hides the
+##     marks and the notes.
+##   - Ready (follow_ready(): the board is the stored wave exactly): the
+##     plan status is "Now Pulse.", the edit that got there announces its
+##     own sentence and "Now Pulse." (_say_edit()), and the HUD lifts
+##     Pulse's halo (Hud.set_pulse_ready()).
+##   - The keyboard cursor starts on the first step's cell (_default_cursor();
+##     a move's source cell).
+##   - Level 1 keeps its GUIDE: the glow, the guide hold (asked first) and
+##     its own "Now Pulse." are as on a first visit.
+##   Tests: follow_active(), follow_hold(), follow_ready(),
+##   follow_marks_now(), follow_steps_now(), follow_pose(), follow_form();
+##   tests/ui/test_board_smoke.gd _test_follow_me() drives it with
+##   _process(delta) after set_process(false).
+##
 ## VISUAL HINT (spec 15.17)
 ##   The Hint action and the HUD's Hint button work on every level, as often
 ##   as the player likes, while planning. show_hint() asks HintPlanner for the
@@ -553,6 +628,8 @@ const OperatorEffectPlan := preload("res://src/systems/operator_effect_plan.gd")
 const ReplayLooks := preload("res://src/particles/replay_looks.gd")
 const WavePacer := preload("res://src/main/wave_pacer.gd")
 const HintPlanner := preload("res://src/systems/hint_planner.gd")
+const FollowPlan := preload("res://src/systems/follow_plan.gd")
+const FollowMarks := preload("res://src/ui/follow_marks.gd")
 const TutorialDemo := preload("res://src/systems/tutorial_demo.gd")
 const HintOverlay := preload("res://src/ui/hint_overlay.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
@@ -592,6 +669,16 @@ const LONG_PRESS_SECONDS: float = 0.5
 ## A hold on an operator shows its ring only after this, so a tap shows
 ## nothing (spec 15.23, touch help).
 const HOLD_RING_DELAY: float = 0.15
+## FOLLOW ME: a due demo starts only when the game has announced nothing
+## for this long. The web's live region has no queue (sr_announcer.gd sets
+## its text 60 ms after a call, the last call wins), so a "Follow me." in
+## the frame after the level's entry line and cue, the tutorial's close or
+## a rewind's line would be the only one heard.
+const FOLLOW_QUIET_SEC: float = 0.3
+## FOLLOW ME: the most one frame moves the animation on (the wave clock's
+## own cap), so a frame that took seconds (a hidden tab, a locked phone)
+## does not end a demo nobody saw.
+const FOLLOW_MAX_FRAME_SEC: float = WavePacer.MAX_FRAME_SEC
 ## Room around the grid area (UiStyle.COMPACT_BOARD_MARGIN in the compact
 ## layout, see board_margin()).
 const BOARD_MARGIN: float = 16.0
@@ -748,6 +835,28 @@ var _guide_glow: Node2D = null
 var _guide_level: float = 0.0
 var _guide_glow_cell: Vector2i = Vector2i(-1, -1)
 var _guide_time: float = 0.0
+## FOLLOW ME: the demo is on for this visit (TutorialPolicy.follow_at_start(),
+## asked in load_level()).
+var _follow_on: bool = false
+## FOLLOW ME: the wave _follow_begin_wave() last looked at (-1: none), and
+## whether the stored line can still win from it.
+var _follow_turn: int = -1
+var _follow_line_ok: bool = false
+## FOLLOW ME: that wave's stored arrangement, the still marks between it and
+## the board as it stands (_follow_refresh()), and the steps of the demo
+## that started for it (empty until then).
+var _follow_target: Array[Dictionary] = []
+var _follow_marks: Array[Dictionary] = []
+var _follow_steps: Array[Dictionary] = []
+## FOLLOW ME: seconds into the animation, -1 while none plays.
+var _follow_time: float = -1.0
+## FOLLOW ME: this wave's demo has not started yet, and the wave whose demo
+## did start last (-1: none; "follow_shown" in the resume state).
+var _follow_pending: bool = false
+var _follow_shown: int = -1
+## FOLLOW ME: seconds left of the quiet time after the game's last
+## announcement (FOLLOW_QUIET_SEC); a due demo waits for it.
+var _follow_quiet_left: float = 0.0
 var _banner_holder: CenterContainer = null
 ## Portrait form at a font scale above 1.0 only: the page that scrolls the
 ## board screen as one (see NODES) and its content.
@@ -992,6 +1101,9 @@ func _ready() -> void:
 	var events: GameEventsScript = _events()
 	if events != null:
 		events.current_board = self
+		# FOLLOW ME: a due demo waits until the game has said nothing for
+		# FOLLOW_QUIET_SEC, so its announcement replaces no other.
+		events.announce.connect(_on_follow_announced)
 	# The one automatic switch to Light graphics (look port design section
 	# 5): the guard announces it, the board also writes it on its status line.
 	var guard: Node = get_tree().get_first_node_in_group(GRAPHICS_GUARD_GROUP)
@@ -1134,6 +1246,12 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	_guide_glow_cell = NO_CELL
 	_guide_spent = resumed and bool(resume.get("guide_spent", false))
 	_guide_hold = bool(resume.get("guide_hold", false)) if resumed else true
+	# FOLLOW ME: asked on every load; a resumed board knows which wave's demo
+	# has already started, so it shows the marks only.
+	_follow_on = _follow_wanted()
+	var shown: Variant = resume.get("follow_shown", -1) if resumed else -1
+	_follow_shown = int(shown) if shown is int or shown is float else -1
+	_follow_begin_wave()
 	# UPRIGHT LINE: once per visit of a level (a restart keeps the visit).
 	if resumed:
 		_upright_said = bool(resume.get("upright_said", false))
@@ -1781,6 +1899,304 @@ func _find_guide_target() -> Vector2i:
 	return arrangement[0]["pos"]
 
 
+# ----------------------------------------------------------------------------
+# FOLLOW ME (header): the driver of the demo on levels 1-4
+# ----------------------------------------------------------------------------
+
+## FOLLOW ME: true while the demo is on for the wave being planned: the visit
+## has it (levels 1-4, a try that was not won, no star), a wave is planned
+## and the stored line can still win from it. False during a replay, once
+## the level is over, and on a wave fired off the stored line.
+func follow_active() -> bool:
+	if not _follow_on or not _follow_line_ok or session == null or level == null:
+		return false
+	if session.is_finished or _replaying or _ending or session.phase != GameSession.PHASE_PLAN:
+		return false
+	return session.turn_index == _follow_turn
+
+
+## FOLLOW ME: true exactly while the animation plays. The WavePacer holds the
+## clock for it (WavePacer.HOLD_FOLLOW); never under reduced motion, and
+## never on a board whose frame loop has not run.
+func follow_hold() -> bool:
+	return _follow_time >= 0.0
+
+
+## FOLLOW ME: the board is the stored wave exactly, so the next thing to do
+## is Pulse (the status says "Now Pulse." and the HUD lifts Pulse's halo).
+func follow_ready() -> bool:
+	return follow_active() and _follow_marks.is_empty()
+
+
+## FOLLOW ME: the still marks on screen now (FollowPlan.marks(): what is
+## left between the board and the stored wave). Empty before the wave's demo
+## has started, while a hint shows, and when the demo is not active.
+func follow_marks_now() -> Array[Dictionary]:
+	var shown: Array[Dictionary] = []
+	if _follow_shows():
+		shown.assign(_follow_marks)
+	return shown
+
+
+## FOLLOW ME: the steps of the demo that started for the wave being planned
+## (FollowPlan.steps()), empty before it starts and on a board that was
+## resumed after it.
+func follow_steps_now() -> Array[Dictionary]:
+	var steps: Array[Dictionary] = []
+	steps.assign(_follow_steps)
+	return steps
+
+
+## FOLLOW ME: the frame of the animation now (FollowPlan.pose_at()), {} while
+## none plays.
+func follow_pose() -> Dictionary:
+	if _follow_time < 0.0:
+		return {}
+	return FollowPlan.pose_at(_follow_steps, _follow_time)
+
+
+## FOLLOW ME: how the ghost is drawn now (LookLevel.follow_ghost(): glass,
+## or the focus.ring outline in high contrast).
+func follow_form() -> StringName:
+	return LookLevel.follow_ghost(LookLevel.of_settings(ThemePalette.settings()))
+
+
+## FOLLOW ME: whether the demo moves now (LookLevel.follow_motion(); the
+## reduced motion setting itself, because high contrast wins in the level).
+func _follow_motion() -> StringName:
+	return LookLevel.follow_motion(LookLevel.of_settings(ThemePalette.settings()), _reduced())
+
+
+## FOLLOW ME: this visit has the demo (TutorialPolicy.follow_at_start() with
+## the save's fails and stars). Off on a board without SaveManager.
+func _follow_wanted() -> bool:
+	var saves: SaveScript = _saves()
+	if saves == null or level == null:
+		return false
+	return TutorialPolicy.follow_at_start(level.number, saves.get_fails(level.number), saves.get_stars(level.number), level.has_solution)
+
+
+## FOLLOW ME: the marks and the notes are on screen: the demo is active, has
+## started for this wave, and no hint shows.
+func _follow_shows() -> bool:
+	return follow_active() and not _follow_pending and _hint_tier == HintPlanner.TIER_NONE
+
+
+## FOLLOW ME: a wave's planning begins (a load, a new wave, a rewind): its
+## stored arrangement, whether the stored line can still win (asked here,
+## once, never per edit), and whether its demo is due.
+func _follow_begin_wave() -> void:
+	_follow_time = -1.0
+	_follow_pending = false
+	_follow_turn = -1
+	_follow_line_ok = false
+	_follow_target = []
+	_follow_steps = []
+	if _follow_on and session != null and level != null and not session.is_finished:
+		var turn: int = session.turn_index
+		var stored: Array = HintPlanner.target_arrangements(level, turn, turn)
+		if not stored.is_empty():
+			var target: Array[Dictionary] = stored[0]
+			_follow_turn = turn
+			_follow_target = target
+			_follow_line_ok = _follow_line_wins(turn)
+			_follow_pending = follow_active() and _follow_shown != turn
+	_follow_refresh()
+
+
+## FOLLOW ME: the stored line still wins from wave `turn`: always on wave 1;
+## later when every fired wave was the stored one, or when playing the
+## stored waves from here wins all the same.
+func _follow_line_wins(turn: int) -> bool:
+	if turn <= 0:
+		return true
+	if _history.size() == turn and FollowPlan.on_line(_history, HintPlanner.target_arrangements(level, 0, turn - 1)):
+		return true
+	return HintPlanner.line_wins(session, HintPlanner.target_arrangements(level, turn, session.turns_total - 1))
+
+
+## FOLLOW ME: the frame loop. Starts the wave's demo when it is due and the
+## board is free (it can be edited, no pointer is down, the wave banner is
+## gone, no hint shows, the game has been quiet for FOLLOW_QUIET_SEC,
+## neither the language popup nor the debug console is open), and moves the
+## animation on, FOLLOW_MAX_FRAME_SEC a frame at most. An animation that
+## loses the board (a dialog, the tutorial, a hint) ends there; one behind
+## the language popup or the console stands still.
+func _step_follow(delta: float) -> void:
+	_follow_quiet_left = maxf(0.0, _follow_quiet_left - maxf(delta, 0.0))
+	if _follow_time >= 0.0:
+		if not follow_active() or not _can_edit() or _hint_tier != HintPlanner.TIER_NONE:
+			_follow_cut()
+			return
+		if _follow_waits():
+			return
+		# A LONG FRAME (a hidden tab or a locked phone coming back) moves
+		# the animation on by one frame's worth at most, as the clock.
+		_follow_time += clampf(delta, 0.0, FOLLOW_MAX_FRAME_SEC)
+		if _follow_time >= FollowPlan.duration(_follow_steps):
+			_follow_time = -1.0
+		_overlay.queue_redraw()
+		return
+	if not _follow_pending or not follow_active():
+		return
+	if not _can_edit() or _pointer_down or _dragging or _banner_left > 0.0 or _hint_tier != HintPlanner.TIER_NONE:
+		return
+	if _follow_quiet_left > 0.0 or _follow_waits():
+		return
+	_follow_start()
+
+
+## FOLLOW ME: something the board does not own holds the game (the HUD's
+## language popup, the debug console; the WavePacer knows both): a due demo
+## does not start behind it and a playing one stands still, so neither is
+## played or announced unseen.
+func _follow_waits() -> bool:
+	if _pacer == null:
+		return false
+	var reason: StringName = _pacer.hold_reason()
+	return reason == WavePacer.HOLD_LANGUAGE or reason == WavePacer.HOLD_CONSOLE
+
+
+## FOLLOW ME: the game said something (GameEvents.announce, from any
+## source, the demo's own line too): the quiet time starts again.
+func _on_follow_announced(_text: String) -> void:
+	_follow_quiet_left = FOLLOW_QUIET_SEC
+
+
+## FOLLOW ME: the wave's demo starts: the steps from the board as it stands
+## and the placement facing, the marks and the cells' notes, one
+## announcement, and the animation where it may move.
+func _follow_start() -> void:
+	_follow_pending = false
+	_follow_shown = _follow_turn
+	_follow_steps = FollowPlan.steps(HintPlanner.arrangement_of(session), _follow_target, session, _place_dir)
+	_follow_refresh()
+	_update_all_cell_a11y()
+	if _follow_marks.is_empty():
+		return
+	_announce(_follow_spoken())
+	if not _follow_steps.is_empty() and _follow_motion() == LookLevel.FOLLOW_PLAY:
+		_follow_time = 0.0
+
+
+## FOLLOW ME: ends the animation; the still marks stay. It never ends the
+## wait for a demo that has not started.
+func _follow_cut() -> void:
+	if _follow_time < 0.0:
+		return
+	_follow_time = -1.0
+	if _overlay != null:
+		_overlay.queue_redraw()
+
+
+## FOLLOW ME: the still marks of the board as it stands, the HUD's ready
+## cue and a redraw.
+func _follow_refresh() -> void:
+	var marks: Array[Dictionary] = []
+	if follow_active():
+		marks = FollowPlan.marks(HintPlanner.arrangement_of(session), _follow_target, session)
+	_follow_marks = marks
+	if _hud != null:
+		_hud.set_pulse_ready(follow_ready())
+	if _overlay != null:
+		_overlay.queue_redraw()
+
+
+## FOLLOW ME: the cell of the demo's first step on a follow visit (a move's
+## source cell), NO_CELL without one.
+func _follow_first_cell() -> Vector2i:
+	if not follow_active():
+		return NO_CELL
+	var steps: Array[Dictionary] = FollowPlan.steps(HintPlanner.arrangement_of(session), _follow_target, session, _place_dir)
+	if steps.is_empty():
+		return NO_CELL
+	var cell: Vector2i = steps[0]["from"]
+	return cell
+
+
+## FOLLOW ME: what the demo's start says: "Follow me." and one whole
+## sentence per step (a move that is then turned has two).
+func _follow_spoken() -> String:
+	var parts: PackedStringArray = PackedStringArray([I18n.t("Follow me.")])
+	for step: Dictionary in _follow_steps:
+		var kind: StringName = step["kind"]
+		var pos: Vector2i = step["pos"]
+		var from: Vector2i = step["from"]
+		var dir: Vector2i = step["dir"]
+		var op_name: String = GameTypes.op_name(int(step["type"]))
+		if kind == FollowPlan.KIND_PLACE:
+			parts.append(I18n.t("Place the %s on %s, facing %s.") % [op_name, _where(pos), GameTypes.dir_word(dir)])
+		elif kind == FollowPlan.KIND_MOVE:
+			parts.append(I18n.t("Take the %s from %s and place it on %s.") % [op_name, _where(from), _where(pos)])
+			if int(step["taps"]) > 0:
+				parts.append(I18n.t("Turn the %s on %s to face %s.") % [op_name, _where(pos), GameTypes.dir_word(dir)])
+		else:
+			parts.append(I18n.t("Turn the %s on %s to face %s.") % [op_name, _where(pos), GameTypes.dir_word(dir)])
+	return " ".join(parts)
+
+
+## FOLLOW ME: the sentence the mark on `pos` adds to the cell's description
+## ("" without one, before the demo has started and while a hint shows).
+func _follow_note(pos: Vector2i) -> String:
+	if not _follow_shows():
+		return ""
+	for mark: Dictionary in _follow_marks:
+		var state: StringName = mark["state"]
+		var at: Vector2i = mark["pos"]
+		var from: Vector2i = mark["from"]
+		var dir: Vector2i = mark["dir"]
+		var op_name: String = GameTypes.op_name(int(mark["type"]))
+		if at == pos:
+			if state == FollowPlan.STATE_EMPTY:
+				return I18n.t("Follow me: place the %s here, facing %s.") % [op_name, GameTypes.dir_word(dir)]
+			if state == FollowPlan.STATE_TURN:
+				return I18n.t("Follow me: turn it to face %s.") % GameTypes.dir_word(dir)
+			return I18n.t("Follow me: this %s is not needed.") % op_name
+		if state == FollowPlan.STATE_EMPTY and from == pos:
+			return I18n.t("Follow me: this %s goes to %s.") % [op_name, _where(at)]
+	return ""
+
+
+## FOLLOW ME: an edit's own sentence on the status line and to screen
+## readers; when the edit made the board the stored wave, the status line
+## is the plan status ("Now Pulse.") and the announcement ends with it.
+func _say_edit(text: String) -> void:
+	if follow_ready():
+		_set_plan_status()
+		_announce(text + " " + I18n.t("Now Pulse."))
+	else:
+		_set_status(text)
+		_announce(text)
+
+
+## FOLLOW ME on the Overlay, first: the animation's frame while it plays,
+## else the still marks. `ghost_cell` semantics as FollowMarks: where the
+## board's own placement ghost stands on a target cell, the mark leaves its
+## pill out.
+func _draw_follow(layer: Control, editable: bool, focused: Vector2i) -> void:
+	if not editable or not _follow_shows():
+		return
+	var form: StringName = follow_form()
+	if _follow_time >= 0.0:
+		FollowMarks.draw_pose(layer, FollowPlan.pose_at(_follow_steps, _follow_time), _follow_steps, _cell_size, form)
+		return
+	if _follow_marks.is_empty():
+		return
+	FollowMarks.draw_still(layer, _follow_marks, _cell_size, form, _placement_ghost_cell(focused), _place_dir)
+
+
+## The cell where _draw_overlay() draws the placement ghost's pill now
+## (under the pointer, else under the keyboard cursor), NO_CELL when it
+## draws none. Only asked while the board can be edited.
+func _placement_ghost_cell(focused: Vector2i) -> Vector2i:
+	if _armed < 0 or _dragging or _follow_time >= 0.0 or session == null:
+		return NO_CELL
+	var cell: Vector2i = _hover if _hover != NO_CELL else focused
+	if cell == NO_CELL or session.get_operator(cell) != null or not session.can_place(_armed, cell):
+		return NO_CELL
+	return cell
+
+
 ## Places an operator on `pos` like a player would: with feedback, sounds and
 ## announcements. `op_type` -1 uses the armed type, `dir` ZERO the current
 ## placement direction. A refused placement flashes the cell and emits
@@ -1814,11 +2230,16 @@ func place_operator_at(pos: Vector2i, op_type: int = -1, dir: Vector2i = Vector2
 	var rotate_key: String = _shown_key(_key_rotate)
 	var tap: String = I18n.t("Tap it to rotate.") if rotate_key.is_empty() else I18n.t("Tap it or press %s to rotate.") % rotate_key
 	var tap_spoken: String = I18n.t("Tap it to rotate.") if _key_rotate.is_empty() else I18n.t("Tap it or press %s to rotate.") % _key_rotate
-	if _guided_ready_to_pulse():
+	# FOLLOW ME: the placement that completes the stored wave says so.
+	var followed: bool = follow_ready()
+	if _guided_ready_to_pulse() or followed:
 		_set_plan_status()
 	else:
 		_set_status(text + " " + tap, false, text + " " + tap_spoken)
-	_announce(text)
+	if followed:
+		_announce(text + " " + I18n.t("Now Pulse."))
+	else:
+		_announce(text)
 	_log_add("place", {"op": GameTypes.op_type_key(type), "cell": ActionLog.cell(pos), "dir": GameTypes.DIRECTIONS.find(facing)})
 	return true
 
@@ -1839,8 +2260,7 @@ func rotate_operator_at(pos: Vector2i) -> bool:
 	if events != null:
 		events.operator_rotated.emit(pos)
 	var text: String = I18n.t("%s on %s now faces %s.") % [op.get_display_name(), _where(pos), GameTypes.dir_word(op.dir)]
-	_set_status(text)
-	_announce(text)
+	_say_edit(text)
 	_log_add("rotate", {"cell": ActionLog.cell(pos), "dir": GameTypes.DIRECTIONS.find(op.dir)})
 	return true
 
@@ -1868,8 +2288,7 @@ func remove_operator_at(pos: Vector2i, how: String = "") -> bool:
 		events.operator_removed.emit(pos)
 	var text: String = I18n.t("%s removed from %s. %d in stock.") % [
 		GameTypes.op_name(type), _where(pos), maxi(0, session.stock_remaining(type))]
-	_set_status(text)
-	_announce(text)
+	_say_edit(text)
 	_log_add("remove", {"cell": ActionLog.cell(pos)} if how.is_empty() else {"cell": ActionLog.cell(pos), "how": how})
 	return true
 
@@ -1897,8 +2316,7 @@ func move_operator_to(from: Vector2i, to: Vector2i) -> bool:
 	if events != null:
 		events.operator_placed.emit(type, to)
 	var text: String = I18n.t("%s moved to %s.") % [GameTypes.op_name(type), _where(to)]
-	_set_status(text)
-	_announce(text)
+	_say_edit(text)
 	_log_add("move", {"op": GameTypes.op_type_key(type), "from": ActionLog.cell(from), "cell": ActionLog.cell(to)})
 	return true
 
@@ -1995,6 +2413,8 @@ func close_dialog() -> void:
 ## "tutorial_step" is the step of the open tutorial, -1 when it is closed
 ## (spec 15.25: a layout flip keeps it open). "cue" is true while the level's
 ## cue is on the status line (spec 15.30: a resumed board writes it again).
+## "follow_shown" is the wave whose follow-me demo has started, -1 for none
+## (FOLLOW ME: a resumed board shows its marks and does not play it again).
 func get_resume_state() -> Dictionary:
 	if session == null:
 		return {}
@@ -2016,6 +2436,9 @@ func get_resume_state() -> Dictionary:
 	state["upright"] = _upright_shown
 	state["guide_spent"] = _guide_spent
 	state["guide_hold"] = guide_hold()
+	# FOLLOW ME: the wave whose demo has started (the new board shows its
+	# marks, with no replay and no announcement).
+	state["follow_shown"] = _follow_shown
 	_log_save(state)
 	return state
 
@@ -2138,6 +2561,9 @@ func rewind(to_first: bool = false) -> bool:
 	_log_rewound(target)
 	# GUIDE: the glow does not come back (wave 1's operators return too).
 	_arm_silently()
+	# FOLLOW ME: the demo of the wave gone back to plays again.
+	_follow_shown = -1
+	_follow_begin_wave()
 	_refresh_selection()
 	_mark_preview_dirty()
 	_update_all_cell_a11y()
@@ -2613,6 +3039,10 @@ func _default_cursor() -> Vector2i:
 	var guided: Vector2i = guide_cell()
 	if guided != NO_CELL:
 		return guided
+	# FOLLOW ME: the first step's cell.
+	var followed: Vector2i = _follow_first_cell()
+	if followed != NO_CELL:
+		return followed
 	if session != null and not session.grid.sources.is_empty():
 		var source: LevelData.SourceDef = session.grid.sources[0]
 		var ahead: Vector2i = source.pos + source.dir
@@ -3125,9 +3555,20 @@ func _stop_everything() -> void:
 	hide_hint()
 	_hint_turn = -1
 	_hint_max_tier = HintPlanner.TIER_NONE
+	# FOLLOW ME: nothing plays, waits or marks a cell on a board given up.
+	_follow_on = false
+	_follow_turn = -1
+	_follow_line_ok = false
+	_follow_pending = false
+	_follow_shown = -1
+	_follow_time = -1.0
+	_follow_target = []
+	_follow_marks = []
+	_follow_steps = []
 	if _pacer != null:
 		_pacer.stop()
 	if _built:
+		_hud.set_pulse_ready(false)
 		_banner_holder.visible = false
 		_flash.visible = false
 		_crystal.stop()
@@ -3399,7 +3840,7 @@ func _plan_status(written: bool = true) -> String:
 	var rotate_key: String = _shown_key(_key_rotate) if written else _key_rotate
 	var remove_key: String = _shown_key(_key_remove) if written else _key_remove
 	var select_key: String = _shown_key(_key_select) if written else _key_select
-	if _guided_ready_to_pulse():
+	if _guided_ready_to_pulse() or follow_ready():
 		return I18n.t("Now Pulse.")
 	if _armed >= 0:
 		var op_name: String = GameTypes.op_name(_armed)
@@ -3505,6 +3946,10 @@ func _on_operators_changed() -> void:
 		_particle_layer.drop_remains_signs()
 	_refresh_stock()
 	_mark_preview_dirty()
+	# FOLLOW ME: any change of the operators ends the animation; the marks
+	# are those of the board as it stands now.
+	_follow_cut()
+	_follow_refresh()
 	_recompute_hint()
 	_update_all_cell_a11y()
 	_refresh_selection()
@@ -3811,6 +4256,9 @@ func _update_cell_a11y(pos: Vector2i) -> void:
 	var hint_text: String = _hint_note(pos)
 	if not hint_text.is_empty():
 		description = (description + " " + hint_text).strip_edges()
+	var follow_text: String = _follow_note(pos)
+	if not follow_text.is_empty():
+		description = (description + " " + follow_text).strip_edges()
 	cell.set_accessibility(name_text, description)
 
 
@@ -3863,6 +4311,8 @@ func _rotate_target() -> void:
 	if target != NO_CELL:
 		rotate_operator_at(target)
 	elif _armed >= 0:
+		# FOLLOW ME: a board action that logs nothing.
+		_follow_cut()
 		_place_dir = GameTypes.rotate_cw(_place_dir)
 		_overlay.queue_redraw()
 		_update_cell_a11y(_cursor)
@@ -4271,6 +4721,9 @@ func _pointer_press(local: Vector2) -> void:
 		return
 	if not _can_edit():
 		return
+	# FOLLOW ME: a press ends the animation (a drag logs nothing until its
+	# release) and goes on as a press.
+	_follow_cut()
 	_pointer_down = true
 	_pointer_pos = local
 	_press_pos = local
@@ -4978,11 +5431,15 @@ func _draw_overlay() -> void:
 	var editable: bool = _can_edit()
 	var focused: Vector2i = _focused_cell()
 
+	# FOLLOW ME: first, under the placement ghost and the cursor ring.
+	_draw_follow(layer, editable, focused)
+
 	if editable and _hover != NO_CELL and not _dragging and not _is_web_mobile():
 		layer.draw_rect(_cell_rect(_hover).grow(-1.0), Color(UiStyle.color(&"text.primary"), 0.07), true)
 
-	# Placement ghost under the pointer, or under the keyboard cursor.
-	if editable and _armed >= 0 and not _dragging:
+	# Placement ghost under the pointer, or under the keyboard cursor (not
+	# while the follow-me animation plays: its ghost has the board then).
+	if editable and _armed >= 0 and not _dragging and _follow_time < 0.0:
 		var ghost_cell: Vector2i = _hover if _hover != NO_CELL else focused
 		if ghost_cell != NO_CELL and session.get_operator(ghost_cell) == null:
 			if session.can_place(_armed, ghost_cell):
@@ -5689,6 +6146,8 @@ func _enter_plan(status: String = "", spoken: String = "") -> void:
 	_refresh_turn_info()
 	_refresh_stock()
 	_arm_silently()
+	# FOLLOW ME: this wave's target, and its demo is due.
+	_follow_begin_wave()
 	_refresh_selection()
 	_mark_preview_dirty()
 	_update_all_cell_a11y()
@@ -6027,6 +6486,7 @@ func _process(delta: float) -> void:
 		_overlay.queue_redraw()
 	_step_cursor_halo(delta)
 	_step_guide_glow(delta)
+	_step_follow(delta)
 	_look_clock += maxf(delta, 0.0)
 	_fire_lights()
 	if _replaying:
@@ -6097,6 +6557,9 @@ func _on_setting_changed(key: StringName, _value: Variant) -> void:
 		var view: OperatorView = _op_views[pos]
 		view.queue_redraw()
 	_layout()
+	# FOLLOW ME: with motion now still, the animation ends on its marks.
+	if _follow_time >= 0.0 and _follow_motion() == LookLevel.FOLLOW_STILL:
+		_follow_cut()
 	queue_redraw()
 	_overlay.queue_redraw()
 
@@ -6240,6 +6703,9 @@ func _set_hint_tier(tier: int) -> void:
 	if hint_visible != showing:
 		hint_visible = showing
 		hint_visibility_changed.emit(showing)
+		# FOLLOW ME: a visible hint hides the follow marks.
+		if _overlay != null:
+			_overlay.queue_redraw()
 
 
 ## Tells the hint overlay where the pieces are and where its chip may go:
@@ -6430,6 +6896,17 @@ func _log_add(kind: String, extra: Dictionary = {}) -> void:
 		_dismiss_cue()
 	if _upright_shown and (kind == "pulse" or ActionLog.PLAYER_KINDS.has(kind)):
 		_dismiss_upright_line()
+	# FOLLOW ME: the first board action ends the animation (never the wait
+	# for one that has not started: "tut_close" is a player kind too). A
+	# pulse also takes the marks and the ready cue away.
+	if kind == "pulse" or ActionLog.PLAYER_KINDS.has(kind):
+		_follow_cut()
+		if kind == "pulse":
+			_follow_refresh()
+			# The cells' notes go with the marks (nothing else writes the
+			# cells again before the replay, or after a level's last wave).
+			if _follow_on and session != null:
+				_update_all_cell_a11y()
 	if _log != null:
 		_log.add(kind, _log_wave(), extra)
 

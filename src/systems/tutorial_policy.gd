@@ -26,9 +26,26 @@ extends RefCounted
 ##   straight onto the board.
 ##   A level with no tutorial (no steps and no intro text) never opens one.
 ##   A negative fail count counts as 0.
+##
+## THE FOLLOW-ME DEMO (spec 15.30 as amended; follow design 4.1)
+##   follow_at_start(level, fails, stars, has_solution) says whether the
+##   board plays the wave's moves of the stored solution on this visit:
+##   levels 1 to FOLLOW_LAST_LEVEL (4) only, after FAILS_TO_FOLLOW (1)
+##   finished try that was not won (SaveManager.get_fails(n)), until the
+##   level's first star (SaveManager.get_stars(n)), and only when the level
+##   file stores a solution. Never on a first visit, never on level 5 or
+##   later. The board asks on EVERY load (a fresh start, a restart, a
+##   resume, a flip, a language reload): the facts cannot change inside a
+##   visit, so all agree and no flag is stored. It is apart from at_start():
+##   with two fails the tutorial still opens first, and the demo follows.
 
 const AUTO_LEVELS: Array[int] = []
 const FAILS_TO_OPEN: int = 2
+
+## The follow-me demo: the last level that has it, and the finished tries
+## not won that turn it on.
+const FOLLOW_LAST_LEVEL: int = 4
+const FAILS_TO_FOLLOW: int = 1
 
 const SHOW_TUTORIAL: StringName = &"tutorial"
 const SHOW_CUE: StringName = &"cue"
@@ -59,3 +76,15 @@ static func open_reason(level: int, seen: bool, fails: int, popped: bool, has_tu
 	if maxi(fails, 0) >= FAILS_TO_OPEN and not popped:
 		return REASON_AFTER_FAILS
 	return REASON_NONE
+
+
+## The follow-me demo is on for this visit of level `level`: levels 1 to
+## FOLLOW_LAST_LEVEL, at least FAILS_TO_FOLLOW finished tries that were not
+## won (`fails`; a negative count is 0), no star yet (`stars`), and a stored
+## solution to play (`has_solution`).
+static func follow_at_start(level: int, fails: int, stars: int, has_solution: bool) -> bool:
+	if level < 1 or level > FOLLOW_LAST_LEVEL:
+		return false
+	if not has_solution or stars > 0:
+		return false
+	return maxi(fails, 0) >= FAILS_TO_FOLLOW

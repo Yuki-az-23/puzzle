@@ -55,6 +55,11 @@ extends SceneTree
 ##     back to the board);
 ##   - back to English from the title bar: left to right again, labels
 ##     read English, I18n.language() is "en".
+##   - follow me (spec 15.30 as amended 2026-12-11): on level 2 after one
+##     try that was not won, a language change reopens the board with the
+##     same marks and the cells' "Follow me: ..." notes written in the new
+##     language (Dutch, then English again), with no second animation and
+##     no second "Follow me." announcement.
 ## Any engine or script error logged on the way fails the run.
 ##
 ## SaveManager and SettingsManager are pointed at scratch files; the
@@ -70,6 +75,7 @@ const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const LanguagePicker := preload("res://src/ui/language_picker.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const BoardLayout := preload("res://src/ui/board_layout.gd")
+const GameBoardScript := preload("res://src/main/game_board.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_language_smoke_save.cfg"
@@ -233,6 +239,7 @@ func _run() -> void:
 	_save.call(&"reset_progress")
 	await _test_back_to_english()
 	await _test_reveal_after_reload()
+	await _test_follow_notes_follow_language()
 
 	_section("teardown")
 	_main.queue_free()
@@ -1128,6 +1135,81 @@ func _check_reveal_two(when: String) -> void:
 	# _test_context_buttons() checks it on screen).
 	_check(rotate != null and rotate.visible, "level 2 reveals Rotate %s" % when)
 	_check(remove != null and not remove.visible, "level 2 hides Remove %s" % when)
+
+
+## The follow-me note of cell `pos` as the board should write it now, in the
+## language that is set (the same templates the board fills).
+func _follow_note_text(dir: Vector2i) -> String:
+	return I18n.t("Follow me: place the %s here, facing %s.") % [GameTypes.op_name(GameTypes.OpType.ADDER), GameTypes.dir_word(dir)]
+
+
+## Follow me (spec 15.30 as amended 2026-12-11): the cells' notes are built
+## from the board's state, so the board reopened by a language change
+## carries them in the new language; the demo is neither played nor
+## announced again ("follow_shown" in the resume state).
+func _test_follow_notes_follow_language() -> void:
+	_section("follow me: the cell notes follow the language (level 2)")
+	const FIRST: Vector2i = Vector2i(2, 2)
+	const SECOND: Vector2i = Vector2i(2, 0)
+	_settings.call(&"set_language", I18n.ENGLISH)
+	await _await_reload()
+	_save.call(&"reset_tutorials")
+	_save.call(&"note_fail", 2)
+	if not _check(int(_save.call(&"get_stars", 2)) == 0 and int(_save.call(&"get_fails", 2)) == 1, "level 2 has one try that was not won and no star"):
+		return
+	var said: Array[String] = []
+	var listen: Callable = func(text: String) -> void:
+		if text.begins_with(I18n.t("Follow me.")):
+			said.append(text)
+	_events.connect(&"announce", listen)
+	await _navigate(&"game", {"level_number": 2})
+	var board: Control = _screen() as Control
+	if not _check(_screen_id() == &"game" and board != null, "level 2 is open"):
+		_events.disconnect(&"announce", listen)
+		return
+	board.set_process(false)
+	# The demo starts once the game has been quiet for FOLLOW_QUIET_SEC (the
+	# entry line and the cue are heard first), in the frame after.
+	var quiet: float = GameBoardScript.FOLLOW_QUIET_SEC
+	while quiet > -1.0 / 60.0 and not bool(board.call(&"follow_hold")):
+		board.call(&"_process", 1.0 / 60.0)
+		quiet -= 1.0 / 60.0
+	var cells: Dictionary = board.get(&"_cells")
+	var english_first: String = _follow_note_text(GameTypes.DIR_RIGHT)
+	var english_second: String = _follow_note_text(GameTypes.DIR_DOWN)
+	_check(english_second == "Follow me: place the Kin here, facing down.", "the English note reads as written ('%s')" % english_second)
+	_check(bool(board.call(&"follow_active")) and (board.call(&"follow_marks_now") as Array).size() == 2 and said.size() == 1,
+		"English: the demo started, two marks, one announcement (%s)" % [said])
+	_check((cells[FIRST] as Control).accessibility_description.ends_with(english_first)
+		and (cells[SECOND] as Control).accessibility_description.ends_with(english_second),
+		"English: both cells carry their notes ('%s')" % (cells[SECOND] as Control).accessibility_description)
+	for to: StringName in [&"nl", I18n.ENGLISH]:
+		said.clear()
+		_settings.call(&"set_language", to)
+		await _await_reload()
+		var now: Control = _screen() as Control
+		if not _check(I18n.language() == to and _screen_id() == &"game" and now != null and now != board, "-> %s: the board was reopened" % to):
+			break
+		now.set_process(false)
+		now.call(&"_process", 0.5)
+		cells = now.get(&"_cells")
+		var first_note: String = _follow_note_text(GameTypes.DIR_RIGHT)
+		var second_note: String = _follow_note_text(GameTypes.DIR_DOWN)
+		_check((first_note == english_first) == (to == I18n.ENGLISH) and (second_note == english_second) == (to == I18n.ENGLISH),
+			"-> %s: the note's text is %s ('%s')" % [to, "English again" if to == I18n.ENGLISH else "translated", second_note])
+		_check((now.call(&"follow_marks_now") as Array).size() == 2, "-> %s: the two marks are kept (%d)" % [to, (now.call(&"follow_marks_now") as Array).size()])
+		_check((cells[FIRST] as Control).accessibility_description.ends_with(first_note)
+			and (cells[SECOND] as Control).accessibility_description.ends_with(second_note),
+			"-> %s: both cells carry the note in that language ('%s')" % [to, (cells[SECOND] as Control).accessibility_description])
+		_check(to == I18n.ENGLISH or not (cells[SECOND] as Control).accessibility_description.contains("Follow me"),
+			"-> %s: no English note is left on the cell" % to)
+		_check(not bool(now.call(&"follow_hold")) and (now.call(&"follow_steps_now") as Array).is_empty() and said.is_empty(),
+			"-> %s: no animation and no announcement again (%s)" % [to, said])
+		board = now
+	_events.disconnect(&"announce", listen)
+	_settings.call(&"set_language", I18n.ENGLISH)
+	await _await_reload()
+	_save.call(&"reset_tutorials")
 
 
 ## The board's action log (spec 15.28): its events, and their kinds.

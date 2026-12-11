@@ -1531,5 +1531,13 @@
 	"End in Equilibrium: Overlord above and Basis below end the try.": "Finescha en l'Equilibrium: Overlord sur el e Basis sut el finischan l'emprov.",
 	"Remove the [subtractor:Tide]: | hold it, or {key:remove_operator}": "Allontanar il [subtractor:Tide]: | tegna el smatgà, u {key:remove_operator}",
 	"Remove the [subtractor:Tide]: | hold it": "Allontanar il [subtractor:Tide]: | tegna el smatgà",
-	"Settings can give more time.": "En las Opziuns pos ti survegnir dapli temp."
+	"Settings can give more time.": "En las Opziuns pos ti survegnir dapli temp.",
+	"Follow me.": "Suonda mai.",
+	"Place the %s on %s, facing %s.": "Plazza il %s sin %s, orientà %s.",
+	"Take the %s from %s and place it on %s.": "Prenda il %s da %s e plazza el sin %s.",
+	"Turn the %s on %s to face %s.": "Gira il %s sin %s, uschia ch'el è orientà %s.",
+	"Follow me: place the %s here, facing %s.": "Suonda mai: plazza qua il %s, orientà %s.",
+	"Follow me: turn it to face %s.": "Suonda mai: gira el, uschia ch'el è orientà %s.",
+	"Follow me: this %s is not needed.": "Suonda mai: quest %s n'è betg necessari.",
+	"Follow me: this %s goes to %s.": "Suonda mai: quest %s va sin %s."
 }
