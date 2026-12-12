@@ -8,7 +8,7 @@ extends SceneTree
 ## the shared shell smoke test does not: the UiStyle type variations on the
 ## title and the cards, the keycap key hint and the panel trace on the title,
 ## the LED star pips and the lock pip on the cards, that no card clips its
-## focus ring (clip_contents), the 48 levels in five worlds of uneven size
+## focus ring (clip_contents), the 55 levels in five worlds of uneven size
 ## (spec 15.40: each world holds its own levels in rows of at most five that
 ## line up, the star total counts 144), that the world list scrolls at
 ## 1280x720 and at 1280x960 (a 4:3 tablet, where FILL in level_select.gd
@@ -66,7 +66,7 @@ extends SceneTree
 ## further; the same walk in Hebrew with Left/Right mirrored; a flip
 ## reopens the level select with the focus on a card (focus_default()).
 ## Landscape walks the rows of five too: Down from level 1 to level 6, Up
-## to Back, from world 1's last row (11-15) into world 2 (16-20).
+## to Back, from world 1's last row (21-22) into world 2 (23-27).
 ## The play data cards (choices, age, terms) and the browser note in the
 ## Dark Stage look (entry menu plan 1.6), at 1280x720 and 960x540 in both
 ## contrast modes and on every portrait pass: the scrim is calm.shade, the
@@ -121,10 +121,10 @@ const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_menus_smoke_save.cfg"
 const SCRATCH_SETTINGS: String = "user://test_menus_smoke_settings.cfg"
 const WATCHDOG_SEC: float = 420.0
-## Levels in the game and the levels of each world (spec 15.40: 48 levels,
-## worlds of 15, 13, 6, 9 and 5).
-const LEVELS: int = 48
-const WORLD_SIZES: Array[int] = [15, 13, 6, 9, 5]
+## Levels in the game and the levels of each world (spec 15.40 as amended
+## 2026-12-12: 55 levels, worlds of 22, 13, 6, 9 and 5).
+const LEVELS: int = 55
+const WORLD_SIZES: Array[int] = [22, 13, 6, 9, 5]
 
 
 class ErrorCatcher:
@@ -349,7 +349,7 @@ func _test_title_progress() -> void:
 				_check(false, "%s: the title is open with its menu" % where)
 				continue
 			_check(play.text == "Play" and play.has_focus(), "%s: Play reads Play and has the focus (%s)" % [where, play.text])
-			var wanted: String = "Level 4 · Turn" if seeded else "Level 1 · First Pulse"
+			var wanted: String = "Level 4 · Top Shelf" if seeded else "Level 1 · First Pulse"
 			_check(String(screen.call(&"play_subline")) == wanted, "%s: Play's subline is %s (%s)" % [where, wanted, screen.call(&"play_subline")])
 			var subline: Control = _find("PlaySubline") as Control
 			_check(subline != null and subline.is_visible_in_tree() and subline.get_global_rect().position.y >= play.get_global_rect().end.y - 0.5,
@@ -382,7 +382,7 @@ func _test_title_progress() -> void:
 			var below: Node = play.get_node_or_null(play.focus_neighbor_bottom)
 			_check(below == (levels if seeded else settings), "%s: Down from Play goes to %s (%s)" % [where, "Levels" if seeded else "Settings", below.name if below != null else "none"])
 			if seeded:
-				_check(String(screen.call(&"entry_announcement")).contains("Starts level 4, Turn."), "%s: the announcement names level 4" % where)
+				_check(String(screen.call(&"entry_announcement")).contains("Starts level 4, Top Shelf."), "%s: the announcement names level 4" % where)
 			var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
 			var bar: VScrollBar = scroll.get_v_scroll_bar() if scroll != null else null
 			_check(bar != null and bar.max_value - bar.page <= 0.5, "%s: the title fits without scrolling" % where)
@@ -553,7 +553,7 @@ func _test_level_select() -> void:
 	var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
 	var bar: VScrollBar = scroll.get_v_scroll_bar() if scroll != null else null
 	var overflow: float = (bar.max_value - bar.page) if bar != null else 999.0
-	# 48 cards do not fit one screen (spec 15.40): the list scrolls, and on
+	# 55 cards do not fit one screen (spec 15.40): the list scrolls, and on
 	# entry the focused card, the highest open level, is in view with its
 	# ring and its world's heading when it is in the world's first row.
 	_check(scroll != null and overflow > 0.5, "1280x720: the world list scrolls (overflow %.0f px)" % overflow)
@@ -564,7 +564,7 @@ func _test_level_select() -> void:
 	_check(screen.is_processing(), "lit LEDs breathe with motion on")
 	var fill_720: Vector2i = screen.call(&"fill_extra")
 	# FILL (level_select.gd): a 4:3 tablet (laid out at 1280x960) has no
-	# spare height with 48 levels: the list scrolls and nothing is shared;
+	# spare height with 55 levels: the list scrolls and nothing is shared;
 	# the focused card is in view.
 	root.size = Vector2i(1280, 960)
 	await _frames(4)
@@ -582,11 +582,12 @@ func _test_level_select() -> void:
 	await _frames(4)
 	screen = _screen()
 	_check(screen.call(&"fill_extra") == fill_720, "back at 1280x720 the list is as before (%s)" % str(screen.call(&"fill_extra")))
-	await _check_walk(screen, 11, KEY_DOWN, 16, "landscape: Down from level 11 (world 1's last row) reaches level 16 (world 2)")
-	await _check_walk(screen, 16, KEY_UP, 11, "landscape: Up from level 16 reaches level 11")
-	await _check_walk(screen, 15, KEY_DOWN, 20, "landscape: Down from level 15 reaches level 20")
-	await _check_walk(screen, 48, KEY_DOWN, 48, "landscape: Down from level 48 stays")
-	await _check_walk(screen, 46, KEY_UP, 42, "landscape: Up from level 46 reaches level 42 (world 4's last row)")
+	await _check_walk(screen, 21, KEY_DOWN, 23, "landscape: Down from level 21 (world 1's last row) reaches level 23 (world 2)")
+	await _check_walk(screen, 23, KEY_UP, 21, "landscape: Up from level 23 reaches level 21")
+	await _check_walk(screen, 22, KEY_DOWN, 24, "landscape: Down from level 22 reaches level 24")
+	await _check_walk(screen, 16, KEY_DOWN, 21, "landscape: Down from level 16 reaches level 21 (world 1's short last row)")
+	await _check_walk(screen, 55, KEY_DOWN, 55, "landscape: Down from level 55 stays")
+	await _check_walk(screen, 53, KEY_UP, 49, "landscape: Up from level 53 reaches level 49 (world 4's last row)")
 	await _check_walk(screen, 1, KEY_DOWN, 6, "landscape: Down from level 1 reaches level 6")
 	await _check_walk(screen, 6, KEY_UP, 1, "landscape: Up from level 6 reaches level 1")
 	await _check_walk(screen, 1, KEY_RIGHT, 2, "landscape: Right from level 1 reaches level 2")
@@ -1496,7 +1497,7 @@ func _check_select_portrait(where: String, view: Rect2, expect_two: bool) -> voi
 
 
 ## The arrow keys walk the visual rows at 390x664 (two columns; world 1
-## of 15: rows 1-2, 3-4, ..., 13-14, 15; world 2 from 16-17, ...). Left/Right
+## of 22: rows 1-2, 3-4, ..., 21-22; world 2 of 13 from 23-24 to 33-34, 35). Left/Right
 ## are what is drawn there.
 func _check_portrait_walk(where: String) -> void:
 	var screen: Node = _screen()
@@ -1505,10 +1506,10 @@ func _check_portrait_walk(where: String) -> void:
 	var toward_one: Key = KEY_RIGHT if rtl else KEY_LEFT
 	await _check_walk(screen, 1, KEY_DOWN, 3, "%s: Down from level 1 reaches level 3" % where)
 	await _check_walk(screen, 3, KEY_DOWN, 5, "%s: Down from level 3 reaches level 5" % where)
-	await _check_walk(screen, 13, KEY_DOWN, 15, "%s: Down from level 13 reaches level 15" % where)
-	await _check_walk(screen, 15, KEY_DOWN, 16, "%s: Down from the world's last row reaches level 16" % where)
-	await _check_walk(screen, 14, KEY_DOWN, 15, "%s: Down from level 14 reaches level 15" % where)
-	await _check_walk(screen, 16, KEY_UP, 15, "%s: Up from level 16 reaches level 15" % where)
+	await _check_walk(screen, 19, KEY_DOWN, 21, "%s: Down from level 19 reaches level 21" % where)
+	await _check_walk(screen, 21, KEY_DOWN, 23, "%s: Down from the world's last row reaches level 23" % where)
+	await _check_walk(screen, 34, KEY_DOWN, 35, "%s: Down from level 34 reaches level 35" % where)
+	await _check_walk(screen, 23, KEY_UP, 21, "%s: Up from level 23 reaches level 21" % where)
 	await _check_walk(screen, 3, KEY_UP, 1, "%s: Up from level 3 reaches level 1" % where)
 	await _check_walk(screen, 4, KEY_UP, 2, "%s: Up from level 4 reaches level 2" % where)
 	await _check_walk(screen, 1, KEY_UP, 0, "%s: Up from level 1 reaches Back" % where)

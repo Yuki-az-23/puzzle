@@ -8,7 +8,7 @@
 CREATE TABLE IF NOT EXISTS level_counts (
   day       date    NOT NULL,
   build     text    NOT NULL,
-  level     int     NOT NULL CHECK (level BETWEEN 1 AND 48),  -- 25 before 006 (spec 15.40)
+  level     int     NOT NULL CHECK (level BETWEEN 1 AND 55),  -- 25 before 006, 48 before 007 (spec 15.40)
   outcome   text    NOT NULL,
   stars     int     NOT NULL CHECK (stars BETWEEN 0 AND 3),
   first_win boolean NOT NULL,

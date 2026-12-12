@@ -87,7 +87,34 @@ func test_emitter_small_cell_drops_the_tag_and_roomy_cell_is_unchanged() -> void
 		var count_at: Vector2 = GridCell.corner_center(center - facing * extent_big * 0.27 + side * extent_big * 0.27, "x3", size, inside)
 		assert_true((roomy[&"count_plate"] as Rect2).get_center().is_equal_approx(count_at), "and the count's place")
 		var tag_at: Vector2 = GridCell.corner_center(center - facing * extent_big * 0.27 - side * extent_big * 0.27, "E2", size, inside)
-		assert_true((roomy[&"tag_at"] as Vector2).is_equal_approx(tag_at), "and the tag's place")
+		# Its corner place, or a little nearer its corner where that place
+		# would touch the bead (test_emitter_tag_keeps_off_the_bead).
+		var shift: Vector2 = (roomy[&"tag_at"] as Vector2) - tag_at
+		var outward: Vector2 = (tag_at - center).sign()
+		assert_true(shift.x * outward.x >= -0.01 and shift.y * outward.y >= -0.01 and shift.length() <= extent_big * 0.12,
+			"and the tag's place, or nearer its corner (moved %s)" % shift)
+
+
+## A shown "E1" tag never lies on the emitted particle's bead (a disc of
+## 0.17 of the cell round icon_at, with BEAD_CLEAR_SHARE and _PX), and stays on the glass square; a phone's
+## 60 px cell still shows it (2026-12-12: it lay half under the bead).
+func test_emitter_tag_keeps_off_the_bead() -> void:
+	for extent: float in EXTENTS:
+		var glass: Rect2 = Rect2(0.0, 0.0, extent, extent).grow(-extent * GridCell.GLASS_INSET)
+		for facing: Vector2 in FACINGS:
+			for count: String in ["x0", "x3", "x12"]:
+				for density: int in [1, 9]:
+					var labels: Dictionary = GridCell.emitter_labels(extent, facing, count, "E1", density)
+					if not (labels[&"tag_shown"] as bool) or (labels[&"small"] as bool):
+						continue
+					var box: Rect2 = labels[&"tag_rect"] as Rect2
+					var at: Vector2 = labels[&"icon_at"] as Vector2
+					var nearest: Vector2 = Vector2(clampf(at.x, box.position.x, box.end.x), clampf(at.y, box.position.y, box.end.y))
+					var what: String = "%dpx facing %s %s density %d" % [extent, facing, count, density]
+					assert_true(nearest.distance_to(at) >= extent * 0.17 * GridCell.BEAD_CLEAR_SHARE + GridCell.BEAD_CLEAR_PX - 0.01, "%s: the tag keeps off the bead (%s, bead at %s)" % [what, box, at])
+					assert_true(glass.grow(0.01).encloses(box), "%s: the tag stays on the glass (%s)" % [what, box])
+	for facing: Vector2 in FACINGS:
+		assert_true(GridCell.emitter_labels(60.0, facing, "x3", "E1", 1)[&"tag_shown"] as bool, "a 60 px cell facing %s shows its tag" % facing)
 
 
 func test_observer_texts_hold_the_floor_and_never_overlap() -> void:

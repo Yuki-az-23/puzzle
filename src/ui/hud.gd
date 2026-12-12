@@ -158,7 +158,7 @@ extends Control
 ## REVEAL (simpler start, src/systems/hud_reveal.gd): the board calls
 ## apply_reveal(HudReveal.shown_controls(level, show_all, timer_off)) with the ids
 ## (node names) of the controls this level shows; every other managed
-## control is hidden (Rotate and the par chip from level 4, the score from 7,
+## control is hidden (Rotate and the par chip from level 5, the score from 10,
 ## Remove and the rewind buttons from 5; the countdown on Pulse
 ## (the id &"PulseTimer", pulse_face.revealed) on every level unless the
 ## player's timer setting is Off;
@@ -294,7 +294,9 @@ extends Control
 ##   planning halo is off (high contrast, reduced motion) there is no
 ##   lifted halo either: the ready cue is then the status line's words
 ##   alone. Outside planning nothing is drawn and the level waits at its
-##   target. The gauge colours, the banner and flash, the dialogs and the
+##   target. The board gives every Observer the same ready halo
+##   (observer_ready_halo(), pure; OBSERVER TAP in game_board.gd: an
+##   Observer tap pulses too), breathing on glow_clock(). The gauge colours, the banner and flash, the dialogs and the
 ##   tutorial stage keep the Synth Console look for now (spec section 8).
 ##
 ## ICON BUTTONS (src/ui/hud_icons.gd, HudIcons): Levels, Restart, Settings,
@@ -349,8 +351,8 @@ extends Control
 ## `remove_button` ("RemoveButton"), two round 44 px icon buttons that stand
 ## beside the operator the board acts on, on every form (touch too). The
 ## HUD names them, writes their tooltips and descriptions with their keys
-## and sets each one's `visible` from the reveal (Rotate from level 4,
-## Remove from level 13); the board shows the pair with show_context() while
+## and sets each one's `visible` from the reveal (Rotate from level 5,
+## Remove from level 20); the board shows the pair with show_context() while
 ## it has a target (GameBoard.context_target()) and hides it with
 ## hide_context(). Leaving planning (set_mode()) hides them; a reveal or a
 ## theme change places them again (ContextButtons.refit()). They emit
@@ -479,7 +481,7 @@ var wave_indicator: WaveIndicator = null
 var combo_goals: ComboGoals = null
 ## "◎ 1/2" in the count line (OBSERVERS in the header).
 var observers_readout: ObserversReadout = null
-## The par chip on the count line (spec 15.38; HudReveal from level 4).
+## The par chip on the count line (spec 15.38; HudReveal from level 5).
 var par_chip: ParChip = null
 ## GIVE-WAY: the last _fit_par_chip() found no room and put the chip away.
 var _par_chip_away: bool = false
@@ -977,6 +979,21 @@ static func pulse_ready_halo(base: Color, level: float) -> Color:
 	if base.a <= 0.0:
 		return base
 	return Color(base, minf(base.a + PULSE_READY_ALPHA_LIFT * clampf(level, 0.0, 1.0), 1.0))
+
+
+## PULSE READY, pure (OBSERVER TAP, spec 15.30 amendment 2026-12-12): the
+## same lifted halo for an Observer cell, which has no planning halo of its
+## own: pulse_ready_halo() faded in by `level`, so at 0 nothing is drawn and
+## at 1 it is Pulse's ready halo. Off where `base` is off.
+static func observer_ready_halo(base: Color, level: float) -> Color:
+	var lit: Color = pulse_ready_halo(base, level)
+	return Color(lit, lit.a * clampf(level, 0.0, 1.0))
+
+
+## The breathing clock of the planning halo (UiStyle.glow_color()'s time),
+## for the board's Observer halo, which breathes with Pulse's.
+func glow_clock() -> float:
+	return _glow_clock
 
 
 ## PULSE READY, pure: how far the halo reaches at `level` (0..1).
@@ -1633,7 +1650,7 @@ const SMALL_PHONE_MIN_H: float = BoardLayout.SMALL_PHONE_MIN_H
 ## The upright cell floor (pure): the plan keeps the board's cell at least
 ## this before the page scrolls. BoardLayout.CELL_MIN (24, the same value as
 ## UiStyle.PORTRAIT_MIN_CELL) on a small phone (`view` under
-## SMALL_PHONE_MIN_W x SMALL_PHONE_MIN_H), else 44 on levels 1-30 and 28 after them (BoardLayout.cell_floor()).
+## SMALL_PHONE_MIN_W x SMALL_PHONE_MIN_H), else 44 on levels 1-37 and 28 after them (BoardLayout.cell_floor()).
 ## BoardLayout.cell_floor() for the upright form holds the rule.
 static func portrait_floor(view: Vector2, level: int) -> float:
 	return BoardLayout.cell_floor(view, UiStyle.FORM_UPRIGHT, level)
@@ -1692,8 +1709,9 @@ func _show_pulse_face() -> void:
 
 ## True while Pulse shows its word while planning ("Pulse" beside the play
 ## triangle); false on a view that drops it, where the button shows only the
-## triangle and the time, so a written line that sends the player to it
-## names the play button instead ("Now tap the play button.").
+## triangle and the time, so a written line that sends the player to pulse
+## names what is there instead ("Now tap the Observer to pulse.", short
+## "Tap the triangle."; OBSERVER TAP in game_board.gd).
 func pulse_word_shown() -> bool:
 	return not (_pulse_word_dropped() or _pulse_bare)
 

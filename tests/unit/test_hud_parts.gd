@@ -34,12 +34,12 @@ func test_flow_lines_wrap_like_hflowcontainer() -> void:
 
 func test_portrait_floor_by_phone_and_level() -> void:
 	var phone: Vector2 = Vector2(390.0, 664.0)
-	for level: int in [1, 19, 30]:
+	for level: int in [1, 26, 37]:
 		assert_eq(Hud.portrait_floor(phone, level), 44.0, "level %d keeps 44 px cells" % level)
-	for level: int in [31, 44, 48]:
+	for level: int in [38, 51, 55]:
 		assert_eq(Hud.portrait_floor(phone, level), 28.0, "level %d keeps 28 px cells" % level)
 	for small: Vector2 in [Vector2(360.0, 560.0), Vector2(375.0, 553.0), Vector2(320.0, 460.0)]:
-		for level: int in [1, 48]:
+		for level: int in [1, 55]:
 			assert_eq(Hud.portrait_floor(small, level), UiStyle.PORTRAIT_MIN_CELL, "%s level %d" % [str(small), level])
 	assert_eq(UiStyle.PORTRAIT_MIN_CELL, 24.0)
 
@@ -51,7 +51,7 @@ func test_small_phone_rule() -> void:
 	assert_eq(Hud.portrait_floor(Vector2(360.0, 612.0), 1), 44.0, "360x612 level 1")
 	assert_eq(Hud.portrait_floor(Vector2(375.0, 553.0), 1), 24.0, "375x553 level 1")
 	assert_eq(Hud.portrait_floor(Vector2(320.0, 460.0), 1), 24.0, "320x460 level 1")
-	assert_eq(Hud.portrait_floor(Vector2(390.0, 664.0), 31), 28.0, "390x664 level 31")
+	assert_eq(Hud.portrait_floor(Vector2(390.0, 664.0), 38), 28.0, "390x664 level 38")
 	assert_eq(Hud.portrait_floor(Vector2(375.0, 635.0), 1), 44.0, "375x635 level 1")
 
 
@@ -341,6 +341,22 @@ func test_pulse_ready_halo_is_stronger_only() -> void:
 	assert_eq(Hud.pulse_ready_halo_width(0.0), UiStyle.GLOW_WIDTH * 1.5, "level 0: the planning halo's width")
 	assert_true(Hud.pulse_ready_halo_width(1.0) > Hud.pulse_ready_halo_width(0.0), "level 1 reaches further")
 	assert_true(Hud.pulse_ready_halo_width(0.5) > Hud.pulse_ready_halo_width(0.0) and Hud.pulse_ready_halo_width(0.5) < Hud.pulse_ready_halo_width(1.0))
+
+
+
+## OBSERVER TAP (spec 15.30 amendment 2026-12-12): the Observer's ready halo
+## is Pulse's ready halo faded in by the level: nothing at 0 (an Observer has
+## no planning halo), Pulse's at 1, the same colour, never where the
+## planning halo is off.
+func test_observer_ready_halo_is_pulses_faded_in() -> void:
+	var base: Color = Color(UiStyle.color(&"stage.fill"), UiStyle.GLOW_ALPHA_MAX)
+	assert_eq(Hud.observer_ready_halo(base, 0.0).a, 0.0, "level 0: nothing")
+	assert_eq(Hud.observer_ready_halo(base, 1.0), Hud.pulse_ready_halo(base, 1.0), "level 1: Pulse's ready halo")
+	var half: float = Hud.observer_ready_halo(base, 0.5).a
+	assert_true(half > 0.0 and half < Hud.pulse_ready_halo(base, 1.0).a, "it eases between")
+	assert_eq(Color(Hud.observer_ready_halo(base, 0.5), 1.0), Color(base, 1.0), "the same colour (stage.fill, no red)")
+	assert_eq(Hud.observer_ready_halo(Color(base, 0.0), 1.0).a, 0.0, "off where the planning halo is off")
+	assert_eq(Hud.observer_ready_halo(base, 9.0), Hud.observer_ready_halo(base, 1.0), "the level is held to 0..1")
 
 
 ## set_pulse_ready() on a real HUD: the level follows it through

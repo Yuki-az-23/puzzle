@@ -59,7 +59,7 @@
   },
   "_design": {
     "shape": "one Kin moved along the Observer's row, twice",
-    "idea": "Second practice of 1 First Pulse: a Kin turns a stream its way, now from below as well as from above, over three waves on a bigger board. Still no turn (Rotate comes on level 4): the Kin faces right all level and only moves.",
+    "idea": "Second practice of 1 First Pulse: a Kin turns a stream its way, now from below as well as from above, over three waves on a bigger board. Still no turn (Rotate comes on level 5): the Kin faces right all level and only moves.",
     "board": "4x4. The Observer [3,1] on the right edge asks for 6. Wave 1: Emitter A [1,0] drops 1 down column 1. Wave 2: Emitter B [2,3] sends 2 UP column 2. Wave 3: Emitter C [0,0] drops 3 down column 0. Each live stream crosses row 1, the Observer's row, in a different column. Solution: a Kin at [1,1], then moved to [2,1], then to [0,1], always facing right. Stock 2, par 1.",
     "trap": "Holding a Kin in place: each wave's stream misses it. Two Kins cover only two of the three columns, so no static layout wins.",
     "waves": [

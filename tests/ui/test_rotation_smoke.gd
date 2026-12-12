@@ -13,7 +13,7 @@ extends SceneTree
 ## hand; nothing waits on real time.
 ##
 ## Covers:
-##   - level 28 mid wave 2 (one wave played, wave 2's operators placed, the
+##   - level 35 mid wave 2 (one wave played, wave 2's operators placed, the
 ##     planning timer at 12.5 s, mistake markers from "Retry and show my
 ##     mistakes"): landscape -> portrait -> landscape keeps the wave, the
 ##     played waves, the placed operators, the timer and the markers;
@@ -31,7 +31,7 @@ extends SceneTree
 ##     release is a tap (one wave back, as for any player), then the board
 ##     flips;
 ##   - the result screen with "What happened" open, Settings on its fourth
-##     tab (Screen reader), level 13's tutorial at step 3, level 19's cue
+##     tab (Screen reader), level 20's tutorial at step 3, level 26's cue
 ##     (spec 15.30), the title with the
 ##     play data question open: each comes back with that tab, step or
 ##     question, both ways; so do the age card, the choices card waiting at
@@ -40,7 +40,7 @@ extends SceneTree
 ##   - a guided level 1 (simpler start; its file sets "guide"): landscape -> portrait -> landscape keeps the
 ##     guide glow's cell, the silently armed Kin, the cursor on the glow and
 ##     the facing (right, as after a fresh load);
-##   - follow me (spec 15.30 as amended 2026-12-11): level 4 after one try
+##   - follow me (spec 15.30 as amended 2026-12-11): level 5 after one try
 ##     that was not won, flipped while the demo's animation plays and again
 ##     with one Kin placed: the reopened board has the still marks and the
 ##     cells' notes at once, plays no animation again, holds no clock for
@@ -84,7 +84,7 @@ const UPRIGHT_TALL: Vector2i = Vector2i(390, 750)
 const SIDEWAYS: Vector2i = Vector2i(750, 340)
 const SIDEWAYS_TALL: Vector2i = Vector2i(750, 370)
 ## A board level with several waves (the language and rewind smokes use it).
-const LEVEL: int = 28
+const LEVEL: int = 35
 ## The board's own frame for the replay and the end banner.
 const STEP_SEC: float = 0.05
 const STEP_GUARD: int = 2000
@@ -780,12 +780,12 @@ func _test_settings_tab() -> void:
 		screen = now
 
 
-## Spec 15.30: a flip while level 19's cue is on the status line keeps it.
+## Spec 15.30: a flip while level 26's cue is on the status line keeps it.
 func _test_cue_flip() -> void:
-	_section("level 19's cue across a flip")
-	await _navigate(&"game", {"level_number": 19})
+	_section("level 26's cue across a flip")
+	await _navigate(&"game", {"level_number": 26})
 	var board: Control = _screen()
-	if not _check(_screen_id() == &"game" and board != null and bool(board.call(&"is_cue_shown")), "level 19 shows its cue"):
+	if not _check(_screen_id() == &"game" and board != null and bool(board.call(&"is_cue_shown")), "level 26 shows its cue"):
 		return
 	_hold_time(board)
 	for form: String in ["portrait", "landscape"]:
@@ -829,17 +829,17 @@ func _test_guided_flip() -> void:
 
 
 func _test_tutorial_step() -> void:
-	_section("level 13's tutorial at step 3")
+	_section("level 20's tutorial at step 3")
 	# Spec 15.30 (simpler start): no level opens its tutorial by itself; the
-	# Tutorial key opens it. Level 13's has three steps. Every tutorial is
+	# Tutorial key opens it. Level 20's has three steps. Every tutorial is
 	# marked seen, so the first visit (spec 15.40) does not open it first.
 	_save.call(&"reset_tutorials")
 	_save.call(&"mark_all_tutorials_seen")
-	await _navigate(&"game", {"level_number": 13})
+	await _navigate(&"game", {"level_number": 20})
 	var board: Control = _screen()
 	if board != null:
 		board.call(&"request_tutorial", &"key")
-	if not _check(_screen_id() == &"game" and board != null and bool(board.call(&"is_tutorial_open")), "level 13's tutorial opens on request"):
+	if not _check(_screen_id() == &"game" and board != null and bool(board.call(&"is_tutorial_open")), "level 20's tutorial opens on request"):
 		return
 	_hold_time(board)
 	var tutorial: Object = board.call(&"get_tutorial")
@@ -910,23 +910,23 @@ func _test_consent() -> void:
 ## cells' notes are there at once and the demo neither plays nor is
 ## announced a second time. A flip is not held back by the animation.
 func _test_follow_flip() -> void:
-	_section("follow me on level 4 across a flip")
+	_section("follow me on level 5 across a flip")
 	const FIRST: Vector2i = Vector2i(2, 2)
 	const SECOND: Vector2i = Vector2i(2, 0)
 	await _turn(LANDSCAPE)
 	_save.call(&"reset_tutorials")
 	_save.call(&"mark_all_tutorials_seen")
-	_save.call(&"note_fail", 4)
-	if not _check(int(_save.call(&"get_stars", 4)) == 0 and int(_save.call(&"get_fails", 4)) == 1, "level 4 has one try that was not won and no star"):
+	_save.call(&"note_fail", 5)
+	if not _check(int(_save.call(&"get_stars", 5)) == 0 and int(_save.call(&"get_fails", 5)) == 1, "level 5 has one try that was not won and no star"):
 		return
 	var said: Array[String] = []
 	var listen: Callable = func(text: String) -> void:
 		if text.begins_with("Follow me."):
 			said.append(text)
 	_events.connect(&"announce", listen)
-	await _navigate(&"game", {"level_number": 4})
+	await _navigate(&"game", {"level_number": 5})
 	var board: Control = _screen()
-	if not _check(_screen_id() == &"game" and board != null and not UiStyle.portrait_form(), "level 4 opens in landscape"):
+	if not _check(_screen_id() == &"game" and board != null and not UiStyle.portrait_form(), "level 5 opens in landscape"):
 		_events.disconnect(&"announce", listen)
 		return
 	_hold_time(board)

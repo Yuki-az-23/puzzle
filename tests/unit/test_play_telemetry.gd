@@ -211,6 +211,42 @@ func test_success_sends_the_next_batch() -> void:
 	assert_eq(telemetry.queued_count(), 0)
 
 
+## THE BUILD THAT PLAYED IT (spec 15.40 amended): a queued attempt keeps
+## the build that queued it, a batch carries that build (not the build that
+## sends it) and never mixes builds, and an entry queued before builds were
+## stamped (before 0.41.0, in the 48-level numbering) is dropped at load
+## with its events file.
+func test_a_queued_attempt_goes_out_under_the_build_that_played_it() -> void:
+	var settings: SettingsScript = _settings()
+	var tester: String = settings.get_tester_id()
+	var entries: Array = []
+	for build: Variant in ["0.40.9", "0.40.9", PlayReport.build_id(), null]:
+		var item: Dictionary = PlayReport.attempt(_summary(13), PlayReport.DETAIL_DETAILED,
+			PlayReport.new_uuid(), PlayReport.iso_now(), PlayReport.TERMS_VERSION)
+		var entry: Dictionary = {"tester_id": tester, "detail": "detailed", "attempt": item}
+		if build != null:
+			entry["build"] = build
+		entries.append(entry)
+	var file: FileAccess = FileAccess.open(QUEUE_PATH, FileAccess.WRITE)
+	file.store_string(JSON.stringify({"linked_tester": "", "link_declined": false, "sent_testers": [], "queue": entries}))
+	file.close()
+	var telemetry: PlayTelemetry = _telemetry(settings)
+	var recorder: Recorder = telemetry.platform
+	assert_eq(telemetry.queued_count(), 3, "the entry with no build is dropped")
+	recorder.refuse = false
+	assert_true(telemetry.send_queued())
+	assert_eq(str(recorder.last_body()["build"]), "0.40.9", "the old attempts go out under their own build")
+	assert_eq((recorder.last_body()["attempts"] as Array).size(), 2, "and only they")
+	recorder.answer(200)
+	assert_eq(str(recorder.last_body()["build"]), PlayReport.build_id(), "then the new build's attempt, alone")
+	assert_eq((recorder.last_body()["attempts"] as Array).size(), 1)
+	recorder.answer(200)
+	assert_eq(telemetry.queued_count(), 0)
+	telemetry.record(_summary(4))
+	assert_eq(telemetry.queued_count(), 1, "the new attempt waits for its answer")
+	assert_eq(str(telemetry.queued()[0].get("build", "")), PlayReport.build_id(), "a new attempt is stamped with this build")
+
+
 func test_queue_is_capped_and_kept_on_disk() -> void:
 	var settings: SettingsScript = _settings()
 	var telemetry: PlayTelemetry = _telemetry(settings)
@@ -1091,7 +1127,7 @@ func _write_queue(tester: String, count: int, sent: Array = []) -> void:
 	for i: int in count:
 		var item: Dictionary = PlayReport.attempt(_summary(i + 1), PlayReport.DETAIL_DETAILED,
 			PlayReport.new_uuid(), PlayReport.iso_now(), PlayReport.TERMS_VERSION)
-		entries.append({"tester_id": tester, "detail": "detailed", "attempt": item})
+		entries.append({"tester_id": tester, "detail": "detailed", "build": PlayReport.build_id(), "attempt": item})
 	var file: FileAccess = FileAccess.open(QUEUE_PATH, FileAccess.WRITE)
 	file.store_string(JSON.stringify({"linked_tester": "", "link_declined": false, "sent_testers": sent, "queue": entries}))
 	file.close()

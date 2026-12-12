@@ -1,20 +1,21 @@
 extends "res://tests/test_base.gd"
 ## Follow me (spec 15.30 as amended 2026-12-11 and 2026-12-12; FollowPlan's
-## header): the pure model of the demo that levels 1-12 play after a try that
+## header): the pure model of the demo that levels 1-19 play after a try that
 ## was not won and that levels 1-3 and the teaching levels play on a first
-## visit.
+## visit (55-level numbering, spec 15.40 amended 2026-12-12).
 ##
-## The shipped waves are read from the REAL level files (1-12 and the
-## teaching levels 13, 16, 19, 22, 25, 29, 32, 35, 38, 41) through
+## The shipped waves are read from the REAL level files (1-19 and the
+## teaching levels 20, 23, 26, 29, 32, 36, 39, 42, 45, 48) through
 ## LevelData.load_from_file() and HintPlanner.target_arrangement(), and
 ## _play_level() is a truthful model of the player: a place appears facing the
 ## place direction, one tap turns one step clockwise, a move keeps its facing,
 ## and a step that turned its operator leaves the place direction on that
 ## facing (GameBoard._place_dir). The pinned table of the teaching levels 1,
-## 4, 7, 10 is the one of the design, section 5; the practice levels 2-3,
-## 5-6, 8-9 and 11-12 (2026-12-12) are pinned from what FollowPlan computes,
-## checked by hand against each file's "solution" and "_design"; so are the
-## teaching levels from 13 on (TEACH, _teach_pins(), 2026-12-12), the first
+## 5, 10, 15 is the one of the design, section 5; the practice levels 2-4,
+## 6-9, 11-14 and 16-19 (2026-12-12) are pinned from what FollowPlan computes,
+## checked by hand against each file's "solution" and "_design" (4, 8, 9, 13,
+## 14, 18 and 19 in _practice_pins()); so are the
+## teaching levels from 20 on (TEACH, _teach_pins(), 2026-12-12), the first
 ## waves the demo plays with removals, other types on target cells and THE
 ## FIT.
 
@@ -26,19 +27,19 @@ const OperatorBase := preload("res://src/operators/operator_base.gd")
 
 const LEVEL_FILE: String = "res://src/levels/data/world_%d/level_%02d.json"
 ## Waves per level with the demo, 1 to TutorialPolicy.FOLLOW_LAST_LEVEL: the
-## teaching levels 1, 4, 7, 10 (the old 1-4, spec 15.40) and the practice
-## levels 2-3, 5-6, 8-9, 11-12. test_waves_cover_every_follow_level holds it
+## teaching levels 1, 5, 10, 15 (the old 1-4, spec 15.40) and the practice
+## levels 2-4, 6-9, 11-14, 16-19. test_waves_cover_every_follow_level holds it
 ## to the level files.
 const WAVES: Dictionary[int, int] = {
-	1: 1, 2: 2, 3: 3, 4: 2, 5: 2, 6: 3,
-	7: 2, 8: 2, 9: 3, 10: 2, 11: 3, 12: 3,
+	1: 1, 2: 2, 3: 3, 4: 3, 5: 2, 6: 2, 7: 3, 8: 2, 9: 2,
+	10: 2, 11: 2, 12: 3, 13: 2, 14: 2, 15: 2, 16: 3, 17: 3, 18: 2, 19: 2,
 }
-## The teaching levels after 12 (the CUE_LEVELS of
-## test_level_progression_format from 13 on), whose first visit plays the
+## The teaching levels after 19 (the CUE_LEVELS of
+## test_level_progression_format from 20 on), whose first visit plays the
 ## demo too (owner 2026-12-12), with their waves. With WAVES they are every
 ## level the demo is pinned on.
 const TEACH: Dictionary[int, int] = {
-	13: 3, 16: 2, 19: 4, 22: 3, 25: 3, 29: 3, 32: 3, 35: 3, 38: 2, 41: 4,
+	20: 3, 23: 2, 26: 4, 29: 3, 32: 3, 36: 3, 39: 3, 42: 3, 45: 2, 48: 4,
 }
 
 
@@ -57,7 +58,7 @@ func _waves(number: int) -> int:
 	return int(WAVES[number]) if WAVES.has(number) else int(TEACH[number])
 
 
-## Every level the demo is pinned on: 1-12, then the teaching levels.
+## Every level the demo is pinned on: 1-19, then the teaching levels.
 func _pinned_levels() -> Array[int]:
 	var out: Array[int] = []
 	for number: int in WAVES:
@@ -207,44 +208,44 @@ func test_level_1_wave_1() -> void:
 	assert_near(FollowPlan.duration(steps), 1.9)
 
 
-func test_level_4_wave_1_places_the_right_facing_one_first() -> void:
-	var waves: Array = _play_level(4)
+func test_level_5_wave_1_places_the_right_facing_one_first() -> void:
+	var waves: Array = _play_level(5)
 	var steps: Array[Dictionary] = waves[0]
 	assert_eq(steps.size(), 2)
-	_check_step(steps[0], FollowPlan.KIND_PLACE, Vector2i(2, 2), Vector2i(2, 2), RIGHT, RIGHT, 0, "4.1 a")
-	_check_step(steps[1], FollowPlan.KIND_PLACE, Vector2i(2, 0), Vector2i(2, 0), RIGHT, DOWN, 1, "4.1 b")
+	_check_step(steps[0], FollowPlan.KIND_PLACE, Vector2i(2, 2), Vector2i(2, 2), RIGHT, RIGHT, 0, "5.1 a")
+	_check_step(steps[1], FollowPlan.KIND_PLACE, Vector2i(2, 0), Vector2i(2, 0), RIGHT, DOWN, 1, "5.1 b")
 	assert_near(FollowPlan.duration(steps), 3.25)
 
 
-func test_level_4_wave_2_moves_then_turns_three_times() -> void:
-	var waves: Array = _play_level(4)
+func test_level_5_wave_2_moves_then_turns_three_times() -> void:
+	var waves: Array = _play_level(5)
 	var steps: Array[Dictionary] = waves[1]
 	assert_eq(steps.size(), 1)
-	_check_step(steps[0], FollowPlan.KIND_MOVE, Vector2i(3, 3), Vector2i(2, 2), RIGHT, UP, 3, "4.2")
+	_check_step(steps[0], FollowPlan.KIND_MOVE, Vector2i(3, 3), Vector2i(2, 2), RIGHT, UP, 3, "5.2")
 	assert_near(FollowPlan.duration(steps), 3.95)
-
-
-func test_level_7_waves() -> void:
-	var waves: Array = _play_level(7)
-	var first: Array[Dictionary] = waves[0]
-	assert_eq(first.size(), 1)
-	_check_step(first[0], FollowPlan.KIND_PLACE, Vector2i(3, 1), Vector2i(3, 1), RIGHT, LEFT, 2, "7.1")
-	assert_near(FollowPlan.duration(first), 2.8)
-	var second: Array[Dictionary] = waves[1]
-	assert_eq(second.size(), 1)
-	_check_step(second[0], FollowPlan.KIND_MOVE, Vector2i(2, 1), Vector2i(3, 1), LEFT, LEFT, 0, "7.2")
-	assert_near(FollowPlan.duration(second), 2.6)
 
 
 func test_level_10_waves() -> void:
 	var waves: Array = _play_level(10)
 	var first: Array[Dictionary] = waves[0]
 	assert_eq(first.size(), 1)
-	_check_step(first[0], FollowPlan.KIND_PLACE, Vector2i(2, 1), Vector2i(2, 1), RIGHT, UP, 3, "10.1")
+	_check_step(first[0], FollowPlan.KIND_PLACE, Vector2i(3, 1), Vector2i(3, 1), RIGHT, LEFT, 2, "10.1")
+	assert_near(FollowPlan.duration(first), 2.8)
+	var second: Array[Dictionary] = waves[1]
+	assert_eq(second.size(), 1)
+	_check_step(second[0], FollowPlan.KIND_MOVE, Vector2i(2, 1), Vector2i(3, 1), LEFT, LEFT, 0, "10.2")
+	assert_near(FollowPlan.duration(second), 2.6)
+
+
+func test_level_15_waves() -> void:
+	var waves: Array = _play_level(15)
+	var first: Array[Dictionary] = waves[0]
+	assert_eq(first.size(), 1)
+	_check_step(first[0], FollowPlan.KIND_PLACE, Vector2i(2, 1), Vector2i(2, 1), RIGHT, UP, 3, "15.1")
 	assert_near(FollowPlan.duration(first), 3.25)
 	var second: Array[Dictionary] = waves[1]
 	assert_eq(second.size(), 1)
-	_check_step(second[0], FollowPlan.KIND_TURN, Vector2i(2, 1), Vector2i(2, 1), UP, RIGHT, 1, "10.2")
+	_check_step(second[0], FollowPlan.KIND_TURN, Vector2i(2, 1), Vector2i(2, 1), UP, RIGHT, 1, "15.2")
 	assert_near(FollowPlan.duration(second), 2.35)
 
 
@@ -283,86 +284,86 @@ func test_level_3_waves() -> void:
 
 ## Down, Then Right: a Kin at [2,1] turned down; then moved to [1,3] (still
 ## facing down) and turned right, three taps.
-func test_level_5_waves() -> void:
-	var waves: Array = _play_level(5)
+func test_level_6_waves() -> void:
+	var waves: Array = _play_level(6)
 	var first: Array[Dictionary] = waves[0]
 	assert_eq(first.size(), 1)
-	_check_step(first[0], FollowPlan.KIND_PLACE, Vector2i(2, 1), Vector2i(2, 1), RIGHT, DOWN, 1, "5.1")
+	_check_step(first[0], FollowPlan.KIND_PLACE, Vector2i(2, 1), Vector2i(2, 1), RIGHT, DOWN, 1, "6.1")
 	assert_near(FollowPlan.duration(first), 2.35)
 	var second: Array[Dictionary] = waves[1]
 	assert_eq(second.size(), 1)
-	_check_step(second[0], FollowPlan.KIND_MOVE, Vector2i(1, 3), Vector2i(2, 1), DOWN, RIGHT, 3, "5.2")
+	_check_step(second[0], FollowPlan.KIND_MOVE, Vector2i(1, 3), Vector2i(2, 1), DOWN, RIGHT, 3, "6.2")
 	assert_near(FollowPlan.duration(second), 3.95)
 
 
 ## Switchback: the Z ([3,2] right first, no tap, then [3,0] turned down: 1 tap
 ## against 4 in the file's order); the top Kin moved to [3,3] and turned up;
 ## then moved to [1,2] and turned right.
-func test_level_6_waves() -> void:
-	var waves: Array = _play_level(6)
+func test_level_7_waves() -> void:
+	var waves: Array = _play_level(7)
 	var first: Array[Dictionary] = waves[0]
 	assert_eq(first.size(), 2)
-	_check_step(first[0], FollowPlan.KIND_PLACE, Vector2i(3, 2), Vector2i(3, 2), RIGHT, RIGHT, 0, "6.1 a")
-	_check_step(first[1], FollowPlan.KIND_PLACE, Vector2i(3, 0), Vector2i(3, 0), RIGHT, DOWN, 1, "6.1 b")
+	_check_step(first[0], FollowPlan.KIND_PLACE, Vector2i(3, 2), Vector2i(3, 2), RIGHT, RIGHT, 0, "7.1 a")
+	_check_step(first[1], FollowPlan.KIND_PLACE, Vector2i(3, 0), Vector2i(3, 0), RIGHT, DOWN, 1, "7.1 b")
 	assert_near(FollowPlan.duration(first), 3.25)
 	var second: Array[Dictionary] = waves[1]
 	assert_eq(second.size(), 1)
-	_check_step(second[0], FollowPlan.KIND_MOVE, Vector2i(3, 3), Vector2i(3, 0), DOWN, UP, 2, "6.2")
+	_check_step(second[0], FollowPlan.KIND_MOVE, Vector2i(3, 3), Vector2i(3, 0), DOWN, UP, 2, "7.2")
 	assert_near(FollowPlan.duration(second), 3.5)
 	var third: Array[Dictionary] = waves[2]
 	assert_eq(third.size(), 1)
-	_check_step(third[0], FollowPlan.KIND_MOVE, Vector2i(1, 2), Vector2i(3, 3), UP, RIGHT, 1, "6.3")
+	_check_step(third[0], FollowPlan.KIND_MOVE, Vector2i(1, 2), Vector2i(3, 3), UP, RIGHT, 1, "7.3")
 	assert_near(FollowPlan.duration(third), 3.05)
 
 
 ## Meeting Point: a Kin at [2,2] turned down; then moved up to [2,1].
-func test_level_8_waves() -> void:
-	var waves: Array = _play_level(8)
+func test_level_11_waves() -> void:
+	var waves: Array = _play_level(11)
 	var first: Array[Dictionary] = waves[0]
 	assert_eq(first.size(), 1)
-	_check_step(first[0], FollowPlan.KIND_PLACE, Vector2i(2, 2), Vector2i(2, 2), RIGHT, DOWN, 1, "8.1")
+	_check_step(first[0], FollowPlan.KIND_PLACE, Vector2i(2, 2), Vector2i(2, 2), RIGHT, DOWN, 1, "11.1")
 	assert_near(FollowPlan.duration(first), 2.35)
 	var second: Array[Dictionary] = waves[1]
 	assert_eq(second.size(), 1)
-	_check_step(second[0], FollowPlan.KIND_MOVE, Vector2i(2, 1), Vector2i(2, 2), DOWN, DOWN, 0, "8.2")
+	_check_step(second[0], FollowPlan.KIND_MOVE, Vector2i(2, 1), Vector2i(2, 2), DOWN, DOWN, 0, "11.2")
 	assert_near(FollowPlan.duration(second), 2.6)
 
 
 ## Crossroads: a Kin at [2,2] turned left (the place direction is left from
 ## then on); moved to [3,2]; then moved to [4,2] and a second Kin placed at
 ## [2,2], already facing left (the file's order, a tie at no tap).
-func test_level_9_waves() -> void:
-	var waves: Array = _play_level(9)
+func test_level_12_waves() -> void:
+	var waves: Array = _play_level(12)
 	var first: Array[Dictionary] = waves[0]
 	assert_eq(first.size(), 1)
-	_check_step(first[0], FollowPlan.KIND_PLACE, Vector2i(2, 2), Vector2i(2, 2), RIGHT, LEFT, 2, "9.1")
+	_check_step(first[0], FollowPlan.KIND_PLACE, Vector2i(2, 2), Vector2i(2, 2), RIGHT, LEFT, 2, "12.1")
 	assert_near(FollowPlan.duration(first), 2.8)
 	var second: Array[Dictionary] = waves[1]
 	assert_eq(second.size(), 1)
-	_check_step(second[0], FollowPlan.KIND_MOVE, Vector2i(3, 2), Vector2i(2, 2), LEFT, LEFT, 0, "9.2")
+	_check_step(second[0], FollowPlan.KIND_MOVE, Vector2i(3, 2), Vector2i(2, 2), LEFT, LEFT, 0, "12.2")
 	assert_near(FollowPlan.duration(second), 2.6)
 	var third: Array[Dictionary] = waves[2]
 	assert_eq(third.size(), 2)
-	_check_step(third[0], FollowPlan.KIND_MOVE, Vector2i(4, 2), Vector2i(3, 2), LEFT, LEFT, 0, "9.3 a")
-	_check_step(third[1], FollowPlan.KIND_PLACE, Vector2i(2, 2), Vector2i(2, 2), LEFT, LEFT, 0, "9.3 b")
+	_check_step(third[0], FollowPlan.KIND_MOVE, Vector2i(4, 2), Vector2i(3, 2), LEFT, LEFT, 0, "12.3 a")
+	_check_step(third[1], FollowPlan.KIND_PLACE, Vector2i(2, 2), Vector2i(2, 2), LEFT, LEFT, 0, "12.3 b")
 	assert_near(FollowPlan.duration(third), 3.5)
 
 
 ## Either Way: a Kin at [2,1] facing right; turned half round to the left;
 ## turned back to the right.
-func test_level_11_waves() -> void:
-	var waves: Array = _play_level(11)
+func test_level_16_waves() -> void:
+	var waves: Array = _play_level(16)
 	var first: Array[Dictionary] = waves[0]
 	assert_eq(first.size(), 1)
-	_check_step(first[0], FollowPlan.KIND_PLACE, Vector2i(2, 1), Vector2i(2, 1), RIGHT, RIGHT, 0, "11.1")
+	_check_step(first[0], FollowPlan.KIND_PLACE, Vector2i(2, 1), Vector2i(2, 1), RIGHT, RIGHT, 0, "16.1")
 	assert_near(FollowPlan.duration(first), 1.9)
 	var second: Array[Dictionary] = waves[1]
 	assert_eq(second.size(), 1)
-	_check_step(second[0], FollowPlan.KIND_TURN, Vector2i(2, 1), Vector2i(2, 1), RIGHT, LEFT, 2, "11.2")
+	_check_step(second[0], FollowPlan.KIND_TURN, Vector2i(2, 1), Vector2i(2, 1), RIGHT, LEFT, 2, "16.2")
 	assert_near(FollowPlan.duration(second), 2.8)
 	var third: Array[Dictionary] = waves[2]
 	assert_eq(third.size(), 1)
-	_check_step(third[0], FollowPlan.KIND_TURN, Vector2i(2, 1), Vector2i(2, 1), LEFT, RIGHT, 2, "11.3")
+	_check_step(third[0], FollowPlan.KIND_TURN, Vector2i(2, 1), Vector2i(2, 1), LEFT, RIGHT, 2, "16.3")
 	assert_near(FollowPlan.duration(third), 2.8)
 
 
@@ -370,96 +371,75 @@ func test_level_11_waves() -> void:
 ## (placed from left, one tap up) before the corner Kin turns right (3 taps
 ## against 5 the other way round); then the column Kin moved to [3,2] (still
 ## up), a Kin placed at [3,0] (already right) and the corner Kin turned back
-## left. The longest demo of levels 1-12.
-func test_level_12_waves() -> void:
-	var waves: Array = _play_level(12)
+## left. The longest demo of levels 1-17.
+func test_level_17_waves() -> void:
+	var waves: Array = _play_level(17)
 	var first: Array[Dictionary] = waves[0]
 	assert_eq(first.size(), 1)
-	_check_step(first[0], FollowPlan.KIND_PLACE, Vector2i(2, 0), Vector2i(2, 0), RIGHT, LEFT, 2, "12.1")
+	_check_step(first[0], FollowPlan.KIND_PLACE, Vector2i(2, 0), Vector2i(2, 0), RIGHT, LEFT, 2, "17.1")
 	assert_near(FollowPlan.duration(first), 2.8)
 	var second: Array[Dictionary] = waves[1]
 	assert_eq(second.size(), 2)
-	_check_step(second[0], FollowPlan.KIND_PLACE, Vector2i(2, 1), Vector2i(2, 1), LEFT, UP, 1, "12.2 a")
-	_check_step(second[1], FollowPlan.KIND_TURN, Vector2i(2, 0), Vector2i(2, 0), LEFT, RIGHT, 2, "12.2 b")
+	_check_step(second[0], FollowPlan.KIND_PLACE, Vector2i(2, 1), Vector2i(2, 1), LEFT, UP, 1, "17.2 a")
+	_check_step(second[1], FollowPlan.KIND_TURN, Vector2i(2, 0), Vector2i(2, 0), LEFT, RIGHT, 2, "17.2 b")
 	assert_near(FollowPlan.duration(second), 4.15)
 	var third: Array[Dictionary] = waves[2]
 	assert_eq(third.size(), 3)
-	_check_step(third[0], FollowPlan.KIND_MOVE, Vector2i(3, 2), Vector2i(2, 1), UP, UP, 0, "12.3 a")
-	_check_step(third[1], FollowPlan.KIND_PLACE, Vector2i(3, 0), Vector2i(3, 0), RIGHT, RIGHT, 0, "12.3 b")
-	_check_step(third[2], FollowPlan.KIND_TURN, Vector2i(2, 0), Vector2i(2, 0), RIGHT, LEFT, 2, "12.3 c")
+	_check_step(third[0], FollowPlan.KIND_MOVE, Vector2i(3, 2), Vector2i(2, 1), UP, UP, 0, "17.3 a")
+	_check_step(third[1], FollowPlan.KIND_PLACE, Vector2i(3, 0), Vector2i(3, 0), RIGHT, RIGHT, 0, "17.3 b")
+	_check_step(third[2], FollowPlan.KIND_TURN, Vector2i(2, 0), Vector2i(2, 0), RIGHT, LEFT, 2, "17.3 c")
 	assert_near(FollowPlan.duration(third), 5.3)
 
 
-# The teaching levels from 13 on (2026-12-12): their first visit plays the
-# demo too. Each wave is [duration, [[kind, type, pos, from, dir_from, dir,
-# taps], ...]], pinned from what FollowPlan computes and checked by hand
-# against each file's "solution": 19 wave 2 and 25 wave 2 remove; 29 wave 2
-# moves both Echoes out before the Kin takes [2,2] (the file removes them
-# and places three: two moves and a place cost fewer taps) and plays at THE
-# FIT's tempo; 29 wave 3, 41 waves 2-4 remove what holds a target cell
-# first; 41 wave 4 is the trade untied (a removal, a move, a place).
-func _teach_pins() -> Dictionary:
+# The practice levels added on 2026-12-12 (spec 15.40 amended: rule 1 has
+# 4 levels, rules 2-4 have 5). Each a Kin only; the rows as in _teach_pins(),
+# checked by hand against each file's "solution": 4 Top Shelf, a Kin hopping
+# along the top row; 8 Upstream, turned left, then moved across and turned
+# right; 9 Hairpin, turned down in the corner, then a second Kin turned left
+# and the first moved under the Observer and turned up; 13 After the Turn,
+# the corner Kin and the merging Kin, which moves two cells down; 14 Head On,
+# a Kin facing up where the streams meet, moved two cells up; 18 The Fork,
+# the fork Kin turned half round and a Kin that leads the other type on; 19
+# Swap Sides, both Kins turned when the type changes.
+func _practice_pins() -> Dictionary:
 	var place: StringName = FollowPlan.KIND_PLACE
 	var move: StringName = FollowPlan.KIND_MOVE
-	var remove: StringName = FollowPlan.KIND_REMOVE
+	var turn: StringName = FollowPlan.KIND_TURN
 	return {
-		13: [
-			[1.9, [[place, ADDER, Vector2i(1, 2), Vector2i(1, 2), RIGHT, RIGHT, 0]]],
-			[3.95, [[move, ADDER, Vector2i(1, 0), Vector2i(1, 2), RIGHT, RIGHT, 0], [place, ADDER, Vector2i(3, 0), Vector2i(3, 0), RIGHT, DOWN, 1]]],
-			[1.9, [[place, ADDER, Vector2i(3, 1), Vector2i(3, 1), DOWN, DOWN, 0]]],
+		4: [
+			[1.9, [[place, ADDER, Vector2i(2, 0), Vector2i(2, 0), RIGHT, RIGHT, 0]]],
+			[2.6, [[move, ADDER, Vector2i(0, 0), Vector2i(2, 0), RIGHT, RIGHT, 0]]],
+			[2.6, [[move, ADDER, Vector2i(3, 0), Vector2i(0, 0), RIGHT, RIGHT, 0]]],
 		],
-		16: [
-			[2.35, [[place, ADDER, Vector2i(3, 0), Vector2i(3, 0), RIGHT, DOWN, 1]]],
-			[3.25, [[place, SUBTRACTOR, Vector2i(2, 0), Vector2i(2, 0), DOWN, RIGHT, 3]]],
+		8: [
+			[2.8, [[place, ADDER, Vector2i(3, 1), Vector2i(3, 1), RIGHT, LEFT, 2]]],
+			[3.5, [[move, ADDER, Vector2i(0, 1), Vector2i(3, 1), LEFT, RIGHT, 2]]],
+		],
+		9: [
+			[2.35, [[place, ADDER, Vector2i(0, 0), Vector2i(0, 0), RIGHT, DOWN, 1]]],
+			[4.85, [[place, ADDER, Vector2i(1, 2), Vector2i(1, 2), DOWN, LEFT, 1], [move, ADDER, Vector2i(0, 2), Vector2i(0, 0), DOWN, UP, 2]]],
+		],
+		13: [
+			[3.25, [[place, ADDER, Vector2i(4, 0), Vector2i(4, 0), RIGHT, DOWN, 1], [place, ADDER, Vector2i(4, 1), Vector2i(4, 1), DOWN, DOWN, 0]]],
+			[2.6, [[move, ADDER, Vector2i(4, 3), Vector2i(4, 1), DOWN, DOWN, 0]]],
+		],
+		14: [
+			[3.25, [[place, ADDER, Vector2i(2, 3), Vector2i(2, 3), RIGHT, UP, 3]]],
+			[2.6, [[move, ADDER, Vector2i(2, 1), Vector2i(2, 3), UP, UP, 0]]],
+		],
+		18: [
+			[2.35, [[place, ADDER, Vector2i(3, 1), Vector2i(3, 1), RIGHT, DOWN, 1]]],
+			[4.15, [[turn, ADDER, Vector2i(3, 1), Vector2i(3, 1), DOWN, UP, 2], [place, ADDER, Vector2i(1, 1), Vector2i(1, 1), UP, RIGHT, 1]]],
 		],
 		19: [
-			[5.05, [[place, ADDER, Vector2i(1, 0), Vector2i(1, 0), RIGHT, DOWN, 1], [place, ADDER, Vector2i(3, 0), Vector2i(3, 0), DOWN, LEFT, 1], [place, ADDER, Vector2i(3, 3), Vector2i(3, 3), LEFT, UP, 1]]],
-			[5.15, [[remove, ADDER, Vector2i(3, 0), Vector2i(3, 0), LEFT, LEFT, 0], [place, SUBTRACTOR, Vector2i(3, 0), Vector2i(3, 0), UP, LEFT, 3]]],
-			[2.8, [[place, SUBTRACTOR, Vector2i(0, 1), Vector2i(0, 1), LEFT, RIGHT, 2]]],
-			[3.25, [[place, ADDER, Vector2i(3, 1), Vector2i(3, 1), RIGHT, UP, 3]]],
-		],
-		22: [
-			[2.8, [[place, ADDER, Vector2i(1, 4), Vector2i(1, 4), RIGHT, RIGHT, 0], [place, SUBTRACTOR, Vector2i(3, 4), Vector2i(3, 4), RIGHT, RIGHT, 0]]],
-			[5.1, [[move, ADDER, Vector2i(4, 1), Vector2i(1, 4), RIGHT, DOWN, 1], [move, SUBTRACTOR, Vector2i(4, 3), Vector2i(3, 4), RIGHT, DOWN, 1]]],
-			[3.95, [[move, ADDER, Vector2i(1, 3), Vector2i(4, 1), DOWN, RIGHT, 3]]],
-		],
-		25: [
-			[1.9, [[place, SUBTRACTOR, Vector2i(2, 2), Vector2i(2, 2), RIGHT, RIGHT, 0]]],
-			[2.9, [[remove, SUBTRACTOR, Vector2i(2, 2), Vector2i(2, 2), RIGHT, RIGHT, 0]]],
-			[1.9, [[place, SUBTRACTOR, Vector2i(2, 2), Vector2i(2, 2), RIGHT, RIGHT, 0]]],
-		],
-		29: [
-			[3.25, [[place, MULTIPLIER, Vector2i(1, 2), Vector2i(1, 2), RIGHT, RIGHT, 0], [place, MULTIPLIER, Vector2i(2, 2), Vector2i(2, 2), RIGHT, DOWN, 1]]],
-			[5.8, [[move, MULTIPLIER, Vector2i(6, 2), Vector2i(2, 2), DOWN, LEFT, 1], [move, MULTIPLIER, Vector2i(5, 2), Vector2i(1, 2), RIGHT, UP, 3], [place, ADDER, Vector2i(2, 2), Vector2i(2, 2), UP, DOWN, 2]]],
-			[5.8, [[remove, ADDER, Vector2i(2, 2), Vector2i(2, 2), DOWN, DOWN, 0], [move, MULTIPLIER, Vector2i(2, 2), Vector2i(6, 2), LEFT, DOWN, 3]]],
-		],
-		32: [
-			[5.05, [[place, ADDER, Vector2i(2, 4), Vector2i(2, 4), RIGHT, RIGHT, 0], [place, SUBTRACTOR, Vector2i(6, 4), Vector2i(6, 4), RIGHT, RIGHT, 0], [place, MULTIPLIER, Vector2i(6, 6), Vector2i(6, 6), RIGHT, UP, 3]]],
-			[4.65, [[move, ADDER, Vector2i(3, 4), Vector2i(2, 4), RIGHT, RIGHT, 0], [move, MULTIPLIER, Vector2i(2, 4), Vector2i(6, 6), UP, RIGHT, 1]]],
-			[5.55, [[move, MULTIPLIER, Vector2i(6, 6), Vector2i(2, 4), RIGHT, UP, 3], [move, ADDER, Vector2i(2, 4), Vector2i(3, 4), RIGHT, RIGHT, 0]]],
-		],
-		35: [
-			[2.35, [[place, DIVIDER, Vector2i(6, 1), Vector2i(6, 1), RIGHT, DOWN, 1]]],
-			[3.5, [[move, DIVIDER, Vector2i(4, 7), Vector2i(6, 1), DOWN, UP, 2]]],
-			[2.8, [[place, ADDER, Vector2i(6, 1), Vector2i(6, 1), UP, DOWN, 2]]],
-		],
-		38: [
-			[2.35, [[place, DIVIDER, Vector2i(6, 2), Vector2i(6, 2), RIGHT, DOWN, 1]]],
-			[4.85, [[place, ADDER, Vector2i(5, 0), Vector2i(5, 0), DOWN, LEFT, 1], [move, DIVIDER, Vector2i(5, 6), Vector2i(6, 2), DOWN, UP, 2]]],
-		],
-		41: [
-			[4.15, [[place, SUBTRACTOR, Vector2i(1, 1), Vector2i(1, 1), RIGHT, UP, 3], [place, MULTIPLIER, Vector2i(4, 7), Vector2i(4, 7), UP, UP, 0]]],
-			[5.4, [[remove, SUBTRACTOR, Vector2i(1, 1), Vector2i(1, 1), UP, UP, 0], [move, MULTIPLIER, Vector2i(1, 1), Vector2i(4, 7), UP, UP, 0], [place, DIVIDER, Vector2i(4, 7), Vector2i(4, 7), UP, UP, 0]]],
-			[5.4, [[remove, DIVIDER, Vector2i(4, 7), Vector2i(4, 7), UP, UP, 0], [move, MULTIPLIER, Vector2i(4, 7), Vector2i(1, 1), UP, UP, 0], [place, SUBTRACTOR, Vector2i(1, 1), Vector2i(1, 1), UP, UP, 0]]],
-			[5.4, [[remove, MULTIPLIER, Vector2i(4, 7), Vector2i(4, 7), UP, UP, 0], [move, SUBTRACTOR, Vector2i(4, 7), Vector2i(1, 1), UP, UP, 0], [place, MULTIPLIER, Vector2i(1, 1), Vector2i(1, 1), UP, UP, 0]]],
+			[4.15, [[place, ADDER, Vector2i(1, 1), Vector2i(1, 1), RIGHT, RIGHT, 0], [place, ADDER, Vector2i(3, 1), Vector2i(3, 1), RIGHT, UP, 3]]],
+			[5.5, [[turn, ADDER, Vector2i(3, 1), Vector2i(3, 1), UP, LEFT, 3], [turn, ADDER, Vector2i(1, 1), Vector2i(1, 1), RIGHT, UP, 3]]],
 		],
 	}
 
 
-func test_teaching_levels_are_won_by_following_and_pinned() -> void:
-	var pins: Dictionary = _teach_pins()
-	assert_eq(pins.size(), TEACH.size(), "every teaching level is pinned")
-	for number: int in TEACH:
+func _check_pins(pins: Dictionary) -> void:
+	for number: int in pins:
 		var waves: Array = _play_level(number)
 		var pinned: Array = pins[number]
 		assert_eq(waves.size(), pinned.size(), "level %d: one pin per wave" % number)
@@ -483,7 +463,87 @@ func test_teaching_levels_are_won_by_following_and_pinned() -> void:
 				assert_eq(step["taps"], row[6], label + " taps")
 
 
-## TEACH is the teaching levels from 13 on, read from the level files' cue
+func test_new_practice_levels_are_won_by_following_and_pinned() -> void:
+	var pins: Dictionary = _practice_pins()
+	assert_eq(pins.keys(), [4, 8, 9, 13, 14, 18, 19], "the practice levels added on 2026-12-12")
+	_check_pins(pins)
+
+
+# The teaching levels from 20 on (2026-12-12): their first visit plays the
+# demo too. Each wave is [duration, [[kind, type, pos, from, dir_from, dir,
+# taps], ...]], pinned from what FollowPlan computes and checked by hand
+# against each file's "solution": 26 wave 2 and 32 wave 2 remove; 36 wave 2
+# moves both Echoes out before the Kin takes [2,2] (the file removes them
+# and places three: two moves and a place cost fewer taps) and plays at THE
+# FIT's tempo; 36 wave 3, 48 waves 2-4 remove what holds a target cell
+# first; 48 wave 4 is the trade untied (a removal, a move, a place).
+func _teach_pins() -> Dictionary:
+	var place: StringName = FollowPlan.KIND_PLACE
+	var move: StringName = FollowPlan.KIND_MOVE
+	var remove: StringName = FollowPlan.KIND_REMOVE
+	return {
+		20: [
+			[1.9, [[place, ADDER, Vector2i(1, 2), Vector2i(1, 2), RIGHT, RIGHT, 0]]],
+			[3.95, [[move, ADDER, Vector2i(1, 0), Vector2i(1, 2), RIGHT, RIGHT, 0], [place, ADDER, Vector2i(3, 0), Vector2i(3, 0), RIGHT, DOWN, 1]]],
+			[1.9, [[place, ADDER, Vector2i(3, 1), Vector2i(3, 1), DOWN, DOWN, 0]]],
+		],
+		23: [
+			[2.35, [[place, ADDER, Vector2i(3, 0), Vector2i(3, 0), RIGHT, DOWN, 1]]],
+			[3.25, [[place, SUBTRACTOR, Vector2i(2, 0), Vector2i(2, 0), DOWN, RIGHT, 3]]],
+		],
+		26: [
+			[5.05, [[place, ADDER, Vector2i(1, 0), Vector2i(1, 0), RIGHT, DOWN, 1], [place, ADDER, Vector2i(3, 0), Vector2i(3, 0), DOWN, LEFT, 1], [place, ADDER, Vector2i(3, 3), Vector2i(3, 3), LEFT, UP, 1]]],
+			[5.15, [[remove, ADDER, Vector2i(3, 0), Vector2i(3, 0), LEFT, LEFT, 0], [place, SUBTRACTOR, Vector2i(3, 0), Vector2i(3, 0), UP, LEFT, 3]]],
+			[2.8, [[place, SUBTRACTOR, Vector2i(0, 1), Vector2i(0, 1), LEFT, RIGHT, 2]]],
+			[3.25, [[place, ADDER, Vector2i(3, 1), Vector2i(3, 1), RIGHT, UP, 3]]],
+		],
+		29: [
+			[2.8, [[place, ADDER, Vector2i(1, 4), Vector2i(1, 4), RIGHT, RIGHT, 0], [place, SUBTRACTOR, Vector2i(3, 4), Vector2i(3, 4), RIGHT, RIGHT, 0]]],
+			[5.1, [[move, ADDER, Vector2i(4, 1), Vector2i(1, 4), RIGHT, DOWN, 1], [move, SUBTRACTOR, Vector2i(4, 3), Vector2i(3, 4), RIGHT, DOWN, 1]]],
+			[3.95, [[move, ADDER, Vector2i(1, 3), Vector2i(4, 1), DOWN, RIGHT, 3]]],
+		],
+		32: [
+			[1.9, [[place, SUBTRACTOR, Vector2i(2, 2), Vector2i(2, 2), RIGHT, RIGHT, 0]]],
+			[2.9, [[remove, SUBTRACTOR, Vector2i(2, 2), Vector2i(2, 2), RIGHT, RIGHT, 0]]],
+			[1.9, [[place, SUBTRACTOR, Vector2i(2, 2), Vector2i(2, 2), RIGHT, RIGHT, 0]]],
+		],
+		36: [
+			[3.25, [[place, MULTIPLIER, Vector2i(1, 2), Vector2i(1, 2), RIGHT, RIGHT, 0], [place, MULTIPLIER, Vector2i(2, 2), Vector2i(2, 2), RIGHT, DOWN, 1]]],
+			[5.8, [[move, MULTIPLIER, Vector2i(6, 2), Vector2i(2, 2), DOWN, LEFT, 1], [move, MULTIPLIER, Vector2i(5, 2), Vector2i(1, 2), RIGHT, UP, 3], [place, ADDER, Vector2i(2, 2), Vector2i(2, 2), UP, DOWN, 2]]],
+			[5.8, [[remove, ADDER, Vector2i(2, 2), Vector2i(2, 2), DOWN, DOWN, 0], [move, MULTIPLIER, Vector2i(2, 2), Vector2i(6, 2), LEFT, DOWN, 3]]],
+		],
+		39: [
+			[5.05, [[place, ADDER, Vector2i(2, 4), Vector2i(2, 4), RIGHT, RIGHT, 0], [place, SUBTRACTOR, Vector2i(6, 4), Vector2i(6, 4), RIGHT, RIGHT, 0], [place, MULTIPLIER, Vector2i(6, 6), Vector2i(6, 6), RIGHT, UP, 3]]],
+			[4.65, [[move, ADDER, Vector2i(3, 4), Vector2i(2, 4), RIGHT, RIGHT, 0], [move, MULTIPLIER, Vector2i(2, 4), Vector2i(6, 6), UP, RIGHT, 1]]],
+			[5.55, [[move, MULTIPLIER, Vector2i(6, 6), Vector2i(2, 4), RIGHT, UP, 3], [move, ADDER, Vector2i(2, 4), Vector2i(3, 4), RIGHT, RIGHT, 0]]],
+		],
+		42: [
+			[2.35, [[place, DIVIDER, Vector2i(6, 1), Vector2i(6, 1), RIGHT, DOWN, 1]]],
+			[3.5, [[move, DIVIDER, Vector2i(4, 7), Vector2i(6, 1), DOWN, UP, 2]]],
+			[2.8, [[place, ADDER, Vector2i(6, 1), Vector2i(6, 1), UP, DOWN, 2]]],
+		],
+		45: [
+			[2.35, [[place, DIVIDER, Vector2i(6, 2), Vector2i(6, 2), RIGHT, DOWN, 1]]],
+			[4.85, [[place, ADDER, Vector2i(5, 0), Vector2i(5, 0), DOWN, LEFT, 1], [move, DIVIDER, Vector2i(5, 6), Vector2i(6, 2), DOWN, UP, 2]]],
+		],
+		48: [
+			[4.15, [[place, SUBTRACTOR, Vector2i(1, 1), Vector2i(1, 1), RIGHT, UP, 3], [place, MULTIPLIER, Vector2i(4, 7), Vector2i(4, 7), UP, UP, 0]]],
+			[5.4, [[remove, SUBTRACTOR, Vector2i(1, 1), Vector2i(1, 1), UP, UP, 0], [move, MULTIPLIER, Vector2i(1, 1), Vector2i(4, 7), UP, UP, 0], [place, DIVIDER, Vector2i(4, 7), Vector2i(4, 7), UP, UP, 0]]],
+			[5.4, [[remove, DIVIDER, Vector2i(4, 7), Vector2i(4, 7), UP, UP, 0], [move, MULTIPLIER, Vector2i(4, 7), Vector2i(1, 1), UP, UP, 0], [place, SUBTRACTOR, Vector2i(1, 1), Vector2i(1, 1), UP, UP, 0]]],
+			[5.4, [[remove, MULTIPLIER, Vector2i(4, 7), Vector2i(4, 7), UP, UP, 0], [move, SUBTRACTOR, Vector2i(4, 7), Vector2i(1, 1), UP, UP, 0], [place, MULTIPLIER, Vector2i(1, 1), Vector2i(1, 1), UP, UP, 0]]],
+		],
+	}
+
+
+func test_teaching_levels_are_won_by_following_and_pinned() -> void:
+	var pins: Dictionary = _teach_pins()
+	assert_eq(pins.size(), TEACH.size(), "every teaching level is pinned")
+	for number: int in TEACH:
+		assert_true(pins.has(number), "level %d is pinned" % number)
+	_check_pins(pins)
+
+
+## TEACH is the teaching levels from 20 on, read from the level files' cue
 ## ("New: ..."), and each pin covers every wave of its file.
 func test_teach_covers_every_teaching_level() -> void:
 	for number: int in range(TutorialPolicy.FOLLOW_LAST_LEVEL + 1, GameTypes.LEVEL_COUNT + 1):
@@ -497,7 +557,7 @@ func test_teach_covers_every_teaching_level() -> void:
 ## 1-3 and of every teaching level, and the level is won (_play_level()
 ## checks both); a removal shows only where the file's solution removes.
 func test_following_wins_every_first_visit_level() -> void:
-	var levels: Array[int] = [1, 2, 3, 4, 7, 10]
+	var levels: Array[int] = [1, 2, 3, 5, 10, 15]
 	for number: int in TEACH:
 		levels.append(number)
 	for number: int in levels:
@@ -508,7 +568,7 @@ func test_following_wins_every_first_visit_level() -> void:
 			for step: Dictionary in steps:
 				if StringName(step["kind"]) == FollowPlan.KIND_REMOVE and not removing.has(number):
 					removing.append(number)
-	assert_eq(removing, [19, 25, 29, 41] as Array[int], "the levels whose solution removes")
+	assert_eq(removing, [26, 32, 36, 48] as Array[int], "the levels whose solution removes")
 
 
 func test_waves_cover_every_follow_level() -> void:
@@ -519,9 +579,9 @@ func test_waves_cover_every_follow_level() -> void:
 	assert_eq(WAVES.size(), TutorialPolicy.FOLLOW_LAST_LEVEL, "no level past the demo's last")
 
 
-## Levels 1-12 never need a removal (the demo can remove since 2026-12-12,
-## for the teaching levels from 13 on): every step of every wave of
-## levels 1-12 is a place, a move or a turn, and the wave before a level's
+## Levels 1-19 never need a removal (the demo can remove since 2026-12-12,
+## for the teaching levels from 20 on): every step of every wave of
+## levels 1-19 is a place, a move or a turn, and the wave before a level's
 ## next one leaves no spare behind, so no stored solution of these levels
 ## asks for a removal (an EXTRA mark before or after the steps would mean
 ## one). _play_level() checks that the steps reach the stored arrangement.
@@ -558,8 +618,8 @@ func test_every_shipped_wave_is_under_the_longest_demo() -> void:
 # The order of the steps
 # ----------------------------------------------------------------------------
 
-func test_level_4_wave_1_costs_one_tap_against_four_in_stored_order() -> void:
-	var level: LevelData = _level(4)
+func test_level_5_wave_1_costs_one_tap_against_four_in_stored_order() -> void:
+	var level: LevelData = _level(5)
 	var session: GameSession = GameSession.create(level)
 	var target: Array[Dictionary] = HintPlanner.target_arrangement(level, 0)
 	assert_eq(target[0]["pos"], Vector2i(2, 0), "the file places [2,0] first")
@@ -572,7 +632,7 @@ func test_level_4_wave_1_costs_one_tap_against_four_in_stored_order() -> void:
 
 
 func test_place_dir_down_flips_that_order() -> void:
-	var level: LevelData = _level(4)
+	var level: LevelData = _level(5)
 	var session: GameSession = GameSession.create(level)
 	var none: Array[Dictionary] = []
 	var steps: Array[Dictionary] = FollowPlan.steps(none, HintPlanner.target_arrangement(level, 0), session, DOWN)
@@ -621,7 +681,7 @@ func _free_cell(session: GameSession, taken: Array[Vector2i]) -> Vector2i:
 
 
 func test_one_spare_feeds_one_move() -> void:
-	var level: LevelData = _level(4)
+	var level: LevelData = _level(5)
 	var session: GameSession = GameSession.create(level)
 	var target: Array[Dictionary] = HintPlanner.target_arrangement(level, 0)
 	var spare: Vector2i = _free_cell(session, [Vector2i(2, 0), Vector2i(2, 2)])
@@ -678,9 +738,9 @@ func test_no_place_without_stock() -> void:
 
 ## An operator the target does not want at all is an EXTRA mark and a
 ## removal step (2026-12-12: the demo removes since the teaching levels from
-## 13 on ask for it).
+## 20 on ask for it).
 func test_an_extra_blocks_matches_and_is_a_mark_and_a_removal() -> void:
-	var level: LevelData = _level(4)
+	var level: LevelData = _level(5)
 	var session: GameSession = GameSession.create(level)
 	var target: Array[Dictionary] = HintPlanner.target_arrangement(level, 0)
 	for entry: Dictionary in target:
@@ -837,9 +897,9 @@ func test_marks_of_a_trade_are_untied_like_the_steps() -> void:
 
 ## Two types trading cells: each move would wait for the other, so the first
 ## is played as a removal and a place, and the removal (which also gives its
-## stock back) comes before the place (level 41 wave 4, with no stock left).
+## stock back) comes before the place (level 48 wave 4, with no stock left).
 func test_two_types_trading_cells_are_untied() -> void:
-	var level: LevelData = _level(41)
+	var level: LevelData = _level(48)
 	var session: GameSession = GameSession.create(level)
 	assert_true(session.place_operator(MULTIPLIER, Vector2i(4, 7), UP))
 	assert_true(session.place_operator(SUBTRACTOR, Vector2i(1, 1), UP))
@@ -862,14 +922,14 @@ func test_two_types_trading_cells_are_untied() -> void:
 	assert_eq(swap[2]["type"], MULTIPLIER)
 
 
-## Level 41 wave 4, followed from the start: on every wave the first step
+## Level 48 wave 4, followed from the start: on every wave the first step
 ## and the still picture agree. A removal's cell has an extra mark of the
 ## same type and no mark moves the operator away from it; a move's source
 ## is a drawn move mark; a place or a turn has its own drawn mark. Wave 4
 ## is the trade: its first step removes the Echo on (4, 7), and the marks
 ## show that removal, not the Echo moving to (1, 1).
-func test_level_41_steps_and_marks_agree_on_every_wave() -> void:
-	var level: LevelData = _level(41)
+func test_level_48_steps_and_marks_agree_on_every_wave() -> void:
+	var level: LevelData = _level(48)
 	var session: GameSession = GameSession.create(level)
 	var place_dir: Vector2i = RIGHT
 	var saw_trade: bool = false
@@ -879,11 +939,11 @@ func test_level_41_steps_and_marks_agree_on_every_wave() -> void:
 		while not FollowPlan.matches(now, target):
 			var steps: Array[Dictionary] = FollowPlan.steps(now, target, session, place_dir)
 			var marks: Array[Dictionary] = FollowPlan.marks(now, target, session)
-			assert_false(steps.is_empty(), "41.%d: a step while the marks show" % (turn + 1))
+			assert_false(steps.is_empty(), "48.%d: a step while the marks show" % (turn + 1))
 			if steps.is_empty():
 				return
 			var first: Dictionary = steps[0]
-			var what: String = "41.%d %s %s" % [turn + 1, first["kind"], first["pos"]]
+			var what: String = "48.%d %s %s" % [turn + 1, first["kind"], first["pos"]]
 			var drawn: bool = false
 			for mark: Dictionary in marks:
 				var state: StringName = mark["state"]
@@ -905,7 +965,7 @@ func test_level_41_steps_and_marks_agree_on_every_wave() -> void:
 							drawn = true
 			assert_true(drawn, what + ": the first step is a drawn mark")
 			if turn == 3 and now.size() == 2:
-				assert_eq(first["kind"], FollowPlan.KIND_REMOVE, "41.4 begins with the removal")
+				assert_eq(first["kind"], FollowPlan.KIND_REMOVE, "48.4 begins with the removal")
 				assert_eq(first["pos"], Vector2i(4, 7))
 				saw_trade = true
 			var one: Array[Dictionary] = [first]
@@ -915,11 +975,11 @@ func test_level_41_steps_and_marks_agree_on_every_wave() -> void:
 		if not session.is_finished:
 			assert_true(session.begin_plan())
 	assert_true(saw_trade, "wave 4 starts on the trade")
-	assert_eq(session.outcome, GameTypes.OUTCOME_WIN, "level 41 is won by following one step at a time")
+	assert_eq(session.outcome, GameTypes.OUTCOME_WIN, "level 48 is won by following one step at a time")
 
 
 func test_marks_of_the_shipped_waves() -> void:
-	var level: LevelData = _level(4)
+	var level: LevelData = _level(5)
 	var session: GameSession = GameSession.create(level)
 	var target: Array[Dictionary] = HintPlanner.target_arrangement(level, 0)
 	var marks: Array[Dictionary] = FollowPlan.marks(HintPlanner.arrangement_of(session), target, session)
@@ -955,7 +1015,7 @@ func test_matches_ignores_the_order_of_the_entries() -> void:
 # ----------------------------------------------------------------------------
 
 func test_on_line() -> void:
-	var level: LevelData = _level(4)
+	var level: LevelData = _level(5)
 	var stored: Array = HintPlanner.target_arrangements(level, 0, 1)
 	assert_eq(stored.size(), 2)
 	assert_true(FollowPlan.on_line([], stored), "nothing fired yet")
@@ -1085,7 +1145,7 @@ func test_pose_starts_dark_and_the_ghost_eases_in() -> void:
 
 
 func test_pose_taps_snap_the_facing_mid_beat() -> void:
-	var steps: Array[Dictionary] = _play_level(10)[1]
+	var steps: Array[Dictionary] = _play_level(15)[1]
 	var beat: float = FollowPlan.LEAD_SEC + FollowPlan.APPEAR_SEC
 	var before: Dictionary = FollowPlan.pose_at(steps, beat + FollowPlan.TAP_SEC * 0.25)
 	assert_eq(before["tap"]["pos"], Vector2i(2, 1))
@@ -1094,8 +1154,8 @@ func test_pose_taps_snap_the_facing_mid_beat() -> void:
 	var after: Dictionary = FollowPlan.pose_at(steps, beat + FollowPlan.TAP_SEC * 0.75)
 	assert_near(float(after["tap"]["t"]), 0.75)
 	assert_eq(after["ghost"]["dir"], RIGHT)
-	# Three beats, each one clockwise step (level 10 wave 1: down, left, up).
-	var three: Array[Dictionary] = _play_level(10)[0]
+	# Three beats, each one clockwise step (level 15 wave 1: down, left, up).
+	var three: Array[Dictionary] = _play_level(15)[0]
 	var seen: Array[Vector2i] = []
 	for i: int in 3:
 		var pose: Dictionary = FollowPlan.pose_at(three, beat + FollowPlan.TAP_SEC * (float(i) + 0.75))
@@ -1104,7 +1164,7 @@ func test_pose_taps_snap_the_facing_mid_beat() -> void:
 
 
 func test_pose_slides_a_move_along_its_arrow() -> void:
-	var steps: Array[Dictionary] = _play_level(7)[1]
+	var steps: Array[Dictionary] = _play_level(10)[1]
 	var appear: Dictionary = FollowPlan.pose_at(steps, FollowPlan.LEAD_SEC + FollowPlan.APPEAR_SEC * 0.5)
 	assert_eq(appear["ghost"]["at"], Vector2(3.0, 1.0), "the ghost lifts from the source")
 	assert_eq(appear["arrow"]["from"], Vector2i(3, 1))
@@ -1117,12 +1177,12 @@ func test_pose_slides_a_move_along_its_arrow() -> void:
 	var arrived: Dictionary = FollowPlan.pose_at(steps, slide + FollowPlan.SLIDE_SEC + FollowPlan.REST_SEC * 0.5)
 	assert_eq(arrived["ghost"]["at"], Vector2(2.0, 1.0))
 	# A place has no arrow.
-	var place: Array[Dictionary] = _play_level(7)[0]
+	var place: Array[Dictionary] = _play_level(10)[0]
 	assert_true((FollowPlan.pose_at(place, FollowPlan.LEAD_SEC + 0.1)["arrow"] as Dictionary).is_empty())
 
 
 func test_pose_counts_the_steps_done() -> void:
-	var steps: Array[Dictionary] = _play_level(4)[0]
+	var steps: Array[Dictionary] = _play_level(5)[0]
 	var first_end: float = FollowPlan.LEAD_SEC + FollowPlan.APPEAR_SEC + FollowPlan.REST_SEC
 	assert_eq(FollowPlan.pose_at(steps, first_end - 0.01)["done_steps"], 0)
 	var second: Dictionary = FollowPlan.pose_at(steps, first_end + 0.01)
@@ -1212,7 +1272,7 @@ func test_every_removal_fades_no_faster_than_the_stage_allows() -> void:
 					seen += 1
 					whole_at = -1.0
 				t += DT
-	assert_eq(seen, 6, "19.2, 25.2, 29.3, 41.2, 41.3, 41.4")
+	assert_eq(seen, 6, "26.2, 25.2, 29.3, 41.2, 41.3, 41.4")
 
 
 func test_the_fit_plays_long_waves_faster_and_never_the_short_ones() -> void:
@@ -1227,9 +1287,9 @@ func test_the_fit_plays_long_waves_faster_and_never_the_short_ones() -> void:
 			if scale < 1.0:
 				fitted += 1
 				assert_near(FollowPlan.duration(steps), FollowPlan.FIT_SEC, "level %d: a fitted wave lasts FIT_SEC" % number, 0.0005)
-	assert_eq(fitted, 2, "29.2 and 29.3")
-	var long_wave: Array[Dictionary] = _play_level(29)[1]
-	assert_true(FollowPlan.tempo(long_wave) < 0.7, "29.2 plays its beats at %.2f" % FollowPlan.tempo(long_wave))
+	assert_eq(fitted, 2, "36.2 and 29.3")
+	var long_wave: Array[Dictionary] = _play_level(36)[1]
+	assert_true(FollowPlan.tempo(long_wave) < 0.7, "36.2 plays its beats at %.2f" % FollowPlan.tempo(long_wave))
 	# The beats THE FIT never changes: the appear stays whole.
 	var at_appear: Dictionary = FollowPlan.pose_at(long_wave, FollowPlan.LEAD_SEC * FollowPlan.tempo(long_wave) + FollowPlan.APPEAR_SEC * 0.5)
 	assert_true(float(at_appear["ghost"]["alpha"]) < FollowPlan.PLAY_ALPHA, "still easing in half way through APPEAR_SEC")

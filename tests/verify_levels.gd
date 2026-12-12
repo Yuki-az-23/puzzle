@@ -11,12 +11,12 @@ extends SceneTree
 ##
 ## Arguments after "--":
 ##   world_N            check the five levels of world N (1-5)
-##   N                  check level N (1-48; "level_07" is accepted too)
+##   N                  check level N (1-55; "level_07" is accepted too)
 ##   --trace N          check level N and print the full event log of its solution
 ##   --strict           a missing level file always counts as a failure
 ##   --file PATH        check a level file anywhere (res://, user:// or absolute)
 ##   --trace-file PATH  the same, and print the full event log of its solution
-## With no level arguments all 48 levels are checked.
+## With no level arguments all 55 levels are checked.
 ##
 ## For every level file it checks (see tests/level_verifier.gd):
 ##   1. the file validates with zero errors (and says the right level number);
@@ -209,7 +209,7 @@ func _print_lines(lines: PackedStringArray) -> void:
 		print(line)
 
 
-## "7", "07", "level_07" -> 7. Returns 0 when it is not a level number 1-48.
+## "7", "07", "level_07" -> 7. Returns 0 when it is not a level number 1-55.
 func _level_number_from(text: String) -> int:
 	var digits: String = text.trim_prefix("level_")
 	if not digits.is_valid_int():

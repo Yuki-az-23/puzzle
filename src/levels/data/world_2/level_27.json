@@ -1,27 +1,33 @@
 {
   "id": "level_27",
   "number": 27,
-  "name": "Thin Line",
+  "name": "Simmer",
   "world": 2,
-  "intro": "Cool with one Tide, avoid Basis, and end near the top edge.",
-  "hint": "Wave 1: the Tide shrinks the dense particles from above. Wave 2: a Kin, then the Tide, on the Amplitude row. Wave 3: take the Tide off, or Basis. Wave 4: loop that row again; end near the top.",
+  "intro": "Refined particles cool the gauge; small ones heat it toward Overlord.",
+  "hint": "The dense particles come from the top, then the bottom, then the top again. Each wave, put the Tide on their column and the Kin where they meet the middle row, so they arrive refined.",
   "tutorial": [
     {
-      "caption": "The [subtractor:Tide] cools: | too cold is [bad:Basis]",
+      "caption": "Every particle in | pushes [chaos:chaos] up",
       "demo": {
         "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
-        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
-        "entropy": {"start": 33}
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "density": 4}],
+        "collection_zones": [{"position": [3, 2], "accepts": ["red"], "required": 4}],
+        "operators": [{"type": "adder", "pos": [3, 0], "dir": "down"}],
+        "entropy": {"start": 50}
       }
     },
     {
-      "caption": "End near its edge: | [good:near-miss bonus]",
-      "point": "gauge"
+      "caption": "The [subtractor:Tide] | brings it back down",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "density": 4}],
+        "collection_zones": [{"position": [3, 2], "accepts": ["red"], "required": 4}],
+        "operators": [{"type": "subtractor", "pos": [3, 0], "dir": "down"}],
+        "entropy": {"start": 50}
+      }
     }
   ],
-  "grid_size": [6, 6],
+  "grid_size": [5, 5],
   "operators_available": {
     "adder": 1,
     "subtractor": 1,
@@ -29,46 +35,52 @@
     "divider": 0
   },
   "sources": [
-    {"position": [0, 2], "type": "red", "direction": "right", "density": 1, "wave": [3, 4, 1, 5]},
-    {"position": [5, 5], "type": "red", "direction": "up", "density": 1, "wave": [0, 2, 1, 1]},
-    {"position": [5, 0], "type": "red", "direction": "down", "density": 6, "wave": [4, 0, 4, 4]}
+    {"position": [0, 2], "type": "red", "direction": "right", "density": 1, "wave": [3, 4, 5]},
+    {"position": [1, 0], "type": "red", "direction": "down", "density": 3, "wave": [3, 0, 3]},
+    {"position": [3, 4], "type": "red", "direction": "up", "density": 3, "wave": [0, 3, 0]}
   ],
   "collection_zones": [
-    {"position": [5, 2], "accepts": ["red"], "required": 75}
+    {"position": [4, 2], "accepts": ["red"], "required": 39}
   ],
   "obstacles": [],
   "entropy": {
     "equilibrium_min": 40,
     "equilibrium_max": 60,
-    "overload_threshold": 69,
-    "stagnation_threshold": 35,
-    "start": 62
+    "overload_threshold": 62,
+    "stagnation_threshold": 20,
+    "start": 45
   },
-  "turns": 4,
+  "turns": 3,
   "auto_pulse": {"plan_seconds": 55},
   "stars": {
-    "1_star": 900,
-    "2_star": 1540,
-    "3_star": 2310
+    "1_star": 490,
+    "2_star": 820,
+    "3_star": 1230
   },
   "_design": {
-    "shape": "One Tide, three places: on the dense column, in a Perfect Loop on the left row, off the board, and back in the loop",
-    "idea": "Practice of 25 Close Call, a bit harder: 6x6, four waves, Kin and Tide. Two ways to cool with one Tide: collapse the dense particles (strong) or loop the small ones with a Kin (mild, and the points double). Too cold is Basis; the 3 stars need the near-miss bonus at the top edge.",
-    "board": "6x6, no Barrier, one Observer [5,2] asking for 75 (all that the solution delivers). Emitter A [0,2] sends single Amplitude right along row 2 straight in (3, 4, 1, 5); Emitter B [5,5] sends singles up column 5 straight in (0, 2, 1, 1); dense Emitter D [5,0] (density 6) sends 4 down column 5 straight in (4, 0, 4, 4). Wave 1: Tide [5,1] down collapses D. Wave 2: D is silent; Kin [1,2] and Tide [3,2] on row 2: Perfect Loop on A's four. Wave 3: A sends one single, which the loop's Tide would shatter, and the Tide back on D sinks the gauge to Basis: remove the Tide. Wave 4: the Tide back in the loop: A's five merge and collapse to a refined 3 (Perfect Loop) and the level ends at 59, 1 inside the top edge (+200). Zone 40-60, Overlord 69, Basis 35, start 62. Stock 1 Kin + 1 Tide.",
-    "trap": "Wave 1 loop instead of collapsing D: Overlord. The Tide kept in wave 3: A's single is shattered and the Observer ends short. The Tide back on D in wave 3: Basis. Wave 4 with the Tide on D: D's density halves and the Observer ends short. Wave 4 with no Tide: 65, above the zone.",
-    "trap_trace": "verify_levels --trace-file (2026-12-12): wave-1 loop: overload (71), 1040. Tide kept in wave 3: incomplete, 2100. Tide on D in wave 3: stasis (31), 1300. Tide on D in wave 4: incomplete (41), 1800. No Tide in wave 4: incomplete (65), 1580.",
-    "trace": "Chaos 62 -> 45 -> 49 -> 55 -> 59.",
-    "score": "Solution 490 + 430 + 360 + 1030 = 2310 (wave 4 includes the near-miss bonus 200). Stars 900 / 1540 / 2310 (39% / 67% / 100%).",
-    "slack": "level_slack -- 27 --one-move (2026-12-12): ends 19 above the zone minimum and 1 below its maximum (TOO TIGHT by the F3 rule, which the near-miss bonus needs, as on 25); 10 from Overlord, 10 from Basis (ok); all 16128 static layouts: 0 win (best 73%); 4158 one-move lines: 0 win."
+    "shape": "The pair crosses over: Tide on the dense column and Kin where it meets the middle row, moved together to the other side and back",
+    "idea": "Practice of 26 Pressure (the gauge, the Overlord end): every small particle delivered adds 1 chaos, every refined one takes 1 away, a lost one adds 5. No Basis risk (Basis at 20, far below), no Perfect Loop (the Tide always acts before the Kin), no halving (density 3).",
+    "board": "5x5, no Barrier, one Observer [4,2] asking for 39 (all of it). Emitter H [0,2] sends single Amplitude right along row 2 straight in (3, 4, 5): steady heat. Dense Emitter [1,0] (density 3) sends 3 down column 1 in waves 1 and 3; dense Emitter [3,4] (density 3) sends 3 up column 3 in wave 2. Each dense column crosses row 2 and leaves the board unless turned: the Tide on the column ([1,1] down / [3,3] up) refines them and the Kin on row 2 ([1,2] / [3,2] right) turns them in. Zone 40-60, Overlord 62, Basis 20, start 45. The solution ends at 48 on purpose: a line that skips one refine ends 6 higher, at 54, outside the near-miss band (55-60), so the Equilibrium edge bonus of 25 never pays for a sloppy wave (with start 49 the hint player found such a line, 1250, above the solution). Stock 1 Kin + 1 Tide.",
+    "trap": "Kin only (no Tide): dense particles arrive hot and the try ends in Overlord after wave 2. The wave-1 pair held in wave 2: the bottom stream is lost, Overlord. The wave-2 pair held in wave 3: the top stream is lost, Overlord.",
+    "trap_trace": "verify_levels --trace-file (2026-12-12): Kin [1,2] only: overload after wave 2 (70), 260. Wave-1 board held: overload (64), 440. Wave-2 board held for wave 3: overload (66), 860. Wave 1 with the Kin only, then the pair: win 1050 (54), 2 stars.",
+    "trace": "Chaos 45 -> 45 -> 46 -> 48 (each wave: H's singles +3/+4/+5, three refined -3).",
+    "score": "Solution 400 + 410 + 420 = 1230. Stars 490 / 820 / 1230 (40% / 67% / 100%).",
+    "slack": "level_slack -- 20 (2026-12-12): ends 8 above the zone minimum and 12 below its maximum (ok), 14 from Overlord, 25 from Basis (ok); all 6888 static layouts: 0 win (best 84% of a win); 2290 one-move lines: 0 win. hint_player: win, 3 stars, 1230 (also --scramble)."
   },
   "solution": [
-    {"turn": 0, "actions": [{"op": "place", "type": "subtractor", "pos": [5, 1], "dir": "down"}]},
-    {"turn": 1, "actions": [
-      {"op": "move", "from": [5, 1], "to": [3, 2]},
-      {"op": "rotate", "pos": [3, 2], "dir": "right"},
+    {"turn": 0, "actions": [
+      {"op": "place", "type": "subtractor", "pos": [1, 1], "dir": "down"},
       {"op": "place", "type": "adder", "pos": [1, 2], "dir": "right"}
     ]},
-    {"turn": 2, "actions": [{"op": "remove", "pos": [3, 2]}]},
-    {"turn": 3, "actions": [{"op": "place", "type": "subtractor", "pos": [3, 2], "dir": "right"}]}
+    {"turn": 1, "actions": [
+      {"op": "move", "from": [1, 1], "to": [3, 3]},
+      {"op": "rotate", "pos": [3, 3], "dir": "up"},
+      {"op": "move", "from": [1, 2], "to": [3, 2]}
+    ]},
+    {"turn": 2, "actions": [
+      {"op": "move", "from": [3, 3], "to": [1, 1]},
+      {"op": "rotate", "pos": [1, 1], "dir": "down"},
+      {"op": "move", "from": [3, 2], "to": [1, 2]}
+    ]}
   ]
 }

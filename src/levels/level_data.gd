@@ -12,16 +12,18 @@ extends RefCounted
 ## ============================================================================
 ## LEVEL FILE FORMAT (JSON)  -  spec 11.4 + 15.8
 ## ============================================================================
-## Files live at res://src/levels/data/world_W/level_NN.json (W = 1-5, NN = 01-48,
-## five levels per world). Keys starting with "_" are ignored (use them for
-## comments). Unknown keys produce a warning, not an error. JSON numbers that
+## Files live at res://src/levels/data/world_W/level_NN.json (W = 1-5, NN = 01-55,
+## W = GameTypes.world_of(NN): worlds of 22, 13, 6, 9 and 5 levels). Keys
+## starting with "_" are ignored (use them for comments; a level number in a
+## "_design" text dated before 2026-12-12 is in an older numbering, spec
+## 15.40: 25 levels, then 48, now 55). Unknown keys produce a warning, not an error. JSON numbers that
 ## must be integers may be written as 3 or 3.0.
 ##
 ## {
 ##   "id": "level_07",              optional string, default "level_NN"
-##   "number": 7,                   REQUIRED int 1-48
+##   "number": 7,                   REQUIRED int 1-55
 ##   "name": "The Perfect Loop",    REQUIRED non-empty string
-##   "world": 2,                    optional int 1-5; must equal ceil(number / 5)
+##   "world": 2,                    optional int 1-5; must equal GameTypes.world_of(number)
 ##   "intro": "Text shown at level start.",   optional string
 ##   "hint": "Text shown when the player asks for a hint.",   optional string
 ##                                  Never write a key name into these two: the
@@ -103,7 +105,7 @@ extends RefCounted
 ##   ],
 ##
 ##   "entropy": null,               null or missing = no gauge and no entropy
-##                                  conditions (levels 1-18). Otherwise:
+##                                  conditions (levels 1-25). Otherwise:
 ##   "entropy": {
 ##     "equilibrium_min": 30,       optional, default 30
 ##     "equilibrium_max": 70,       optional, default 70
@@ -331,7 +333,7 @@ var source_path: String = ""
 
 ## File id, e.g. "level_07" (defaults to "level_NN" from the number).
 var id: String = ""
-## Level number, 1-48.
+## Level number, 1-55.
 var number: int = 0
 ## Display name, e.g. "The Perfect Loop".
 var name: String = ""

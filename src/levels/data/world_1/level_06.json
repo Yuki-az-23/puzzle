@@ -1,87 +1,77 @@
 {
   "id": "level_06",
   "number": 6,
-  "name": "Switchback",
+  "name": "Down, Then Right",
   "world": 1,
-  "intro": "Two Kins [+] make a corner, turned again each wave.",
-  "hint": "Keep the Kin facing the Observer; move the other onto the live stream and turn it toward the first.",
+  "intro": "Turn the Kin [+] away from the Barrier.",
+  "hint": "Turn the Kin down before the Barrier; next wave, move it to the bottom row and turn it.",
   "tutorial": [
+    {
+      "caption": "[wall:Barriers] destroy | every particle",
+      "demo": {
+        "grid_size": [4, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],
+        "collection_zones": [{"position": [2, 2], "accepts": ["red"]}],
+        "obstacles": [{"position": [3, 0], "type": "wall"}],
+        "operators": [{"type": "adder", "pos": [2, 0], "dir": "right"}]
+      }
+    },
     {
       "caption": "Tap again, or {key:rotate_operator}: | it turns",
       "caption_touch": "Tap again: | it turns",
       "cue": "end",
       "demo": {
-        "grid_size": [5, 3],
+        "grid_size": [4, 3],
         "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],
-        "collection_zones": [{"position": [4, 2], "accepts": ["red"]}],
+        "collection_zones": [{"position": [2, 2], "accepts": ["red"]}],
+        "obstacles": [{"position": [3, 0], "type": "wall"}],
         "operators": [{"type": "adder", "pos": [2, 0], "dir": "right"}],
         "turns": [{"actions": [{"op": "rotate", "pos": [2, 0], "dir": "down"}]}]
       }
-    },
-    {
-      "caption": "Two [adder:Kins] | make a corner",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],
-        "collection_zones": [{"position": [4, 2], "accepts": ["red"]}],
-        "operators": [
-          {"type": "adder", "pos": [2, 0], "dir": "down"},
-          {"type": "adder", "pos": [2, 2], "dir": "right"}
-        ]
-      }
     }
   ],
-  "grid_size": [5, 5],
+  "grid_size": [4, 4],
   "operators_available": {
-    "adder": 3,
+    "adder": 2,
     "subtractor": 0,
     "multiplier": 0,
     "divider": 0
   },
   "sources": [
-    {"position": [0, 0], "type": "red", "direction": "right", "density": 1, "wave": [1, 0, 0]},
-    {"position": [0, 3], "type": "red", "direction": "right", "density": 1, "wave": [0, 2, 0]},
-    {"position": [1, 4], "type": "red", "direction": "up", "density": 1, "wave": [0, 0, 3]}
+    {"position": [0, 1], "type": "red", "direction": "right", "density": 1, "wave": [1, 0]},
+    {"position": [1, 0], "type": "red", "direction": "down", "density": 1, "wave": [0, 2]}
   ],
   "collection_zones": [
-    {"position": [4, 2], "accepts": ["red"], "required": 6}
+    {"position": [2, 3], "accepts": ["red"], "required": 3}
   ],
   "obstacles": [
-    {"position": [4, 0], "type": "wall"}
+    {"position": [3, 1], "type": "wall"}
   ],
   "entropy": null,
-  "turns": 3,
+  "turns": 2,
   "auto_pulse": {"plan_seconds": 60},
   "stars": {
-    "1_star": 150,
-    "2_star": 280,
-    "3_star": 410
+    "1_star": 100,
+    "2_star": 185,
+    "3_star": 280
   },
   "_design": {
-    "shape": "Z of two Kins; one Kin moved and turned each later wave",
-    "idea": "Second practice of 4 Turn: two Kins make a corner (level 4's Z), and each wave the one that is not facing the Observer is moved and turned onto the new stream. Bigger board, three waves; no merging (one Emitter a wave).",
-    "board": "5x5. The Observer [4,2] on the right edge asks for 6; the Barrier [4,0] is the top right corner. Wave 1: Emitter A [0,0] sends 1 right along row 0. Wave 2: Emitter B [0,3] sends 2 right along row 3. Wave 3: Emitter C [1,4] sends 3 up column 1. Solution: wave 1 Kins at [3,0] facing down and [3,2] facing right; wave 2 the [3,0] Kin moved to [3,3] and turned up; wave 3 it moves to [1,2] and turns right (row 2 then runs through the [3,2] Kin to the Observer). Stock 3, par 2.",
-    "trap": "Row 0 runs into the Barrier unless a Kin turns it down; a turned-down Kin alone sends it off the bottom. The third Kin, placed facing right, would save a turn in wave 3 but costs the spare.",
+    "shape": "one Kin turned down, then moved to the bottom row and turned right",
+    "idea": "Practice of 5 Turn: a Kin can face any way. One Kin, turned in both waves; the Barrier is level 5's trap again (a new Kin faces right, into it). No merging: the two Emitters never send in the same wave.",
+    "board": "4x4. Wave 1: Emitter A [0,1] sends 1 Amplitude right along row 1; the Barrier [3,1] closes the row. Wave 2: Emitter B [1,0] drops 2 down column 1. The Observer [2,3] on the bottom row asks for 3. Solution: wave 1 a Kin at [2,1] turned down; wave 2 the Kin moved to [1,3] and turned right. Stock 2, par 1.",
+    "trap": "A new Kin at [2,1] faces right: A's particle goes into the Barrier. In wave 2 a new Kin at [1,3] needs no turn but costs the spare (2 stars); the moved Kin faces down and must be turned.",
     "waves": [
-      "Wave 1: the Z, [3,0] down and [3,2] right.",
-      "Wave 2: row 3 is live; move the top Kin to [3,3] and turn it up into the [3,2] Kin.",
-      "Wave 3: column 1 is live, going up; move that Kin to [1,2] and turn it right."
+      "Wave 1: a Kin at [2,1], turned down to the Observer's column.",
+      "Wave 2: A is silent and B falls down column 1, past the old Kin's column; move it to [1,3] and turn it right."
     ],
-    "score": "verify_levels (2026-12-12): 110 + 120 + 180 (30 + 100 + 50 unused Kin) = 410. Three-Kin static layouts = 360 = 2 stars. Stars 150 / 280 / 410.",
-    "slack": "level_slack (2026-12-12): 6000 sampled + 1817 local search + 462 near stored, of about 76080 static layouts: 3 win, all 360 = 2 stars (three Kins, e.g. [1,0] down, [1,2] right, [1,3] up). Stored wave-1 board held: incomplete, 110. Stars 37% / 68% / 100% of best 410; sloppiest win 360 = 88%. hint_player and --scramble: WIN 3 stars."
+    "score": "verify_levels (2026-12-12): 110 + 170 = 280. Two-Kin layouts (3 static ones) = 230 = 2 stars. Stars 100 / 185 / 280.",
+    "slack": "level_slack (2026-12-12): all 1104 static layouts played, 3 win, all 230 = 2 stars; the stored wave-1 board held: incomplete, 110. Stars 36% / 66% / 100% of best 280; sloppiest win 230 = 82%, 2 stars. hint_player and --scramble: WIN 3 stars."
   },
   "solution": [
-    {"turn": 0, "actions": [
-      {"op": "place", "type": "adder", "pos": [3, 0], "dir": "down"},
-      {"op": "place", "type": "adder", "pos": [3, 2], "dir": "right"}
-    ]},
+    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [2, 1], "dir": "down"}]},
     {"turn": 1, "actions": [
-      {"op": "move", "from": [3, 0], "to": [3, 3]},
-      {"op": "rotate", "pos": [3, 3], "dir": "up"}
-    ]},
-    {"turn": 2, "actions": [
-      {"op": "move", "from": [3, 3], "to": [1, 2]},
-      {"op": "rotate", "pos": [1, 2], "dir": "right"}
+      {"op": "move", "from": [2, 1], "to": [1, 3]},
+      {"op": "rotate", "pos": [1, 3], "dir": "right"}
     ]}
   ]
 }

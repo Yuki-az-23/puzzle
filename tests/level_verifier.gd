@@ -21,9 +21,9 @@ extends RefCounted
 ##      must NOT reach 3 stars, unless the level sets "allow_static": true
 ##      (level 1 only);
 ##   7. PAR (spec 15.38, never a failure): a level that shows the par chip
-##      (from level 4) has its 3_star above the solution's score - 50
+##      (from level 5) has its 3_star above the solution's score - 50
 ##      (par_star_warning()). A warning on every level that shows par
-##      (4-48; owner, 2026-12-01: stars fit par everywhere, so a full run
+##      (5-55; owner, 2026-12-01: stars fit par everywhere, so a full run
 ##      prints none);
 ##   8. EVERY WAVE ASKS FOR A MOVE (spec 15.12, amended 2026-12-02): for each
 ##      round after the first, holding the round before's arrangement for it
@@ -75,9 +75,10 @@ const OperatorBase := preload("res://src/operators/operator_base.gd")
 const HudReveal := preload("res://src/systems/hud_reveal.gd")
 const ParCount := preload("res://src/systems/par_count.gd")
 
-## Spec 15.6 (renumbered by spec 15.40): levels 1-18 have "entropy": null
-## (Hum and Clean Cut 16-18); the gauge starts at 19 (Pressure).
-const LAST_LEVEL_WITHOUT_ENTROPY: int = 18
+## Spec 15.6 (renumbered by spec 15.40, 55 levels): levels 1-25 have
+## "entropy": null (Hum and Clean Cut 23-25); the gauge starts at 26
+## (Pressure).
+const LAST_LEVEL_WITHOUT_ENTROPY: int = 25
 ## Spec 15.12: "allow_static" is meant for level 1 only (amended 2026-12-02:
 ## levels 2 and 3 ask for a move in every wave too). It excuses only the
 ## static-play check: idle_rounds() has no exception.
@@ -208,7 +209,7 @@ static func verify_level(level: LevelData, expected_number: int = 0) -> Dictiona
 
 
 ## PAR (spec 15.38): the warning for a level that shows the par chip
-## (HudReveal, from level 4) and whose 3_star is at or under the solution's
+## (HudReveal, from level 5) and whose 3_star is at or under the solution's
 ## score - PAR_STAR_MARGIN, because then par and the stars could disagree
 ## ("" when there is nothing to say).
 static func par_star_warning(level: LevelData, solution_score: int) -> String:

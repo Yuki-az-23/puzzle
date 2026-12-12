@@ -29,7 +29,7 @@ extends SceneTree
 ## on the status line and its announcement), game_level_NN_plan,
 ## game_level_NN_tutorial_pill (the HUD's Tutorial pill focused),
 ## game_level_NN_hint_K (the hint panel, each press),
-## game_level_NN_replaying (level 22: sampled while the replay runs),
+## game_level_NN_replaying (level 29: sampled while the replay runs),
 ## game_level_NN_after_pulse (the first wave's replay finished),
 ## game_level_44_rewound; hud_language_popup (the HUD picker opened);
 ## Waiting Observers (spec 15.29) on WAITING_LEVEL (41):
@@ -43,10 +43,10 @@ extends SceneTree
 ## level that was not won and no star): game_level_04_follow (the demo's
 ## announcement and the cells' notes: place here, then turn it and not
 ## needed), game_level_04_follow_ready (the last edit's announcement that
-## ends with "Now Pulse." and the status line) and game_level_04_follow_wave_2
+## ends with the ready line and the status line) and game_level_04_follow_wave_2
 ## (the move: its announcement and the "goes to" note);
-## for the attempts fail (level 13, nothing placed), win (the first level whose
-## first-turn layout left in place wins below 3 stars) and win3 (level 13's
+## for the attempts fail (level 20, nothing placed), win (the first level whose
+## first-turn layout left in place wins below 3 stars) and win3 (level 20's
 ## solution), each played on the real board: board_ending_<tag>,
 ## result_<tag>_summary, result_<tag>_mistakes, result_<tag>_card_open (the
 ## first card turned to its advice), and game_retry_mistakes (Retry and show
@@ -118,13 +118,13 @@ const CLOSE: String = "›"
 const SETTINGS_TABS: Array[StringName] = [&"display", &"motion", &"sound", &"screen_reader", &"controls", &"progress"]
 ## Levels opened on the board (spec 15.40 numbers): plain (1), chaos (19),
 ## required combos (22), a later world (31), timed World 5 (44).
-const BOARD_LEVELS: Array[int] = [1, 19, 22, 31, 44]
+const BOARD_LEVELS: Array[int] = [1, 26, 29, 38, 51]
 ## Levels whose tutorial is stepped through.
-const TUTORIAL_LEVELS: Array[int] = [1, 19, 44]
+const TUTORIAL_LEVELS: Array[int] = [1, 26, 51]
 ## The level whose replay is sampled while it runs.
-const REPLAY_LEVEL: int = 22
+const REPLAY_LEVEL: int = 29
 ## The level that is rewound after its first wave (timed World 5).
-const REWIND_LEVEL: int = 44
+const REWIND_LEVEL: int = 51
 const REPLAY_SAMPLE_SEC: float = 0.15
 const REPLAY_MAX_SEC: float = 8.0
 const HINT_PRESSES: int = 3
@@ -134,13 +134,13 @@ const HINT_PRESSES: int = 3
 ## it again in wave 2 (a Prism on that stream: 7 Amplitude delivered, the
 ## mark taken off, chaos 57; the Echo there would carry 7 Amplitude to an
 ## overload, which ends the level).
-const WAITING_LEVEL: int = 41
+const WAITING_LEVEL: int = 48
 const WAITING_UNFED: Array = [{"op": "remove", "pos": [4, 7]}]
 const WAITING_FED: Array = [{"op": "place", "type": "divider", "pos": [4, 7], "dir": "up"}]
 ## Follow me (spec 15.30 as amended 2026-12-11): the level, the two cells of
 ## its stored wave 1 in the order the demo plays them, and a free cell for a
 ## third Kin the stored wave does not need.
-const FOLLOW_LEVEL: int = 4
+const FOLLOW_LEVEL: int = 5
 const FOLLOW_FIRST: Vector2i = Vector2i(2, 2)
 const FOLLOW_SECOND: Vector2i = Vector2i(2, 0)
 const FOLLOW_SPARE: Vector2i = Vector2i(1, 1)
@@ -754,7 +754,7 @@ func _visit_follow_board(board: Control, prefix: String) -> void:
 		_missed(prefix + "|notes", "%s | - | follow | no turn mark and no spare mark after three placements" % prefix)
 	if _wanted(prefix):
 		_scan()
-	# The stored wave exactly: the edit's announcement ends with "Now Pulse.".
+	# The stored wave exactly: the edit's announcement ends with the ready line.
 	board.call(&"remove_operator_at", FOLLOW_SPARE)
 	_begin(prefix + "_ready")
 	board.call(&"rotate_operator_at", FOLLOW_SECOND)
@@ -803,8 +803,8 @@ func _visit_tutorial(board: Control, prefix: String) -> void:
 
 
 ## Level 1 is guided and a one-move board: the failure and the 3-star win are
-## played on level 13 (Barriers, three waves, a cap) instead.
-const ATTEMPT_LEVEL: int = 13
+## played on level 20 (Barriers, three waves, a cap) instead.
+const ATTEMPT_LEVEL: int = 20
 
 
 ## The attempts, played on the real board: [tag, level, plan] with plan

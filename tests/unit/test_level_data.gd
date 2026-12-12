@@ -16,8 +16,8 @@ func _expect_error(overrides: Dictionary, fragment: String) -> void:
 
 func _full_dict() -> Dictionary:
 	return level_dict({
-		"id": "level_19",
-		"number": 19,
+		"id": "level_26",
+		"number": 26,
 		"name": "The Perfect Loop",
 		"world": 2,
 		"intro": "Intro text",
@@ -76,8 +76,8 @@ func test_minimal_level_is_valid_with_defaults() -> void:
 func test_full_level_parses_every_field() -> void:
 	var level: LevelData = LevelData.from_dict(_full_dict())
 	assert_eq(level.errors, PackedStringArray())
-	assert_eq(level.id, "level_19")
-	assert_eq(level.number, 19)
+	assert_eq(level.id, "level_26")
+	assert_eq(level.number, 26)
 	assert_eq(level.name, "The Perfect Loop")
 	assert_eq(level.world, 2)
 	assert_eq(level.intro, "Intro text")
@@ -264,15 +264,15 @@ func test_number_is_required_and_bounded() -> void:
 	data.erase("number")
 	assert_any_contains(LevelData.from_dict(data).errors, "number")
 	_expect_error({"number": 0}, "number")
-	_expect_error({"number": 49}, "number")
-	assert_true(LevelData.from_dict(level_dict({"number": 48, "world": 5})).is_valid(), "48 is the last level")
+	_expect_error({"number": 56}, "number")
+	assert_true(LevelData.from_dict(level_dict({"number": 55, "world": 5})).is_valid(), "55 is the last level")
 	_expect_error({"number": 2.5}, "number")
 
 
 func test_world_must_match_number() -> void:
-	_expect_error({"number": 19, "world": 1}, "world")
+	_expect_error({"number": 26, "world": 1}, "world")
 	_expect_error({"world": 9}, "world")
-	assert_true(LevelData.from_dict(level_dict({"number": 19, "world": 2})).is_valid())
+	assert_true(LevelData.from_dict(level_dict({"number": 26, "world": 2})).is_valid())
 
 
 func test_name_is_required() -> void:

@@ -1,73 +1,101 @@
 {
   "id": "level_26",
   "number": 26,
-  "name": "Cooling Off",
+  "name": "Pressure",
   "world": 2,
-  "intro": "Cool the gauge, but not into Basis; end near the bottom edge.",
-  "hint": "The Tide on the middle column cools the first wave. Take it away for the second, or the gauge sinks to Basis. Bring it back for the last wave and end just inside the bottom edge.",
+  "intro": "End in Equilibrium: Overlord above and Basis below end the try.",
+  "hint": "Wave 1 needs three Kins in a loop. When the dense particles come, swap one Kin of the loop for a Tide: refined particles cool the gauge. Catch each new stream before it is lost.",
+  "cue": "New: too much chaos ends the try.",
   "tutorial": [
     {
-      "caption": "The [subtractor:Tide] cools: | too cold is [bad:Basis]",
+      "caption": "Every particle in | pushes [chaos:chaos] up",
       "demo": {
         "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
-        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
-        "entropy": {"start": 33}
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "density": 4}],
+        "collection_zones": [{"position": [3, 2], "accepts": ["red"], "required": 4}],
+        "operators": [{"type": "adder", "pos": [3, 0], "dir": "down"}],
+        "entropy": {"start": 50}
       }
     },
     {
-      "caption": "End near its edge: | [good:near-miss bonus]",
+      "caption": "The [subtractor:Tide] | brings it back down",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "density": 4}],
+        "collection_zones": [{"position": [3, 2], "accepts": ["red"], "required": 4}],
+        "operators": [{"type": "subtractor", "pos": [3, 0], "dir": "down"}],
+        "entropy": {"start": 50}
+      }
+    },
+    {
+      "caption": "End the [chaos:gauge] | in the [good:Equilibrium zone]",
       "point": "gauge"
     }
   ],
   "grid_size": [5, 5],
   "operators_available": {
-    "adder": 1,
-    "subtractor": 1,
+    "adder": 3,
+    "subtractor": 2,
     "multiplier": 0,
     "divider": 0
   },
   "sources": [
-    {"position": [2, 0], "type": "red", "direction": "down", "density": 6, "wave": [4, 4, 4]},
-    {"position": [0, 4], "type": "red", "direction": "right", "density": 1, "wave": [6, 0, 5]},
-    {"position": [4, 1], "type": "red", "direction": "down", "density": 1, "wave": [0, 1, 4]}
+    {"position": [2, 3], "type": "red", "direction": "right", "density": 1, "wave": [1, 0, 0, 0]},
+    {"position": [1, 3], "type": "red", "direction": "right", "density": 4, "wave": [0, 1, 1, 1]},
+    {"position": [0, 4], "type": "red", "direction": "up", "density": 4, "wave": [0, 0, 1, 1]},
+    {"position": [3, 4], "type": "red", "direction": "up", "density": 3, "wave": [0, 0, 1, 1]},
+    {"position": [4, 1], "type": "red", "direction": "left", "density": 4, "wave": [0, 0, 0, 1]},
+    {"position": [1, 4], "type": "red", "direction": "up", "density": 1, "wave": [2, 2, 2, 3]}
   ],
   "collection_zones": [
-    {"position": [2, 4], "accepts": ["red"], "required": 64}
+    {"position": [1, 1], "accepts": ["red"], "required": 40}
   ],
-  "obstacles": [],
+  "obstacles": [{"position": [2, 1], "type": "wall"}],
   "entropy": {
     "equilibrium_min": 40,
     "equilibrium_max": 60,
-    "overload_threshold": 70,
-    "stagnation_threshold": 34,
-    "start": 64
+    "overload_threshold": 62,
+    "stagnation_threshold": 30,
+    "start": 47
   },
-  "turns": 3,
+  "turns": 4,
   "auto_pulse": {"plan_seconds": 55},
   "stars": {
-    "1_star": 650,
-    "2_star": 1080,
-    "3_star": 1620
+    "1_star": 550,
+    "2_star": 940,
+    "3_star": 1400
   },
   "_design": {
-    "shape": "Tide in, out, back in at the bottom edge; the Kin wakes with its stream",
-    "idea": "Practice of 25 Close Call (the Basis end, the near-miss bonus): a Tide that keeps collapsing dense particles cools the gauge into Basis; a level that ends within 5 of an Equilibrium edge earns 200. Here the gauge starts hot and the bonus is at the bottom edge.",
-    "board": "5x5, no Barrier, one Observer [2,4] asking for 64 (all of it). Dense Emitter [2,0] (density 6) sends 4 down column 2 straight in every wave; Emitter [0,4] sends single Amplitude right along row 4 straight in (6, 0, 5); Emitter [4,1] wakes in wave 2 and sends singles down column 4 (1, then 4), off the board unless a Kin at [4,4] facing left turns them in. A Tide on column 2 collapses each dense particle to a refined 3 (-5 chaos each). Zone 40-60, Overlord 70, Basis 34, start 64 (above the zone). Stock 1 Kin + 1 Tide.",
-    "waves": "Wave 1: place the Tide on column 2, because the four dense particles and six singles would carry the gauge to Overlord. Wave 2: remove it (the Tide would sink the gauge to Basis) and place the Kin for the new Emitter. Wave 3: place the Tide again: the empty column ends above the zone; with it the level ends at 44, 4 inside the bottom edge (+200).",
-    "trap": "The Tide kept in wave 2: Basis (31). The Tide not brought back: chaos 68, above the zone. No Kin: the new stream is lost, above the zone.",
-    "trap_trace": "verify_levels --trace-file (2026-12-12): Tide kept: stasis after wave 2, 890. Tide not back for wave 3: incomplete (68), 1200. No Kin: incomplete (64), 1170.",
-    "trace": "Chaos 64 -> 50 -> 55 -> 44.",
-    "score": "Solution 520 + 350 + 750 = 1620 (wave 3 includes the near-miss bonus 200; without it 1420 is 2 stars). Stars 650 / 1080 / 1620 (40% / 67% / 100%).",
-    "slack": "level_slack -- 26 --one-move (2026-12-12): ends 4 above the zone minimum (TOO TIGHT by the F3 rule of 8, which the near-miss bonus needs, as on 25) and 16 below its maximum; 15 from Overlord, 10 from Basis (ok); all 6888 static layouts: 0 win (best 86%); 2388 one-move lines: 0 win."
+    "shape": "Loop then refine: a loop of three Kins, its middle Kin swapped for a Tide, a second Tide on the left column, the spare Kin feeding the loop from the right",
+    "idea": "The gauge and its Overlord end (spec 15.38, Part E row 7): every particle that arrives adds 1 chaos; a dense particle refined by a Tide takes 1 away. Too much chaos at the end of a wave ends the try.",
+    "board": "5x5, one Observer [1,1] asking for all 40, a Barrier at [2,1] so it is entered from above, below or the left. Emitter [1,4] sends 2, 2, 2, 3 single Amplitude straight up into the Observer every wave: steady heat with no operator. Emitter [2,3] sends 1 Amplitude right in wave 1 only; a loop of Kins carries it: [3,3] up, [3,0] left, [1,0] down. Dense Emitters wake later: [1,3] right, density 4, from wave 2 and [3,4] up, density 3, from wave 3 ride the same loop one step apart; [0,4] up, density 4, from wave 3 runs up the left column past the Observer and off the board; [4,1] left, density 4, in wave 4 only, runs into the Barrier. Zone 40-60, Overlord at 62, Basis at 30, start 47. Stock 3 Kins + 2 Tides; each dense particle delivered adds 1 chaos, each refined one takes 1 away.",
+    "trap": "Kins alone: the wave-1 loop of three Kins delivers the loop's particles but the dense ones arrive hot, the particle from [0,4] is lost, and the try ends in Overlord after wave 3 (chaos 62, 380 points), before [4,1] ever sends. A Tide placed in wave 1 shatters the lone wave-1 Amplitude (the Observer is short). The swap skipped in wave 2 wins 1320 (2 stars); the spare Kin instead of the second Tide in wave 3 wins 1240 (2 stars).",
+    "trap_trace": "verify_levels --file (2026-12-02): Kin loop only: 'outcome: overload score: 380' chaos 62 after wave 3; swap delayed to wave 3: 1320, 2 stars; Kin at [0,1] in wave 3 then Tide at [3,1] in wave 4: 1240, 2 stars.",
+    "trace": "Solution: wave 1 the loop turns the lone Amplitude (130, chaos 50); wave 2 the Tide refines density 4 (240, 51); wave 3 both Tides refine three dense particles (450, 50); wave 4 four dense particles refined, the [4,1] one fed into the loop by the spare Kin (580, 49).",
+    "score": "Solution 1400. Swap skipped in wave 2: 1320 = 2 stars; spare Kin instead of the second Tide: 1240 = 2 stars. Stars 550 / 940 / 1400; 3_star 1400 > 1400 - 50 and at most the score.",
+    "slack": "level_slack (2026-12-02): ends 9 above the zone minimum and 11 below its maximum, 11 from Overlord, 19 from Basis (all ok); 6000 sampled + 3000 searched + 1500 near-stored static layouts: 0 win (best 98% of a win); 5818 one-move lines: 0 win. Stars 39% / 67% / 100% of best 1400; sloppy wins measured by hand: 1320 and 1240, 2 stars.",
+    "waves": [
+      "Wave 1: place the loop of three Kins ([3,3] up, [3,0] left, [1,0] down) so the lone Amplitude from [2,3] reaches the Observer; a Tide would shatter it.",
+      "Wave 2: [1,3] wakes with density 4 on the loop; swap the middle Kin [3,0] for a Tide so it arrives refined and cools the gauge (the Kin loop delivers it hot: 2 stars at best, and Kins alone all level end in Overlord).",
+      "Wave 3: [0,4] wakes on the left column with density 4 and flies past the Observer off the board; the old board loses it, so place the second Tide at [0,1] facing right (the spare Kin there delivers it hot: 2 stars).",
+      "Wave 4: [4,1] wakes on the right and its density 4 particle hits the Barrier; place the spare Kin at [3,1] facing up so it joins the loop and the Tide at [3,0] refines it."
+    ]
   },
   "solution": [
-    {"turn": 0, "actions": [{"op": "place", "type": "subtractor", "pos": [2, 2], "dir": "down"}]},
-    {"turn": 1, "actions": [
-      {"op": "remove", "pos": [2, 2]},
-      {"op": "place", "type": "adder", "pos": [4, 4], "dir": "left"}
+    {"turn": 0, "actions": [
+      {"op": "place", "type": "adder", "pos": [3, 3], "dir": "up"},
+      {"op": "place", "type": "adder", "pos": [3, 0], "dir": "left"},
+      {"op": "place", "type": "adder", "pos": [1, 0], "dir": "down"}
     ]},
-    {"turn": 2, "actions": [{"op": "place", "type": "subtractor", "pos": [2, 2], "dir": "down"}]}
+    {"turn": 1, "actions": [
+      {"op": "remove", "pos": [3, 0]},
+      {"op": "place", "type": "subtractor", "pos": [3, 0], "dir": "left"}
+    ]},
+    {"turn": 2, "actions": [
+      {"op": "place", "type": "subtractor", "pos": [0, 1], "dir": "right"}
+    ]},
+    {"turn": 3, "actions": [
+      {"op": "place", "type": "adder", "pos": [3, 1], "dir": "up"}
+    ]}
   ]
 }

@@ -46,9 +46,15 @@ extends Node
 ##     queue emptied, "Delete my play data") or loses its detail (results
 ##     only); _load_queue() removes every file in the folder that no entry
 ##     names.
+##   - THE BUILD THAT PLAYED IT: each queued entry keeps the build that
+##     queued it ("build", PlayReport.build_id() then), and a batch carries
+##     that build, never the build that sends it: a level number means the
+##     numbering of the build that played it (spec 15.40: 48 levels before
+##     0.41.0, 55 since), and the server reads it by the batch's build. An
+##     entry with no build (queued before 0.41.0) is dropped at load.
 ##   - Sending: one request at a time, POST /api/events/attempt with
 ##     PlayReport.envelope(): up to PlayReport.BATCH_MAX attempts of one tester
-##     id and one detail level, and never more than BODY_MAX_BYTES. An
+##     id, one detail level and one build, and never more than BODY_MAX_BYTES. An
 ##     attempt with events whose own body is over PlayReport.SOLO_BODY_BYTES
 ##     goes alone: it is taken only into an empty batch, which it closes, and
 ##     a batch that already holds something passes over it. A batch that
@@ -354,7 +360,8 @@ func _queue_attempt(summary: Dictionary, level_detail: StringName) -> bool:
 	if item.is_empty():
 		return false
 	_ensure_loaded()
-	var entry: Dictionary = {"tester_id": _settings().call(&"get_tester_id"), "detail": String(level_detail), "attempt": item}
+	var entry: Dictionary = {"tester_id": _settings().call(&"get_tester_id"), "detail": String(level_detail),
+		"build": PlayReport.build_id(), "attempt": item}
 	_store_events(entry)
 	_queue.append(entry)
 	while _queue.size() > QUEUE_MAX:
@@ -390,7 +397,9 @@ func send_queued() -> bool:
 	var level_detail: StringName = StringName(str(_queue[0].get("detail", "")))
 	var solo: bool = _solo.has(_client_id(_queue[0]))
 	var limit: int = 1 if solo else PlayReport.BATCH_MAX
-	var build: String = PlayReport.build_id()
+	# THE BUILD THAT PLAYED IT: a batch carries the build its attempts were
+	# queued by, never the build that sends them.
+	var build: String = str(_queue[0].get("build", ""))
 	var attempts: Array = []
 	var ids: Array[String] = []
 	var body: String = ""
@@ -404,6 +413,8 @@ func send_queued() -> bool:
 		if attempts.size() >= limit:
 			break
 		if str(entry.get("tester_id", "")) != tester or StringName(str(entry.get("detail", ""))) != level_detail:
+			continue
+		if str(entry.get("build", "")) != build:
 			continue
 		if not solo and _solo.has(_client_id(entry)):
 			continue
@@ -1027,8 +1038,12 @@ func _read_queue_file() -> void:
 	if not (entries is Array):
 		return
 	for entry: Variant in entries:
+		# An entry with no build was queued before builds were stamped
+		# (before 0.41.0, in an older level numbering that cannot be told
+		# apart): it is dropped, and its events file with it (_sweep_orphans()).
 		if entry is Dictionary and PlayReport.is_uuid(entry.get("tester_id")) \
-				and PlayReport.is_detail(entry.get("detail")) and entry.get("attempt") is Dictionary:
+				and PlayReport.is_detail(entry.get("detail")) and entry.get("attempt") is Dictionary \
+				and entry.get("build") is String and not str(entry.get("build")).is_empty():
 			if entry.has("events_file") and _events_name(entry).is_empty():
 				entry.erase("events_file")
 			_queue.append(entry)

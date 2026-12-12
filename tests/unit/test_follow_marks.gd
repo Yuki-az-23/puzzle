@@ -343,7 +343,47 @@ func test_the_now_frame_rises_glides_and_leaves() -> void:
 	var still: Dictionary = FollowMarks.step_frame(state, Vector2i(0, 0), dt, true)
 	assert_eq(still["at"], Vector2(0.0, 0.0), "reduced motion: it jumps")
 	assert_eq(FollowMarks.step_frame(state, FollowMarks.NO_CELL, dt, false), FollowMarks.frame_none(), "the guide ends: it leaves at once")
+	for i: int in 60:
+		state = FollowMarks.step_frame(state, Vector2i(3, 2), dt, false)
+	assert_eq(float(state["settled"]), 1.0, "settled on its cell")
 	assert_eq(FollowMarks.step_frame(state, Vector2i(3, 2), dt, false), state, "at rest it does not change (no redraw)")
+
+
+## ONE FRAME A CELL, eased (2026-12-12 review): the edge the frame replaces
+## falls while the frame rises, over the light rule, never in one frame; a
+## frame that glides to a cell hands over only once it stands there.
+func test_the_frame_hands_over_the_edge_with_eased_alphas() -> void:
+	var cell: Vector2i = Vector2i(2, 1)
+	var dt: float = 1.0 / 60.0
+	var state: Dictionary = FollowMarks.frame_none()
+	assert_eq(FollowMarks.frame_edge_share(state, cell), 1.0, "no frame: the edge is whole")
+	state = FollowMarks.step_frame(state, cell, dt, false)
+	var share: float = FollowMarks.frame_edge_share(state, cell)
+	assert_true(share > 0.9, "the first frame of the frame: the edge is still nearly whole (%.3f)" % share)
+	assert_near(share + float(state["level"]), 1.0, "the edge falls exactly as the frame rises")
+	assert_eq(FollowMarks.frame_edge_share(state, Vector2i(0, 0)), 1.0, "another cell's edge is untouched")
+	var seconds: float = dt
+	var last: float = share
+	while FollowMarks.frame_edge_share(state, cell) > 0.0 and seconds < 5.0:
+		state = FollowMarks.step_frame(state, cell, dt, false)
+		seconds += dt
+		var now: float = FollowMarks.frame_edge_share(state, cell)
+		assert_true(last - now <= dt / UiStyle.LIGHT_EASE_MIN + 0.0001, "no faster than the light rule (%.3f -> %.3f)" % [last, now])
+		last = now
+	assert_true(seconds >= UiStyle.LIGHT_EASE_MIN - 0.02, "it falls over LIGHT_EASE_MIN (%.2f s)" % seconds)
+	# A glide: the new cell's edge stays whole until the frame stands there.
+	var other: Vector2i = Vector2i(4, 1)
+	state = FollowMarks.step_frame(state, other, dt, false)
+	assert_eq(FollowMarks.frame_edge_share(state, other), 1.0, "gliding: the target's edge is whole")
+	while Vector2(state["at"]) != Vector2(other):
+		state = FollowMarks.step_frame(state, other, dt, false)
+	assert_true(FollowMarks.frame_edge_share(state, other) > 0.9, "arrived: the hand-over starts, not a cut (%.3f)" % FollowMarks.frame_edge_share(state, other))
+	# What is handed over: exactly the parts the frame leaves out.
+	var place: Dictionary = _mark(FollowPlan.STATE_EMPTY, cell, Vector2i.DOWN, Vector2i.ZERO, cell)
+	assert_eq(FollowMarks.handed_over(place, FollowMarks.NO_CELL, Vector2i.ZERO, cell), [FollowMarks.PART_EDGE] as Array[StringName])
+	var extra: Dictionary = _mark(FollowPlan.STATE_EXTRA, cell, Vector2i.LEFT, Vector2i.LEFT, cell)
+	assert_eq(FollowMarks.handed_over(extra, FollowMarks.NO_CELL, Vector2i.ZERO, cell), [FollowMarks.PART_DIM_EDGE] as Array[StringName])
+	assert_true(FollowMarks.handed_over(place, FollowMarks.NO_CELL, Vector2i.ZERO, Vector2i(0, 0)).is_empty(), "a frame elsewhere hands nothing over")
 
 
 func test_the_now_frame_differs_from_the_cursor_by_shape() -> void:

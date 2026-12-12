@@ -1,78 +1,87 @@
 {
   "id": "level_07",
   "number": 7,
-  "name": "Together",
+  "name": "Switchback",
   "world": 1,
-  "intro": "One Kin [+] for two streams.",
-  "hint": "Put the Kin where the two streams cross, facing the Observer.",
-  "cue": "New: two streams can share one Kin.",
+  "intro": "Two Kins [+] make a corner, turned again each wave.",
+  "hint": "Keep the Kin facing the Observer; move the other onto the live stream and turn it toward the first.",
   "tutorial": [
     {
-      "caption": "One [adder:Kin] here | turns [bad:one stream]",
+      "caption": "Tap again, or {key:rotate_operator}: | it turns",
+      "caption_touch": "Tap again: | it turns",
+      "cue": "end",
       "demo": {
-        "grid_size": [5, 4],
-        "sources": [
-          {"position": [2, 1], "type": "red", "direction": "right"},
-          {"position": [4, 3], "type": "red", "direction": "up"}
-        ],
-        "collection_zones": [{"position": [0, 1], "accepts": ["red"], "required": 2}],
-        "operators": [{"type": "adder", "pos": [3, 1], "dir": "left"}]
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],
+        "collection_zones": [{"position": [4, 2], "accepts": ["red"]}],
+        "operators": [{"type": "adder", "pos": [2, 0], "dir": "right"}],
+        "turns": [{"actions": [{"op": "rotate", "pos": [2, 0], "dir": "down"}]}]
       }
     },
     {
-      "caption": "Put it where | streams cross",
+      "caption": "Two [adder:Kins] | make a corner",
       "demo": {
-        "grid_size": [5, 4],
-        "sources": [
-          {"position": [2, 1], "type": "red", "direction": "right"},
-          {"position": [4, 3], "type": "red", "direction": "up"}
-        ],
-        "collection_zones": [{"position": [0, 1], "accepts": ["red"], "required": 2}],
-        "operators": [{"type": "adder", "pos": [4, 1], "dir": "left"}]
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],
+        "collection_zones": [{"position": [4, 2], "accepts": ["red"]}],
+        "operators": [
+          {"type": "adder", "pos": [2, 0], "dir": "down"},
+          {"type": "adder", "pos": [2, 2], "dir": "right"}
+        ]
       }
     }
   ],
-  "grid_size": [4, 4],
+  "grid_size": [5, 5],
   "operators_available": {
-    "adder": 2,
+    "adder": 3,
     "subtractor": 0,
     "multiplier": 0,
     "divider": 0
   },
   "sources": [
-    {"position": [1, 1], "type": "red", "direction": "right", "density": 1, "wave": [1, 2]},
-    {"position": [3, 3], "type": "red", "direction": "up", "density": 1, "wave": [1, 0]},
-    {"position": [2, 2], "type": "red", "direction": "up", "density": 1, "wave": [0, 2]}
+    {"position": [0, 0], "type": "red", "direction": "right", "density": 1, "wave": [1, 0, 0]},
+    {"position": [0, 3], "type": "red", "direction": "right", "density": 1, "wave": [0, 2, 0]},
+    {"position": [1, 4], "type": "red", "direction": "up", "density": 1, "wave": [0, 0, 3]}
   ],
   "collection_zones": [
-    {"position": [0, 1], "accepts": ["red"], "required": 6}
+    {"position": [4, 2], "accepts": ["red"], "required": 6}
   ],
-  "obstacles": [],
+  "obstacles": [
+    {"position": [4, 0], "type": "wall"}
+  ],
   "entropy": null,
-  "turns": 2,
+  "turns": 3,
   "auto_pulse": {"plan_seconds": 60},
   "stars": {
-    "1_star": 110,
-    "2_star": 200,
-    "3_star": 280
+    "1_star": 150,
+    "2_star": 280,
+    "3_star": 410
   },
   "_design": {
-    "shape": "crossing merge, 1 Kin moved to the new crossing",
-    "idea": "Merging (spec 15.38, Part E row 3): two streams that reach one Kin in the same step leave it as one particle, so one Kin serves two Emitters.",
-    "board": "4x4, one Observer [0,1] asking for 6. Emitter A [1,1] sends Amplitude right along row 1, away from the Observer, 1 then 2 particles. Emitter B [3,3] sends 1 Amplitude up column 3 in wave 1 only; both reach [3,1] at step 2, so a Kin there facing left merges them and sends the merged particle back along row 1, through A's own Emitter cell, into the Observer. Emitter C [2,2] wakes in wave 2 (its plate shows x0, then x2) and sends 2 Amplitude up column 2; A's and C's streams now cross at [2,1] at step 1, so the Kin moves there, still facing left. Stock 2 Kins, par 1: the spare Kin is worth 50 at the end.",
+    "shape": "Z of two Kins; one Kin moved and turned each later wave",
+    "idea": "Second practice of 5 Turn: two Kins make a corner (level 5's Z), and each wave the one that is not facing the Observer is moved and turned onto the new stream. Bigger board, three waves; no merging (one Emitter a wave).",
+    "board": "5x5. The Observer [4,2] on the right edge asks for 6; the Barrier [4,0] is the top right corner. Wave 1: Emitter A [0,0] sends 1 right along row 0. Wave 2: Emitter B [0,3] sends 2 right along row 3. Wave 3: Emitter C [1,4] sends 3 up column 1. Solution: wave 1 Kins at [3,0] facing down and [3,2] facing right; wave 2 the [3,0] Kin moved to [3,3] and turned up; wave 3 it moves to [1,2] and turns right (row 2 then runs through the [3,2] Kin to the Observer). Stock 3, par 2.",
+    "trap": "Row 0 runs into the Barrier unless a Kin turns it down; a turned-down Kin alone sends it off the bottom. The third Kin, placed facing right, would save a turn in wave 3 but costs the spare.",
     "waves": [
-      "Wave 1: place one Kin where A's and B's streams cross, [3,1] facing left, so both merge and go home.",
-      "Wave 2: B is silent and C wakes in column 2; left at [3,1] the Kin turns only A's stream home and C's stream runs off the top (4 of 6), so the Kin moves to the new crossing [2,1]."
+      "Wave 1: the Z, [3,0] down and [3,2] right.",
+      "Wave 2: row 3 is live; move the top Kin to [3,3] and turn it up into the [3,2] Kin.",
+      "Wave 3: column 1 is live, going up; move that Kin to [1,2] and turn it right."
     ],
-    "trap": "The obvious cell: a Kin right after A's Emitter, at [2,1] facing left, turns A's stream back but B's stream passes by in column 3 and leaves the board.",
-    "trap_trace": "verify_levels --trace-file, Kin at [2,1] facing left (2026-12-01): 'lost #2 @[3,-1] (exit)' in wave 1, so B's particle is lost and wave 1 is not perfect (2026-12-02: this is also the right cell for wave 2, where B is silent).",
-    "tutorial_trace": "Both demos traced as levels with verify_levels --trace-file (2026-12-01), on a 5x4 board so that both streams reach the Kin cell [4,1] at step 2: step 1 (Kin [3,1]): 'operate [+]@[3,1]< pass in: #1', 'lost #2 @[4,-1] (exit)'; step 2 (Kin [4,1]): 'operate [+]@[4,1]< merge in: #1,#2 out: #3 red d2 Dense' at step 2, collected.",
-    "trace": "verify_levels --trace (2026-12-02). Wave 1: step 2 the Kin at [3,1] merges #1 and #2 into density 2, step 5 collected: 20 + 100 (perfect) = 120. Wave 2 (Kin moved to [2,1]): step 1 it merges A's two and C's two into density 4, step 3 collected: 40 + 100 + 50 (unused Kin) = 190. Total 310. The wave-1 board kept for wave 2: C's two leave the board, incomplete, 140, 0 stars.",
-    "score": "Solution 310 (120 + 190). Two Kins at [2,1] and [3,1], both facing left, kept all level: 260 = 2 stars (wave 1 delivers two single particles, no spare-Kin bonus). Stars 110 / 200 / 280; 3_star 280 > 310 - 50.",
-    "slack": "level_slack (2026-12-02): all 1104 static layouts played, 1 wins: two Kins at [2,1] and [3,1] facing left, 260, 2 stars; the stored wave-1 board held all level is incomplete (140). Sloppiest win found 260 = 84%, 2 stars. Stars 35% / 65% / 90% of best 310."
+    "score": "verify_levels (2026-12-12): 110 + 120 + 180 (30 + 100 + 50 unused Kin) = 410. Three-Kin static layouts = 360 = 2 stars. Stars 150 / 280 / 410.",
+    "slack": "level_slack (2026-12-12): 6000 sampled + 1817 local search + 462 near stored, of about 76080 static layouts: 3 win, all 360 = 2 stars (three Kins, e.g. [1,0] down, [1,2] right, [1,3] up). Stored wave-1 board held: incomplete, 110. Stars 37% / 68% / 100% of best 410; sloppiest win 360 = 88%. hint_player and --scramble: WIN 3 stars."
   },
   "solution": [
-    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [3, 1], "dir": "left"}]},
-    {"turn": 1, "actions": [{"op": "move", "from": [3, 1], "to": [2, 1]}]}
+    {"turn": 0, "actions": [
+      {"op": "place", "type": "adder", "pos": [3, 0], "dir": "down"},
+      {"op": "place", "type": "adder", "pos": [3, 2], "dir": "right"}
+    ]},
+    {"turn": 1, "actions": [
+      {"op": "move", "from": [3, 0], "to": [3, 3]},
+      {"op": "rotate", "pos": [3, 3], "dir": "up"}
+    ]},
+    {"turn": 2, "actions": [
+      {"op": "move", "from": [3, 3], "to": [1, 2]},
+      {"op": "rotate", "pos": [1, 2], "dir": "right"}
+    ]}
   ]
 }

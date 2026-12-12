@@ -1,0 +1,68 @@
+{
+  "id": "level_16",
+  "number": 16,
+  "name": "Either Way",
+  "world": 1,
+  "intro": "Turn the Kin [+] to face the Observer of the type that comes.",
+  "hint": "Look at which Emitter sends this wave, then turn the Kin to face that type's Observer.",
+  "tutorial": [
+    {
+      "caption": "Turn the [adder:Kin] | to its [collector:Observer]",
+      "cue": "place",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [
+          {"position": [2, 2], "type": "red", "direction": "up", "wave": [1, 0]},
+          {"position": [2, 0], "type": "blue", "direction": "down", "wave": [0, 1]}
+        ],
+        "collection_zones": [
+          {"position": [0, 1], "accepts": ["red"]},
+          {"position": [4, 1], "accepts": ["blue"]}
+        ],
+        "operators": [{"type": "adder", "pos": [2, 1], "dir": "left"}],
+        "turns": [{"actions": []}, {"actions": [{"op": "rotate", "pos": [2, 1], "dir": "right"}]}]
+      }
+    }
+  ],
+  "grid_size": [5, 4],
+  "operators_available": {
+    "adder": 2,
+    "subtractor": 0,
+    "multiplier": 0,
+    "divider": 0
+  },
+  "sources": [
+    {"position": [2, 0], "type": "blue", "direction": "down", "density": 1, "wave": [3, 0, 2]},
+    {"position": [2, 3], "type": "red", "direction": "up", "density": 1, "wave": [0, 2, 0]}
+  ],
+  "collection_zones": [
+    {"position": [0, 1], "accepts": ["red"], "required": 2},
+    {"position": [4, 1], "accepts": ["blue"], "required": 5}
+  ],
+  "obstacles": [],
+  "entropy": null,
+  "turns": 3,
+  "auto_pulse": {"plan_seconds": 60},
+  "stars": {
+    "1_star": 150,
+    "2_star": 270,
+    "3_star": 420
+  },
+  "_design": {
+    "shape": "one cell, turned half round and back",
+    "idea": "First practice of 15 Its Own Type: an Observer takes only its own type, so the Kin faces the Observer of the type that comes. Here the two Observers sit on opposite sides of the one Kin cell, so each turn is half round.",
+    "board": "5x4. Frequency Emitter [2,0] facing down (3, 0, 2) and Amplitude Emitter [2,3] facing up (0, 2, 0) share column 2; each runs through the other's Emitter cell and off the board. The Amplitude Observer [0,1] asks for 2, the Frequency Observer [4,1] for 5; both are beside [2,1] on row 1. Stock 2, par 1: one spare.",
+    "waves": [
+      "Wave 1: Frequency comes; a Kin at [2,1] facing right.",
+      "Wave 2: Amplitude comes; turn the Kin to face left.",
+      "Wave 3: Frequency again; turn it back to face right."
+    ],
+    "trap": "A facing held into the next wave sends the new type into the other Observer, which does not take it (lost).",
+    "score": "Solution 7 collected, three perfect waves, one Kin left in stock: 70 + 300 + 50 = 420. Stars 150 / 270 / 420 (3_star = the solution's score)."
+  },
+  "solution": [
+    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [2, 1], "dir": "right"}]},
+    {"turn": 1, "actions": [{"op": "rotate", "pos": [2, 1], "dir": "left"}]},
+    {"turn": 2, "actions": [{"op": "rotate", "pos": [2, 1], "dir": "right"}]}
+  ]
+}

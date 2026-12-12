@@ -1,25 +1,138 @@
 {
   "id": "level_09",
   "number": 9,
-  "name": "Crossroads",
+  "name": "Side Door",
   "world": 1,
-  "intro": "One Kin [+] where two streams cross takes them both home.",
-  "hint": "Find the cell where a waking stream crosses the row of the Observer, and put a Kin there facing it.",
+  "intro": "A Barrier blocks the Observer's open side.",
+  "hint": "Turn a Kin down above the Observer; next wave, move it below, turn it up, add a Kin turned left.",
   "tutorial": [
     {
-      "caption": "One [adder:Kin] where | two streams cross",
+      "caption": "Turn the [adder:Kin] | before the [wall:Barrier]",
+      "cue": "end",
       "demo": {
-        "grid_size": [5, 3],
-        "sources": [
-          {"position": [1, 1], "type": "red", "direction": "right"},
-          {"position": [3, 2], "type": "red", "direction": "up"}
+        "grid_size": [
+          3,
+          3
         ],
-        "collection_zones": [{"position": [0, 1], "accepts": ["red"], "required": 2}],
-        "operators": [{"type": "adder", "pos": [3, 1], "dir": "left"}]
+        "sources": [
+          {
+            "position": [
+              1,
+              2
+            ],
+            "type": "red",
+            "direction": "up"
+          }
+        ],
+        "collection_zones": [
+          {
+            "position": [
+              0,
+              0
+            ],
+            "accepts": [
+              "red"
+            ]
+          }
+        ],
+        "obstacles": [
+          {
+            "position": [
+              1,
+              0
+            ],
+            "type": "wall"
+          }
+        ],
+        "operators": [
+          {
+            "type": "adder",
+            "pos": [
+              1,
+              1
+            ],
+            "dir": "right"
+          }
+        ],
+        "turns": [
+          {
+            "actions": [
+              {
+                "op": "rotate",
+                "pos": [
+                  1,
+                  1
+                ],
+                "dir": "left"
+              }
+            ]
+          }
+        ],
+        "pulse": false
+      }
+    },
+    {
+      "caption": "Two [adder:Kins] | go round the [wall:Barrier]",
+      "demo": {
+        "grid_size": [
+          3,
+          3
+        ],
+        "sources": [
+          {
+            "position": [
+              1,
+              2
+            ],
+            "type": "red",
+            "direction": "up"
+          }
+        ],
+        "collection_zones": [
+          {
+            "position": [
+              0,
+              0
+            ],
+            "accepts": [
+              "red"
+            ]
+          }
+        ],
+        "obstacles": [
+          {
+            "position": [
+              1,
+              0
+            ],
+            "type": "wall"
+          }
+        ],
+        "operators": [
+          {
+            "type": "adder",
+            "pos": [
+              1,
+              1
+            ],
+            "dir": "left"
+          },
+          {
+            "type": "adder",
+            "pos": [
+              0,
+              1
+            ],
+            "dir": "up"
+          }
+        ]
       }
     }
   ],
-  "grid_size": [5, 5],
+  "grid_size": [
+    4,
+    4
+  ],
   "operators_available": {
     "adder": 2,
     "subtractor": 0,
@@ -27,41 +140,125 @@
     "divider": 0
   },
   "sources": [
-    {"position": [1, 2], "type": "red", "direction": "right", "density": 1, "wave": [2, 2, 2]},
-    {"position": [2, 4], "type": "red", "direction": "up", "density": 1, "wave": [2, 0, 2]},
-    {"position": [3, 0], "type": "red", "direction": "down", "density": 1, "wave": [0, 3, 0]},
-    {"position": [4, 4], "type": "red", "direction": "up", "density": 1, "wave": [0, 0, 2]}
+    {
+      "position": [
+        3,
+        0
+      ],
+      "type": "red",
+      "direction": "left",
+      "density": 1,
+      "wave": [
+        1,
+        0
+      ]
+    },
+    {
+      "position": [
+        1,
+        3
+      ],
+      "type": "red",
+      "direction": "up",
+      "density": 1,
+      "wave": [
+        0,
+        2
+      ]
+    }
   ],
   "collection_zones": [
-    {"position": [0, 2], "accepts": ["red"], "required": 15}
+    {
+      "position": [
+        0,
+        1
+      ],
+      "accepts": [
+        "red"
+      ],
+      "required": 3
+    }
   ],
-  "obstacles": [],
+  "obstacles": [
+    {
+      "position": [
+        1,
+        1
+      ],
+      "type": "wall"
+    }
+  ],
   "entropy": null,
-  "turns": 3,
-  "auto_pulse": {"plan_seconds": 60},
+  "turns": 2,
+  "auto_pulse": {
+    "plan_seconds": 60
+  },
   "stars": {
-    "1_star": 160,
-    "2_star": 290,
-    "3_star": 450
+    "1_star": 80,
+    "2_star": 150,
+    "3_star": 230
   },
   "_design": {
-    "shape": "crossing on the Observer's row: 1 Kin moved right, then moved again and a second Kin at the first crossing",
-    "idea": "Second practice of 7 Together: a Kin where two streams cross serves both. One type, one Observer, the crossing moves along one row from wave to wave; in wave 3 two crossings are live at once.",
-    "board": "5x5. The Observer [0,2] asks for 15. Emitter A [1,2] sends 2 right along row 2, away from the Observer, every wave; a Kin on row 2 facing left sends it back through A's own Emitter cell. B [2,4] sends up column 2 (2, 0, 2), C [3,0] down column 3 (wave 2 only, 3), D [4,4] up column 4 (wave 3 only, 2). Each crosses row 2 in its own column. Stock 2 Kins, par 2.",
+    "idea": "Practice of 5 Turn (spec 15.40): a Kin can face any way and a Barrier may stand; Kin only, no merging, one Emitter a wave, no new rule. Same size as level 5: 4x4, two waves, need 3, par 2.",
+    "shape": "a side door: the Observer [0,1] sits on the LEFT edge and the Barrier [1,1] closes its open side, so a stream can only come in along the edge column, from above (wave 1) or from below (wave 2). Wave 1 is one Kin turned down in the top corner; wave 2 a step round the Barrier, a rising stream turned left and then up the edge.",
+    "board": "4x4. Wave 1: Emitter A [3,0] on the right edge sends 1 Amplitude LEFT along row 0. Wave 2: Emitter B [1,3] on the bottom edge sends 2 UP column 1, straight at the Barrier. Stock 2 = par 2.",
+    "solution": "Wave 1: a Kin at [0,0] turned down (row 0 left, then down into the Observer; [1,0] down would run into the Barrier). Wave 2: that Kin moved to [0,2] and turned up, a second Kin at [1,2] turned left (up, left, up round the Barrier).",
+    "differs": "Levels 5-7 send every stream right from the left edge and turn it down or up toward an Observer on the right edge; 8 Upstream turns rising streams sideways into an inner Observer with one Kin. Here the Emitters stand on the right and bottom edges (left and up), the Observer is on the left edge behind a Barrier, and the two waves enter it from opposite ends of its column. No Emitter cell, direction and wave pattern of levels 5-8; wave-1 Kin cell [0,0] is none of theirs.",
+    "trap": "The short turns run into the Barrier: [1,0] down in wave 1, the rising stream left alone in wave 2. Stock 2 leaves no spare, so wave 2 must reuse the wave-1 Kin: move it below the Observer and turn it the other way (down to up).",
     "waves": [
-      "Wave 1: a Kin at [2,2] facing left takes A (step 1) and B (step 2).",
-      "Wave 2: B is silent and C wakes in column 3; move the Kin to [3,2], where A and C arrive together at step 2 and merge (density 5).",
-      "Wave 3: B and D both send; move the Kin on to [4,2] (D's crossing) and put the second Kin back at [2,2] (B's crossing). A stops at [2,2]; D's turned particle passes [3,2] and is turned again at [2,2]."
+      "Wave 1: A along row 0; one Kin at [0,0] turned down.",
+      "Wave 2: A is silent, B rises in column 1; move the Kin to [0,2] and turn it up, place a Kin at [1,2] and turn it left."
     ],
-    "trap": "Each held board leaves a stream running off the edge: the wave-1 Kin held lets C fall through column 3, the wave-2 Kin held lets B rise through column 2 and D through column 4.",
-    "score": "Solution 15 collected, three perfect waves: 150 + 300 = 450 (no Kin left in stock). Stars 160 / 290 / 450 (3_star = the solution's score)."
+    "score": "verify_file (2026-12-12): 110 + 120 = 230, 3 stars. Static play impossible (it needs 3 Kins, stock 2); the wave-1 board held: incomplete, 110, 0 stars. Exhaustive search (every arrangement of 0-2 Kins, any facing, in each wave; 1105 a wave): exactly one winning line, 230, so 3_star 230 is the best reachable score. Stars 80 / 150 / 230 as an unused rule-1 draft (a 230 best).",
+    "checks": "verify_file: valid, no warnings, win 3 stars, doing nothing incomplete (0), static incomplete 110 (0 stars), every wave asks for a move: yes (re-planned 1 of 1). hint_player plain and --scramble seeds 1, 7, 13: WIN 3 stars, 230. Follow me: wave 1 one step 2.35 s, wave 2 two steps 4.85 s (limit MAX_SEC - 0.5 = 5.50), both reach the stored arrangement. Both tutorial demos play; step 2 wins."
   },
   "solution": [
-    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [2, 2], "dir": "left"}]},
-    {"turn": 1, "actions": [{"op": "move", "from": [2, 2], "to": [3, 2]}]},
-    {"turn": 2, "actions": [
-      {"op": "move", "from": [3, 2], "to": [4, 2]},
-      {"op": "place", "type": "adder", "pos": [2, 2], "dir": "left"}
-    ]}
+    {
+      "turn": 0,
+      "actions": [
+        {
+          "op": "place",
+          "type": "adder",
+          "pos": [
+            0,
+            0
+          ],
+          "dir": "down"
+        }
+      ]
+    },
+    {
+      "turn": 1,
+      "actions": [
+        {
+          "op": "move",
+          "from": [
+            0,
+            0
+          ],
+          "to": [
+            0,
+            2
+          ]
+        },
+        {
+          "op": "rotate",
+          "pos": [
+            0,
+            2
+          ],
+          "dir": "up"
+        },
+        {
+          "op": "place",
+          "type": "adder",
+          "pos": [
+            1,
+            2
+          ],
+          "dir": "left"
+        }
+      ]
+    }
   ]
 }

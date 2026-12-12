@@ -21,7 +21,7 @@ extends SceneTree
 ## fits at both sizes and at font scale 2.0. Every other kind without
 ## operators is rendered once too (denser particles and fewer operators from
 ## the old Close Call board's spoilt plays (level 9 before spec 15.38), a near miss from a made-up analysis), and a
-## failure whose pattern has no points (level 45 with its Tide moved early) shows no
+## failure whose pattern has no points (level 52 with its Tide moved early) shows no
 ## points line. No mistake row ever shares the pattern's pictogram, and no
 ## mistake row's advice is repeated in the pattern's accessible name.
 ## The cards (spec 15.11): every mistake card and the pattern block are closed
@@ -1288,7 +1288,7 @@ func _spoilt_session(level: LevelData, turn: int, index: int) -> GameSession:
 	return session
 
 
-## Level 45 ("High Water") with its Tide moved early: the stored solution's
+## Level 52 ("High Water") with its Tide moved early: the stored solution's
 ## second-wave board (the Tide in front of the red Emitter at [2, 4]) placed
 ## in wave 1 and kept for wave 2, the Tide removed for wave 3 as the solution
 ## does. It scores more than the best known play (6650 against 6450) but ends
@@ -1296,7 +1296,7 @@ func _spoilt_session(level: LevelData, turn: int, index: int) -> GameSession:
 ## Echo, Tide sequence it completes less often than the best known play (in
 ## wave 1) is a pattern without points.
 func _tide_moved_early_session() -> GameSession:
-	var level: Variant = _levels.call(&"load_level", 45)
+	var level: Variant = _levels.call(&"load_level", 52)
 	var session: GameSession = GameSession.create(level)
 	session.apply_actions([{"op": "place", "type": "subtractor", "pos": [2, 4], "dir": "down"},
 		{"op": "place", "type": "divider", "pos": [5, 4], "dir": "right"},
@@ -1601,15 +1601,15 @@ func _test_three_star_win() -> void:
 	_check_fits("on a 3-star win")
 
 
-## The par line (spec 15.38): level 4 played on the real board with its
+## The par line (spec 15.38): level 5 played on the real board with its
 ## stored solution, a 3-star win, opened with the board's own result params.
 ## Summary says "You used 2; best is 2." and nothing of the solution's cells.
 func _test_par_line() -> void:
-	_section("par line on level 4")
-	await _navigate(&"game", {"level_number": 4})
+	_section("par line on level 5")
+	await _navigate(&"game", {"level_number": 5})
 	var board: Control = _screen()
 	if board == null or not board.has_method(&"play_solution_step"):
-		_check(false, "the board of level 4 is shown")
+		_check(false, "the board of level 5 is shown")
 		return
 	var session: GameSession = _events.get("current_session") as GameSession
 	var guard: int = 0
@@ -1619,7 +1619,7 @@ func _test_par_line() -> void:
 		board.call("skip_replay")
 		session = _events.get("current_session") as GameSession
 		guard += 1
-	_check(session != null and session.is_finished and session.stars == 3, "level 4's stored solution is a 3-star win")
+	_check(session != null and session.is_finished and session.stars == 3, "level 5's stored solution is a 3-star win")
 	var params: Dictionary = board.call("level_complete_params")
 	_check(params.get("par", {}) == {"used": 2, "best": 2}, "the board sends par {used: 2, best: 2} (%s)" % str(params.get("par", {})))
 	await _navigate(&"level_complete", params)
@@ -1728,7 +1728,7 @@ func _test_pattern_without_operators() -> void:
 
 ## The other kinds without operators, once each: denser particles and fewer
 ## operators (the old Close Call board spoilt), near miss (made up: no shipped solution earns
-## it), and a failure's pattern without points (level 45 with its Tide moved
+## it), and a failure's pattern without points (level 52 with its Tide moved
 ## early).
 func _test_other_pattern_kinds() -> void:
 	_section("the other patterns without operators")
@@ -1744,7 +1744,7 @@ func _test_other_pattern_kinds() -> void:
 	(near["analysis"] as Dictionary)["pattern"] = near_pattern
 	cases.append([MissedPattern.KIND_NEAR_MISS, near, true])
 	var early: GameSession = _tide_moved_early_session()
-	_check(early.outcome != &"win", "level 45 with its Tide moved early loses (%s)" % early.outcome)
+	_check(early.outcome != &"win", "level 52 with its Tide moved early loses (%s)" % early.outcome)
 	cases.append([MissedPattern.KIND_SEQUENCE, _params(early, true), false])
 	for case: Array in cases:
 		var params: Dictionary = case[1]

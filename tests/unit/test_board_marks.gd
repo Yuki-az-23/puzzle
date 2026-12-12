@@ -130,3 +130,32 @@ func test_a_solid_frame_is_solid_and_differs_by_shape() -> void:
 			assert_eq(line["inset"], 0.0, "the line's outer edge on the glass edge, as the cursor ring's")
 		if line["part"] == &"inner":
 			assert_true(float(line["width"]) >= 1.5 and float(line["inset"]) > 6.0, "the inner line inside, apart from the line")
+
+
+## The path preview's collect ring stays inside the glass square, is a
+## whole circle with nothing in its way, and leaves a gap where its stroke
+## would cross the Observer's "O2" tag (2026-12-12: a 0.46 circle spilled
+## past the glass and ran over the tag).
+func test_collect_ring_stays_in_the_glass_and_clears_the_tag() -> void:
+	var none: Array[Rect2] = []
+	for cell: float in CELLS:
+		for width: float in WIDTHS:
+			var radius: float = BoardMarks.collect_ring_radius(cell, width)
+			assert_true(radius + width * 0.5 <= cell * (0.5 - GridCell.GLASS_INSET) + 0.001 or radius <= cell * 0.1 + 0.001,
+				"cell %.0f width %.0f: the stroke stays inside the glass" % [cell, width])
+			var center: Vector2 = Vector2(cell, cell) * 0.5
+			var whole: Vector2 = BoardMarks.collect_ring_span(center, radius, width, none)
+			assert_near(whole.y - whole.x, TAU, "nothing in the way: a whole circle")
+			# The Observer's tag in the top left corner (GridCell._draw_collector()).
+			var tag: Rect2 = Rect2(Vector2(cell * 0.15, cell * 0.13) - Vector2(cell * 0.1, cell * 0.07), Vector2(cell * 0.2, cell * 0.14))
+			var avoid: Array[Rect2] = [tag]
+			var span: Vector2 = BoardMarks.collect_ring_span(center, radius, width, avoid)
+			assert_true(span.y > span.x and span.y - span.x < TAU, "cell %.0f width %.0f: a gap at the tag" % [cell, width])
+			var grown: Rect2 = tag.grow(width * 0.5)
+			for i: int in 65:
+				var angle: float = lerpf(span.x, span.y, float(i) / 64.0)
+				var point: Vector2 = center + Vector2.from_angle(angle) * radius
+				assert_false(grown.has_point(point), "cell %.0f width %.0f: the arc clears the tag at %.2f rad" % [cell, width, angle])
+	var far: Array[Rect2] = [Rect2(Vector2(500.0, 500.0), Vector2(10.0, 10.0))]
+	var span_far: Vector2 = BoardMarks.collect_ring_span(Vector2(30.0, 30.0), 25.0, 2.0, far)
+	assert_near(span_far.y - span_far.x, TAU, "a box out of reach leaves no gap")

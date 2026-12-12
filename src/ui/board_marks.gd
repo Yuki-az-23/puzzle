@@ -13,6 +13,7 @@ extends RefCounted
 ##     BoardMarks.hold_ring(self, center, cell_size, t, alpha)  # t 0..1
 ##     BoardMarks.ring_points(cell_rect, width)             # the cursor's ring
 ##     BoardMarks.solid_frame(self, cell_rect, width, color, glow, inner)
+##     BoardMarks.collect_ring(self, cell_rect, width, color, avoid)
 ##
 ## dashed_rect(), dashed_arrow() and turn_glyph() are the hint's own marks,
 ## moved here unchanged: HintOverlay's private methods of those names call
@@ -51,6 +52,15 @@ extends RefCounted
 ##                 pointer mark like the tap ring, so the same stated
 ##                 exception: it is whole at the press, and its caller fades
 ##                 it out with the ghost it is drawn round.
+##   collect_ring  the path preview's "collected here" ring on an Observer
+##                 (GameBoard._draw_paths()): a circle inside the cell's
+##                 glass square (collect_ring_radius(), its outer edge on the
+##                 glass edge or inside it) that leaves a gap where it would
+##                 cross a box of `avoid` (the cell's "O2" tag, grown by the
+##                 stroke): collect_ring_span() is the drawn arc, from and to
+##                 in radians (pure; the whole circle when nothing is in the
+##                 way). Before 2026-12-12 it was a circle of 0.46 of a cell
+##                 that spilled past the glass and ran over the tag.
 ##   ring_points   the rounded ring just inside a cell's glass square
 ##                 (GridCell.glass_rect(), GridCell.GLASS_RADIUS), its outer
 ##                 edge on the glass edge, closed (the first point again at
@@ -277,3 +287,59 @@ static func solid_frame(canvas: CanvasItem, cell_rect: Rect2, width: float, colo
 		var share: float = float(line["alpha"])
 		var ink: Color = Color(dark, share * color.a) if part == &"backing" or part == &"gap" else Color(color, share * color.a)
 		canvas.draw_polyline(points, ink, w, part != &"backing")
+
+
+## collect_ring's radius in a cell of `cell` px for a stroke `width` px: its
+## outer edge on the glass square's inscribed circle (GridCell.GLASS_INSET),
+## never under a tenth of the cell. Pure.
+static func collect_ring_radius(cell: float, width: float) -> float:
+	return maxf(cell * 0.1, cell * (0.5 - GridCell.GLASS_INSET) - width * 0.5)
+
+
+## The arc collect_ring draws round `center` at `radius` (stroke `width`),
+## as Vector2(from, to) in radians, to > from: the whole circle, less the
+## angles where the stroke would touch a box of `avoid` (in the same
+## coordinates; empty boxes are skipped). A box the stroke does not reach
+## leaves no gap. With more than one box in the way the gaps' hull is left
+## out (the cell's labels sit in one corner). Pure.
+static func collect_ring_span(center: Vector2, radius: float, width: float, avoid: Array[Rect2]) -> Vector2:
+	var half: float = width * 0.5
+	var gap_from: float = INF
+	var gap_to: float = -INF
+	var anchor: float = 0.0
+	var anchored: bool = false
+	for box: Rect2 in avoid:
+		if not box.has_area():
+			continue
+		var grown: Rect2 = box.grow(half + 1.0)
+		var nearest: Vector2 = Vector2(clampf(center.x, grown.position.x, grown.end.x), clampf(center.y, grown.position.y, grown.end.y))
+		var far: float = 0.0
+		var corners: Array[Vector2] = [grown.position, Vector2(grown.end.x, grown.position.y), grown.end, Vector2(grown.position.x, grown.end.y)]
+		for corner: Vector2 in corners:
+			far = maxf(far, center.distance_to(corner))
+		if center.distance_to(nearest) > radius or far < radius:
+			continue
+		if grown.has_point(center):
+			return Vector2.ZERO
+		if not anchored:
+			anchor = (grown.get_center() - center).angle()
+			anchored = true
+		for corner: Vector2 in corners:
+			var offset: float = wrapf((corner - center).angle() - anchor, -PI, PI)
+			gap_from = minf(gap_from, offset)
+			gap_to = maxf(gap_to, offset)
+	if not anchored:
+		return Vector2(0.0, TAU)
+	return Vector2(anchor + gap_to, anchor + gap_from + TAU)
+
+
+## Draws the collect ring of the cell `cell_rect` (see collect_ring_span()).
+static func collect_ring(canvas: CanvasItem, cell_rect: Rect2, width: float, color: Color, avoid: Array[Rect2] = []) -> void:
+	var cell: float = minf(cell_rect.size.x, cell_rect.size.y)
+	var center: Vector2 = cell_rect.get_center()
+	var radius: float = collect_ring_radius(cell, width)
+	var span: Vector2 = collect_ring_span(center, radius, width, avoid)
+	if span.y - span.x <= 0.0:
+		return
+	var points: int = maxi(8, int(32.0 * (span.y - span.x) / TAU))
+	canvas.draw_arc(center, radius, span.x, span.y, points, color, width, true)

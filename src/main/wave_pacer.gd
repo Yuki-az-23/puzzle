@@ -39,7 +39,7 @@ extends Node
 ##               wave 1's countdown starts at the first placement; until
 ##               then the clock is held and Pulse shows "‖" with the full
 ##               time)
-##   &"follow"   the follow-me demo's animation is playing (levels 1-12 after
+##   &"follow"   the follow-me demo's animation is playing (levels 1-19 after
 ##               a try that was not won, spec 15.36 as amended 2026-12-11):
 ##               the host's follow_hold() is true. Asked after the guide,
 ##               so level 1 keeps reporting &"guide" until its first

@@ -212,7 +212,7 @@ const wave = z
 
 const attempt = z.object({
   client_id: uuid,
-  level: int(1, 48),
+  level: int(1, 55),
   attempt_no: int(1, 1000000),
   outcome: z.enum(["win", "overload", "stasis", "incomplete"]),
   stars: int(0, 3),
@@ -257,7 +257,7 @@ export const attemptBatchBody = z.object({
 // played, and unknown keys (a tester_id, say) are refused, not dropped.
 export const countBody = z
   .object({
-    level: int(1, 48),
+    level: int(1, 55),
     outcome: z.enum(["win", "overload", "stasis", "incomplete"]),
     stars: int(0, 3),
     first_win: z.boolean(),

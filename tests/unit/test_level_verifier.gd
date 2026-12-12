@@ -172,21 +172,21 @@ func test_solution_with_an_illegal_action() -> void:
 func test_overload_before_the_last_turn() -> void:
 	# Turn 0 loses the particle: 90 + 3 + 2 = 95 = overload.
 	var problems: PackedStringArray = _problems({
-		"number": 19,
+		"number": 26,
 		"sources": [source([0, 3], "red", "right", [1, 1])],
 		"entropy": entropy_dict({"start": 90}),
 		"solution": [{"turn": 1, "actions": [{"op": "place", "type": "adder", "pos": [3, 3], "dir": "down"}]}],
 	})
 	assert_eq(problems.size(), 3)
-	assert_eq(problems[0], "validation: the file is level_01.json but \"number\" is 19")
+	assert_eq(problems[0], "validation: the file is level_01.json but \"number\" is 26")
 	assert_eq(problems[1], "solution turn 1 was never reached (the level ended after turn 0)")
 	assert_eq(problems[2], "the solution does not win: outcome is 'overload' - after turn 0 of 2 chaos was 95 (overload at >= 95, stasis at <= 5)")
 
 
 func test_chaos_outside_the_equilibrium_zone() -> void:
 	var report: Dictionary = LevelVerifier.verify_level(LevelData.from_dict(_level({
-		"number": 19, "entropy": entropy_dict({"start": 75}),
-	})), 19)
+		"number": 26, "entropy": entropy_dict({"start": 75}),
+	})), 26)
 	assert_eq(report["problems"], PackedStringArray([
 		"the solution does not win: outcome is 'incomplete' - chaos ended at 76, outside the equilibrium zone 30-70",
 	]))
@@ -270,14 +270,14 @@ func test_warnings_do_not_fail_the_level() -> void:
 	assert_eq(early_gauge["problems"], PackedStringArray())
 	var warnings: PackedStringArray = early_gauge["warnings"]
 	assert_any_contains(warnings, "unknown key 'bogus'")
-	assert_any_contains(warnings, "levels 1-18 should have \"entropy\": null")
+	assert_any_contains(warnings, "levels 1-25 should have \"entropy\": null")
 	assert_any_contains(warnings, "\"intro\" is empty")
 	assert_any_contains(warnings, "\"hint\" is empty")
 	assert_any_contains(LevelVerifier.report_lines(early_gauge), "    warning: \"hint\" is empty")
 
-	var late_no_gauge: Dictionary = LevelVerifier.verify_level(LevelData.from_dict(_level({"number": 19})), 19)
+	var late_no_gauge: Dictionary = LevelVerifier.verify_level(LevelData.from_dict(_level({"number": 26})), 26)
 	assert_eq(late_no_gauge["problems"], PackedStringArray())
-	assert_any_contains(late_no_gauge["warnings"], "levels after 18 should have an entropy gauge")
+	assert_any_contains(late_no_gauge["warnings"], "levels after 25 should have an entropy gauge")
 
 
 func test_cut_off_cascade_is_a_warning() -> void:
@@ -298,7 +298,7 @@ func test_cut_off_cascade_is_a_warning() -> void:
 
 func test_trace_lists_every_step() -> void:
 	var level: LevelData = LevelData.from_dict(_level({
-		"number": 19,
+		"number": 26,
 		"operators_available": {"adder": 2, "subtractor": 1},
 		"sources": [source([0, 3], "red", "right", [3])],
 		"collection_zones": [collector([3, 6], ["red"], 3)],
@@ -310,7 +310,7 @@ func test_trace_lists_every_step() -> void:
 	}))
 	var lines: PackedStringArray = LevelVerifier.trace_lines(level)
 	var expected: Array[String] = [
-		"--- trace of level 19 \"Test Level\" ---",
+		"--- trace of level 26 \"Test Level\" ---",
 		"  TURN 0   actions: place adder [3,3] down; place subtractor [3,4] down",
 		"      S..+...",
 		"      ...-...",
@@ -359,20 +359,20 @@ func test_trace_of_an_invalid_level() -> void:
 ## warning, never a problem.
 func test_par_three_star_warning() -> void:
 	var at_limit: Dictionary = LevelVerifier.verify_level(LevelData.from_dict(_level({
-		"number": 4, "stars": {"1_star": 0, "2_star": 50, "3_star": 60}})), 4)
+		"number": 5, "stars": {"1_star": 0, "2_star": 50, "3_star": 60}})), 5)
 	assert_eq(at_limit["problems"], PackedStringArray())
 	assert_any_contains(at_limit["warnings"], "3_star 60 is not above the solution's score 110 - 50")
 	var above: Dictionary = LevelVerifier.verify_level(LevelData.from_dict(_level({
-		"number": 4, "stars": {"1_star": 0, "2_star": 50, "3_star": 61}})), 4)
+		"number": 5, "stars": {"1_star": 0, "2_star": 50, "3_star": 61}})), 5)
 	for warning: String in above["warnings"]:
 		assert_false(warning.contains("3_star"), "no par warning at solution - 49: %s" % warning)
 	# Level 1 shows no par chip: no warning.
 	var level_one: Dictionary = _verify({"stars": {"1_star": 0, "2_star": 50, "3_star": 60}})
 	for warning: String in level_one["warnings"]:
 		assert_false(warning.contains("3_star"), "no par chip, no par warning: %s" % warning)
-	# Owner, 2026-12-01: stars fit par on levels 4-48 (2-25 before spec 15.40), so the gap is a
+	# Owner, 2026-12-01: stars fit par on levels 5-55 (2-25, then 4-48, before spec 15.40 and its amendment), so the gap is a
 	# warning on the later levels too, never a note.
-	for number: int in [29, 48]:
+	for number: int in [36, 55]:
 		var late: Dictionary = LevelVerifier.verify_level(LevelData.from_dict(_level({
 			"number": number, "stars": {"1_star": 0, "2_star": 50, "3_star": 60}})), number)
 		assert_eq(late["problems"], PackedStringArray())
@@ -382,7 +382,7 @@ func test_par_three_star_warning() -> void:
 
 
 ## Spec 15.38 on the shipped levels: a full verify_levels run prints no par
-## warning. Each of the 48 level files plays its stored solution, and its
+## warning. Each of the 55 level files plays its stored solution, and its
 ## 3_star stays above that score - PAR_STAR_MARGIN wherever par is shown.
 func test_shipped_levels_have_no_par_warning() -> void:
 	for number: int in range(1, GameTypes.LEVEL_COUNT + 1):

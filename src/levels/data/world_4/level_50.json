@@ -1,0 +1,319 @@
+{
+  "id": "level_50",
+  "number": 50,
+  "name": "Both Waiting",
+  "world": 4,
+  "intro": "Both Observers wait; swap Echo, Tide and Kin each wave.",
+  "hint": "Feed both Observers every wave. Three Frequency: the Tide cools them; two: the Echo. Seven or more Amplitude would overheat through the Echo, so the Kin gathers them; otherwise the Echo doubles them.",
+  "tutorial": [
+    {
+      "caption": "Both wait. Unfed: one more. | Fed: one back.",
+      "cue": "place",
+      "demo": {
+        "grid_size": [
+          5,
+          3
+        ],
+        "sources": [
+          {
+            "position": [
+              0,
+              1
+            ],
+            "type": "red",
+            "direction": "right",
+            "wave": [
+              1,
+              1,
+              1
+            ]
+          }
+        ],
+        "collection_zones": [
+          {
+            "position": [
+              4,
+              1
+            ],
+            "accepts": [
+              "red"
+            ],
+            "required": 1
+          },
+          {
+            "position": [
+              2,
+              0
+            ],
+            "accepts": [
+              "red"
+            ],
+            "required": 2,
+            "waiting": true
+          }
+        ],
+        "turns": [
+          {
+            "actions": []
+          },
+          {
+            "actions": [
+              {
+                "op": "place",
+                "type": "adder",
+                "pos": [
+                  2,
+                  1
+                ],
+                "dir": "up"
+              }
+            ]
+          },
+          {
+            "actions": []
+          }
+        ]
+      }
+    },
+    {
+      "caption": "[multiplier:Echo] heats, [subtractor:Tide] cools: | choose each wave",
+      "point": "gauge"
+    }
+  ],
+  "grid_size": [
+    9,
+    9
+  ],
+  "operators_available": {
+    "adder": 1,
+    "subtractor": 1,
+    "multiplier": 1,
+    "divider": 0
+  },
+  "sources": [
+    {
+      "position": [
+        8,
+        1
+      ],
+      "type": "blue",
+      "direction": "left",
+      "density": 6,
+      "wave": [
+        3,
+        1,
+        2,
+        3,
+        3
+      ]
+    },
+    {
+      "position": [
+        0,
+        6
+      ],
+      "type": "red",
+      "direction": "right",
+      "density": 1,
+      "wave": [
+        4,
+        7,
+        1,
+        6,
+        8
+      ]
+    }
+  ],
+  "collection_zones": [
+    {
+      "position": [
+        6,
+        3
+      ],
+      "accepts": [
+        "blue"
+      ],
+      "required": 41,
+      "waiting": true
+    },
+    {
+      "position": [
+        3,
+        4
+      ],
+      "accepts": [
+        "red"
+      ],
+      "required": 35,
+      "waiting": true
+    }
+  ],
+  "obstacles": [
+    {
+      "position": [
+        5,
+        1
+      ],
+      "type": "wall"
+    },
+    {
+      "position": [
+        4,
+        6
+      ],
+      "type": "wall"
+    }
+  ],
+  "entropy": {
+    "equilibrium_min": 40,
+    "equilibrium_max": 60,
+    "overload_threshold": 70,
+    "stagnation_threshold": 30,
+    "start": 50
+  },
+  "turns": 5,
+  "auto_pulse": {
+    "plan_seconds": 45
+  },
+  "stars": {
+    "1_star": 770,
+    "2_star": 1280,
+    "3_star": 1930
+  },
+  "_design": {
+    "board": "Practice of 48 (Hot and Cold), the second after 42 and a bit harder: the same idea (two close gauge ends, the Echo heats and the Tide cools, swap them as each wave changes, and a waiting Observer that asks for more when it is left unfed) with both Observers waiting, a Kin in the stock instead of the Prism and five waves. Nothing new: the Kin passes a lone particle whole and gathers several (taught from level 1). Board 9x9: Frequency density 6 from [8,1] left must turn down at [6,1] (Barrier [5,1]) to its waiting Observer [6,3] (41); Amplitude d1 from [0,6] right must turn up at [3,6] (Barrier [4,6]) to its waiting Observer [3,4] (35). Zone 40-60, Basis 30, Overlord 70, start 50. Per wave, Frequency f: Tide -5 chaos per particle and 3 delivered, Echo +3 and 6, Kin +1 and 6 when f = 1 (several merge into a capped 9). Amplitude a: Echo +3 and 2 per particle, Kin +a and a (one merged particle), Tide 0 and 0 (shattered: the Observer is unfed and takes a mark).",
+    "solution": "Frequency 3 1 2 3 3, Amplitude 4 7 1 6 8. Wave 1 Tide [6,1] down + Echo [3,6] up (47); wave 2 Kin on [3,6] instead of the Echo (49); wave 3 Echo on [6,1] instead of the Tide, Kin stays (56); wave 4 Tide back on [6,1], the Echo to [3,6] (59); wave 5 Kin on [3,6] instead of the Echo (52). 450 + 260 + 230 + 490 + 500 = 1930, both Observers fed every wave (no mark; the verifier notes it).",
+    "waves": "Wave 2 (seven Amplitude): holding wave 1 overloads (63, then 70). Wave 3 (two Frequency, one Amplitude): holding the Tide ends incomplete (Frequency 36 of 41, chaos 36). Wave 4 (three Frequency, six Amplitude): holding the Echo on Frequency overloads (71). Wave 5 (eight Amplitude): holding the Echo on Amplitude ends at 68, outside the zone. Round-1 board held all level: incomplete.",
+    "model": "An exhaustive model of the two turning cells (Tide, Echo, Kin or nothing on each, every wave: 13^5 lines, checked against the verifier on 41 and on this level) finds 22 wins. Eight reach 3 stars: seven end 4 or fewer from a zone edge or a threshold (near-miss bonus, 1980-2150) and the stored 1930 ends in the middle (F3). Every other win scores 1660-1920 (2 stars). Every single-wave change of the stored line that is not won either ends out of the zone or scores less on some wave, so the result screen always has a pattern with points (test_missed_pattern).",
+    "stars": "770 / 1280 / 1930 = 40 / 66 / 100% of 1930 (3_star = the solution's score rounded down to 10).",
+    "slack": "level_slack 2026-12-12: ends 12 above the zone minimum and 8 below its maximum, 11 from Overlord and 17 from Basis (ok); no static layout wins (0 of 6000 sampled, 0 of 2987 searched, 0 of 691 near the stored), no best static layout plus one move wins (0 of 6000). Hint player: 3 stars, 1930. Two FLAT escalation warnings (waves 2 and 3 ask less density), as on 41."
+  },
+  "solution": [
+    {
+      "turn": 0,
+      "actions": [
+        {
+          "op": "place",
+          "type": "subtractor",
+          "pos": [
+            6,
+            1
+          ],
+          "dir": "down"
+        },
+        {
+          "op": "place",
+          "type": "multiplier",
+          "pos": [
+            3,
+            6
+          ],
+          "dir": "up"
+        }
+      ]
+    },
+    {
+      "turn": 1,
+      "actions": [
+        {
+          "op": "remove",
+          "pos": [
+            3,
+            6
+          ]
+        },
+        {
+          "op": "place",
+          "type": "adder",
+          "pos": [
+            3,
+            6
+          ],
+          "dir": "up"
+        }
+      ]
+    },
+    {
+      "turn": 2,
+      "actions": [
+        {
+          "op": "remove",
+          "pos": [
+            6,
+            1
+          ]
+        },
+        {
+          "op": "place",
+          "type": "multiplier",
+          "pos": [
+            6,
+            1
+          ],
+          "dir": "down"
+        }
+      ]
+    },
+    {
+      "turn": 3,
+      "actions": [
+        {
+          "op": "remove",
+          "pos": [
+            3,
+            6
+          ]
+        },
+        {
+          "op": "move",
+          "from": [
+            6,
+            1
+          ],
+          "to": [
+            3,
+            6
+          ]
+        },
+        {
+          "op": "rotate",
+          "pos": [
+            3,
+            6
+          ],
+          "dir": "up"
+        },
+        {
+          "op": "place",
+          "type": "subtractor",
+          "pos": [
+            6,
+            1
+          ],
+          "dir": "down"
+        }
+      ]
+    },
+    {
+      "turn": 4,
+      "actions": [
+        {
+          "op": "remove",
+          "pos": [
+            3,
+            6
+          ]
+        },
+        {
+          "op": "place",
+          "type": "adder",
+          "pos": [
+            3,
+            6
+          ],
+          "dir": "up"
+        }
+      ]
+    }
+  ]
+}

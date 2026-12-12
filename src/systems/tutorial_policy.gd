@@ -32,12 +32,12 @@ extends RefCounted
 ## THE FOLLOW-ME DEMO (spec 15.30 as amended; follow design 4.1)
 ##   follow_at_start(level, fails, stars, has_solution) says whether the
 ##   board plays the wave's moves of the stored solution on this visit:
-##   levels 1 to FOLLOW_LAST_LEVEL (12: the teaching levels 1, 4, 7, 10 and
-##   their practice levels, spec 15.40) only, after FAILS_TO_FOLLOW (1)
+##   levels 1 to FOLLOW_LAST_LEVEL (19: the teaching levels 1, 5, 10, 15 and
+##   their practice levels, spec 15.40, 55-level numbering) only, after FAILS_TO_FOLLOW (1)
 ##   finished try that was not won (SaveManager.get_fails(n)), until the
 ##   level's first star (SaveManager.get_stars(n)), and only when the level
 ##   file stores a solution. Not by this rule on a first visit (no try not
-##   won yet; see THE FIRST-VISIT DEMO below), never on level 13 or later.
+##   won yet; see THE FIRST-VISIT DEMO below), never on level 20 or later.
 ##   The board asks (through follow_on()) on
 ##   EVERY load (a fresh start, a restart, a resume, a flip, a language
 ##   reload): the facts cannot change inside a
@@ -49,7 +49,7 @@ extends RefCounted
 ##   follow_first_visit(level, attempts, stars, has_solution, has_cue) adds a
 ##   second way in: on levels 1 to FIRST_VISIT_PLAIN_LAST (3) and on every
 ##   teaching level (a level file with a "cue", so a new teaching level needs
-##   no list here: 4, 7, 10, 13, 16, 19, 22, 25, 29, 32, 35, 38, 41), the
+##   no list here: 5, 10, 15, 20, 23, 26, 29, 32, 36, 39, 42, 45, 48), the
 ##   demo plays every wave while the level has no finished try yet.
 ##   "First visit" is keyed on `attempts` (SaveManager.get_attempts(n): the
 ##   finished tries, won or not, counted at every level end), never on the
@@ -58,7 +58,7 @@ extends RefCounted
 ##   attempts it stays on through every wave, every Restart, every resume and
 ##   every visit that left for the menu before an end (that is no finished
 ##   try), and it stops at the first finished try. After that the rule above
-##   (levels 1-12 after a try not won, until the first star) decides alone.
+##   (levels 1-19 after a try not won, until the first star) decides alone.
 ##   `stars` > 0 turns it off too (an old save with a star and no attempt
 ##   count). follow_on() is the one question the board asks: either rule.
 ##   The first-visit tutorial still opens first (at_start(), REASON_FIRST_VISIT);
@@ -68,7 +68,7 @@ const FAILS_TO_OPEN: int = 2
 
 ## The follow-me demo: the last level that has it, and the finished tries
 ## not won that turn it on.
-const FOLLOW_LAST_LEVEL: int = 12
+const FOLLOW_LAST_LEVEL: int = 19
 const FAILS_TO_FOLLOW: int = 1
 ## The first-visit demo: levels 1 to this one have it with no cue (levels
 ## with a cue, the teaching levels, have it at any number).
@@ -136,7 +136,7 @@ static func follow_first_visit(level: int, attempts: int, stars: int, has_soluti
 
 
 ## The follow-me demo is on for this visit by either rule: after a try not
-## won on levels 1-12 (follow_at_start()) or the first visit of levels 1-3
+## won on levels 1-19 (follow_at_start()) or the first visit of levels 1-3
 ## and the teaching levels (follow_first_visit()). The board asks this.
 static func follow_on(level: int, attempts: int, fails: int, stars: int, has_solution: bool, has_cue: bool) -> bool:
 	return follow_at_start(level, fails, stars, has_solution) \

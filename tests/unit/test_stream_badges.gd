@@ -170,3 +170,71 @@ func test_a_badge_with_no_free_edge_is_left_out() -> void:
 	# A turn further on: none either.
 	var turned: Array[Dictionary] = [_segment(pos, pos + dir), _segment(pos + dir, pos + dir * 2), _segment(pos + dir * 2, Vector2i(1, 2))]
 	assert_eq(GameBoard.stream_badges(wave, turned, {}, {pos + dir: true}).size(), 0, "never round a turn")
+
+
+func test_a_moved_badge_never_lies_on_or_touches_a_piece() -> void:
+	# KEEP OFF (2026-12-12, level 13 wave 1): Emitter at (0,2) sends right,
+	# the follow target at (1,2), the Observer at (3,2). Moved on, the badge
+	# would sit on the edge between (2,2) and the Observer's ring: no place
+	# for it, so it is left out (the Emitter's own plate keeps the count).
+	var pos: Vector2i = Vector2i(0, 2)
+	var dir: Vector2i = Vector2i(1, 0)
+	var wave: Array[Dictionary] = [_entry(0, pos, dir, 3)]
+	var segments: Array[Dictionary] = _straight(pos, dir, 3)
+	var pieces: Dictionary[Vector2i, bool] = {pos: true, Vector2i(3, 2): true}
+	var avoid: Dictionary[Vector2i, bool] = {Vector2i(1, 2): true}
+	assert_eq(GameBoard.stream_badges(wave, segments, {}, avoid).size(), 1, "without the pieces it moved onto the Observer's edge (the bug)")
+	assert_eq(GameBoard.stream_badges(wave, segments, {}, avoid, pieces).size(), 0, "with them it is left out")
+	# A Barrier or an Observer the stream runs past (a longer stream): the walk
+	# goes on past it to an edge of two free cells.
+	var long: Array[Dictionary] = _straight(pos, dir, 7)
+	var passed: Dictionary[Vector2i, bool] = {pos: true, Vector2i(3, 2): true}
+	var badges: Array[Dictionary] = GameBoard.stream_badges(wave, long, {}, avoid, passed)
+	assert_eq(badges.size(), 1)
+	assert_eq(badges[0]["at"], Vector2(5.0, 2.5), "between (4,2) and (5,2): touches no piece and no avoided cell")
+	for badge: Dictionary in badges:
+		var at: Vector2 = badge["at"]
+		for cell: Vector2i in passed:
+			var rect: Rect2 = Rect2(Vector2(cell), Vector2.ONE)
+			assert_false(rect.grow(0.01).has_point(at), "never on or touching a piece (%s at %s)" % [cell, at])
+
+
+func test_pieces_change_nothing_without_avoid() -> void:
+	# No follow marks: the rule as before, even beside a piece.
+	var pos: Vector2i = Vector2i(0, 2)
+	var dir: Vector2i = Vector2i(1, 0)
+	var wave: Array[Dictionary] = [_entry(0, pos, dir, 3)]
+	var pieces: Dictionary[Vector2i, bool] = {pos: true, Vector2i(2, 2): true}
+	var badges: Array[Dictionary] = GameBoard.stream_badges(wave, _straight(pos, dir, 2), {}, {}, pieces)
+	assert_eq(badges.size(), 1)
+	assert_eq(badges[0]["at"], Vector2(2.0, 2.5))
+
+
+# OFF THE OBSERVER'S COUNT (THE STREAM): a stream line stops on an
+# Observer's collect ring and starts there again past it, so no dash runs
+# over the count drawn in the Observer's middle.
+func test_a_stream_line_stops_on_the_observer_ring() -> void:
+	var cell: float = 100.0
+	var stop: float = cell * GameBoard.OBSERVER_STREAM_STOP
+	var into: PackedVector2Array = GameBoard.stream_line_ends(Vector2(50, 50), Vector2(150, 50), cell, false, true)
+	assert_eq(into.size(), 2)
+	assert_true(into[0].is_equal_approx(Vector2(50, 50)), "the start is the cell centre")
+	assert_true(into[1].is_equal_approx(Vector2(150.0 - stop, 50)), "the end is on the ring (%s)" % into[1])
+	var out_of: PackedVector2Array = GameBoard.stream_line_ends(Vector2(150, 50), Vector2(150, 150), cell, true, false)
+	assert_true(out_of[0].is_equal_approx(Vector2(150, 50.0 + stop)), "a line leaving an Observer starts on its ring")
+	assert_true(out_of[1].is_equal_approx(Vector2(150, 150)))
+	var plain: PackedVector2Array = GameBoard.stream_line_ends(Vector2(0, 0), Vector2(0, 100), cell, false, false)
+	assert_true(plain[0].is_equal_approx(Vector2(0, 0)) and plain[1].is_equal_approx(Vector2(0, 100)), "no Observer: centre to centre")
+	assert_true(_ring_clears_count(stop, cell), "the stop leaves the cell's middle free")
+
+
+func test_a_stream_line_between_two_observers_keeps_the_gap() -> void:
+	var line: PackedVector2Array = GameBoard.stream_line_ends(Vector2(50, 50), Vector2(150, 50), 100.0, true, true)
+	assert_eq(line.size(), 2)
+	assert_true(line[0].x < line[1].x, "a short dash is left between the rings")
+	assert_eq(GameBoard.stream_line_ends(Vector2(0, 0), Vector2(0, 0), 100.0, false, true).size(), 0, "no length, no line")
+	assert_eq(GameBoard.stream_line_ends(Vector2(0, 0), Vector2(0, 60), 100.0, true, true).size(), 0, "nothing left between the rings")
+
+
+func _ring_clears_count(stop: float, cell: float) -> bool:
+	return stop >= cell * 0.4 and stop < cell * 0.5

@@ -1,0 +1,74 @@
+{
+  "id": "level_34",
+  "number": 34,
+  "name": "Thin Line",
+  "world": 2,
+  "intro": "Cool with one Tide, avoid Basis, and end near the top edge.",
+  "hint": "Wave 1: the Tide shrinks the dense particles from above. Wave 2: a Kin, then the Tide, on the Amplitude row. Wave 3: take the Tide off, or Basis. Wave 4: loop that row again; end near the top.",
+  "tutorial": [
+    {
+      "caption": "The [subtractor:Tide] cools: | too cold is [bad:Basis]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
+        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
+        "entropy": {"start": 33}
+      }
+    },
+    {
+      "caption": "End near its edge: | [good:near-miss bonus]",
+      "point": "gauge"
+    }
+  ],
+  "grid_size": [6, 6],
+  "operators_available": {
+    "adder": 1,
+    "subtractor": 1,
+    "multiplier": 0,
+    "divider": 0
+  },
+  "sources": [
+    {"position": [0, 2], "type": "red", "direction": "right", "density": 1, "wave": [3, 4, 1, 5]},
+    {"position": [5, 5], "type": "red", "direction": "up", "density": 1, "wave": [0, 2, 1, 1]},
+    {"position": [5, 0], "type": "red", "direction": "down", "density": 6, "wave": [4, 0, 4, 4]}
+  ],
+  "collection_zones": [
+    {"position": [5, 2], "accepts": ["red"], "required": 75}
+  ],
+  "obstacles": [],
+  "entropy": {
+    "equilibrium_min": 40,
+    "equilibrium_max": 60,
+    "overload_threshold": 69,
+    "stagnation_threshold": 35,
+    "start": 62
+  },
+  "turns": 4,
+  "auto_pulse": {"plan_seconds": 55},
+  "stars": {
+    "1_star": 900,
+    "2_star": 1540,
+    "3_star": 2310
+  },
+  "_design": {
+    "shape": "One Tide, three places: on the dense column, in a Perfect Loop on the left row, off the board, and back in the loop",
+    "idea": "Practice of 32 Close Call, a bit harder: 6x6, four waves, Kin and Tide. Two ways to cool with one Tide: collapse the dense particles (strong) or loop the small ones with a Kin (mild, and the points double). Too cold is Basis; the 3 stars need the near-miss bonus at the top edge.",
+    "board": "6x6, no Barrier, one Observer [5,2] asking for 75 (all that the solution delivers). Emitter A [0,2] sends single Amplitude right along row 2 straight in (3, 4, 1, 5); Emitter B [5,5] sends singles up column 5 straight in (0, 2, 1, 1); dense Emitter D [5,0] (density 6) sends 4 down column 5 straight in (4, 0, 4, 4). Wave 1: Tide [5,1] down collapses D. Wave 2: D is silent; Kin [1,2] and Tide [3,2] on row 2: Perfect Loop on A's four. Wave 3: A sends one single, which the loop's Tide would shatter, and the Tide back on D sinks the gauge to Basis: remove the Tide. Wave 4: the Tide back in the loop: A's five merge and collapse to a refined 3 (Perfect Loop) and the level ends at 59, 1 inside the top edge (+200). Zone 40-60, Overlord 69, Basis 35, start 62. Stock 1 Kin + 1 Tide.",
+    "trap": "Wave 1 loop instead of collapsing D: Overlord. The Tide kept in wave 3: A's single is shattered and the Observer ends short. The Tide back on D in wave 3: Basis. Wave 4 with the Tide on D: D's density halves and the Observer ends short. Wave 4 with no Tide: 65, above the zone.",
+    "trap_trace": "verify_levels --trace-file (2026-12-12): wave-1 loop: overload (71), 1040. Tide kept in wave 3: incomplete, 2100. Tide on D in wave 3: stasis (31), 1300. Tide on D in wave 4: incomplete (41), 1800. No Tide in wave 4: incomplete (65), 1580.",
+    "trace": "Chaos 62 -> 45 -> 49 -> 55 -> 59.",
+    "score": "Solution 490 + 430 + 360 + 1030 = 2310 (wave 4 includes the near-miss bonus 200). Stars 900 / 1540 / 2310 (39% / 67% / 100%).",
+    "slack": "level_slack -- 27 --one-move (2026-12-12): ends 19 above the zone minimum and 1 below its maximum (TOO TIGHT by the F3 rule, which the near-miss bonus needs, as on 25); 10 from Overlord, 10 from Basis (ok); all 16128 static layouts: 0 win (best 73%); 4158 one-move lines: 0 win."
+  },
+  "solution": [
+    {"turn": 0, "actions": [{"op": "place", "type": "subtractor", "pos": [5, 1], "dir": "down"}]},
+    {"turn": 1, "actions": [
+      {"op": "move", "from": [5, 1], "to": [3, 2]},
+      {"op": "rotate", "pos": [3, 2], "dir": "right"},
+      {"op": "place", "type": "adder", "pos": [1, 2], "dir": "right"}
+    ]},
+    {"turn": 2, "actions": [{"op": "remove", "pos": [3, 2]}]},
+    {"turn": 3, "actions": [{"op": "place", "type": "subtractor", "pos": [3, 2], "dir": "right"}]}
+  ]
+}

@@ -1,6 +1,6 @@
 extends Control
-## Level select: 48 levels in five worlds of uneven size (GameTypes.
-## WORLD_SIZES, 15, 13, 6, 9 and 5; spec 15.40), in the Synth Console look
+## Level select: 55 levels in five worlds of uneven size (GameTypes.
+## WORLD_SIZES, 22, 13, 6, 9 and 5; spec 15.40), in the Synth Console look
 ## (visual style spec, section 4.2; spec 15.15). The screen reads every
 ## world's levels from LevelManager and assumes no world size and no level
 ## count.
@@ -30,7 +30,7 @@ extends Control
 ## Layout: each world is its heading over a grid of at most ROW_COLUMNS (5)
 ## cards a row in every form, so a world of 15 is three rows (1-5, 6-10,
 ## 11-15) and the list still reads world by world, in rows of five that line
-## up from one world to the next. 48 cards do not fit one screen at any
+## up from one world to the next. 55 cards do not fit one screen at any
 ## size (they did when there were 25): the world list scrolls in every form
 ## and follows the focus, and on entry the focused card (the level the
 ## screen was opened for, else the highest open level) is scrolled into view
@@ -115,7 +115,7 @@ extends Control
 ## stays) when not even its first word fits (_fit_lock_captions(),
 ## fitted_caption()): a caption cut inside a word ("Earn a") says nothing.
 ##
-## FILL (a window taller than the list; with 48 levels the list scrolls in
+## FILL (a window taller than the list; with 55 levels the list scrolls in
 ## every window the game supports, 1280x960 included, so FILL shares
 ## nothing today: it stays for a list that fits, e.g. while files are
 ## missing in a test, and fill_spare() keeps its unit test). The spare
@@ -928,6 +928,8 @@ func _refresh() -> void:
 		label.text = I18n.tn("%d of %d star", "%d of %d stars", members.size() * MAX_STARS) % [int(world_totals.get(world, 0)), members.size() * MAX_STARS]
 	_total_label.text = I18n.tn("%d of %d star", "%d of %d stars", _level_count * MAX_STARS) % [total, _level_count * MAX_STARS]
 	_apply_settings()
+	# EVEN CAPTIONS: the captions changed; even them once laid out.
+	_queue_restack()
 
 
 ## Applies what the Theme does not carry: per-label colours and faces, the
@@ -1060,6 +1062,29 @@ func _fit_lock_captions() -> void:
 		caption.visible = not fitted.is_empty()
 
 
+## EVEN CAPTIONS (upright, 2026-12-12): every locked card's caption takes
+## the height of the tallest one, so a caption one line longer than its
+## neighbour's ("on level 20" is wider than "on level 19" and wraps a third
+## line) does not take that line from its card's name, and the names of a
+## row stay on one line of the screen.
+func _even_lock_captions() -> void:
+	if _sideways or not _portrait:
+		return
+	var captions: Array[Label] = []
+	var tallest: float = 0.0
+	for card: Button in _cards:
+		if card == null:
+			continue
+		var caption: Label = card.find_child("LockCaption", true, false) as Label
+		if caption == null or not caption.visible or caption.text.is_empty():
+			continue
+		captions.append(caption)
+		tallest = maxf(tallest, caption.get_minimum_size().y)
+	for caption: Label in captions:
+		if not is_equal_approx(caption.custom_minimum_size.y, tallest):
+			caption.custom_minimum_size.y = tallest
+
+
 ## The longest start of `text` that fits `room` px in `face` at `px`: the
 ## whole text, or its first words and "…", or "" when not even the first
 ## word fits with "…".
@@ -1137,6 +1162,7 @@ func _restack() -> void:
 		if _sideways:
 			_give.measure()
 	_fit_lock_captions()
+	_even_lock_captions()
 
 
 ## Sizes the cards to their content (a Button does not do that by itself):

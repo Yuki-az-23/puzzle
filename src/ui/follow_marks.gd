@@ -45,7 +45,11 @@ extends RefCounted
 ## ONE FRAME A CELL: on the cell of the "now" frame (`frame_cell`, THE NOW
 ## FRAME below) a mark leaves out its own dashed edge (PART_EDGE, the dim
 ## PART_DIM_EDGE, and a move's PART_SOURCE when the frame is on the source):
-## the frame is that cell's edge.
+## the frame is that cell's edge. The hand-over is eased, never cut: while
+## the frame rises on a cell (or, after a glide, settles there) the edge it
+## replaces falls over the same UiStyle.LIGHT_EASE_MIN (frame_edge_share(),
+## pure; draw_still() `frame_edge`), so no light of the demo falls from
+## whole to nothing in one frame (2026-12-12 review).
 ## ONE PILL, ONE CHEVRON: where the board's own placement ghost sits on an
 ## empty target cell (`ghost_cell`), the follow pill is left out and the
 ## cell shows the turn form instead: its edge, the tick, and the turn glyph
@@ -89,7 +93,9 @@ extends RefCounted
 ## cell" (GameBoard.follow_frame_cell(): the next step's cell, a move's
 ## source) gets a SOLID rounded frame of its own, drawn whatever has the
 ## focus: draw_frame(canvas, state, cell, form, cursor_width, reduced).
-## It lies on the keyboard cursor's ring (BoardMarks.ring_points(), the
+## The board draws it at the end of its path layer, under the operator
+## pills, so a pill on the framed cell (and its facing chevron) is always
+## whole over the frame's dark backing. It lies on the keyboard cursor's ring (BoardMarks.ring_points(), the
 ## same outer edge) but is thicker (frame_width()), so where the cursor is
 ## on the same cell the two are one frame, and elsewhere they differ by
 ## shape, never by colour alone: glass form, a light.solus line with a glow
@@ -300,15 +306,48 @@ static func pill_alpha(form: StringName, alpha: float, played: bool = false) -> 
 
 ## THE STILL PICTURE: `marks` (FollowPlan.marks()) at strength `alpha`.
 ## `frame_cell`: the now frame's cell (ONE FRAME A CELL).
+## `frame_edge`: the share (0..1, frame_edge_share()) at which the parts the
+## frame replaces on its cell are still drawn while it hands over.
 static func draw_still(
 		canvas: CanvasItem, marks: Array, cell: float, form: StringName,
 		ghost_cell: Vector2i = NO_CELL, ghost_dir: Vector2i = Vector2i.ZERO,
 		origin: Vector2 = Vector2.ZERO, alpha: float = FollowPlan.STILL_ALPHA,
-		frame_cell: Vector2i = NO_CELL) -> void:
+		frame_cell: Vector2i = NO_CELL, frame_edge: float = 0.0) -> void:
 	if canvas == null or cell <= 0.0:
 		return
 	for mark: Dictionary in marks:
-		_draw_mark(canvas, mark, mark_parts(mark, ghost_cell, ghost_dir, frame_cell), cell, origin, form, alpha)
+		var parts: Array[StringName] = mark_parts(mark, ghost_cell, ghost_dir, frame_cell)
+		if frame_cell != NO_CELL and frame_edge > 0.0:
+			# ONE FRAME A CELL, eased: what the frame replaces, fading out.
+			var leaving: Array[StringName] = handed_over(mark, ghost_cell, ghost_dir, frame_cell)
+			_draw_mark(canvas, mark, leaving, cell, origin, form, alpha, false, frame_edge)
+		_draw_mark(canvas, mark, parts, cell, origin, form, alpha)
+
+
+## ONE FRAME A CELL (pure): the parts of `mark` that the now frame on
+## `frame_cell` replaces (mark_parts() without the frame, less those with
+## it), in drawing order: its dashed edge, dim edge or a move's source edge.
+static func handed_over(mark: Dictionary, ghost_cell: Vector2i, ghost_dir: Vector2i, frame_cell: Vector2i) -> Array[StringName]:
+	var kept: Array[StringName] = mark_parts(mark, ghost_cell, ghost_dir, frame_cell)
+	var out: Array[StringName] = []
+	for part: StringName in mark_parts(mark, ghost_cell, ghost_dir, NO_CELL):
+		if not kept.has(part):
+			out.append(part)
+	return out
+
+
+## ONE FRAME A CELL (pure): the share (0..1) at which a mark's own edge on
+## `cell`, and level 1's high-contrast guide edge there, is still drawn
+## under the now frame `state` (step_frame()): 1 while the frame does not
+## stand on `cell` (none, another cell, gliding), then 1 - its `settled`,
+## which rises from 0 over UiStyle.LIGHT_EASE_MIN once the frame stands
+## there; so the edge falls while the frame rises, never in one frame.
+static func frame_edge_share(state: Dictionary, cell: Vector2i) -> float:
+	if cell == NO_CELL or state.is_empty() or state.get("cell", NO_CELL) != cell:
+		return 1.0
+	if float(state.get("level", 0.0)) <= 0.0 or state.get("at", Vector2(-1.0, -1.0)) != Vector2(cell):
+		return 1.0
+	return clampf(1.0 - float(state.get("settled", 0.0)), 0.0, 1.0)
 
 
 # ----------------------------------------------------------------------------
@@ -317,9 +356,11 @@ static func draw_still(
 
 ## THE NOW FRAME: the state before any frame: {cell: NO_CELL, at: the
 ## cell it is drawn on (in cells, fractional while it glides), level: 0..1,
-## speed: cells a second of the glide under way}.
+## speed: cells a second of the glide under way, settled: 0..1, how far the
+## frame has taken over its cell's edge since it came to stand there
+## (frame_edge_share())}.
 static func frame_none() -> Dictionary:
-	return {"cell": NO_CELL, "at": Vector2(-1.0, -1.0), "level": 0.0, "speed": 0.0}
+	return {"cell": NO_CELL, "at": Vector2(-1.0, -1.0), "level": 0.0, "speed": 0.0, "settled": 0.0}
 
 
 ## THE NOW FRAME: how far the frame rises in `delta` seconds (a share of
@@ -333,6 +374,8 @@ static func frame_rise(delta: float) -> float:
 ## None: it leaves at once (frame_none()). A new frame starts on its cell
 ## at level 0 and rises (frame_rise()); a frame that changes cell keeps its
 ## level and glides there over FRAME_GLIDE_SEC, or jumps when `reduced`.
+## `settled` starts again at 0 on every new cell and rises at frame_rise()
+## while the frame stands on its cell.
 static func step_frame(state: Dictionary, target: Vector2i, delta: float, reduced: bool) -> Dictionary:
 	if target == NO_CELL:
 		return frame_none()
@@ -346,6 +389,7 @@ static func step_frame(state: Dictionary, target: Vector2i, delta: float, reduce
 	if out["cell"] != target:
 		out["cell"] = target
 		out["speed"] = at.distance_to(goal) / FRAME_GLIDE_SEC
+		out["settled"] = 0.0
 	if reduced:
 		at = goal
 	else:
@@ -354,6 +398,7 @@ static func step_frame(state: Dictionary, target: Vector2i, delta: float, reduce
 	out["at"] = at
 	if at == goal:
 		out["speed"] = 0.0
+		out["settled"] = minf(1.0, float(out.get("settled", 0.0)) + frame_rise(delta))
 	out["level"] = minf(1.0, float(out["level"]) + frame_rise(delta))
 	return out
 

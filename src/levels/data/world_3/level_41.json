@@ -1,6 +1,6 @@
 {
-  "id": "level_34",
-  "number": 34,
+  "id": "level_41",
+  "number": 41,
   "name": "One Way In",
   "world": 3,
   "intro": "One Tide at the only way in: size every stream first.",
@@ -239,7 +239,7 @@
     "3_star": 6080
   },
   "_design": {
-    "notes": "Practice of 32 (The Only Gate), the second after 33 and a bit harder: four waves and three streams, one Tide that every stream must pass at the only way in, and a Kin and an Echo that size each stream before that gate. Nothing new: merging loose particles (Kin), splitting big ones into threes (Echo), an Echo standing in the path (32's hint), Resonance from 32. Board 9x9, the Observer [4,0] between Barriers [3,0] and [5,0], entered from [4,1] only, so every stream reaches column 4 at the gate [4,2]: loose Amplitude d1 from [0,2] right (3, 4, 6, 4), Resonance d9 from [8,2] left (1, 0, 0, 4), Frequency d6 from [4,8] up (0, 2, 2, 0). The Observer takes all three, 83 of the 86 density. A stream that reaches the Tide unsized loses density (a d9 collapses to 5, a d6 to 3, a lone d1 or a merged 2 shatters), so each wave's sizing operator must stand on that wave's stream.",
+    "notes": "Practice of 39 (The Only Gate), the second after 33 and a bit harder: four waves and three streams, one Tide that every stream must pass at the only way in, and a Kin and an Echo that size each stream before that gate. Nothing new: merging loose particles (Kin), splitting big ones into threes (Echo), an Echo standing in the path (32's hint), Resonance from 32. Board 9x9, the Observer [4,0] between Barriers [3,0] and [5,0], entered from [4,1] only, so every stream reaches column 4 at the gate [4,2]: loose Amplitude d1 from [0,2] right (3, 4, 6, 4), Resonance d9 from [8,2] left (1, 0, 0, 4), Frequency d6 from [4,8] up (0, 2, 2, 0). The Observer takes all three, 83 of the 86 density. A stream that reaches the Tide unsized loses density (a d9 collapses to 5, a d6 to 3, a lone d1 or a merged 2 shatters), so each wave's sizing operator must stand on that wave's stream.",
     "solution": "Wave 1: Tide [4,2] up, Kin [2,2] right (three Amplitude merge to 3), Echo [6,2] left (Resonance 9 into three 3s). Wave 2: Echo to [4,5] up (two Frequency 6s into 3s). Wave 3: the Tide steps up to [4,1] and the Echo takes the gate [4,2] facing up: it splits the Kin's merged 6 and both Frequency 6s into threes at once. Wave 4: the Echo back to [6,2] left for four Resonance 9s and the Tide back to [4,2], because four merged Amplitude reaching the gate Echo would split into 2s and shatter. 945 + 1185 + 1330 + 2625 = 6085, every wave perfect, chaos 44 44 46 44.",
     "waves": "Wave 2 (Frequency wakes, Resonance silent): holding wave 1 collapses both Frequency 6s (incomplete). Wave 3 (six Amplitude and two Frequency, both too big): holding wave 2 collapses the merged 6 (83 of 83, 5880, 2 stars); the Echo after the Kin on row 2 instead collapses both Frequency (80, incomplete). Wave 4 (four Amplitude, four Resonance): holding the gate Echo shatters the merged 4 (82, incomplete). Stored round-1 board held all level: 71, chaos 24, incomplete.",
     "stars": "2430 / 4010 / 6080 = 40 / 66 / 100% of 6085 (3_star = the solution's score rounded down to 10).",

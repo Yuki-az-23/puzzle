@@ -23,8 +23,8 @@ Paths are as the service sees them. The public URL adds `/api` in front, except 
 | `GET /public/totals.json` | edge secret | `{license: "CC0-1.0", columns: {name: description}, rows: [...]}`: the public totals (see "Retention and the public totals"). `Cache-Control: public, max-age=86400` |
 | `GET /public/totals.csv` | edge secret | the same rows as CSV, with the same cache header |
 | `GET /admin/testers` | admin bearer, Railway domain only | progress per tester |
-| `GET /admin/levels` | admin bearer, Railway domain only | funnel per level (always 48 rows) |
-| `GET /admin/counts` | admin bearer, Railway domain only | anonymous counts per level (always 48 rows); optional `?build=`, `?from=YYYY-MM-DD`, `?to=YYYY-MM-DD` (UTC days) |
+| `GET /admin/levels` | admin bearer, Railway domain only | funnel per level (always 55 rows) |
+| `GET /admin/counts` | admin bearer, Railway domain only | anonymous counts per level (always 55 rows); optional `?build=`, `?from=YYYY-MM-DD`, `?to=YYYY-MM-DD` (UTC days) |
 | `GET /admin/testers/:id/attempts` | admin bearer, Railway domain only | one tester's attempts (ids, level, outcome, stars, ...), newest first, at most 1000 |
 | `GET /admin/attempts/:id` | admin bearer, Railway domain only | one attempt and its turns; `:id` is the attempt id or the game's `client_id` |
 
@@ -58,7 +58,7 @@ The request shapes are in `src/schemas.js`; they follow the shared contract betw
 
 ## Tables
 
-The schema is in `migrations/` (`001_init.sql` to `006_levels_48.sql`; 006 lets a count name levels 1-48, spec 15.40). Migrations run on every start: each file that is not yet listed in `schema_migrations` runs inside a transaction. The files also use `IF NOT EXISTS`, so running one twice is harmless.
+The schema is in `migrations/` (`001_init.sql` to `007_levels_55.sql`; 006 let a count name levels 1-48 and 007 levels 1-55, spec 15.40). Migrations run on every start: each file that is not yet listed in `schema_migrations` runs inside a transaction. The files also use `IF NOT EXISTS`, so running one twice is harmless.
 
 - `signups`: contact, device, reader / motion / colour answers, `token_hash`, the linked `tester_id`.
 - `testers`: one row per game install (a random id the game keeps), first and last seen, platform, browser family (never the full user agent), the linked `signup_id`.
@@ -200,8 +200,8 @@ curl -s -H "Authorization: Bearer $ADMIN_TOKEN" $API_URL/admin/attempts/<id>
 The admin limit is 10 calls a minute; list a tester's attempts with one call (`/admin/testers/<tester id>/attempts`, the tester ids come from `/admin/testers`) rather than opening attempts one by one.
 
 - `/admin/testers`: for each tester, `furthest_level_won`, `total_stars` (the best stars of each level, added up), `attempts`, `time_total` (seconds), the linked `contact` (or null), browser family, first and last seen.
-- `/admin/levels`: for each level 1 to 48, `attempts`, `testers`, `wins`, `win_rate` (null with no attempts), `outcomes` (`win`, `overload`, `stasis`, `incomplete`), `median_time_total`.
-- `/admin/counts`: for each level 1 to 48, `tries`, `wins`, `first_wins`, `outcomes` (`win`, `overload`, `stasis`, `incomplete`) and `stars` (`[n0, n1, n2, n3]`), summed over the days asked for. The counts come from every player, including those who share no results, so they are larger than `/admin/levels`.
+- `/admin/levels`: for each level 1 to 55, `attempts`, `testers`, `wins`, `win_rate` (null with no attempts), `outcomes` (`win`, `overload`, `stasis`, `incomplete`), `median_time_total`.
+- `/admin/counts`: for each level 1 to 55, `tries`, `wins`, `first_wins`, `outcomes` (`win`, `overload`, `stasis`, `incomplete`) and `stars` (`[n0, n1, n2, n3]`), summed over the days asked for. The counts come from every player, including those who share no results, so they are larger than `/admin/levels`.
 - `/admin/testers/:id/attempts`: `{tester_id, attempts}`, each with `id`, `client_id`, `level`, `attempt_no`, `outcome`, `stars`, `score`, turns played and total, `time_total`, `detail`, `finished_at`; newest first, at most 1000.
 - `/admin/attempts/:id`: the attempt row and its `turns`, ordered by wave. `:id` is the attempt's `id` or its `client_id`.
 

@@ -444,20 +444,20 @@ func test_no_level_text_uses_a_working_name() -> void:
 
 
 func test_note_cycle_is_taught() -> void:
-	# Level 38 (the old 17) teaches the Prism's cycle (spec 15.27, A.9): each piece shifts
+	# Level 45 (the old 17) teaches the Prism's cycle (spec 15.27, A.9): each piece shifts
 	# to the next note, Amplitude, Frequency, Resonance, Decay, then back.
-	var level: LevelData = LevelData.load_from_file("res://src/levels/data/world_4/level_38.json")
+	var level: LevelData = LevelData.load_from_file("res://src/levels/data/world_4/level_45.json")
 	assert_true(level.is_valid(), str(level.errors))
 	var from: int = 0
 	for name_text: String in Names.PARTICLES:
 		var at: int = level.intro.find(name_text, from)
-		assert_true(at >= 0, "level 38's intro names %s after the notes before it: %s" % [name_text, level.intro])
+		assert_true(at >= 0, "level 45's intro names %s after the notes before it: %s" % [name_text, level.intro])
 		if at >= 0:
 			from = at + name_text.length()
-	assert_true(level.intro.find(Names.PARTICLES[0], from) >= 0, "level 38's intro returns to %s after %s: %s" % [Names.PARTICLES[0], Names.PARTICLES[-1], level.intro])
+	assert_true(level.intro.find(Names.PARTICLES[0], from) >= 0, "level 45's intro returns to %s after %s: %s" % [Names.PARTICLES[0], Names.PARTICLES[-1], level.intro])
 	# The generic word is "type" (as in every other text); the intro says once
 	# that the notes are the types of particle.
-	assert_true(level.intro.contains("types of particle"), "level 38's intro says that the notes are the types of particle: %s" % level.intro)
+	assert_true(level.intro.contains("types of particle"), "level 45's intro says that the notes are the types of particle: %s" % level.intro)
 
 
 func test_every_operator_is_introduced_with_its_sign() -> void:

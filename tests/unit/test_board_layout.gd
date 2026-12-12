@@ -115,7 +115,7 @@ func test_prefers_wings() -> void:
 	var none: Array = []
 	var gaps: Array = [&"key_line", &"gaps"]
 	var past: Array = [&"key_line", &"gaps", &"level_line_in_corners"]
-	assert_true(BoardLayout.prefers_wings(45.0, 62.0, 44.0, none), "level 31 at 1024x768: 45 is under 0.8 x 62")
+	assert_true(BoardLayout.prefers_wings(45.0, 62.0, 44.0, none), "level 38 at 1024x768: 45 is under 0.8 x 62")
 	assert_true(BoardLayout.prefers_wings(45.0, 56.0, 44.0, [&"key_line", &"gaps", &"level_line_in_corners", &"help_one_line"]), "level 39 at 1024x768: steps past gaps")
 	assert_false(BoardLayout.prefers_wings(45.0, 48.0, 44.0, past), "a step past gaps with a gain under 1.15 stays stacked")
 	assert_false(BoardLayout.prefers_wings(45.0, 46.0, 44.0, past), "1024x768 font 1.5 level 29: 46 against 45 after a step stays stacked")
@@ -129,7 +129,7 @@ func test_prefers_wings() -> void:
 	assert_true(BoardLayout.prefers_wings(52.0, 66.0, 44.0, none), "52 is under 52.8: wings")
 	assert_false(BoardLayout.prefers_wings(48.0, 60.0, 44.0, none), "exactly 0.8 of the wings cell: stacked")
 	assert_true(BoardLayout.prefers_wings(40.0, 42.0, 44.0, none), "under the floor the larger cell wins, as before")
-	assert_true(BoardLayout.prefers_wings(41.0, 42.0, 44.0, past), "under the floor no gain is asked, after a step too (1024x768 font 1.5, levels 31-38)")
+	assert_true(BoardLayout.prefers_wings(41.0, 42.0, 44.0, past), "under the floor no gain is asked, after a step too (1024x768 font 1.5, levels 38-45)")
 	assert_false(BoardLayout.prefers_wings(50.0, 50.0, 44.0, past), "a tie is stacked, steps or not")
 	assert_false(BoardLayout.prefers_wings(60.0, 50.0, 44.0, [&"key_line", &"gaps", &"level_line_in_corners", &"help_one_line"]), "wings that are smaller are never taken")
 	assert_false(BoardLayout.prefers_wings(30.0, 30.0, 44.0, none), "a tie under the floor is stacked")
@@ -145,7 +145,7 @@ func test_plan_follows_the_rule() -> void:
 		var form: StringName = case[2]
 		for grid: Vector2i in GRIDS:
 			var parts: Dictionary = _parts_for(view, form) if form != UiStyle.FORM_LANDSCAPE else _wing_inputs(_parts_for(view, form), 4)
-			var result: Dictionary = BoardLayout.plan(view, form, grid, 31, 1.0, parts)
+			var result: Dictionary = BoardLayout.plan(view, form, grid, 38, 1.0, parts)
 			var where: String = "%s %s" % [case[0], str(grid)]
 			if form == UiStyle.FORM_UPRIGHT:
 				assert_eq(result[&"arrangement"], BoardLayout.STACKED, "%s: upright is never wings" % where)
@@ -153,7 +153,7 @@ func test_plan_follows_the_rule() -> void:
 			if form == UiStyle.FORM_SIDEWAYS:
 				assert_eq(result[&"arrangement"], BoardLayout.WINGS, "%s: sideways is wings" % where)
 				continue
-			var stacked: Dictionary = BoardLayout._stacked(view, form, grid, 31, 1.0, parts)
+			var stacked: Dictionary = BoardLayout._stacked(view, form, grid, 38, 1.0, parts)
 			var want: bool = BoardLayout.prefers_wings(float(result[&"stacked_cell"]), float(result[&"wings_cell"]), float(result[&"floor"]), stacked[&"steps"] as Array)
 			assert_eq(result[&"arrangement"], BoardLayout.WINGS if want else BoardLayout.STACKED,
 				"%s: stacked %.0f (%s), wings %.0f" % [where, float(result[&"stacked_cell"]), str(stacked[&"steps"]), float(result[&"wings_cell"])])
@@ -422,7 +422,7 @@ func test_cell_bounds() -> void:
 	var seen: Dictionary = {}
 	for case: Array in _cases():
 		for grid: Vector2i in GRIDS:
-			for level: int in [1, 31, 48]:
+			for level: int in [1, 38, 55]:
 				var view: Vector2 = case[1]
 				var result: Dictionary = BoardLayout.plan(view, case[2], grid, level, 1.0, _parts_for(view, case[2]))
 				var cell: float = float(result[&"cell"])
@@ -450,22 +450,22 @@ func test_cell_bounds() -> void:
 func test_cell_floor() -> void:
 	var up: StringName = UiStyle.FORM_UPRIGHT
 	for form: StringName in [UiStyle.FORM_LANDSCAPE, UiStyle.FORM_SIDEWAYS]:
-		for level: int in [1, 31, 48]:
+		for level: int in [1, 38, 55]:
 			assert_eq(BoardLayout.cell_floor(Vector2(960, 540), form, level), 44.0, "%s level %d" % [form, level])
 			assert_eq(BoardLayout.cell_floor(Vector2(752, 290), form, level), 44.0, "%s small, level %d" % [form, level])
 	assert_eq(BoardLayout.cell_floor(Vector2(360, 664), up, 1), 44.0, "360x664 level 1")
-	assert_eq(BoardLayout.cell_floor(Vector2(360, 664), up, 30), 44.0, "360x664 level 30")
-	assert_eq(BoardLayout.cell_floor(Vector2(360, 664), up, 31), 28.0, "360x664 level 31")
+	assert_eq(BoardLayout.cell_floor(Vector2(360, 664), up, 37), 44.0, "360x664 level 37")
+	assert_eq(BoardLayout.cell_floor(Vector2(360, 664), up, 38), 28.0, "360x664 level 38")
 	assert_eq(BoardLayout.cell_floor(Vector2(375, 553), up, 1), 24.0, "375x553 level 1")
 	assert_eq(BoardLayout.cell_floor(Vector2(320, 460), up, 1), 24.0, "320x460 level 1")
 	# Ruling F13: test_hud_strip::test_small_phone_rule's cases, kept here.
 	assert_eq(BoardLayout.cell_floor(Vector2(360, 612), up, 1), 44.0, "360x612 level 1")
 	assert_eq(BoardLayout.cell_floor(Vector2(375, 635), up, 1), 44.0, "375x635 level 1")
-	assert_eq(BoardLayout.cell_floor(Vector2(390, 664), up, 31), 28.0, "390x664 level 31")
+	assert_eq(BoardLayout.cell_floor(Vector2(390, 664), up, 38), 28.0, "390x664 level 38")
 	assert_eq(BoardLayout.cell_floor(Vector2(359, 664), up, 1), 24.0, "under 360 wide is a small phone")
 	assert_eq(BoardLayout.cell_floor(Vector2(390, 599), up, 1), 24.0, "under 600 tall is a small phone")
 	# Hud.portrait_floor() asks it.
-	for level: int in [1, 30, 31, 48]:
+	for level: int in [1, 37, 38, 55]:
 		for view: Vector2 in [Vector2(390, 664), Vector2(360, 560), Vector2(375, 635)]:
 			assert_eq(Hud.portrait_floor(view, level), BoardLayout.cell_floor(view, up, level), "%s level %d" % [str(view), level])
 

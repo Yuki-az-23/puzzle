@@ -1,0 +1,76 @@
+{
+  "id": "level_22",
+  "number": 22,
+  "name": "Overflow",
+  "world": 1,
+  "intro": "A Kin [+] merges a whole stack: keep 12 off every Kin.",
+  "hint": "Count what each Kin merges in one step. A stack over 9 must pass no Kin.",
+  "tutorial": [
+    {
+      "caption": "A [adder:Kin] makes one: | at most 9",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [12]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 12}],
+        "operators": [{"type": "adder", "pos": [2, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "A clear road: | all 12 [good:collected]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [12]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 12}]
+      }
+    }
+  ],
+  "grid_size": [6, 6],
+  "operators_available": {
+    "adder": 4,
+    "subtractor": 0,
+    "multiplier": 0,
+    "divider": 0
+  },
+  "sources": [
+    {"position": [0, 3], "type": "red", "direction": "right", "density": 1, "wave": [2, 6, 12]},
+    {"position": [2, 5], "type": "red", "direction": "up", "density": 1, "wave": [3, 7, 0]},
+    {"position": [4, 0], "type": "red", "direction": "down", "density": 1, "wave": [0, 0, 5]},
+    {"position": [1, 4], "type": "red", "direction": "right", "density": 1, "wave": [7, 1, 0]}
+  ],
+  "collection_zones": [
+    {"position": [5, 3], "accepts": ["red"], "required": 43}
+  ],
+  "obstacles": [],
+  "entropy": null,
+  "turns": 3,
+  "auto_pulse": {"plan_seconds": 60},
+  "stars": {
+    "1_star": 290,
+    "2_star": 540,
+    "3_star": 830
+  },
+  "_design": {
+      "shape": "junction Kin and a corner Kin, then a side road, then the junction Kin removed and the side road's first Kin moved onto the third stream",
+      "idea": "Second practice of 20 At Most Nine: density over 9 is lost when a Kin merges, and a Kin merges everything that reaches it in one step, a single big stack too. The road of a stack of 12 must stay free of Kins.",
+      "board": "6x6, one Observer [5,3] at the right end of row 3, asking for 43. Emitter A [0,3] sends right along row 3 straight into the Observer (2, 6, 12). Emitter B [2,5] sends up column 2 (3, 7, 0) and crosses A at [2,3] at the same step (2). Emitter E [1,4] sends right along row 4 (7, 1, 0) and reaches [2,4] in step 1, as B does. Emitter C [4,0] wakes in wave 3 with 5 and runs down column 4. Stock 4, par 3: two in stock at the end.",
+      "waves": [
+          "Wave 1: a Kin at [2,3] facing right merges A and B (5) into the Observer; E runs along row 4, where a Kin at [5,4] facing up turns it into the Observer.",
+          "Wave 2: A 6 + B 7 = 13 at the junction; give B its own road with a Kin at [2,4] facing right (B's first cell), which takes E too (7 + 1 = 8). A alone passes the junction Kin (6).",
+          "Wave 3: A sends 12 at once; any Kin on row 3 merges the stack into 9, so the junction Kin comes off, and the Kin at [2,4] moves to [4,4] (still facing right), where C (5) turns onto row 4 and goes up into the Observer."
+      ],
+      "held_final": "The wave-3 board held from wave 1 has no Kin in column 2, so B runs off the top in waves 1 and 2.",
+      "trap": "Wave 2 on the wave-1 board: 13 -> 9 at [2,3]. Wave 3 on the wave-2 board: A's 12 -> 9 at [2,3] and C falls off the bottom. Wave 3's obvious cell for C, [4,3] facing right, sits on row 3: A's stack of 12 merges there to 9 (C arrives a step earlier and is not merged with it).",
+      "score": "verify_levels (2026-12-12): 43 collected, three perfect waves, two Kins in stock at the end: 430 + 300 + 100 = 830. Stars 290 / 540 / 830 (3_star = the solution's score). hint_player WIN 3 stars, also --scramble (seeds 1, 7)."
+  },
+  "solution": [
+    {"turn": 0, "actions": [
+      {"op": "place", "type": "adder", "pos": [2, 3], "dir": "right"},
+      {"op": "place", "type": "adder", "pos": [5, 4], "dir": "up"}
+    ]},
+    {"turn": 1, "actions": [{"op": "place", "type": "adder", "pos": [2, 4], "dir": "right"}]},
+    {"turn": 2, "actions": [
+      {"op": "remove", "pos": [2, 3]},
+      {"op": "move", "from": [2, 4], "to": [4, 4]}
+    ]}
+  ]
+}

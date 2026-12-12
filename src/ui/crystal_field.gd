@@ -1,7 +1,7 @@
 extends Control
 ## The board's "CrystalLayer": the grid-wide crystal effects of spec 8.2
 ## ("Equilibrium Wave": the grid floods with light and crystallizes) and of
-## the last level, 48 ("Grid crystallizes", spec section 7).
+## the last level, 55 ("Grid crystallizes", spec section 7).
 ##
 ##     const CrystalField := preload("res://src/ui/crystal_field.gd")
 ##     field.play(CrystalField.MODE_PERFECT, grid_size, cell_size, ThemePalette.good())

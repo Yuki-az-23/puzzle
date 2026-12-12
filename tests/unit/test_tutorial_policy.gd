@@ -53,61 +53,61 @@ func test_negative_fails_count_as_none() -> void:
 
 
 ## The follow-me demo (spec 15.30 as amended, 15.40: levels 1 to
-## FOLLOW_LAST_LEVEL (12, teaching levels 1, 4, 7, 10 and their practice) play the wave's moves after one finished try that was not won, until the
+## FOLLOW_LAST_LEVEL (19, teaching levels 1, 5, 10, 15 and their practice; 55-level numbering) play the wave's moves after one finished try that was not won, until the
 ## first star).
 func test_follow_constants() -> void:
-	assert_eq(TutorialPolicy.FOLLOW_LAST_LEVEL, 12)
+	assert_eq(TutorialPolicy.FOLLOW_LAST_LEVEL, 19)
 	assert_eq(TutorialPolicy.FAILS_TO_FOLLOW, 1)
 
 
 func test_follow_never_on_a_first_visit() -> void:
-	for n: int in [1, 2, 3, 4, 7, 10, 12]:
+	for n: int in [1, 2, 3, 4, 5, 10, 15, 19]:
 		assert_false(TutorialPolicy.follow_at_start(n, 0, 0, true), "level %d, no fail" % n)
 		assert_false(TutorialPolicy.follow_at_start(n, -1, 0, true), "level %d, a negative fail count" % n)
 
 
 func test_follow_after_a_fail_with_no_star() -> void:
-	for n: int in [1, 2, 3, 4, 7, 10, 11, 12]:
+	for n: int in [1, 2, 3, 4, 5, 10, 15, 16, 19]:
 		assert_true(TutorialPolicy.follow_at_start(n, 1, 0, true), "level %d, 1 fail" % n)
 		assert_true(TutorialPolicy.follow_at_start(n, 3, 0, true), "level %d, 3 fails" % n)
 
 
 func test_follow_ends_with_the_first_star() -> void:
-	for n: int in [1, 4, 12]:
+	for n: int in [1, 5, 19]:
 		for fails: int in [-1, 0, 1, 3]:
 			assert_false(TutorialPolicy.follow_at_start(n, fails, 1, true), "level %d, %d fails, 1 star" % [n, fails])
 		assert_false(TutorialPolicy.follow_at_start(n, 3, 3, true), "level %d, 3 stars" % n)
 
 
-func test_follow_only_on_levels_one_to_twelve() -> void:
-	for n: int in [0, -1, 13, 16, 48]:
+func test_follow_only_on_levels_one_to_nineteen() -> void:
+	for n: int in [0, -1, 20, 23, 55]:
 		for fails: int in [-1, 0, 1, 3]:
 			for stars: int in [0, 1]:
 				assert_false(TutorialPolicy.follow_at_start(n, fails, stars, true), "level %d, %d fails, %d stars" % [n, fails, stars])
 
 
 func test_follow_needs_a_stored_solution() -> void:
-	for n: int in [1, 4, 12]:
+	for n: int in [1, 5, 19]:
 		for fails: int in [-1, 0, 1, 3]:
 			for stars: int in [0, 1]:
 				assert_false(TutorialPolicy.follow_at_start(n, fails, stars, false), "level %d, %d fails, %d stars, no solution" % [n, fails, stars])
 
 
 func test_follow_table() -> void:
-	for n: int in [0, 1, 4, 12, 13]:
+	for n: int in [0, 1, 5, 19, 20]:
 		for fails: int in [-1, 0, 1, 3]:
 			for stars: int in [0, 1]:
 				for has_solution: bool in [true, false]:
-					var expected: bool = n >= 1 and n <= 12 and fails >= 1 and stars == 0 and has_solution
+					var expected: bool = n >= 1 and n <= 19 and fails >= 1 and stars == 0 and has_solution
 					assert_eq(TutorialPolicy.follow_at_start(n, fails, stars, has_solution), expected,
 						"level %d, %d fails, %d stars, solution %s" % [n, fails, stars, has_solution])
 
 
 ## The first-visit demo (spec 15.30 amended 2026-12-12, owner): levels 1-3
 ## and every teaching level (a level with a cue) play the demo while the
-## level has no finished try; practice levels and level 28 never on a first
-## visit.
-const FIRST_VISIT_FOLLOW: Array[int] = [1, 2, 3, 4, 7, 10, 13, 16, 19, 22, 25, 29, 32, 35, 38, 41]
+## level has no finished try; practice levels (4 too) and level 35 never on
+## a first visit.
+const FIRST_VISIT_FOLLOW: Array[int] = [1, 2, 3, 5, 10, 15, 20, 23, 26, 29, 32, 36, 39, 42, 45, 48]
 
 
 func test_first_visit_constant() -> void:
@@ -115,7 +115,7 @@ func test_first_visit_constant() -> void:
 
 
 func test_first_visit_follow_on_the_listed_levels() -> void:
-	for n: int in range(1, 49):
+	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
 		var path: String = "res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(n), n]
 		var data: LevelData = LevelData.load_from_file(path)
 		assert_true(data.is_valid(), "level %d loads" % n)
@@ -129,21 +129,22 @@ func test_first_visit_ends_with_the_first_finished_try() -> void:
 		for attempts: int in [1, 2, 5]:
 			assert_false(TutorialPolicy.follow_first_visit(n, attempts, 0, true, n == 1), "level %d, %d tries" % [n, attempts])
 		assert_true(TutorialPolicy.follow_first_visit(n, -1, 0, true, false), "level %d, a negative count is 0" % n)
-	for n: int in [13, 19, 41]:
+	for n: int in [20, 26, 48]:
 		assert_true(TutorialPolicy.follow_first_visit(n, 0, 0, true, true), "teaching level %d, no try" % n)
 		assert_false(TutorialPolicy.follow_first_visit(n, 1, 0, true, true), "teaching level %d, one try" % n)
-		# Past level 12 a try not won does not bring it back.
+		# Past level 19 a try not won does not bring it back.
 		assert_false(TutorialPolicy.follow_on(n, 1, 1, 0, true, true), "teaching level %d, one try not won" % n)
-	# Levels 1-12 keep the old rule after a try not won.
-	assert_true(TutorialPolicy.follow_on(5, 1, 1, 0, true, false), "level 5, one try not won")
-	assert_true(TutorialPolicy.follow_on(4, 1, 1, 0, true, true), "level 4, one try not won")
-	assert_false(TutorialPolicy.follow_on(4, 1, 0, 0, true, true), "level 4, one try won")
+	# Levels 1-19 keep the old rule after a try not won.
+	assert_true(TutorialPolicy.follow_on(6, 1, 1, 0, true, false), "level 6, one try not won")
+	assert_true(TutorialPolicy.follow_on(19, 1, 1, 0, true, false), "level 19, one try not won")
+	assert_true(TutorialPolicy.follow_on(5, 1, 1, 0, true, true), "level 5, one try not won")
+	assert_false(TutorialPolicy.follow_on(5, 1, 0, 0, true, true), "level 5, one try won")
 
 
 func test_first_visit_needs_no_star_and_a_solution() -> void:
-	for n: int in [1, 3, 4, 41]:
+	for n: int in [1, 3, 5, 48]:
 		assert_false(TutorialPolicy.follow_first_visit(n, 0, 1, true, true), "level %d, a star" % n)
 		assert_false(TutorialPolicy.follow_first_visit(n, 0, 0, false, true), "level %d, no solution" % n)
 	assert_false(TutorialPolicy.follow_first_visit(0, 0, 0, true, true), "level 0")
-	for n: int in [5, 6, 20, 28, 44, 48]:
+	for n: int in [4, 6, 7, 27, 35, 51, 55]:
 		assert_false(TutorialPolicy.follow_first_visit(n, 0, 0, true, false), "level %d, no cue" % n)

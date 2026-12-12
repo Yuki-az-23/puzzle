@@ -5,7 +5,7 @@ extends "res://tests/test_base.gd"
 ## shows them. Hand-written moves for the rules (same type never, a pair
 ## once, the closest approach of a crossing and a head-on pass, the cap and
 ## `busy`, linear work), the stored solutions for a count per level
-## (printed; only levels 38, 42 and 48 are asserted), the spawner's list
+## (printed; only levels 45, 49 and 55 are asserted), the spawner's list
 ## and drawing values, and the purity rules of the plan's section 4.
 
 const ParticleMeetings := preload("res://src/ui/look/particle_meetings.gd")
@@ -285,9 +285,9 @@ func test_the_stored_solutions() -> void:
 	print("    meetings per level at reach %.2f, level:pairs(of them leaving a cell together): %s" % [REACH, line])
 	print("    most pair tests per move in a step: %.2f" % worst_tests)
 	assert_true(worst_tests <= 12.0, "linear on the real levels too")
-	assert_true(counts.get(42, 0) >= 1, "level 42 has meetings")
-	assert_true(counts.get(48, 0) >= 1, "level 48 has meetings")
-	assert_true(together.get(38, 0) >= 1, "level 38: a Prism's types leave together")
+	assert_true(counts.get(49, 0) >= 1, "level 49 has meetings")
+	assert_true(counts.get(55, 0) >= 1, "level 55 has meetings")
+	assert_true(together.get(45, 0) >= 1, "level 45: a Prism's types leave together")
 
 
 # ----------------------------------------------------------------------------

@@ -83,7 +83,7 @@ extends RefCounted
 ##                steps do: the first stuck move becomes a place on its
 ##                target and an EXTRA on its source), so the marks, the
 ##                steps, the guide line and the cells' notes all say
-##                "remove, move, place" (level 41 wave 4).
+##                "remove, move, place" (level 48 wave 4).
 ##   STATE_TURN   the operator on `pos` faces have_dir and should face `dir`
 ##                (waits -1)
 ##   STATE_EXTRA  the operator on `pos` (facing have_dir == dir) is not needed:
@@ -107,7 +107,7 @@ extends RefCounted
 ## slides, taps and rests faster, all by one factor (tempo(), never under
 ## MIN_TEMPO), so that it lasts FIT_SEC; the appears, the hold, the fade and
 ## the settle never change (the light rule, and the real gesture). Every
-## shipped wave of levels 1-12 is shorter than FIT_SEC and plays at tempo 1.
+## shipped wave of levels 1-19 is shorter than FIT_SEC and plays at tempo 1.
 ## pose_at() -> {
 ##   done_steps: int   steps whose time has ended (draw them as still ghosts
 ##                     on their target cells at `alpha`; a finished removal
@@ -163,8 +163,8 @@ const STATE_EXTRA: StringName = &"extra"
 # REMOVE_HOLD_SEC are free of it, the tap ring and the hold ring being
 # pointer marks and the stated exceptions), FIT_SEC stays under MAX_SEC, and
 # every shipped wave of levels 1-3 and of the teaching levels stays under
-# MAX_SEC. With the values below the waves of levels 1-12 take 1.9 s to
-# 5.3 s, at tempo 1 (the tables in tests/unit/test_follow_plan.gd pin each;
+# MAX_SEC. With the values below the waves of levels 1-19 take 1.9 s to
+# 5.5 s, at tempo 1 (the tables in tests/unit/test_follow_plan.gd pin each;
 # change them with these).
 # ----------------------------------------------------------------------------
 ## Dark pause before the first ghost: the player's eye arrives on the board.

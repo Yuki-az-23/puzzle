@@ -4,8 +4,8 @@ extends SceneTree
 ##
 ##   godot --headless --path . --script res://tests/ui/test_rewind_smoke.gd
 ##
-## Part 1, exact state. On level 28 (entropy), level 39 (a source inside the
-## grid, a required combo) and level 44 (auto-pulse): play two waves of the
+## Part 1, exact state. On level 35 (entropy), level 46 (a source inside the
+## grid, a required combo) and level 51 (auto-pulse): play two waves of the
 ## stored solution, rewind one wave, and compare everything with what was
 ## recorded while planning wave 2 the first time, just before its pulse:
 ## score, stars, chaos, stock, operator layout, density delivered per
@@ -18,10 +18,10 @@ extends SceneTree
 ## operator views drawn as selected and whether Rotate / Remove are enabled.
 ## Then the same for "back to wave 1" from wave 3, and the
 ## level is played to its end from there: it ends with the stored solution's
-## score and stars, so nothing of an undone wave was kept. On level 44 the
+## score and stars, so nothing of an undone wave was kept. On level 51 the
 ## countdown of the wave returned to starts again (break, full time) and
 ## fires exactly once.
-## Then the waiting marks (spec 15.29, _test_waiting_marks()): on level 41
+## Then the waiting marks (spec 15.29, _test_waiting_marks()): on level 48
 ## wave 1 leaves the waiting Observer unfed (one mark) and wave 2 too (two);
 ## a rewind to wave 2 shows one mark and need required + 1 again on the
 ## session, the HUD row (marks, accessible description) and the board cell
@@ -39,9 +39,9 @@ extends SceneTree
 ## wave is selected: the banner hides, the selection clears, and the cell
 ## texts and the path preview are those of the wave returned to.
 ## Follow me (spec 15.30 as amended 2026-12-11, _test_follow_me_rewind()):
-## on level 4 after one try that was not won, a rewind in the middle of
+## on level 5 after one try that was not won, a rewind in the middle of
 ## wave 2's demo ends the animation and its hold; wave 1 comes back as it
-## was fired, so on the stored line it is ready at once ("Now Pulse.",
+## was fired, so on the stored line it is ready at once (the ready line,
 ## nothing replayed) and wave 2's demo plays again after the next pulse;
 ## with wave 1 fired one Kin short, wave 2 is quiet and the Rewind button
 ## brings back the demo of what is left of wave 1.
@@ -100,21 +100,21 @@ const MAIN_SCENE: String = "res://src/main/main.tscn"
 const COMPLETE_SCENE: String = "res://src/menus/level_complete.tscn"
 const SCRATCH_SAVE: String = "user://test_rewind_save.cfg"
 const SCRATCH_SETTINGS: String = "user://test_rewind_settings.cfg"
-const LEVEL_ENTROPY: int = 28
-const LEVEL_INTERIOR: int = 39
-const LEVEL_TIMED: int = 44
-const LEVEL_PLAIN: int = 13
+const LEVEL_ENTROPY: int = 35
+const LEVEL_INTERIOR: int = 46
+const LEVEL_TIMED: int = 51
+const LEVEL_PLAIN: int = 20
 ## A 12 by 10 grid: the wings at 1024x600 (design B.2).
-const LEVEL_WINGS: int = 46
+const LEVEL_WINGS: int = 53
 ## A level whose stored solution leaves operators in stock while wave 3 is
 ## planned (with entropy), so one more can be placed there.
-const LEVEL_SPARE: int = 35
+const LEVEL_SPARE: int = 42
 ## A level with a waiting Observer (spec 15.29), the Observer, and a line
 ## that leaves it unfed in waves 1 and 2 (the level goes on): wave 1 the
 ## Tide on the Frequency turn [1,1] and nothing on the Amplitude stream,
 ## wave 2 the Tide moved onto the Amplitude turn [4,7], where it absorbs
 ## the Amplitude. One list of actions per wave, applied to the session.
-const LEVEL_WAITING: int = 41
+const LEVEL_WAITING: int = 48
 const WAITING_ZONE: int = 1
 const WAITING_UNFED: Array = [
 	[{"op": "place", "type": "subtractor", "pos": [1, 1], "dir": "up"}],
@@ -972,15 +972,15 @@ func _test_follow_me_rewind() -> void:
 	_fresh_stamina()
 	_saves.call("reset_progress")
 	_saves.call("mark_all_tutorials_seen")
-	_saves.call("note_fail", 4)
+	_saves.call("note_fail", 5)
 	var from: int = _announced.size()
-	var board: Control = await _make_board(4)
+	var board: Control = await _make_board(5)
 	board.set_process(false)
 	var pacer: WavePacer = _pacer_of(board)
 	var control: RewindControl = _control_of(board)
 	_follow_start(board)
 	_check(bool(board.call("follow_active")) and _follow_said(from).size() == 1 and (board.call("follow_steps_now") as Array).size() == 2,
-		"level 4 after one fail: wave 1's demo started (%s)" % [_follow_said(from)])
+		"level 5 after one fail: wave 1's demo started (%s)" % [_follow_said(from)])
 	# On the stored line: wave 1 as stored, then wave 2's demo plays.
 	board.call("play_solution_step")
 	_check(bool(board.call("follow_ready")), "wave 1 as stored: ready")
@@ -1368,7 +1368,7 @@ func _test_refit_mid_press() -> void:
 func _test_refit_keeps_the_press() -> void:
 	_section("controls: a re-fit across the wings keeps the press")
 	var sizes: Array[Vector2] = [Vector2(1280.0, 720.0), Vector2(1000.0, 1100.0)]
-	# Wave 2 of level 46 (it has two waves), stamina full.
+	# Wave 2 of level 53 (it has two waves), stamina full.
 	var board: Control = await _make_board(LEVEL_WINGS, Vector2(1024.0, 600.0))
 	_plan_and_pulse(board)
 	_stamina.set_stamina(RewindStamina.MAX_STAMINA)

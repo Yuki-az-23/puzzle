@@ -63,12 +63,13 @@ const MAX_CASCADE_STEPS: int = 200
 const MAX_LIVE_PARTICLES: int = 256
 const GRID_MIN_SIZE: int = 3
 const GRID_MAX_SIZE: int = 16
-## 48 levels in 5 worlds of uneven size (spec 15.40, owner 2026-12-12: two
-## practice levels after every level that teaches something new). A world
-## keeps its theme, so the sizes follow the ideas: Hum 1-15, Surge 16-28,
-## Feedback 29-34, Undertow 35-43, Stillness 44-48.
-const WORLD_SIZES: Array[int] = [15, 13, 6, 9, 5]
-const LEVEL_COUNT: int = 48
+## 55 levels in 5 worlds of uneven size (spec 15.40, owner 2026-12-12:
+## practice levels after every level that teaches something new; the first
+## rule has 4 levels, rules 2-4 have 5 and every later rule 3). A world keeps
+## its theme, so the sizes follow the ideas: Hum 1-22, Surge 23-35, Feedback
+## 36-41, Undertow 42-50, Stillness 51-55.
+const WORLD_SIZES: Array[int] = [22, 13, 6, 9, 5]
+const LEVEL_COUNT: int = 55
 const WORLD_COUNT: int = 5
 ## Largest stack a source may emit in one turn (level validation).
 const MAX_WAVE_COUNT: int = 20
@@ -646,7 +647,7 @@ static func chain_to_string(chain: PackedInt32Array) -> String:
 # Misc
 # ----------------------------------------------------------------------------
 
-## World (1-5) that level number `n` (1-48) belongs to (WORLD_SIZES).
+## World (1-5) that level number `n` (1-55) belongs to (WORLD_SIZES).
 ## Numbers below 1 give world 1, numbers past the last level the last world.
 static func world_of(level_number: int) -> int:
 	var last: int = 0
@@ -657,7 +658,7 @@ static func world_of(level_number: int) -> int:
 	return WORLD_COUNT
 
 
-## First level number of world `w` (1-5): 1, 16, 29, 35, 44; 0 for other w.
+## First level number of world `w` (1-5): 1, 23, 36, 42, 51; 0 for other w.
 static func first_of_world(w: int) -> int:
 	if w < 1 or w > WORLD_SIZES.size():
 		return 0

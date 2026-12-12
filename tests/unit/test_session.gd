@@ -1117,9 +1117,9 @@ func test_waiting_final_score_is_floored_at_zero() -> void:
 
 
 func test_waiting_no_mark_on_a_wave_that_ends_the_level() -> void:
-	# Level 41 (the old 19) with nothing placed overloads on wave 1: that wave is judged,
+	# Level 48 (the old 19) with nothing placed overloads on wave 1: that wave is judged,
 	# so its waiting Observer gains no mark and costs nothing (spec 4.2).
-	var level: LevelData = LevelData.load_from_file("res://src/levels/data/world_4/level_41.json")
+	var level: LevelData = LevelData.load_from_file("res://src/levels/data/world_4/level_48.json")
 	assert_true(level.is_valid())
 	var session: GameSession = GameSession.create(level)
 	var result: TurnResult = session.resolve_pulse()

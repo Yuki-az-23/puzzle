@@ -211,28 +211,28 @@ func test_scoring_constants_match_spec() -> void:
 
 func test_world_of() -> void:
 	assert_eq(GameTypes.world_of(1), 1)
-	assert_eq(GameTypes.world_of(15), 1)
-	assert_eq(GameTypes.world_of(16), 2)
-	assert_eq(GameTypes.world_of(28), 2)
-	assert_eq(GameTypes.world_of(29), 3)
-	assert_eq(GameTypes.world_of(34), 3)
-	assert_eq(GameTypes.world_of(35), 4)
-	assert_eq(GameTypes.world_of(43), 4)
-	assert_eq(GameTypes.world_of(44), 5)
-	assert_eq(GameTypes.world_of(48), 5)
+	assert_eq(GameTypes.world_of(22), 1)
+	assert_eq(GameTypes.world_of(23), 2)
+	assert_eq(GameTypes.world_of(35), 2)
+	assert_eq(GameTypes.world_of(36), 3)
+	assert_eq(GameTypes.world_of(41), 3)
+	assert_eq(GameTypes.world_of(42), 4)
+	assert_eq(GameTypes.world_of(50), 4)
+	assert_eq(GameTypes.world_of(51), 5)
+	assert_eq(GameTypes.world_of(55), 5)
 
 
-## Spec 15.40: five worlds of 15, 13, 6, 9 and 5 levels.
+## Spec 15.40 (amended 2026-12-12): five worlds of 22, 13, 6, 9 and 5 levels.
 func test_worlds_of_uneven_size() -> void:
-	assert_eq(GameTypes.LEVEL_COUNT, 48)
+	assert_eq(GameTypes.LEVEL_COUNT, 55)
 	var total: int = 0
 	for size: int in GameTypes.WORLD_SIZES:
 		total += size
 	assert_eq(total, GameTypes.LEVEL_COUNT, "the worlds hold every level")
-	assert_eq([GameTypes.first_of_world(1), GameTypes.first_of_world(2), GameTypes.first_of_world(3), GameTypes.first_of_world(4), GameTypes.first_of_world(5)], [1, 16, 29, 35, 44])
+	assert_eq([GameTypes.first_of_world(1), GameTypes.first_of_world(2), GameTypes.first_of_world(3), GameTypes.first_of_world(4), GameTypes.first_of_world(5)], [1, 23, 36, 42, 51])
 	assert_eq(GameTypes.first_of_world(0), 0)
 	assert_eq(GameTypes.first_of_world(6), 0)
-	assert_eq(GameTypes.levels_of_world(3), [29, 30, 31, 32, 33, 34])
+	assert_eq(GameTypes.levels_of_world(3), [36, 37, 38, 39, 40, 41])
 	assert_eq(GameTypes.levels_of_world(6), [])
 	for w: int in range(1, GameTypes.WORLD_COUNT + 1):
 		for n: int in GameTypes.levels_of_world(w):

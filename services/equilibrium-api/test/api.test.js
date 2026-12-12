@@ -219,7 +219,7 @@ describe("security helpers", () => {
 describe("migrations", () => {
   it("run once and are skipped on the next boot", async () => {
     expect(await migrate(pool)).toEqual([]);
-    expect(await count("SELECT count(*) AS n FROM schema_migrations")).toBe(6);
+    expect(await count("SELECT count(*) AS n FROM schema_migrations")).toBe(7);
   });
 });
 
@@ -473,7 +473,7 @@ describe("POST /events/attempt", () => {
   const invalid = {
     "no attempts": batch(randomUUID(), []),
     "21 attempts": batch(randomUUID(), Array.from({ length: 21 }, () => attempt())),
-    "level 49": batch(randomUUID(), [attempt({ level: 49 })]),
+    "level 56": batch(randomUUID(), [attempt({ level: 56 })]),
     "level 0": batch(randomUUID(), [attempt({ level: 0 })]),
     "stars 4": batch(randomUUID(), [attempt({ stars: 4 })]),
     "attempt_no 0": batch(randomUUID(), [attempt({ attempt_no: 0 })]),
@@ -892,7 +892,7 @@ describe("admin", () => {
       body: batch(b, [attempt({ level: 1, outcome: "stasis", stars: 0, time_total: 20 }), attempt({ level: 1, time_total: 50 })]),
     });
     const { levels } = await (await adminGet("/admin/levels")).json();
-    expect(levels).toHaveLength(48);
+    expect(levels).toHaveLength(55);
     expect(levels[0]).toEqual({
       level: 1,
       attempts: 4,
@@ -1036,10 +1036,10 @@ describe("POST /events/count", () => {
     expect(await rows()).toHaveLength(2);
   });
 
-  it("accepts the last level, 48 (spec 15.40)", async () => {
-    const res = await call("POST", "/events/count", { body: count({ level: 48 }) });
+  it("accepts the last level, 55 (spec 15.40)", async () => {
+    const res = await call("POST", "/events/count", { body: count({ level: 55 }) });
     expect(res.status).toBe(204);
-    expect((await rows())[0].level).toBe(48);
+    expect((await rows())[0].level).toBe(55);
   });
 
   it("stores no address and no tester id", async () => {
@@ -1051,7 +1051,7 @@ describe("POST /events/count", () => {
     const bad = [
       { tester_id: randomUUID() },
       { level: 0 },
-      { level: 49 },
+      { level: 56 },
       { stars: 4 },
       { outcome: "lost" },
       { first_win: "yes" },
@@ -1104,11 +1104,11 @@ describe("GET /admin/counts", () => {
     await seed("2026-11-19", "a", 2, "stasis", 0, false, 1);
   });
 
-  it("sums across days and returns 48 levels", async () => {
+  it("sums across days and returns 55 levels", async () => {
     const res = await adminGet("/admin/counts");
     expect(res.status).toBe(200);
     const { levels } = await res.json();
-    expect(levels).toHaveLength(48);
+    expect(levels).toHaveLength(55);
     expect(levels[0]).toEqual({
       level: 1, tries: 12, wins: 8, first_wins: 2,
       outcomes: { win: 8, overload: 4, stasis: 0, incomplete: 0 },

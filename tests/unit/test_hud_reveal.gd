@@ -37,17 +37,18 @@ func test_number_rows_are_monotone() -> void:
 
 func test_new_on_gives_the_table() -> void:
 	assert_eq(HudReveal.new_on(1), [] as Array[StringName], "level 1 adds nothing to the always row")
-	# Spec 15.40: Turn is level 4, Together 7, At Most Nine 13; the practice
-	# levels between them add nothing.
+	# Spec 15.40 (55-level numbering): Turn is level 5, Together 10, At Most
+	# Nine 20; the practice levels between them add nothing.
 	assert_eq(HudReveal.new_on(2), [] as Array[StringName], "practice of First Pulse: no Rotate yet")
 	assert_eq(HudReveal.new_on(3), [] as Array[StringName])
-	assert_eq(HudReveal.new_on(4), [&"RotateButton", &"ParChip"] as Array[StringName])
-	assert_eq(HudReveal.new_on(7), [&"ScoreDisplay"] as Array[StringName])
-	assert_eq(HudReveal.new_on(10), [] as Array[StringName], "the wave chips are gone (spec 15.34): level 10 adds nothing")
+	assert_eq(HudReveal.new_on(4), [] as Array[StringName], "the last practice of First Pulse: no Rotate yet")
+	assert_eq(HudReveal.new_on(5), [&"RotateButton", &"ParChip"] as Array[StringName])
+	assert_eq(HudReveal.new_on(10), [&"ScoreDisplay"] as Array[StringName])
+	assert_eq(HudReveal.new_on(15), [] as Array[StringName], "the wave chips are gone (spec 15.34): level 15 adds nothing")
 	assert_false(HudReveal.CONTROL_IDS.has(&"WavePreview"), "WavePreview is not a control any more")
 	assert_eq(HudReveal.POINT_TARGET_IDS[&"wave"], &"WaveIndicator", "the wave point is the readout")
-	assert_eq(HudReveal.new_on(13), [&"RemoveButton", &"RewindControl"] as Array[StringName])
-	for n: int in [5, 6, 8, 9, 11, 12, 14, 16]:
+	assert_eq(HudReveal.new_on(20), [&"RemoveButton", &"RewindControl"] as Array[StringName])
+	for n: int in [4, 6, 7, 8, 9, 11, 12, 13, 14, 16, 17, 18, 19, 21, 23]:
 		assert_eq(HudReveal.new_on(n), [] as Array[StringName], "level %d adds nothing" % n)
 
 
@@ -101,7 +102,7 @@ func test_timer_on_every_level_unless_off() -> void:
 
 ## timer_off changes only the countdown.
 func test_timer_off_touches_only_the_countdown() -> void:
-	for n: int in [1, 13, 31, 48]:
+	for n: int in [1, 20, 38, 55]:
 		var level: LevelData = _level(n)
 		var on: Array[StringName] = HudReveal.shown_controls(level)
 		var off: Array[StringName] = HudReveal.shown_controls(level, false, true)
@@ -120,12 +121,12 @@ func test_data_rows_follow_the_level() -> void:
 
 
 func test_every_list_is_known_ids() -> void:
-	for n: int in [1, 19, 31, 48]:
+	for n: int in [1, 26, 38, 55]:
 		for id: StringName in HudReveal.shown_controls(_level(n), true):
 			assert_true(HudReveal.CONTROL_IDS.has(id), "%s is a known id" % id)
 
 
-func test_par_chip_from_level_four() -> void:
+func test_par_chip_from_level_five() -> void:
 	assert_true(HudReveal.CONTROL_IDS.has(&"ParChip"), "the par chip is a revealed control")
 	assert_false(HudReveal.shown(&"ParChip", _level(1)), "no par chip on level 1")
 	assert_true(HudReveal.shown(&"ParChip", _level(1), true), "Show all controls shows it on level 1")
@@ -133,4 +134,4 @@ func test_par_chip_from_level_four() -> void:
 		assert_false(HudReveal.shown(&"ParChip", _level(n)), "no par chip on level %d" % n)
 	for n: int in range(HudReveal.BY_LEVEL[&"ParChip"], LAST_LEVEL + 1):
 		assert_true(HudReveal.shown(&"ParChip", _level(n)), "par chip on level %d" % n)
-	assert_true(HudReveal.new_on(4).has(&"ParChip"))
+	assert_true(HudReveal.new_on(5).has(&"ParChip"))

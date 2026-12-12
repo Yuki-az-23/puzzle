@@ -50,7 +50,7 @@ extends Control
 ##   two of a cell's texts overlap. The pure rules are emitter_labels() and
 ##   observer_layout(); drawn_labels() lists what a cell draws now (tests).
 ##   A roomy cell is drawn as it always was. On a cell too small for that
-##   (a phone's 24-44 px cells on levels 29-48):
+##   (a phone's 24-44 px cells on levels 36-55):
 ##   - An Emitter keeps its count ("x3") at the floor on its plate, held on
 ##     the cell; the particle icon moves away from the plate, and a density
 ##     digit is drawn at the floor on the icon (not at all on a cell under
@@ -140,6 +140,13 @@ const LightTextures := preload("res://src/ui/light_textures.gd")
 
 ## The glass square's inset and corner radius as shares of the cell.
 const GLASS_INSET: float = 0.07
+## An Emitter's tag that would touch the bead tries this many even steps
+## towards its corner of the glass (emitter_labels()).
+const TAG_PUSH_STEPS: int = 8
+## How far an Emitter's tag keeps from the bead's centre: the bead's radius
+## (0.17 of the cell) times this share, plus this many px (a visible gap).
+const BEAD_CLEAR_SHARE: float = 1.15
+const BEAD_CLEAR_PX: float = 2.0
 const GLASS_RADIUS: float = 0.16
 ## The Observer's track (where its fill arc runs) and its inner ring, as
 ## radii in shares of the cell. The sample board's 0.34 and 0.22 hold only
@@ -975,7 +982,14 @@ func _draw_source(canvas: CanvasItem, center: Vector2, extent: float) -> void:
 ##                density digit or a count plate it would lie on (a wide
 ##                "x12" at a large font scale); then the tag is not drawn and
 ##                the cell's name and the tap readout carry it
-##                (tagged_kind())
+##                (tagged_kind()). Where it would touch the particle's bead
+##                (a disc of 0.17 of the cell x BEAD_CLEAR_SHARE + BEAD_CLEAR_PX
+##                round icon_at; not
+##                on a small cell, whose rule is above) it moves towards its
+##                corner of the glass square (GLASS_INSET) by the least of
+##                TAG_PUSH_STEPS steps that clears it, and is not drawn
+##                where no step does without touching the count's plate or
+##                the digit
 ##   icon_at      the particle icon's centre: behind the arrow; on a small
 ##                cell, and where its digit would lie on the count's plate
 ##                (large font scales), it moves away from the plate
@@ -1078,6 +1092,29 @@ static func emitter_labels(extent: float, facing: Vector2, count_text: String, t
 	# the tag's corner even on a roomy cell (level 9 at 1280x720, font 1.5).
 	if tag_shown and plate_rect.has_area() and plate_rect.intersects(Rect2(tag_at - tag_half, tag_half * 2.0)):
 		tag_shown = false
+	# And the bead: on a phone's cell (about 60 px) the tag lay half under
+	# the emitted particle's bead (2026-12-12). It goes into its corner of
+	# the glass square as far as it needs; where even that touches the bead,
+	# it is not drawn (the cell's name carries it, tagged_kind()).
+	var bead_reach: float = extent * 0.17 * BEAD_CLEAR_SHARE + BEAD_CLEAR_PX
+	if tag_shown and not small and _box_touches_disc(Rect2(tag_at - tag_half, tag_half * 2.0), icon_at, bead_reach):
+		var corner_room: Rect2 = Rect2(0.0, 0.0, extent, extent).grow(-extent * GLASS_INSET)
+		var index_corner: Vector2 = center + (tag_at - center).sign() * extent
+		var pushed: Vector2 = _keep_in(index_corner, tag_half * 2.0, corner_room)
+		var moved: bool = false
+		# The least step towards the corner that clears it.
+		for step: int in range(1, TAG_PUSH_STEPS + 1):
+			var at: Vector2 = tag_at.lerp(pushed, float(step) / float(TAG_PUSH_STEPS))
+			var box: Rect2 = Rect2(at - tag_half, tag_half * 2.0)
+			if _box_touches_disc(box, icon_at, bead_reach):
+				continue
+			if (plate_rect.has_area() and plate_rect.intersects(box)) or (digit_shown and digit_box.intersects(box)):
+				break
+			tag_at = at
+			moved = true
+			break
+		if not moved:
+			tag_shown = false
 	out[&"tag_shown"] = tag_shown
 	out[&"tag_at"] = tag_at
 	out[&"tag_rect"] = Rect2(tag_at - tag_half, tag_half * 2.0) if tag_shown else Rect2()
@@ -1086,6 +1123,12 @@ static func emitter_labels(extent: float, facing: Vector2, count_text: String, t
 	out[&"digit_shown"] = digit_shown
 	out[&"digit_rect"] = digit_rect
 	return out
+
+
+## Whether the box `box` reaches into the disc of `radius` round `at`. Pure.
+static func _box_touches_disc(box: Rect2, at: Vector2, radius: float) -> bool:
+	var nearest: Vector2 = Vector2(clampf(at.x, box.position.x, box.end.x), clampf(at.y, box.position.y, box.end.y))
+	return nearest.distance_to(at) < radius
 
 
 ## The centre nearest to `wanted` at which a box of `box` px lies inside

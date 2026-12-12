@@ -1,10 +1,10 @@
 extends Node
 ## Finds and loads level files (autoload "LevelManager").
 ##
-## 48 levels in 5 worlds of uneven size (GameTypes.WORLD_SIZES, spec 15.40).
+## 55 levels in 5 worlds of uneven size (GameTypes.WORLD_SIZES, spec 15.40).
 ## Level n lives at res://src/levels/data/world_W/level_NN.json with
-## W = world_of(n) and NN the zero-padded level number, e.g. level 19 ->
-## world_2/level_19.json.
+## W = world_of(n) and NN the zero-padded level number, e.g. level 26 ->
+## world_2/level_26.json.
 ## The file format is documented at the top of res://src/levels/level_data.gd.
 ##
 ## Note for export presets: level files are plain JSON, so the preset's
@@ -35,7 +35,7 @@ var rewind_stamina: RewindStamina = RewindStamina.new()
 var _meta_cache: Dictionary = {}
 
 
-## Number of levels in the game (48), whether or not their files exist yet.
+## Number of levels in the game (55), whether or not their files exist yet.
 func get_level_count() -> int:
 	return LEVEL_COUNT
 
@@ -45,7 +45,7 @@ func get_world_count() -> int:
 	return WORLD_NAMES.size()
 
 
-## World (1-5) of level `n` (1-48).
+## World (1-5) of level `n` (1-55).
 func world_of(n: int) -> int:
 	return GameTypes.world_of(n)
 
@@ -69,7 +69,7 @@ func get_level_path(n: int) -> String:
 	return "%s/world_%d/level_%02d.json" % [DATA_DIR, world_of(n), n]
 
 
-## True when `n` is 1-48 and its file exists.
+## True when `n` is 1-55 and its file exists.
 func has_level(n: int) -> bool:
 	if n < 1 or n > LEVEL_COUNT:
 		return false

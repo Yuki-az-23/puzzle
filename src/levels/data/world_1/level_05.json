@@ -1,17 +1,18 @@
 {
   "id": "level_05",
   "number": 5,
-  "name": "Down, Then Right",
+  "name": "Turn",
   "world": 1,
-  "intro": "Turn the Kin [+] away from the Barrier.",
-  "hint": "Turn the Kin down before the Barrier; next wave, move it to the bottom row and turn it.",
+  "intro": "The Observer is round the corner.",
+  "hint": "Put a Kin before the corner and turn it down, then a second Kin facing the Observer.",
+  "cue": "New: a Kin can face any way.",
   "tutorial": [
     {
       "caption": "[wall:Barriers] destroy | every particle",
       "demo": {
-        "grid_size": [4, 3],
+        "grid_size": [5, 3],
         "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],
-        "collection_zones": [{"position": [2, 2], "accepts": ["red"]}],
+        "collection_zones": [{"position": [3, 2], "accepts": ["red"]}],
         "obstacles": [{"position": [3, 0], "type": "wall"}],
         "operators": [{"type": "adder", "pos": [2, 0], "dir": "right"}]
       }
@@ -21,31 +22,45 @@
       "caption_touch": "Tap again: | it turns",
       "cue": "end",
       "demo": {
-        "grid_size": [4, 3],
+        "grid_size": [5, 3],
         "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],
-        "collection_zones": [{"position": [2, 2], "accepts": ["red"]}],
+        "collection_zones": [{"position": [3, 2], "accepts": ["red"]}],
         "obstacles": [{"position": [3, 0], "type": "wall"}],
         "operators": [{"type": "adder", "pos": [2, 0], "dir": "right"}],
-        "turns": [{"actions": [{"op": "rotate", "pos": [2, 0], "dir": "down"}]}]
+        "turns": [{"actions": [{"op": "rotate", "pos": [2, 0], "dir": "down"}]}],
+        "pulse": false
+      }
+    },
+    {
+      "caption": "A [adder:Kin] | turns them its way",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],
+        "collection_zones": [{"position": [3, 2], "accepts": ["red"]}],
+        "obstacles": [{"position": [3, 0], "type": "wall"}],
+        "operators": [
+          {"type": "adder", "pos": [2, 0], "dir": "down"},
+          {"type": "adder", "pos": [2, 2], "dir": "right"}
+        ]
       }
     }
   ],
   "grid_size": [4, 4],
   "operators_available": {
-    "adder": 2,
+    "adder": 3,
     "subtractor": 0,
     "multiplier": 0,
     "divider": 0
   },
   "sources": [
-    {"position": [0, 1], "type": "red", "direction": "right", "density": 1, "wave": [1, 0]},
-    {"position": [1, 0], "type": "red", "direction": "down", "density": 1, "wave": [0, 2]}
+    {"position": [0, 0], "type": "red", "direction": "right", "density": 1, "wave": [1, 0]},
+    {"position": [0, 3], "type": "red", "direction": "right", "density": 1, "wave": [0, 2]}
   ],
   "collection_zones": [
-    {"position": [2, 3], "accepts": ["red"], "required": 3}
+    {"position": [3, 2], "accepts": ["red"], "required": 3}
   ],
   "obstacles": [
-    {"position": [3, 1], "type": "wall"}
+    {"position": [3, 0], "type": "wall"}
   ],
   "entropy": null,
   "turns": 2,
@@ -56,22 +71,26 @@
     "3_star": 280
   },
   "_design": {
-    "shape": "one Kin turned down, then moved to the bottom row and turned right",
-    "idea": "Practice of 4 Turn: a Kin can face any way. One Kin, turned in both waves; the Barrier is level 4's trap again (a new Kin faces right, into it). No merging: the two Emitters never send in the same wave.",
-    "board": "4x4. Wave 1: Emitter A [0,1] sends 1 Amplitude right along row 1; the Barrier [3,1] closes the row. Wave 2: Emitter B [1,0] drops 2 down column 1. The Observer [2,3] on the bottom row asks for 3. Solution: wave 1 a Kin at [2,1] turned down; wave 2 the Kin moved to [1,3] and turned right. Stock 2, par 1.",
-    "trap": "A new Kin at [2,1] faces right: A's particle goes into the Barrier. In wave 2 a new Kin at [1,3] needs no turn but costs the spare (2 stars); the moved Kin faces down and must be turned.",
+    "shape": "Z, then one Kin moved to the bottom corner and turned up",
+    "idea": "Facing (spec 15.38, Part E row 2): a Kin can face any way. The Barrier is shown, not named, on the board; the path preview shows the stream stopping, and the first tutorial step names it.",
+    "board": "4x4. Wave 1: the Emitter at [0,0] sends 1 Amplitude right along row 0; the Barrier holds [3,0], the corner where row 0 meets the Observer's column. Wave 2: that Emitter is silent and a second Emitter at [0,3] sends 2 Amplitude right along row 3, under the Observer. The Observer at [3,2] asks for all 3. Solution: wave 1 a Kin at [2,0] turned down and a Kin at [2,2] facing right (a Z); wave 2 the Kin from [2,2] moved to [3,3] and turned up. Stock 3, par 2: one spare.",
+    "trap": "The corner the eye picks is taken by the Barrier, so the first Kin goes on [2,0], and a new Kin faces right: straight into the Barrier. In wave 2 the easy fix is a third Kin on the new row; moving the Kin that wave 1 no longer needs keeps the spare and the third star.",
+    "trap_trace": "verify_levels --trace-file, one Kin at [2,0] facing right: 'lost #1 @[3,0] (wall)' in wave 1, outcome incomplete, 0 points (2026-12-01).",
     "waves": [
-      "Wave 1: a Kin at [2,1], turned down to the Observer's column.",
-      "Wave 2: A is silent and B falls down column 1, past the old Kin's column; move it to [1,3] and turn it right."
+      "Wave 1: place two Kins, the first turned down before the Barrier, the second facing the Observer (the Z).",
+      "Wave 2: the top Emitter goes quiet and the bottom one sends 2 along row 3, which runs under the Observer and off the board; the Z does not touch that row, so a Kin must stand at [3,3] facing up (the Kin from [2,2] moved and turned, or a third Kin for 2 stars)."
     ],
-    "score": "verify_levels (2026-12-12): 110 + 170 = 280. Two-Kin layouts (3 static ones) = 230 = 2 stars. Stars 100 / 185 / 280.",
-    "slack": "level_slack (2026-12-12): all 1104 static layouts played, 3 win, all 230 = 2 stars; the stored wave-1 board held: incomplete, 110. Stars 36% / 66% / 100% of best 280; sloppiest win 230 = 82%, 2 stars. hint_player and --scramble: WIN 3 stars."
+    "score": "Solution 110 + 120 + 50 (one Kin left in stock) = 280. Any 3-Kin route (a third Kin added in wave 2, or all three placed in wave 1 for both rows) = 230. Stars 100 / 185 / 280; 3_star 280 > 280 - 50, so a 3-Kin win earns 2 stars.",
+    "slack": "level_slack (2026-12-02): all 15184 static layouts played, 6 win, all 230 = 2 stars (three Kins serving both rows); the stored wave-1 arrangement held: incomplete, 110, 0 stars. Stars 36% / 66% / 100% of best 280; sloppiest win 230 = 82%, 2 stars."
   },
   "solution": [
-    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [2, 1], "dir": "down"}]},
+    {"turn": 0, "actions": [
+      {"op": "place", "type": "adder", "pos": [2, 0], "dir": "down"},
+      {"op": "place", "type": "adder", "pos": [2, 2], "dir": "right"}
+    ]},
     {"turn": 1, "actions": [
-      {"op": "move", "from": [2, 1], "to": [1, 3]},
-      {"op": "rotate", "pos": [1, 3], "dir": "right"}
+      {"op": "move", "from": [2, 2], "to": [3, 3]},
+      {"op": "rotate", "pos": [3, 3], "dir": "up"}
     ]}
   ]
 }

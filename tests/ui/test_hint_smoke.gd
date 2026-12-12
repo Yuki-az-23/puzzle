@@ -264,18 +264,18 @@ func _test_dead_end_words(levels: Array[LevelData]) -> void:
 	var three: LevelData = null
 	var ten: LevelData = null
 	for level: LevelData in levels:
-		if level.number == 7:
+		if level.number == 10:
 			three = level
-		elif level.number == 28:
+		elif level.number == 35:
 			ten = level
-	_check(three != null and ten != null, "levels 7 and 28 are loaded")
+	_check(three != null and ten != null, "levels 10 and 35 are loaded")
 	if three == null or ten == null:
 		return
 	var restart_form: String = "This try can't be won from here. Restart for a fresh start."
 	var rewind_form: String = "This try can't be won from here. Rewind a wave or restart."
-	_check(GameBoard.dead_end_words(three, false) == restart_form, "level 7 (no Rewind) says Restart only")
-	_check(GameBoard.dead_end_words(ten, false) == rewind_form, "level 28 says Rewind a wave or restart")
-	_check(GameBoard.dead_end_words(three, true) == rewind_form, "Show all controls puts Rewind into level 7's words")
+	_check(GameBoard.dead_end_words(three, false) == restart_form, "level 10 (no Rewind) says Restart only")
+	_check(GameBoard.dead_end_words(ten, false) == rewind_form, "level 35 says Rewind a wave or restart")
+	_check(GameBoard.dead_end_words(three, true) == rewind_form, "Show all controls puts Rewind into level 10's words")
 
 
 func _test_lost(levels: Array[LevelData]) -> void:

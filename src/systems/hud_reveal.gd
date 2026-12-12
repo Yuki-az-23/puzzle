@@ -12,13 +12,13 @@ extends RefCounted
 ## THE IDS are the HUD's node names (src/ui/hud.gd, src/ui/operator_tray.gd):
 ##   PulseButton, HintButton, TutorialButton, RestartButton, MenuButton,
 ##   SettingsButton, WaveIndicator        always (ALWAYS)
-##   RotateButton                          from level 4 (Turn; spec 15.40
+##   RotateButton                          from level 5 (Turn; spec 15.40
 ##                                         renumbered the levels)
-##   ParChip                               from level 4: the par chip on
+##   ParChip                               from level 5: the par chip on
 ##                                         the count line ("Kin 2 · best 1",
 ##                                         spec 15.38, src/ui/par_chip.gd)
-##   ScoreDisplay                          from level 7
-##   RemoveButton, RewindControl           from level 13 (BY_LEVEL)
+##   ScoreDisplay                          from level 10
+##   RemoveButton, RewindControl           from level 20 (BY_LEVEL)
 ##   AdderButton, SubtractorButton, MultiplierButton, DividerButton
 ##                                         the tray tiles (TILE_IDS): while
 ##                                         the level's stock of that type > 0
@@ -59,11 +59,11 @@ const ALWAYS: Array[StringName] = [
 
 ## Shown from the level number given on.
 const BY_LEVEL: Dictionary[StringName, int] = {
-	&"RotateButton": 4,
-	&"ParChip": 4,
-	&"ScoreDisplay": 7,
-	&"RemoveButton": 13,
-	&"RewindControl": 13,
+	&"RotateButton": 5,
+	&"ParChip": 5,
+	&"ScoreDisplay": 10,
+	&"RemoveButton": 20,
+	&"RewindControl": 20,
 }
 
 ## The tray tiles by GameTypes.OpType (OperatorTray names them

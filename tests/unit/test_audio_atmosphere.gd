@@ -322,7 +322,7 @@ func test_chords_follow_the_key() -> void:
 	assert_true(found, "the combo chord is played in F")
 	# The world's level-complete phrase is raised a fourth in F too.
 	audio.reset_rate_limits()
-	_events.emit_signal(&"level_finished", {"outcome": &"win", "near_miss_bonus": 0, "level_number": 46})
+	_events.emit_signal(&"level_finished", {"outcome": &"win", "near_miss_bonus": 0, "level_number": 53})
 	# It sings, so in F it is its pre-rendered F variant at its own pitch
 	# (notes a fourth up, formants kept), not the C phrase played faster.
 	assert_eq(_player_pitch(audio, &"level_complete_5_f"), 1.0, "the World 5 phrase is played in F, as its F variant")

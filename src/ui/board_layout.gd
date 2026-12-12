@@ -162,7 +162,7 @@ extends RefCounted
 ## line and the level line did not take it), gauge_thin (the gauge is
 ## GAUGE_SLIM_H tall and the edges above the corners and under the rows
 ## RESCUE_EDGE; the edges are part of the step, so it is also taken on a
-## level with no gauge when the edges alone save height), cell_to_least (levels 31 and later, floor FLOOR_LATE: the
+## level with no gauge when the edges alone save height), cell_to_least (levels 38 and later, floor FLOOR_LATE: the
 ## least becomes CELL_MIN). The plan's steps tell the HUD which forms to use.
 ##
 ## UPRIGHT ROWS (UPRIGHT_STEPS, taken first, by width alone): row 1 (the
@@ -269,13 +269,14 @@ const TABLET_PULSE_MAX: float = 220.0
 ## edge: the board's margin in tall landscape and upright (margin()).
 const LOST_MARK_REACH: float = 0.45
 
-## Cell floors (B.4, spec 15.35): upright 44 on levels 1-30 and 28
-## after them (the old levels 1-12 and 13-25, renumbered by spec 15.40;
-## the practice levels after 30 take the late floor too); 24 (CELL_MIN) on a small phone, a view narrower than
+## Cell floors (B.4, spec 15.35): upright 44 on levels 1-37 and 28
+## after them (the old levels 1-12 and 13-25, renumbered by spec 15.40 and
+## its 2026-12-12 amendment, 55 levels; the practice levels after 37 take
+## the late floor too); 24 (CELL_MIN) on a small phone, a view narrower than
 ## SMALL_PHONE_MIN_W or shorter than SMALL_PHONE_MIN_H; landscape 44.
 const FLOOR: float = 44.0
 const FLOOR_LATE: float = 28.0
-const FLOOR_LAST_EARLY: int = 30
+const FLOOR_LAST_EARLY: int = 37
 const SMALL_PHONE_MIN_W: float = 360.0
 const SMALL_PHONE_MIN_H: float = 600.0
 
@@ -298,7 +299,7 @@ const UPRIGHT_STEPS: Array[StringName] = [&"tray_words", &"tray_row"]
 
 ## The cell the board keeps before the page scrolls (upright) or the floor
 ## landscape tries to keep (pure): 44 in landscape and sideways; upright 44
-## on levels 1-FLOOR_LAST_EARLY (30), 28 after, CELL_MIN (24) on a small
+## on levels 1-FLOOR_LAST_EARLY (37), 28 after, CELL_MIN (24) on a small
 ## phone.
 static func cell_floor(view: Vector2, window_form: StringName, level_number: int) -> float:
 	if window_form != UiStyle.FORM_UPRIGHT:
@@ -599,7 +600,7 @@ static func _rescue(view: Vector2, g: Vector2i, font_scale: float, parts: Dictio
 		if float(cell_for.call(r, o)) >= least_now:
 			break
 		if step == &"cell_to_least":
-			# Levels 31 and later only (their floor is FLOOR_LATE): the cell
+			# Levels 38 and later only (their floor is FLOOR_LATE): the cell
 			# may give way to CELL_MIN, never an early level's 44 px target.
 			if floor_px == FLOOR_LATE and least_now > CELL_MIN:
 				least_now = minf(CELL_MIN, width_cell)

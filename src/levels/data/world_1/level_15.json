@@ -1,76 +1,82 @@
 {
   "id": "level_15",
   "number": 15,
-  "name": "Overflow",
+  "name": "Its Own Type",
   "world": 1,
-  "intro": "A Kin [+] merges a whole stack: keep 12 off every Kin.",
-  "hint": "Count what each Kin merges in one step. A stack over 9 must pass no Kin.",
+  "intro": "Each Observer takes its own type.",
+  "hint": "When Frequency wakes, turn the Kin to face Frequency's Observer.",
+  "cue": "New: an Observer takes one type.",
   "tutorial": [
     {
-      "caption": "A [adder:Kin] makes one: | at most 9",
+      "caption": "An [collector:Observer] takes | its own [red:type]",
       "demo": {
         "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [12]}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 12}],
-        "operators": [{"type": "adder", "pos": [2, 1], "dir": "right"}]
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right"}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}]
       }
     },
     {
-      "caption": "A clear road: | all 12 [good:collected]",
+      "caption": "[blue:Any other type] | is [bad:lost]",
       "demo": {
         "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [12]}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 12}]
+        "sources": [{"position": [0, 1], "type": "blue", "direction": "right"}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}]
+      }
+    },
+    {
+      "caption": "Tap again, or {key:rotate_operator}: | it turns",
+      "caption_touch": "Tap again: | it turns",
+      "cue": "place",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [
+          {"position": [0, 1], "type": "red", "direction": "right", "wave": [1, 0]},
+          {"position": [2, 2], "type": "blue", "direction": "up", "wave": [0, 1]}
+        ],
+        "collection_zones": [
+          {"position": [2, 0], "accepts": ["red"]},
+          {"position": [4, 1], "accepts": ["blue"]}
+        ],
+        "operators": [{"type": "adder", "pos": [2, 1], "dir": "up"}],
+        "turns": [{"actions": []}, {"actions": [{"op": "rotate", "pos": [2, 1], "dir": "right"}]}]
       }
     }
   ],
-  "grid_size": [6, 6],
+  "grid_size": [4, 4],
   "operators_available": {
-    "adder": 4,
+    "adder": 2,
     "subtractor": 0,
     "multiplier": 0,
     "divider": 0
   },
   "sources": [
-    {"position": [0, 3], "type": "red", "direction": "right", "density": 1, "wave": [2, 6, 12]},
-    {"position": [2, 5], "type": "red", "direction": "up", "density": 1, "wave": [3, 7, 0]},
-    {"position": [4, 0], "type": "red", "direction": "down", "density": 1, "wave": [0, 0, 5]},
-    {"position": [1, 4], "type": "red", "direction": "right", "density": 1, "wave": [7, 1, 0]}
+    {"position": [0, 1], "type": "red", "direction": "right", "density": 1, "wave": [2, 0]},
+    {"position": [2, 3], "type": "blue", "direction": "up", "density": 1, "wave": [0, 3]}
   ],
   "collection_zones": [
-    {"position": [5, 3], "accepts": ["red"], "required": 43}
+    {"position": [2, 0], "accepts": ["red"], "required": 2},
+    {"position": [3, 1], "accepts": ["blue"], "required": 3}
   ],
   "obstacles": [],
   "entropy": null,
-  "turns": 3,
+  "turns": 2,
   "auto_pulse": {"plan_seconds": 60},
   "stars": {
-    "1_star": 290,
-    "2_star": 540,
-    "3_star": 830
+    "1_star": 110,
+    "2_star": 200,
+    "3_star": 270
   },
   "_design": {
-      "shape": "junction Kin and a corner Kin, then a side road, then the junction Kin removed and the side road's first Kin moved onto the third stream",
-      "idea": "Second practice of 13 At Most Nine: density over 9 is lost when a Kin merges, and a Kin merges everything that reaches it in one step, a single big stack too. The road of a stack of 12 must stay free of Kins.",
-      "board": "6x6, one Observer [5,3] at the right end of row 3, asking for 43. Emitter A [0,3] sends right along row 3 straight into the Observer (2, 6, 12). Emitter B [2,5] sends up column 2 (3, 7, 0) and crosses A at [2,3] at the same step (2). Emitter E [1,4] sends right along row 4 (7, 1, 0) and reaches [2,4] in step 1, as B does. Emitter C [4,0] wakes in wave 3 with 5 and runs down column 4. Stock 4, par 3: two in stock at the end.",
-      "waves": [
-          "Wave 1: a Kin at [2,3] facing right merges A and B (5) into the Observer; E runs along row 4, where a Kin at [5,4] facing up turns it into the Observer.",
-          "Wave 2: A 6 + B 7 = 13 at the junction; give B its own road with a Kin at [2,4] facing right (B's first cell), which takes E too (7 + 1 = 8). A alone passes the junction Kin (6).",
-          "Wave 3: A sends 12 at once; any Kin on row 3 merges the stack into 9, so the junction Kin comes off, and the Kin at [2,4] moves to [4,4] (still facing right), where C (5) turns onto row 4 and goes up into the Observer."
-      ],
-      "held_final": "The wave-3 board held from wave 1 has no Kin in column 2, so B runs off the top in waves 1 and 2.",
-      "trap": "Wave 2 on the wave-1 board: 13 -> 9 at [2,3]. Wave 3 on the wave-2 board: A's 12 -> 9 at [2,3] and C falls off the bottom. Wave 3's obvious cell for C, [4,3] facing right, sits on row 3: A's stack of 12 merges there to 9 (C arrives a step earlier and is not merged with it).",
-      "score": "verify_levels (2026-12-12): 43 collected, three perfect waves, two Kins in stock at the end: 430 + 300 + 100 = 830. Stars 290 / 540 / 830 (3_star = the solution's score). hint_player WIN 3 stars, also --scramble (seeds 1, 7)."
+    "shape": "one cell, turned between waves",
+    "idea": "One type per Observer (spec 15.38, Part E row 4). Amplitude comes in wave 1 along row 1, Frequency in wave 2 up column 2; both pass [2,1], the one cell next to both Observers.",
+    "board": "4x4. Amplitude Emitter [0,1] facing right (2, then 0); Frequency Emitter [2,3] facing up (0, then 3). The Amplitude Observer [2,0] asks for 2, the Frequency Observer [3,1] for 3. Solution: wave 1 a Kin at [2,1] facing up; wave 2 the same Kin turned to face right. Stock 2, par 1: one spare.",
+    "trap": "The wave-1 facing held into wave 2 sends Frequency up into the Amplitude Observer.",
+    "trap_trace": "verify_levels --trace-file, the Kin at [2,1] facing up held into wave 2: 'lost #4 @[2,0] (rejected)', the Frequency Observer gets 0 of 3, outcome incomplete, 120 points (2026-12-01).",
+    "score": "Solution 120 + 130 + 50 (one Kin left in stock) = 300. Two-Kin lines = 250. Stars 110 / 200 / 270; 3_star 270 > 300 - 50.",
+    "slack": "level_slack --file (2026-12-01): all 1104 static layouts played, 0 win (best 74% of a win). One move before wave 2: 652 lines, 14 win, all 250 with 2 Kins (2 stars). Stars 37% / 67% / 90% of best 300."
   },
   "solution": [
-    {"turn": 0, "actions": [
-      {"op": "place", "type": "adder", "pos": [2, 3], "dir": "right"},
-      {"op": "place", "type": "adder", "pos": [5, 4], "dir": "up"}
-    ]},
-    {"turn": 1, "actions": [{"op": "place", "type": "adder", "pos": [2, 4], "dir": "right"}]},
-    {"turn": 2, "actions": [
-      {"op": "remove", "pos": [2, 3]},
-      {"op": "move", "from": [2, 4], "to": [4, 4]}
-    ]}
+    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [2, 1], "dir": "up"}]},
+    {"turn": 1, "actions": [{"op": "rotate", "pos": [2, 1], "dir": "right"}]}
   ]
 }

@@ -195,7 +195,7 @@ extends Control
 ##
 ## FOLLOW ME (spec 15.30 as amended 2026-12-11; the FOLLOW block after
 ## _find_guide_target())
-##   On levels 1-12 (TutorialPolicy.FOLLOW_LAST_LEVEL), on a visit that starts with at least one finished try
+##   On levels 1-19 (TutorialPolicy.FOLLOW_LAST_LEVEL), on a visit that starts with at least one finished try
 ##   that was not won and no star yet, and (spec 15.30 amended 2026-12-12)
 ##   on levels 1-3 and every teaching level (a "cue") while the level has no
 ##   finished try at all, the board plays the stored solution's
@@ -306,16 +306,23 @@ extends Control
 ##     draws it (THE NOW FRAME there: solid, lit in the glass form, a second
 ##     inner line in high contrast, rising over LIGHT_EASE_MIN, gliding from
 ##     cell to cell, gone at once with the marks on a ready board or a
-##     pulse), first on the Overlay (the marks' pill and tick on its cell
-##     and the cursor ring are drawn over it), on the cursor's ring
-##     (BoardMarks.ring_points()) but thicker; on its cell the marks leave
-##     out their dashed edge and the level 1 guide edge is not drawn (one
-##     frame a cell). On a touch phone with no key pressed yet the cursor
-##     ring and its halo are not drawn while the frame shows
-##     (_cursor_ring_cell()), so a finger player sees one frame. KEEP OFF:
-##     the streams' count badges (stream_badges() `avoid`) and the lost
-##     marks keep off the frame's cell, the badges off every follow mark's
-##     cell too (_follow_keep_off()). The keyboard cursor itself is the
+##     pulse), at the end of the PATH LAYER, under the operator pills (so a
+##     pill and its facing chevron on the framed cell are always whole over
+##     the frame and its dark backing; _draw_paths()), on the cursor's ring
+##     (BoardMarks.ring_points()) but thicker. ONE FRAME A CELL: on its cell
+##     the marks' dashed edge and the level 1 guide edge hand over to the
+##     frame with eased alphas: they fall over LIGHT_EASE_MIN while the frame
+##     rises (FollowMarks.frame_edge_share(); _follow_frame_edge()). On a
+##     touch phone with no key pressed yet the cursor ring and its halo are
+##     not drawn while the follow marks, the frame or the ready board show,
+##     nor during a replay or the end banner (_cursor_ring_cell()), so a
+##     finger player sees one frame, none on a ready board and none on the
+##     Observer tapped to pulse; and none at all before a finger has pressed
+##     a cell in this visit (A FINGER'S OWN CELL, _touch_cursor_hidden(): no
+##     ring and no placement ghost on a cell the player never chose). KEEP OFF: the streams' count badges (stream_badges()
+##     `avoid`, never on or touching an Emitter, Observer or Barrier cell:
+##     `pieces`) and the lost marks keep off the frame's cell, the badges
+##     off every follow mark's cell too (_follow_keep_off()). The keyboard cursor itself is the
 ##     player's: it goes to the first step's cell when the demo starts
 ##     (_follow_cursor_to_start(), taking the focus only from a cell of the
 ##     board) and otherwise moves only with the player.
@@ -332,18 +339,22 @@ extends Control
 ##     played (no stock) leaves the ordinary plan status.
 ##   - Ready (follow_ready(): the board is the stored wave exactly): the
 ##     plan status is the ready line, the edit that got there announces its
-##     own sentence and "Now Pulse." (_say_edit()), and the HUD lifts
-##     Pulse's halo (Hud.set_pulse_ready()). THE READY LINE (_ready_line()):
-##     "Now Pulse." where Pulse shows its word; where it shows only the play
+##     own sentence and the spoken ready line (_say_edit()), the HUD lifts
+##     Pulse's halo (Hud.set_pulse_ready()) and every Observer gets the same
+##     halo (OBSERVER TAP below; observer_ready_level()). THE READY LINE
+##     (_ready_line(), amended 2026-12-12): "Now Pulse, or tap the
+##     Observer." ("an Observer" with more than one; short form "Now
+##     Pulse.") where Pulse shows its word; where it shows only the play
 ##     triangle and the time (Hud.pulse_word_shown() false: narrow phones)
-##     the written line is "Now tap the play button." (short form "Tap the
-##     triangle."; the fonts have no triangle glyph to write), spoken "Now
-##     Pulse."; Hud.pulse_word_changed writes it again. Level 1's guided
-##     "ready" uses the same line.
+##     "Now tap the Observer to pulse." (short "Tap the Observer.", tiny "Tap
+##     the triangle."; the fonts have no triangle glyph to write), spoken
+##     "Now Pulse, or tap the Observer."; Hud.pulse_word_changed writes it
+##     again. Level 1's guided "ready" uses the same line, so the first
+##     placement there teaches the Observer tap once.
 ##   - The keyboard cursor starts on the first step's cell (_default_cursor();
 ##     a move's source cell).
 ##   - Level 1 keeps its GUIDE: the glow, the guide hold (asked first) and
-##     its own "Now Pulse." are as on a first visit.
+##     its own ready line are as on a first visit.
 ##   Tests: follow_active(), follow_hold(), follow_ready(),
 ##   follow_marks_now(), follow_steps_now(), follow_pose(), follow_form();
 ##   tests/ui/test_board_smoke.gd _test_follow_me() drives it with
@@ -517,6 +528,23 @@ extends Control
 ##             every key it names (status line, cell descriptions, HUD,
 ##             "{key:...}" tokens in a level's intro or hint) is read from
 ##             KeyBindings and follows a change of the bindings.
+##   OBSERVER TAP (spec 15.30 amendment 2026-12-12, owner): while a wave is
+##             planned and the board can be edited, a tap on an Observer
+##             cell (press and release on it, no drag; also with an
+##             operator armed) and Confirm on a focused Observer fire the
+##             pulse exactly as Pulse does: _activate_cell() calls
+##             start_pulse() (its refusals, sound and "pulse" log event; a
+##             replay is skipped and an ended level goes on, as for Pulse).
+##             A hold on an Observer, Emitters and Barriers are unchanged.
+##             The Observer cell's accessible description ends with
+##             observer_pulse_sentence() ("Tap it or press Enter to pulse.",
+##             the key from KeyBindings, kept on a touch phone too: a
+##             spoken text; "Tap it to pulse." only while Confirm has no
+##             key). On a ready follow board (follow_ready()) every
+##             Observer gets Pulse's ready halo (Hud.observer_ready_halo(),
+##             eased by Hud.pulse_ready_step(); none in high contrast or
+##             under reduced motion; observer_ready_level()), and the ready
+##             line names it (THE READY LINE).
 ##
 ## MISTAKE MARKERS (spec 15.11)
 ##   "Retry and show my mistakes" on the result screen starts the level with
@@ -563,6 +591,11 @@ extends Control
 ##   decoration for sighted players: the Emitter's description already says
 ##   what it emits. They are drawn on the Overlay, after the keyboard
 ##   cursor's ring, so the ring never covers a count.
+##   OFF THE OBSERVER'S COUNT: a stream line stops at an Observer cell's
+##   collect ring (OBSERVER_STREAM_STOP of a cell from its centre) and
+##   starts there again past it (stream_line_ends(), pure), so no dash runs
+##   over the "0/36" the cell draws in its middle (2026-12-12, phone
+##   screenshots of levels 1, 4, 13 and 25).
 ##   LOST MARKS: a stream that ends with a lost particle ends in a cross.
 ##   On an Emitter or Observer the cross sits on the cell's entry edge, half
 ##   a cell back along the stream (lost_mark_at(), pure), so it never lies
@@ -587,10 +620,10 @@ extends Control
 ##   the warn colour (status.warn). The cell gets no cue: red is kept for
 ##   the edge of a refused move (GridCell.refused(), spec 15.31).
 ##
-## CRYSTAL EFFECTS (spec 8.2 "Equilibrium Wave", spec 7 level 25, now the last level 48)
+## CRYSTAL EFFECTS (spec 8.2 "Equilibrium Wave", spec 7 level 25, now the last level 55)
 ##   A perfect turn floods the grid with light from the middle outwards and
 ##   crystallizes it (CrystalLayer, MODE_PERFECT), and a crystal grows where
-##   each particle of the turn was collected; both fade out. When the last level (48)
+##   each particle of the turn was collected; both fade out. When the last level (55)
 ##   (FINALE_LEVEL) is won, the grid crystallizes and stays so (MODE_FINALE)
 ##   until the result screen opens; the board waits FINALE_END_SECONDS for
 ##   it. The colour is ThemePalette.good() (UiStyle status.good). Reduced
@@ -683,6 +716,7 @@ const TurnResult := preload("res://src/systems/turn_result.gd")
 const OperatorBase := preload("res://src/operators/operator_base.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const GridCell := preload("res://src/grid/grid_cell.gd")
+const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
 const GridGlass := preload("res://src/grid/grid_glass.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
 const PillColors := preload("res://src/ui/look/pill_colors.gd")
@@ -827,11 +861,11 @@ const LOST_MARK_TRIES: Array[Vector2] = [
 const END_SECONDS: float = 1.7
 const END_SECONDS_REDUCED: float = 0.9
 ## The last level: winning it crystallizes the grid (spec 7, the old level
-## 25, now 48).
+## 25, now 55).
 const FINALE_LEVEL: int = GameTypes.LEVEL_COUNT
 ## A level's cue ends with "Press T for the tutorial." from this level on
 ## (cue_has_suffix(); spec 15.40: Clean Cut, the first level after Hum).
-const CUE_SUFFIX_FROM: int = 16
+const CUE_SUFFIX_FROM: int = 23
 ## How long the board shows the finale before the result screen opens.
 const FINALE_END_SECONDS: float = CrystalField.FINALE_SECONDS + 0.8
 const BANNER_SECONDS: float = 2.6
@@ -849,6 +883,9 @@ const STREAM_WIDTH: float = 3.0
 const STREAM_WIDTH_HC: float = 4.0
 const STREAM_ALPHA: float = 0.9
 const STREAM_UNDER_ALPHA: float = 0.55
+## OFF THE OBSERVER'S COUNT (THE STREAM): how far from an Observer cell's
+## centre, as a share of the cell, a stream line stops: on its collect ring.
+const OBSERVER_STREAM_STOP: float = 0.46
 const STREAM_BADGE_TEXT: float = 0.24
 
 const DIALOG_NONE: StringName = &""
@@ -928,6 +965,10 @@ var _frame: Control = null
 var _cursor_halo: Node2D = null
 var _cursor_halo_level: float = 0.0
 var _cursor_halo_cell: Vector2i = Vector2i(-1, -1)
+## OBSERVER TAP: the Observers' ready halo's eased level (0..1,
+## Hud.pulse_ready_step()) and the box that draws it.
+var _observer_ready_level: float = 0.0
+var _observer_halo_box: GlassPillBox = null
 ## GUIDE: the stored solution's first cell on a guided level (NO_CELL on
 ## any other), whether a placement has put the glow out for this try, the
 ## glow's additive halo (a sibling of CursorHalo), its level 0..1, the cell
@@ -1026,6 +1067,12 @@ var _ring_drawn: bool = false
 var _cursor: Vector2i = Vector2i.ZERO
 var _hover: Vector2i = NO_CELL
 var _silent_focus: bool = false
+## A FINGER'S OWN CELL: whether a pointer press on a cell of the board
+## chose the cursor's cell in this visit of the level (_pointer_press()).
+## Until then, on a touch phone with no key pressed yet, the cursor ring,
+## its halo and the placement ghost under the cursor are not drawn
+## (_touch_cursor_hidden()). Reset by load_level().
+var _cursor_tapped: bool = false
 
 # Pointer.
 var _pointer_down: bool = false
@@ -1383,6 +1430,7 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	_upright_level = level.number
 	_upright_shown = false
 	_cursor = _default_cursor()
+	_cursor_tapped = false
 
 	var events: GameEventsScript = _events()
 	if events != null:
@@ -1559,8 +1607,8 @@ func is_cue_shown() -> bool:
 
 
 ## Whether a level's cue ends with the pointer to the tutorial ("Press T for
-## the tutorial."): from level CUE_SUFFIX_FROM (16, Clean Cut, spec 15.40);
-## not on Hum (1-15), where the guided start teaches by doing.
+## the tutorial."): from level CUE_SUFFIX_FROM (23, Clean Cut, spec 15.40);
+## not on Hum (1-22), where the guided start teaches by doing.
 static func cue_has_suffix(level_number: int) -> bool:
 	return level_number >= CUE_SUFFIX_FROM
 
@@ -2024,11 +2072,11 @@ func _find_guide_target() -> Vector2i:
 
 
 # ----------------------------------------------------------------------------
-# FOLLOW ME (header): the driver of the demo on levels 1-12
+# FOLLOW ME (header): the driver of the demo on levels 1-19
 # ----------------------------------------------------------------------------
 
 ## FOLLOW ME: true while the demo is on for the wave being planned: the visit
-## has it (levels 1-12, a try that was not won, no star), a wave is planned
+## has it (levels 1-19, a try that was not won, no star), a wave is planned
 ## and the stored line can still win from it. False during a replay, once
 ## the level is over, and on a wave fired off the stored line.
 func follow_active() -> bool:
@@ -2093,7 +2141,7 @@ func _follow_motion() -> StringName:
 
 ## FOLLOW ME: this visit has the demo (TutorialPolicy.follow_on() with the
 ## save's finished tries, fails and stars and the level's cue: after a try
-## not won on levels 1-12, or the first visit of levels 1-3 and the teaching
+## not won on levels 1-19, or the first visit of levels 1-3 and the teaching
 ## levels). Off on a board without SaveManager.
 func _follow_wanted() -> bool:
 	var saves: SaveScript = _saves()
@@ -2434,10 +2482,12 @@ func _step_follow_frame(delta: float) -> void:
 	_follow_frame = FollowMarks.step_frame(before, follow_frame_cell(), delta, _reduced())
 	if _follow_frame == before:
 		return
+	# The frame is drawn on the path layer (with the lost marks that keep off
+	# it); the marks' edge on its cell hands over on the Overlay.
+	if _path_layer != null:
+		_path_layer.queue_redraw()
 	if _overlay != null:
 		_overlay.queue_redraw()
-	if _path_layer != null and _follow_frame.get("cell") != before.get("cell"):
-		_path_layer.queue_redraw()
 
 
 ## FOLLOW ME: the demo starts: the keyboard cursor goes to its first step's
@@ -2524,7 +2574,7 @@ func _follow_note(pos: Vector2i) -> String:
 func _say_edit(text: String) -> void:
 	if follow_ready():
 		_set_plan_status()
-		_announce(text + " " + I18n.t("Now Pulse."))
+		_announce(text + " " + _ready_line(false))
 	elif not _follow_guide().is_empty():
 		# THE GUIDE LINE: the status line says the next step.
 		_set_plan_status()
@@ -2547,7 +2597,8 @@ func _draw_follow(layer: Control, editable: bool, focused: Vector2i) -> void:
 		return
 	if _follow_marks.is_empty():
 		return
-	FollowMarks.draw_still(layer, _follow_marks, _cell_size, form, _placement_ghost_cell(focused), _place_dir, Vector2.ZERO, FollowPlan.STILL_ALPHA, _follow_frame_on())
+	var framed: Vector2i = _follow_frame_on()
+	FollowMarks.draw_still(layer, _follow_marks, _cell_size, form, _placement_ghost_cell(focused), _place_dir, Vector2.ZERO, FollowPlan.STILL_ALPHA, framed, FollowMarks.frame_edge_share(_follow_frame, framed))
 
 
 ## FOLLOW ME, THE NOW FRAME: the cell the frame stands on, NO_CELL while it
@@ -2567,7 +2618,7 @@ func _follow_frame_on() -> Vector2i:
 func _placement_ghost_cell(focused: Vector2i) -> Vector2i:
 	if _armed < 0 or _dragging or _follow_time >= 0.0 or session == null:
 		return NO_CELL
-	var cell: Vector2i = _hover if _hover != NO_CELL else focused
+	var cell: Vector2i = _hover if _hover != NO_CELL else _cursor_ghost_cell(focused)
 	if cell == NO_CELL or session.get_operator(cell) != null or not session.can_place(_armed, cell):
 		return NO_CELL
 	return cell
@@ -2613,7 +2664,7 @@ func place_operator_at(pos: Vector2i, op_type: int = -1, dir: Vector2i = Vector2
 	else:
 		_set_status(text + " " + tap, false, text + " " + tap_spoken)
 	if followed:
-		_announce(text + " " + I18n.t("Now Pulse."))
+		_announce(text + " " + _ready_line(false))
 	else:
 		_announce(text)
 	_log_add("place", {"op": GameTypes.op_type_key(type), "cell": ActionLog.cell(pos), "dir": GameTypes.DIRECTIONS.find(facing)})
@@ -3884,9 +3935,11 @@ func _set_plan_status() -> void:
 	if not text.is_empty() and text == _follow_guide(true):
 		_status_bare = _follow_guide(true, FORM_SHORT)
 		_status_tiny = _follow_guide(true, FORM_TINY)
-	elif text == I18n.t("Now tap the play button."):
-		# THE READY LINE's short form, where the whole one would be cut.
-		_status_bare = I18n.t("Tap the triangle.")
+	elif not text.is_empty() and (text == _ready_line_for(true) or text == _ready_line_for(false)):
+		# THE READY LINE's short and tiny forms, where the whole one would be cut.
+		var word: bool = text == _ready_line_for(true)
+		_status_bare = _ready_short(word)
+		_status_tiny = _ready_tiny(word)
 	_set_status(text, false, _plan_status(false))
 
 
@@ -4265,15 +4318,51 @@ func _plan_status(written: bool = true) -> String:
 	return I18n.t("Press Pulse to send this wave.")
 
 
-## THE READY LINE: "Now Pulse." where Pulse shows its word; where it shows
+## THE READY LINE (OBSERVER TAP, spec 15.30 amendment 2026-12-12: an
+## Observer pulses too): "Now Pulse, or tap the Observer." where Pulse shows
+## its word ("an Observer" on a level with more than one); where it shows
 ## only the play triangle and the time (narrow phones, Hud.pulse_word_shown())
-## the written line names what is there: "Now tap the play button." The
-## spoken form is always "Now Pulse." (the button's accessible name is
-## Pulse).
+## the written line names what is there: "Now tap the Observer to pulse."
+## The spoken form is always the first ("Pulse" is the button's accessible
+## name). Its shorter forms are _ready_short() / _ready_tiny().
 func _ready_line(written: bool = true) -> String:
-	if written and _hud != null and not _hud.pulse_word_shown():
-		return I18n.t("Now tap the play button.")
-	return I18n.t("Now Pulse.")
+	return _ready_line_for(not written or _hud == null or _hud.pulse_word_shown())
+
+
+## THE READY LINE in the form for a Pulse that shows its word (`word`) or
+## only its triangle.
+func _ready_line_for(word: bool) -> String:
+	var many: bool = session != null and session.grid.collectors.size() > 1
+	if word:
+		return (I18n.t("Now Pulse, or tap an %s.") if many else I18n.t("Now Pulse, or tap the %s.")) % Names.OBSERVER
+	return (I18n.t("Now tap an %s to pulse.") if many else I18n.t("Now tap the %s to pulse.")) % Names.OBSERVER
+
+
+## THE READY LINE's short form, where the whole line would be cut: "Now
+## Pulse." beside Pulse's word, else "Tap the Observer." (Hud.set_status()
+## `cue_bare`).
+func _ready_short(word: bool) -> String:
+	if word:
+		return I18n.t("Now Pulse.")
+	var many: bool = session != null and session.grid.collectors.size() > 1
+	return (I18n.t("Tap an %s.") if many else I18n.t("Tap the %s.")) % Names.OBSERVER
+
+
+## THE READY LINE's tiny form, where the short one is cut too: "" beside
+## Pulse's word ("Now Pulse." is short enough), else "Tap the triangle."
+func _ready_tiny(word: bool) -> String:
+	return "" if word else I18n.t("Tap the triangle.")
+
+
+## OBSERVER TAP: the sentence an Observer cell's accessible description
+## ends with: the gesture and the Confirm key (KeyBindings, never typed). A
+## spoken text, so it keeps the key on a touch phone too (spec 15.23: screen
+## reader texts never change with key hints); "Tap it to pulse." only while
+## Confirm has no key.
+func observer_pulse_sentence() -> String:
+	if not _key_accept.is_empty():
+		return I18n.t("Tap it or press %s to pulse.") % _key_accept
+	return I18n.t("Tap it to pulse.")
 
 
 ## THE READY LINE: Pulse's word came or went; a ready line on the status
@@ -4282,7 +4371,7 @@ func _on_pulse_word_changed() -> void:
 	if _hud == null or not _can_edit():
 		return
 	var shown: String = _hud.status_text()
-	if shown == I18n.t("Now Pulse.") or shown == I18n.t("Now tap the play button."):
+	if shown == _ready_line_for(true) or shown == _ready_line_for(false):
 		_set_plan_status()
 
 
@@ -4571,7 +4660,7 @@ func par_best() -> int:
 	return ParCount.of_solution(level)
 
 
-## PAR: writes the HUD's par chip again (HudReveal shows it from level 4).
+## PAR: writes the HUD's par chip again (HudReveal shows it from level 5).
 func _refresh_par() -> void:
 	if _hud == null or _hud.par_chip == null or level == null:
 		return
@@ -4662,6 +4751,9 @@ func _update_cell_a11y(pos: Vector2i) -> void:
 	else:
 		name_text = "%s, %s" % [cell.tagged_kind(), cell.where()]
 		description = cell.describe_role()
+		if cell.kind == GameTypes.CellKind.COLLECTOR and not session.is_finished:
+			# OBSERVER TAP: the Observer is a Pulse button too.
+			description = (description + " " + observer_pulse_sentence()).strip_edges()
 		if cell.kind == GameTypes.CellKind.EMPTY:
 			if _armed >= 0:
 				description = I18n.t("Press %s to place the %s facing %s.") % [_key_accept, GameTypes.op_name(_armed), GameTypes.dir_word(_place_dir)]
@@ -4710,6 +4802,12 @@ func _activate_cell(pos: Vector2i) -> void:
 			_set_plan_status()
 			_announce(I18n.t("%s selected, facing %s.") % [op.get_display_name(), GameTypes.dir_word(op.dir)])
 			_log_add("pick", {"cell": ActionLog.cell(pos)})
+		return
+	# OBSERVER TAP (spec 15.30 amendment 2026-12-12): a tap or Confirm on an
+	# Observer fires the pulse exactly as Pulse does, armed or not.
+	var piece: GridCell = _cells.get(pos)
+	if piece != null and piece.kind == GameTypes.CellKind.COLLECTOR:
+		start_pulse()
 		return
 	if _armed >= 0:
 		place_operator_at(pos)
@@ -5151,6 +5249,8 @@ func _pointer_press(local: Vector2) -> void:
 	_dragging = false
 	_long_press_done = false
 	_hover = _press_cell
+	if _press_cell != NO_CELL:
+		_cursor_tapped = true
 	if _press_cell != NO_CELL and _press_cell != _cursor:
 		_cursor = _press_cell
 		_focus_cursor()
@@ -5512,6 +5612,18 @@ static func cap_word(destroyed: int) -> String:
 
 
 func _draw_paths() -> void:
+	_draw_path_lines()
+	# FOLLOW ME, THE NOW FRAME: the next step's solid frame, whatever has the
+	# focus, last on the path layer: over the streams, UNDER the operator
+	# pills, so a pill and its facing chevron on the framed cell stay whole
+	# over the frame's dark backing (2026-12-12: the backing on the Overlay
+	# cut the chevron of a Kin facing left, "[ +"). The marks' ghost pill and
+	# tick and the cursor ring are on the Overlay, over it.
+	if session != null and _grid_size.x > 0 and _can_edit():
+		FollowMarks.draw_frame(_path_layer, _follow_frame, _cell_size, follow_form(), cursor_ring_width(), _reduced())
+
+
+func _draw_path_lines() -> void:
 	if session != null and _grid_size.x > 0:
 		_draw_sockets(_path_layer)
 	if session == null or _replaying or _ending or session.is_finished:
@@ -5537,23 +5649,32 @@ func _draw_paths() -> void:
 	# THE STREAM (header): a dark line under every dash, so the stream reads
 	# on glass cells and on the entropy patterns alike.
 	var under: Color = Color(0.0, 0.0, 0.0, STREAM_UNDER_ALPHA)
+	# OFF THE OBSERVER'S COUNT: each segment's ends, cut back to an
+	# Observer's collect ring.
+	var ends: Array[PackedVector2Array] = []
 	for segment: Dictionary in _path_segments:
-		var under_start: Vector2 = _cell_center(segment["from"])
-		var under_end: Vector2 = _cell_center(segment["to"])
+		var seg_from: Vector2i = segment["from"]
+		var seg_to: Vector2i = segment["to"]
+		var seg_start: Vector2 = _cell_center(seg_from)
+		var seg_end: Vector2 = _cell_center(seg_to)
 		if segment["exit"]:
-			under_end = under_start.lerp(under_end, 0.6)
-		ThemePalette.draw_dotted_line(layer, under_start, under_end, under, width + 2.0, dash, dash)
-	for segment: Dictionary in _path_segments:
-		var from: Vector2i = segment["from"]
-		var to: Vector2i = segment["to"]
+			seg_end = seg_start.lerp(seg_end, 0.6)
+		var from_observer: bool = session.grid.collector_at(seg_from) != null
+		var to_observer: bool = not segment["exit"] and session.grid.collector_at(seg_to) != null
+		ends.append(stream_line_ends(seg_start, seg_end, cell, from_observer, to_observer))
+	for line: PackedVector2Array in ends:
+		if line.size() == 2:
+			ThemePalette.draw_dotted_line(layer, line[0], line[1], under, width + 2.0, dash, dash)
+	for index: int in _path_segments.size():
+		var segment: Dictionary = _path_segments[index]
 		var type: int = segment["type"]
-		var leaves: bool = segment["exit"]
 		var color: Color = ThemePalette.particle_color(type).lightened(0.25)
 		color.a = alpha
-		var start: Vector2 = _cell_center(from)
-		var end: Vector2 = _cell_center(to)
-		if leaves:
-			end = start.lerp(end, 0.6)
+		var line: PackedVector2Array = ends[index]
+		if line.size() != 2:
+			continue
+		var start: Vector2 = line[0]
+		var end: Vector2 = line[1]
 		ThemePalette.draw_dotted_line(layer, start, end, color, width, dash, dash)
 		var middle: Vector2 = start.lerp(end, 0.62)
 		ThemePalette.draw_arrow_head(layer, middle, end - start, cell * 0.12, cell * 0.12, color)
@@ -5561,9 +5682,10 @@ func _draw_paths() -> void:
 		var pos: Vector2i = mark["pos"]
 		var kind: StringName = mark["kind"]
 		if kind == &"collect":
-			var at: Vector2 = _clamp_to_board(_cell_center(pos), 0.1)
+			# Inside the glass square, with a gap at the cell's "O2" tag
+			# (BoardMarks.collect_ring()).
 			var good: Color = ThemePalette.good()
-			layer.draw_arc(at, cell * 0.46, 0.0, TAU, 32, Color(good.r, good.g, good.b, alpha), width, true)
+			BoardMarks.collect_ring(layer, _cell_rect(pos), width, Color(good.r, good.g, good.b, alpha), _cell_tag_boxes(pos))
 	var bad: Color = ThemePalette.danger()
 	bad.a = minf(1.0, alpha + 0.2)
 	var arm: float = cell * LOST_MARK_ARM
@@ -5583,6 +5705,43 @@ func _draw_paths() -> void:
 		if cap_half * 2.0 <= board_width:
 			cap_at.x = clampf(cap_at.x, cap_half, board_width - cap_half)
 		ThemePalette.draw_text_centered(layer, cap_at, cap_text, cap_size, UiStyle.color(&"status.warn"), 4, Color(0.0, 0.0, 0.0, 0.85))
+
+
+## The boxes of the "E1" / "O2" tag the cell at `pos` draws, in the board's
+## coordinates (GridCell.drawn_labels()); empty when it draws none.
+func _cell_tag_boxes(pos: Vector2i) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	if not _cells.has(pos):
+		return out
+	var cell: GridCell = _cells[pos]
+	var tag: String = cell.index_tag()
+	if tag.is_empty():
+		return out
+	var origin: Vector2 = _cell_rect(pos).position
+	for label: Dictionary in cell.drawn_labels():
+		if label[&"text"] == tag:
+			var box: Rect2 = label[&"rect"] as Rect2
+			out.append(Rect2(box.position + origin, box.size))
+	return out
+
+
+## OFF THE OBSERVER'S COUNT (THE STREAM): the two ends of a stream line
+## from `start` to `end` (cell centres, `cell` px a side), each cut back to
+## OBSERVER_STREAM_STOP of a cell from its centre when it is an Observer's
+## (`from_observer`, `to_observer`), so the line never runs over the count
+## the Observer draws in its middle. Empty when nothing is left to draw.
+## Pure.
+static func stream_line_ends(start: Vector2, end: Vector2, cell: float, from_observer: bool, to_observer: bool) -> PackedVector2Array:
+	var length: float = start.distance_to(end)
+	if length <= 0.0:
+		return PackedVector2Array()
+	var direction: Vector2 = (end - start) / length
+	var stop: float = cell * OBSERVER_STREAM_STOP
+	var head: float = stop if from_observer else 0.0
+	var tail: float = stop if to_observer else 0.0
+	if head + tail >= length - 0.5:
+		return PackedVector2Array()
+	return PackedVector2Array([start + direction * head, end - direction * tail])
 
 
 ## LOST MARKS (header): the centre of the cross of a particle lost in the
@@ -5720,8 +5879,13 @@ func lost_mark_reach() -> float:
 ## stream to the first edge between two cells of it that are both free of
 ## `avoid`, as long as the stream runs straight there with no operator in
 ## either; where there is none it is left out (the Emitter's own plate
-## still says the count). With no `avoid` the rule is the one above. Pure.
-static func stream_badges(wave: Array[Dictionary], segments: Array[Dictionary], operators: Dictionary[Vector2i, bool] = {}, avoid: Dictionary[Vector2i, bool] = {}) -> Array[Dictionary]:
+## still says the count). With `avoid` the badge also never lies on or
+## touches a piece cell (`pieces`: the Emitter, Observer and Barrier cells;
+## 2026-12-12: on level 20 it moved on onto an Observer's ring): an edge
+## with a piece on either side is no place for it, and the walk goes on
+## past it or the badge is left out. With no `avoid` the rule is the one
+## above. Pure.
+static func stream_badges(wave: Array[Dictionary], segments: Array[Dictionary], operators: Dictionary[Vector2i, bool] = {}, avoid: Dictionary[Vector2i, bool] = {}, pieces: Dictionary[Vector2i, bool] = {}) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for entry: Dictionary in wave:
 		var count: int = entry.get("count", 0)
@@ -5737,7 +5901,7 @@ static func stream_badges(wave: Array[Dictionary], segments: Array[Dictionary], 
 			var second: Vector2i = pos + dir * (step + 1)
 			if operators.has(first) or operators.has(second) or not _stream_runs(segments, first, second):
 				break
-			if avoid.has(first) or avoid.has(second):
+			if avoid.has(first) or avoid.has(second) or (not avoid.is_empty() and (pieces.has(first) or pieces.has(second))):
 				step += 1
 				continue
 			out.append({"at": Vector2(pos) + Vector2(0.5, 0.5) + Vector2(dir) * (float(step) + 0.5), "type": type, "count": count})
@@ -5772,7 +5936,11 @@ func stream_badges_now() -> Array[Dictionary]:
 			if session.grid.has_operator(at):
 				operators[at] = true
 			at += dir
-	return stream_badges(wave, _path_segments, operators, _follow_keep_off())
+	var pieces: Dictionary[Vector2i, bool] = {}
+	for cell_pos: Vector2i in _cells:
+		if (_cells[cell_pos] as GridCell).kind != GameTypes.CellKind.EMPTY:
+			pieces[cell_pos] = true
+	return stream_badges(wave, _path_segments, operators, _follow_keep_off(), pieces)
 
 
 ## FOLLOW ME, KEEP OFF: the cells the stream's badges and the lost marks
@@ -5895,13 +6063,10 @@ func _draw_overlay() -> void:
 	var editable: bool = _can_edit()
 	var focused: Vector2i = _focused_cell()
 
-	# FOLLOW ME, THE NOW FRAME: the next step's solid frame, whatever has the
-	# focus, first: the marks' pill and facing tick on its cell are drawn
-	# over it, and the cursor ring, which lies on it where both are on one
-	# cell, over everything (FollowMarks THE NOW FRAME).
-	if editable:
-		FollowMarks.draw_frame(layer, _follow_frame, _cell_size, follow_form(), cursor_ring_width(), _reduced())
-	# FOLLOW ME: then the marks, under the placement ghost and the cursor ring.
+	# OBSERVER TAP: the Observers' ready halo, first, under every mark.
+	_draw_observer_halo(layer)
+	# FOLLOW ME: the marks, under the placement ghost and the cursor ring
+	# (the now frame is on the path layer, under the pills: _draw_paths()).
 	_draw_follow(layer, editable, focused)
 
 	if editable and _hover != NO_CELL and not _dragging and not _is_web_mobile():
@@ -5910,7 +6075,7 @@ func _draw_overlay() -> void:
 	# Placement ghost under the pointer, or under the keyboard cursor (not
 	# while the follow-me animation plays: its ghost has the board then).
 	if editable and _armed >= 0 and not _dragging and _follow_time < 0.0:
-		var ghost_cell: Vector2i = _hover if _hover != NO_CELL else focused
+		var ghost_cell: Vector2i = _hover if _hover != NO_CELL else _cursor_ghost_cell(focused)
 		if ghost_cell != NO_CELL and session.get_operator(ghost_cell) == null:
 			if session.can_place(_armed, ghost_cell):
 				OperatorView.draw_operator(layer, _cell_rect(ghost_cell), _armed, _place_dir, 0.45, false, _wireframe)
@@ -5948,15 +6113,40 @@ func _draw_overlay() -> void:
 
 ## The cell the keyboard cursor ring is drawn on: the focused cell, except
 ## on a touch phone with no key pressed yet (Keycap.hints_shown() false,
-## spec 15.23) while the follow-me frame shows (follow_frame_cell()): a
-## finger player then sees ONE frame on the board, the one the guide line
-## names, and no second ring on the cell last tapped.
+## spec 15.23) while the follow-me demo shows on the board: its frame
+## (follow_frame_cell()), its still marks, or its ready board
+## (_follow_shows(), follow_ready()): a finger player then sees ONE frame on
+## the board, the one the guide line names, no second ring on the cell last
+## tapped, and on a ready board no ring that reads as a frame to tap again
+## (2026-12-12, phone screenshots). Nor during a replay or the end banner:
+## the cursor is a keyboard mark, and a finger that tapped an Observer to
+## pulse (OBSERVER TAP) must not see a white square appear on it for the
+## whole replay. Nor before a finger has pressed a cell in this visit (A
+## FINGER'S OWN CELL, _touch_cursor_hidden()).
 func _cursor_ring_cell(focused: Vector2i) -> Vector2i:
-	if focused == NO_CELL:
+	if focused == NO_CELL or _touch_cursor_hidden():
 		return NO_CELL
-	if not Keycap.hints_shown() and follow_frame_cell() != NO_CELL:
+	if not Keycap.hints_shown() and (_replaying or is_ending() or follow_frame_cell() != NO_CELL or _follow_shows()):
 		return NO_CELL
 	return focused
+
+
+## A FINGER'S OWN CELL (2026-12-12, phone screenshots: on a first visit
+## the board opened with a white ring and a ghost Kin on a cell the player
+## never chose, often not the solution's, which a first-time player read as
+## a suggestion): on a touch phone with no key pressed yet
+## (Keycap.hints_shown() false, spec 15.23) the keyboard cursor is not
+## drawn, nor the placement ghost under it, until a finger has pressed a
+## cell of the board in this visit (_cursor_tapped). The focus itself, the
+## cell's accessible name and every spoken text are unchanged.
+func _touch_cursor_hidden() -> bool:
+	return not _cursor_tapped and not Keycap.hints_shown()
+
+
+## The cell the placement ghost may take from the keyboard cursor
+## (`focused`): NO_CELL while A FINGER'S OWN CELL hides the cursor.
+func _cursor_ghost_cell(focused: Vector2i) -> Vector2i:
+	return NO_CELL if _touch_cursor_hidden() else focused
 
 
 ## Width of the keyboard cursor ring in pixels: the focus border of the
@@ -5999,6 +6189,61 @@ func _step_cursor_halo(delta: float) -> void:
 	var side: float = _cell_size * CURSOR_HALO_SCALE
 	_cursor_halo.scale = Vector2.ONE * (side / float(LightTextures.SIZE))
 	_cursor_halo.modulate = Color(solus.r, solus.g, solus.b, CURSOR_HALO_ALPHA * _cursor_halo_level)
+
+
+## OBSERVER TAP: whether the Observers' ready halo may be drawn: while the
+## board can be edited, not in high contrast, under reduced motion or in the
+## debug wireframe (as Pulse's, Hud._settle_pulse_ready()).
+func observer_halo_allowed() -> bool:
+	return _can_edit() and not _wireframe and not UiStyle.high_contrast() and not _reduced()
+
+
+## OBSERVER TAP: the Observers' ready halo's eased level (0..1).
+func observer_ready_level() -> float:
+	return _observer_ready_level
+
+
+## OBSERVER TAP: eases the Observers' ready halo towards follow_ready() at
+## Pulse's pace (Hud.pulse_ready_step()). Where it is not drawn (a dialog,
+## the tutorial, a replay, high contrast, reduced motion) it falls to 0 at
+## once, so it is never held lit while hidden: when it may show again it
+## rises from nothing over Pulse's ease, never in one frame (LIGHT_EASE_MIN;
+## the Observer has no planning halo under it, as Pulse has). Redraws the
+## Overlay while it shows (it breathes with Pulse's planning halo).
+func step_observer_halo(delta: float) -> void:
+	var on: bool = follow_ready()
+	var before: float = _observer_ready_level
+	if not observer_halo_allowed():
+		_observer_ready_level = 0.0
+	else:
+		_observer_ready_level = Hud.pulse_ready_step(_observer_ready_level, on, delta)
+	if _overlay != null and (_observer_ready_level > 0.0 or before > 0.0) and observer_halo_allowed():
+		_overlay.queue_redraw()
+
+
+## OBSERVER TAP: Pulse's ready halo (Hud.observer_ready_halo()) round the
+## glass square of every Observer cell, drawn outside it (no size change),
+## first on the Overlay. Never red: the stage.fill glow of Pulse's halo.
+func _draw_observer_halo(layer: Control) -> void:
+	if _observer_ready_level <= 0.0 or not observer_halo_allowed() or session == null:
+		return
+	var clock: float = _hud.glow_clock() if _hud != null else 0.0
+	var halo: Color = Hud.observer_ready_halo(UiStyle.glow_color(UiStyle.color(&"stage.fill"), clock), _observer_ready_level)
+	if halo.a <= 0.0:
+		return
+	if _observer_halo_box == null:
+		_observer_halo_box = GlassPillBox.new()
+		_observer_halo_box.fill = Color(0, 0, 0, 0)
+		_observer_halo_box.highlight = Color(0, 0, 0, 0)
+		_observer_halo_box.edge = Color(0, 0, 0, 0)
+	_observer_halo_box.halo = halo
+	_observer_halo_box.halo_width = Hud.pulse_ready_halo_width(_observer_ready_level)
+	for collector: LevelData.CollectorDef in session.grid.collectors:
+		var cell_rect: Rect2 = _cell_rect(collector.pos)
+		var glass: Rect2 = GridCell.glass_rect(cell_rect.size)
+		glass.position += cell_rect.position
+		_observer_halo_box.max_radius = _cell_size * GridCell.GLASS_RADIUS
+		layer.draw_style_box(_observer_halo_box, glass)
 
 
 func _draw_cursor_halo() -> void:
@@ -6061,8 +6306,10 @@ func _draw_guide_glow() -> void:
 func _draw_guide_edge(layer: Control) -> void:
 	if _guide_level <= 0.0 or _guide_glow_cell == NO_CELL or guide_glow_mode() != LookLevel.GUIDE_EDGE:
 		return
-	# FOLLOW ME, THE NOW FRAME: one frame a cell (the frame says it).
-	if _follow_frame_on() == _guide_glow_cell:
+	# FOLLOW ME, THE NOW FRAME: one frame a cell, handed over with eased
+	# alphas: the edge falls while the frame rises there.
+	var share: float = FollowMarks.frame_edge_share(_follow_frame, _guide_glow_cell)
+	if share <= 0.0:
 		return
 	var cell_rect: Rect2 = _cell_rect(_guide_glow_cell)
 	var width: float = cursor_ring_width()
@@ -6075,7 +6322,7 @@ func _draw_guide_edge(layer: Control) -> void:
 	var points: PackedVector2Array = GridCell.rounded_points(ring, radius)
 	points.append(points[0])
 	var ring_color: Color = ThemePalette.focus()
-	layer.draw_polyline(points, Color(ring_color, ring_color.a * _guide_level), width, true)
+	layer.draw_polyline(points, Color(ring_color, ring_color.a * _guide_level * share), width, true)
 
 
 # ----------------------------------------------------------------------------
@@ -6789,7 +7036,7 @@ func _level_complete_params() -> Dictionary:
 		# when the language changes (spec 15.22).
 		"attempt_record": session.get_attempt_record(),
 	}
-	# PAR (spec 15.38): only where the chip shows (HudReveal from level 4).
+	# PAR (spec 15.38): only where the chip shows (HudReveal from level 5).
 	if HudReveal.shown(&"ParChip", level, _show_all_controls()):
 		params["par"] = {"used": par_used(), "best": par_best()}
 	return params
@@ -6968,6 +7215,7 @@ func _process(delta: float) -> void:
 	_step_cursor_halo(delta)
 	_step_guide_glow(delta)
 	_step_follow(delta)
+	step_observer_halo(delta)
 	_look_clock += maxf(delta, 0.0)
 	_fire_lights()
 	if _replaying:
@@ -7305,7 +7553,7 @@ func _on_hint_restart_pressed() -> void:
 
 
 ## What the status line says when the hint knows no way to win (spec 15.39):
-## the way back it names is one the level shows (Rewind from level 13, or on
+## the way back it names is one the level shows (Rewind from level 20, or on
 ## every level with "Show all controls"), else only Restart.
 static func dead_end_words(p_level: LevelData, show_all: bool) -> String:
 	if HudReveal.shown(&"RewindControl", p_level, show_all):

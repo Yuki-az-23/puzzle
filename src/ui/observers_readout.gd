@@ -7,7 +7,7 @@ extends Control
 ##
 ##     ◎ 1/2        Observers satisfied / all (text_for())
 ##
-## THE WAIT CHIP (spec 15.29, levels 41-43). A cell under WAIT_CHIP_BELOW
+## THE WAIT CHIP (spec 15.29, levels 48-50). A cell under WAIT_CHIP_BELOW
 ## (GridCell.MARKS_MIN_EXTENT, 48 px) draws no waiting marks, so on a waiting
 ## level the HUD sets the chip form there (chip_form_for(zones, cell)); while
 ## an Observer holds marks the readout then shows "O2 waits ◔◔" in place of
@@ -30,7 +30,7 @@ extends Control
 ## again.
 ##
 ## LINES. Where that one line is wider than the room (two waiting Observers
-## in a narrow wing, level 43 at 960x540), the chips wrap, whole, onto more
+## in a narrow wing, level 50 at 960x540), the chips wrap, whole, onto more
 ## lines (chip_lines(), a greedy flow CHIP_GAP apart), never cut and never
 ## smaller than 12 px: strip_size(max_width) gives the wrapped width and
 ## height, and the HUD sets that width as custom_minimum_size.x. The height

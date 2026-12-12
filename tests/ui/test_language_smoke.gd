@@ -24,13 +24,13 @@ extends SceneTree
 ##     scroll), Down from the last menu button reaches it and Up returns;
 ##     a language picked upright reopens the title upright, the bar folded
 ##     and focused (the language it found is put back after);
-##   - the HUD picker on a board level (level 28, one wave played, the next
+##   - the HUD picker on a board level (level 35, one wave played, the next
 ##     wave's operators placed): Confirm on the HUD's language button opens
 ##     the popup with the focus on the active flag, Right + Confirm chooses
 ##     Hebrew; the board comes back on the same wave with the same placed
 ##     operators (resume state: turns and current layout), the focus is on
 ##     the language button again;
-##   - the HUD popup upright (spec 15.25, 390x664, level 28, one wave
+##   - the HUD popup upright (spec 15.25, 390x664, level 35, one wave
 ##     played): the language button and the six flags are at least 44 x 44,
 ##     the popup is inside the window and at most the window width less
 ##     32 px, the focus starts on the active flag; Right + Confirm picks the
@@ -55,7 +55,7 @@ extends SceneTree
 ##     back to the board);
 ##   - back to English from the title bar: left to right again, labels
 ##     read English, I18n.language() is "en".
-##   - follow me (spec 15.30 as amended 2026-12-11): on level 4 after one
+##   - follow me (spec 15.30 as amended 2026-12-11): on level 5 after one
 ##     try that was not won, a language change reopens the board with the
 ##     same marks and the cells' "Follow me: ..." notes written in the new
 ##     language (Dutch, then English again), with no second animation and
@@ -82,7 +82,7 @@ const SCRATCH_SAVE: String = "user://test_language_smoke_save.cfg"
 const SCRATCH_SETTINGS: String = "user://test_language_smoke_settings.cfg"
 const WATCHDOG_SEC: float = 90.0
 ## A board level with more than one wave (the rewind smoke test uses it too).
-const LEVEL: int = 28
+const LEVEL: int = 35
 
 
 class ErrorCatcher:
@@ -1115,10 +1115,10 @@ func _test_back_to_english() -> void:
 
 
 ## Simpler start (HudReveal): a language change reopens the board, and the
-## reopened HUD shows what its level reveals: on level 4 Rotate, not Remove.
+## reopened HUD shows what its level reveals: on level 5 Rotate, not Remove.
 func _test_reveal_after_reload() -> void:
-	_section("the reveal survives a language change (level 4)")
-	await _navigate(&"game", {"level_number": 4})
+	_section("the reveal survives a language change (level 5)")
+	await _navigate(&"game", {"level_number": 5})
 	_check_reveal_two("in English")
 	for to: StringName in [&"he", I18n.ENGLISH]:
 		_settings.call(&"set_language", to)
@@ -1129,7 +1129,7 @@ func _test_reveal_after_reload() -> void:
 
 func _check_reveal_two(when: String) -> void:
 	var board: Control = _screen() as Control
-	if not _check(_screen_id() == &"game" and board != null, "level 4 is open %s" % when):
+	if not _check(_screen_id() == &"game" and board != null, "level 5 is open %s" % when):
 		return
 	board.call(&"close_dialog")
 	var rotate: Control = board.find_child("RotateButton", true, false) as Control
@@ -1137,8 +1137,8 @@ func _check_reveal_two(when: String) -> void:
 	# CONTEXT BUTTONS: Rotate stands beside an operator only while it has a
 	# target, so the reveal is its own `visible` (test_board_smoke
 	# _test_context_buttons() checks it on screen).
-	_check(rotate != null and rotate.visible, "level 4 reveals Rotate %s" % when)
-	_check(remove != null and not remove.visible, "level 4 hides Remove %s" % when)
+	_check(rotate != null and rotate.visible, "level 5 reveals Rotate %s" % when)
+	_check(remove != null and not remove.visible, "level 5 hides Remove %s" % when)
 
 
 ## The follow-me note of cell `pos` as the board should write it now, in the
@@ -1152,7 +1152,7 @@ func _follow_note_text(dir: Vector2i) -> String:
 ## carries them in the new language; the demo is neither played nor
 ## announced again ("follow_shown" in the resume state).
 func _test_follow_notes_follow_language() -> void:
-	_section("follow me: the cell notes follow the language (level 4)")
+	_section("follow me: the cell notes follow the language (level 5)")
 	const FIRST: Vector2i = Vector2i(2, 2)
 	const SECOND: Vector2i = Vector2i(2, 0)
 	_settings.call(&"set_language", I18n.ENGLISH)
@@ -1160,17 +1160,17 @@ func _test_follow_notes_follow_language() -> void:
 	_save.call(&"reset_tutorials")
 	# The try that was not won was a visit, so its tutorial was seen then.
 	_save.call(&"mark_all_tutorials_seen")
-	_save.call(&"note_fail", 4)
-	if not _check(int(_save.call(&"get_stars", 4)) == 0 and int(_save.call(&"get_fails", 4)) == 1, "level 4 has one try that was not won and no star"):
+	_save.call(&"note_fail", 5)
+	if not _check(int(_save.call(&"get_stars", 5)) == 0 and int(_save.call(&"get_fails", 5)) == 1, "level 5 has one try that was not won and no star"):
 		return
 	var said: Array[String] = []
 	var listen: Callable = func(text: String) -> void:
 		if text.begins_with(I18n.t("Follow me.")):
 			said.append(text)
 	_events.connect(&"announce", listen)
-	await _navigate(&"game", {"level_number": 4})
+	await _navigate(&"game", {"level_number": 5})
 	var board: Control = _screen() as Control
-	if not _check(_screen_id() == &"game" and board != null, "level 4 is open"):
+	if not _check(_screen_id() == &"game" and board != null, "level 5 is open"):
 		_events.disconnect(&"announce", listen)
 		return
 	board.set_process(false)
