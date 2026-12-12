@@ -50,7 +50,7 @@ extends Control
 ##   two of a cell's texts overlap. The pure rules are emitter_labels() and
 ##   observer_layout(); drawn_labels() lists what a cell draws now (tests).
 ##   A roomy cell is drawn as it always was. On a cell too small for that
-##   (a phone's 24-44 px cells on levels 11-25):
+##   (a phone's 24-44 px cells on levels 29-48):
 ##   - An Emitter keeps its count ("x3") at the floor on its plate, held on
 ##     the cell; the particle icon moves away from the plate, and a density
 ##     digit is drawn at the floor on the icon (not at all on a cell under

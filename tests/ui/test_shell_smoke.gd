@@ -502,7 +502,7 @@ func _test_title() -> void:
 func _test_level_select() -> void:
 	_section("level select")
 	var count: int = _levels.call(&"get_level_count")
-	_check(count == 25, "25 levels")
+	_check(count == 48, "48 levels")
 	var world_titles: int = 0
 	for world: int in range(1, 6):
 		var section: Node = _find("World_%d" % world)
@@ -530,7 +530,7 @@ func _test_level_select() -> void:
 			print("        level %d: '%s' should contain '%s'" % [n, card.accessibility_name, expected])
 	_check(cards == count, "one card per level (%d)" % cards)
 	_check(states_ok, "every card states open / locked / coming soon correctly")
-	_check(_label_text("TotalStars") == "0 of 75 stars", "total stars on a fresh save (got '%s')" % _label_text("TotalStars"))
+	_check(_label_text("TotalStars") == "0 of 144 stars", "total stars on a fresh save (got '%s')" % _label_text("TotalStars"))
 	_check(_focus_name() == "Level_01", "initial focus is on the highest open level (got %s)" % _focus_name())
 
 	# A level that cannot be opened stays on the level select.
@@ -552,7 +552,7 @@ func _test_level_select() -> void:
 	# Level 1's best play scores 230 (3 stars from 210).
 	_save.call(&"record_result", 1, 230, 3)
 	await _frames(2)
-	_check(_label_text("TotalStars") == "3 of 75 stars", "total stars follow SaveManager (got '%s')" % _label_text("TotalStars"))
+	_check(_label_text("TotalStars") == "3 of 144 stars", "total stars follow SaveManager (got '%s')" % _label_text("TotalStars"))
 	var first: Button = _find("Level_01") as Button
 	_check(first != null and first.accessibility_name.contains("3 stars"), "level 1 shows 3 stars")
 	_check(first != null and first.accessibility_description.contains("230"), "level 1 shows its best score")
@@ -1017,6 +1017,9 @@ func _test_key_hints() -> void:
 	if ResourceLoader.exists(BOARD_SCENE) and ResourceLoader.exists(BOARD_SCRIPT) and bool(_levels.call(&"has_level", 1)):
 		_bindings.rebind(KeyBindings.SELECT_OP_1, KEY_U)
 		_bindings.clear(KeyBindings.HINT)
+		# Not a first-visit pass (spec 15.40: a tutorial opens on a level's
+		# first visit): the boards below open with no tutorial over them.
+		_save.call(&"mark_all_tutorials_seen")
 		await _navigate(&"game", {"level_number": 1})
 		var rotate: Button = _find("RotateButton") as Button
 		var remove: Button = _find("RemoveButton") as Button
@@ -1068,12 +1071,12 @@ func _test_key_hints() -> void:
 		var overlay: Control = board.call(&"get_hint_overlay") as Control
 		_check(overlay != null and overlay.accessibility_description == "Press Y, or X, Delete or Backspace.", "the hint overlay describes it the same way (%s)" % (overlay.accessibility_description if overlay != null else "missing"))
 		board.call(&"hide_hint")
-		if bool(_levels.call(&"has_level", 5)):
-			await _navigate(&"game", {"level_number": 5})
+		if bool(_levels.call(&"has_level", 13)):
+			await _navigate(&"game", {"level_number": 13})
 			var hud_five: Control = _find("HUD") as Control
 			var line_five: String = Keycap.plain_text(str(hud_five.call(&"key_line_text"))) if hud_five != null else ""
 			_check(line_five.contains("Y turn") and line_five.contains("B rewind") and line_five.contains("remove"),
-				"level 5's key line names turn and rewind with the bound keys (%s)" % line_five)
+				"level 13's key line names turn and rewind with the bound keys (%s)" % line_five)
 			var old_size: Vector2i = root.size
 			root.size = Vector2i(1280, 720)
 			await _frames(4)
@@ -1081,7 +1084,7 @@ func _test_key_hints() -> void:
 			_check(kl != null and kl.is_visible_in_tree(), "the key line is visible on a landscape keyboard board")
 			# The key line is the first part to give way (BoardLayout's
 			# key_line step, spec 15.34) and the wings have none (design B.2):
-			# at 960x540 (wings for level 5 since the wings of task 17),
+			# at 960x540 (wings for level 13 in some forms),
 			# 390x664 and 390x844 it shows exactly when the plan places it
 			# (a &"key_line" rect), as the last row under the control row and
 			# Pulse.
@@ -1095,7 +1098,7 @@ func _test_key_hints() -> void:
 				_check(kl_small != null and kl_small.is_visible_in_tree() == kept
 					and (not kept or (pulse_small != null and kl_small.get_global_rect().position.y >= pulse_small.get_global_rect().end.y - 0.5
 						and kl_small.get_global_rect().end.y <= hud_small.get_global_rect().end.y + 0.5)),
-					"level 5 at %dx%d: the key line shows as the last row exactly when the plan places it (placed: %s, %s)" % [small.x, small.y, str(kept), str((hud_small.call(&"layout_plan") as Dictionary).get(&"arrangement", &"")) if hud_small != null else ""])
+					"level 13 at %dx%d: the key line shows as the last row exactly when the plan places it (placed: %s, %s)" % [small.x, small.y, str(kept), str((hud_small.call(&"layout_plan") as Dictionary).get(&"arrangement", &"")) if hud_small != null else ""])
 			root.size = old_size
 			await _frames(2)
 	else:
@@ -1265,12 +1268,12 @@ func _test_level_complete() -> void:
 	start_button.grab_focus()
 
 	_section("level complete: the last level")
-	await _navigate(&"level_complete", {"level_number": 25, "outcome": &"win", "score": 5000, "stars": 2, "best_score": 5000, "summary": {}})
+	await _navigate(&"level_complete", {"level_number": 48, "outcome": &"win", "score": 5000, "stars": 2, "best_score": 5000, "summary": {}})
 	_check_screen(&"level_complete", "LevelComplete")
-	_check(_find("Ending") != null, "the ending message is shown after level 25")
-	_check(_find("NextButton") == null, "there is no Next level after level 25")
-	_check(_focus_name() == "RetryButton", "after level 25 Retry has the first focus (got %s)" % _focus_name())
-	_check_main_button("RetryButton", "level 25")
+	_check(_find("Ending") != null, "the ending message is shown after level 48")
+	_check(_find("NextButton") == null, "there is no Next level after level 48")
+	_check(_focus_name() == "RetryButton", "after level 48 Retry has the first focus (got %s)" % _focus_name())
+	_check_main_button("RetryButton", "level 48")
 	_check(_find("Breakdown") == null, "no breakdown without a summary")
 
 	_section("level complete: incomplete")
@@ -1401,7 +1404,7 @@ func _analysed_params(session: GameSession) -> Dictionary:
 ## A shipped level won with 1 or 2 stars by leaving one turn of its solution
 ## out (the combo levels first). null when there is none.
 func _two_star_session() -> GameSession:
-	var order: Array[int] = [13, 18, 14]
+	var order: Array[int] = [31, 39, 32]
 	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
 		if not order.has(n):
 			order.append(n)

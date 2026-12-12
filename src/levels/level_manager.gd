@@ -1,9 +1,10 @@
 extends Node
 ## Finds and loads level files (autoload "LevelManager").
 ##
-## 25 levels in 5 worlds of 5. Level n lives at
-## res://src/levels/data/world_W/level_NN.json with W = world_of(n) and NN the
-## zero-padded level number, e.g. level 7 -> world_2/level_07.json.
+## 48 levels in 5 worlds of uneven size (GameTypes.WORLD_SIZES, spec 15.40).
+## Level n lives at res://src/levels/data/world_W/level_NN.json with
+## W = world_of(n) and NN the zero-padded level number, e.g. level 19 ->
+## world_2/level_19.json.
 ## The file format is documented at the top of res://src/levels/level_data.gd.
 ##
 ## Note for export presets: level files are plain JSON, so the preset's
@@ -22,7 +23,7 @@ const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
 const Names := preload("res://src/systems/names.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 
-const LEVEL_COUNT: int = 25
+const LEVEL_COUNT: int = GameTypes.LEVEL_COUNT
 const DATA_DIR: String = "res://src/levels/data"
 const WORLD_NAMES: Array[String] = Names.WORLDS
 
@@ -34,7 +35,7 @@ var rewind_stamina: RewindStamina = RewindStamina.new()
 var _meta_cache: Dictionary = {}
 
 
-## Number of levels in the game (25), whether or not their files exist yet.
+## Number of levels in the game (48), whether or not their files exist yet.
 func get_level_count() -> int:
 	return LEVEL_COUNT
 
@@ -44,7 +45,7 @@ func get_world_count() -> int:
 	return WORLD_NAMES.size()
 
 
-## World (1-5) of level `n` (1-25).
+## World (1-5) of level `n` (1-48).
 func world_of(n: int) -> int:
 	return GameTypes.world_of(n)
 
@@ -58,15 +59,9 @@ func world_name(w: int) -> String:
 	return I18n.t(Names.WORLDS[w - 1])
 
 
-## Level numbers that belong to world `w`, in order (e.g. world 2 -> 6..10).
+## Level numbers that belong to world `w`, in order (e.g. world 2 -> 16..28).
 func levels_in_world(w: int) -> Array[int]:
-	var numbers: Array[int] = []
-	if w < 1 or w > WORLD_NAMES.size():
-		return numbers
-	var first: int = (w - 1) * GameTypes.LEVELS_PER_WORLD + 1
-	for n: int in range(first, first + GameTypes.LEVELS_PER_WORLD):
-		numbers.append(n)
-	return numbers
+	return GameTypes.levels_of_world(w)
 
 
 ## File path of level `n`: "res://src/levels/data/world_W/level_NN.json".
@@ -74,7 +69,7 @@ func get_level_path(n: int) -> String:
 	return "%s/world_%d/level_%02d.json" % [DATA_DIR, world_of(n), n]
 
 
-## True when `n` is 1-25 and its file exists.
+## True when `n` is 1-48 and its file exists.
 func has_level(n: int) -> bool:
 	if n < 1 or n > LEVEL_COUNT:
 		return false

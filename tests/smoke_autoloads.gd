@@ -141,8 +141,8 @@ func _run() -> void:
 
 	var levels: Node = root.get_node_or_null("LevelManager")
 	if levels != null:
-		_check(levels.call("get_level_count") == 25, "LevelManager.get_level_count() == 25")
-		_check(levels.call("get_level_path", 7) == "res://src/levels/data/world_2/level_07.json", "LevelManager.get_level_path(7)")
+		_check(levels.call("get_level_count") == 48, "LevelManager.get_level_count() == 48")
+		_check(levels.call("get_level_path", 16) == "res://src/levels/data/world_2/level_16.json", "LevelManager.get_level_path(16)")
 		_check(levels.call("world_name", 3) == "Feedback", "LevelManager.world_name(3)")
 		var meta: Dictionary = levels.call("get_level_meta", 1)
 		_check(meta.has("number") and meta.has("name") and meta.has("world") and meta.has("id"), "LevelManager.get_level_meta(1) keys")

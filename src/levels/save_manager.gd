@@ -8,7 +8,10 @@ extends Node
 ## copied in first, once (src/systems/legacy_user_data.gd, spec 15.20).
 ##
 ## Unlock rule: level 1 is always unlocked; level n is unlocked when level
-## n - 1 has at least 1 star.
+## n - 1 has at least 1 star, or when n is at most "progress/unlocked_through"
+## (written once by the version 3 migration below, so a returning player keeps
+## every level they had reached; the practice levels inserted before it are
+## open but unplayed).
 ##
 ## The "progress" section belongs to this class (keys "stars_<n>",
 ## "best_<n>", "attempts_<n>", the count of finished attempts that the play
@@ -18,11 +21,16 @@ extends Node
 ## a finished level as seen) and "popped_<n>" (it was
 ## opened once after two tries that were not won); TutorialPolicy
 ## (src/systems/tutorial_policy.gd) reads them. reset_progress() forgets both
-## sections; reset_tutorials() only the tutorial facts. The "meta" section
+## sections; reset_tutorials() only the tutorial facts;
+## mark_all_tutorials_seen() marks every level's tutorial seen (tests and
+## tools that are not about the first visit, spec 15.40). The "meta" section
 ## holds "levels_version" (LEVELS_VERSION): a save below it that has any
 ## progress loses the tutorial facts and fail counts of levels 1-10 once, as
 ## those levels became new puzzles; stars, best scores, unlocks and levels
-## 11-25 are kept (migrate_levels()). The "timer" section holds "explained"
+## 11-25 are kept (migrate_levels()). Version 3 (spec 15.40, 2026-12-12)
+## renumbers a save from 25 levels to 48: every "<name>_<n>" key of the
+## progress and tutorial sections moves from old level n to RENUMBER_V3[n],
+## and "unlocked_through" keeps the player's reach. The "timer" section holds "explained"
 ## (spec 15.36, Task 29): the first countdown of this save has said
 ## "Settings can give more time." (WavePacer), so later ones do not;
 ## timer_explained() / mark_timer_explained(); reset_progress() forgets it
@@ -39,11 +47,21 @@ const SECTION_PROGRESS: String = "progress"
 const SECTION_TUTORIAL: String = "tutorial"
 const SECTION_META: String = "meta"
 const SECTION_TIMER: String = "timer"
-## Raised when levels are rebuilt; 2 = levels 1-10 are the new boards.
-const LEVELS_VERSION: int = 2
+## Raised when levels are rebuilt; 2 = levels 1-10 are the new boards,
+## 3 = the 25 levels renumbered among 48 (spec 15.40).
+const LEVELS_VERSION: int = 3
 const REBUILT_LEVELS_LAST: int = 10
+## Version 3: old level number (1-25) -> its number among 48. The 23 numbers
+## not in this table are the practice levels added then.
+const RENUMBER_V3: Dictionary[int, int] = {
+	1: 1, 2: 4, 3: 7, 4: 10, 5: 13, 6: 16, 7: 19, 8: 22, 9: 25, 10: 28,
+	11: 29, 12: 30, 13: 31, 14: 32, 15: 33, 16: 35, 17: 38, 18: 39, 19: 41,
+	20: 42, 21: 44, 22: 45, 23: 46, 24: 47, 25: 48,
+}
+const OLD_LEVEL_COUNT: int = 25
+const UNLOCKED_THROUGH_KEY: String = "unlocked_through"
 const SAVE_DEBOUNCE_SEC: float = 0.5
-const LEVEL_COUNT: int = 25
+const LEVEL_COUNT: int = 48
 const MAX_STARS: int = 3
 
 ## Where the save lives. Tests point this at a scratch file before load_from_disk().
@@ -80,6 +98,8 @@ func is_unlocked(n: int) -> bool:
 		return false
 	if n == 1 or unlock_all:
 		return true
+	if n <= _read_int(SECTION_PROGRESS, UNLOCKED_THROUGH_KEY):
+		return true
 	return get_stars(n - 1) >= 1
 
 
@@ -95,7 +115,7 @@ func get_best_score(n: int) -> int:
 
 ## Records a finished attempt at level `n`. Keeps the best of each value
 ## separately (stars never go down, the best score never goes down). Pass
-## stars = 0 for a failed attempt. Ignores level numbers outside 1-25.
+## stars = 0 for a failed attempt. Ignores level numbers outside 1-48.
 func record_result(n: int, score: int, stars: int) -> void:
 	if n < 1 or n > LEVEL_COUNT:
 		return
@@ -114,7 +134,7 @@ func record_result(n: int, score: int, stars: int) -> void:
 
 ## Counts one more finished attempt at level `n` (won or not) and returns
 ## the new count (1 on the first). Does not emit progress_changed: the count
-## changes no star or unlock. 0 for level numbers outside 1-25.
+## changes no star or unlock. 0 for level numbers outside 1-48.
 func note_attempt(n: int) -> int:
 	if n < 1 or n > LEVEL_COUNT:
 		return 0
@@ -131,7 +151,7 @@ func get_attempts(n: int) -> int:
 
 ## One more finished try at level `n` that was not won (overload, stasis,
 ## goal not met; spec 15.30). Returns the new count (1 on the first); 0 for
-## level numbers outside 1-25. Saved; does not emit progress_changed.
+## level numbers outside 1-48. Saved; does not emit progress_changed.
 func note_fail(n: int) -> int:
 	if n < 1 or n > LEVEL_COUNT:
 		return 0
@@ -147,7 +167,7 @@ func get_fails(n: int) -> int:
 
 
 ## Remembers that the tutorial of level `n` was opened (any route). Ignores
-## level numbers outside 1-25.
+## level numbers outside 1-48.
 func mark_tutorial_seen(n: int) -> void:
 	_mark_tutorial("seen_%d" % n, n)
 
@@ -157,10 +177,8 @@ func mark_tutorial_seen(n: int) -> void:
 ## finished once (an attempt or a star) counts as seen, so a returning player
 ## is not shown level 1 or 2's tutorial again. A stored "seen_<n>" (true, or
 ## the false that reset_tutorials() writes) always wins over that guess.
-## Legacy: since the 2026-11-28 amendment no rule opens a tutorial on a
-## first visit (TutorialPolicy.AUTO_LEVELS is empty), so nothing decides on
-## this answer any more (TutorialPolicy still receives it); it is kept so
-## the saved fact stays readable.
+## Since spec 15.40 every level opens its tutorial on a fresh start while
+## this is false (TutorialPolicy, REASON_FIRST_VISIT).
 func tutorial_seen(n: int) -> bool:
 	if n < 1 or n > LEVEL_COUNT:
 		return false
@@ -170,8 +188,18 @@ func tutorial_seen(n: int) -> bool:
 	return get_attempts(n) > 0 or get_stars(n) > 0
 
 
+## Marks the tutorial of every level 1-48 seen, so no fresh start opens it
+## for a first visit (spec 15.40); fails and popped are not touched. For tests
+## and tools that load levels and are not about the first visit; a test of a
+## first visit calls reset_tutorials() instead.
+func mark_all_tutorials_seen() -> void:
+	for n: int in range(1, LEVEL_COUNT + 1):
+		_config.set_value(SECTION_TUTORIAL, "seen_%d" % n, true)
+	_request_save()
+
+
 ## Remembers that level `n` opened its tutorial after two tries that were not
-## won, so it does not do that again. Ignores level numbers outside 1-25.
+## won, so it does not do that again. Ignores level numbers outside 1-48.
 func mark_tutorial_popped(n: int) -> void:
 	_mark_tutorial("popped_%d" % n, n)
 
@@ -276,28 +304,63 @@ func load_from_disk() -> void:
 	_migrate_levels()
 
 
-## Runs once per save: below LEVELS_VERSION, a save with progress forgets the
-## tutorial facts and fail counts of levels 1-REBUILT_LEVELS_LAST; then the
-## version is stored so it never runs again (written at once after a
+## Runs once per save: below version 2, a save with progress forgets the
+## tutorial facts and fail counts of levels 1-REBUILT_LEVELS_LAST; below
+## version 3 its level numbers move to RENUMBER_V3 (_renumber_v3()); then the
+## version is stored so neither runs again (written at once after a
 ## migration, debounced on a fresh save).
 func _migrate_levels() -> void:
 	var stored: Variant = get_value(SECTION_META, "levels_version", 0)
-	if typeof(stored) == TYPE_INT and stored >= LEVELS_VERSION:
+	var version: int = stored if typeof(stored) == TYPE_INT else 0
+	if version >= LEVELS_VERSION:
 		return
 	var has_progress: bool = _config.has_section(SECTION_PROGRESS) \
 			and not _config.get_section_keys(SECTION_PROGRESS).is_empty()
-	if has_progress:
+	if has_progress and version < 2:
 		for n: int in range(1, REBUILT_LEVELS_LAST + 1):
 			for key: String in ["seen_%d" % n, "popped_%d" % n]:
 				if _config.has_section_key(SECTION_TUTORIAL, key):
 					_config.erase_section_key(SECTION_TUTORIAL, key)
 			if _config.has_section_key(SECTION_PROGRESS, "fails_%d" % n):
 				_config.erase_section_key(SECTION_PROGRESS, "fails_%d" % n)
+	if has_progress and version < 3:
+		_renumber_v3()
 	_config.set_value(SECTION_META, "levels_version", LEVELS_VERSION)
 	if has_progress:
 		_write_to_disk()
 	else:
 		_request_save()
+
+
+## Version 3: moves every "<name>_<old>" key of the progress and tutorial
+## sections to "<name>_<new>" (RENUMBER_V3; a key for a number outside 1-48
+## is dropped), and stores the new number of the highest level the old save
+## had unlocked as "unlocked_through".
+func _renumber_v3() -> void:
+	var highest_old: int = 1
+	for n: int in range(2, OLD_LEVEL_COUNT + 1):
+		if clampi(_read_int(SECTION_PROGRESS, "stars_%d" % (n - 1)), 0, MAX_STARS) >= 1:
+			highest_old = n
+		else:
+			break
+	for section: String in [SECTION_PROGRESS, SECTION_TUTORIAL]:
+		if not _config.has_section(section):
+			continue
+		var moved: Dictionary = {}
+		for key: String in _config.get_section_keys(section):
+			var cut: int = key.rfind("_")
+			var tail: String = key.substr(cut + 1) if cut > 0 else ""
+			if not tail.is_valid_int():
+				moved[key] = _config.get_value(section, key)
+				continue
+			var old_n: int = tail.to_int()
+			if RENUMBER_V3.has(old_n):
+				moved["%s_%d" % [key.substr(0, cut), RENUMBER_V3[old_n]]] = _config.get_value(section, key)
+		_config.erase_section(section)
+		for key: String in moved:
+			_config.set_value(section, key, moved[key])
+	if highest_old > 1:
+		_config.set_value(SECTION_PROGRESS, UNLOCKED_THROUGH_KEY, RENUMBER_V3[highest_old])
 
 
 func _request_save() -> void:

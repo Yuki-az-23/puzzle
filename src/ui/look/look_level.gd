@@ -47,7 +47,7 @@ extends RefCounted
 ##   guide_glow          breath    breath    steady    edge (focus.ring on the
 ##                                                          cell's glass)
 ##
-## The follow-me demo on levels 1-4 (follow design 4.4; the board's FOLLOW
+## The follow-me demo on levels 1-12 (follow design 4.4; the board's FOLLOW
 ## block and its painter):
 ##                       FULL      LIGHT     REDUCED   CONTRAST
 ##   follow_motion       play      play      still     play (still when

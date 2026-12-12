@@ -63,9 +63,13 @@ const MAX_CASCADE_STEPS: int = 200
 const MAX_LIVE_PARTICLES: int = 256
 const GRID_MIN_SIZE: int = 3
 const GRID_MAX_SIZE: int = 16
-const LEVEL_COUNT: int = 25
+## 48 levels in 5 worlds of uneven size (spec 15.40, owner 2026-12-12: two
+## practice levels after every level that teaches something new). A world
+## keeps its theme, so the sizes follow the ideas: Hum 1-15, Surge 16-28,
+## Feedback 29-34, Undertow 35-43, Stillness 44-48.
+const WORLD_SIZES: Array[int] = [15, 13, 6, 9, 5]
+const LEVEL_COUNT: int = 48
 const WORLD_COUNT: int = 5
-const LEVELS_PER_WORLD: int = 5
 ## Largest stack a source may emit in one turn (level validation).
 const MAX_WAVE_COUNT: int = 20
 ## Most turns a level may have (level validation; keeps a typo such as
@@ -642,9 +646,36 @@ static func chain_to_string(chain: PackedInt32Array) -> String:
 # Misc
 # ----------------------------------------------------------------------------
 
-## World (1-5) that level number `n` (1-25) belongs to.
+## World (1-5) that level number `n` (1-48) belongs to (WORLD_SIZES).
+## Numbers below 1 give world 1, numbers past the last level the last world.
 static func world_of(level_number: int) -> int:
-	return clampi((level_number - 1) / LEVELS_PER_WORLD + 1, 1, WORLD_COUNT)
+	var last: int = 0
+	for w: int in range(WORLD_SIZES.size()):
+		last += WORLD_SIZES[w]
+		if level_number <= last:
+			return w + 1
+	return WORLD_COUNT
+
+
+## First level number of world `w` (1-5): 1, 16, 29, 35, 44; 0 for other w.
+static func first_of_world(w: int) -> int:
+	if w < 1 or w > WORLD_SIZES.size():
+		return 0
+	var first: int = 1
+	for i: int in range(w - 1):
+		first += WORLD_SIZES[i]
+	return first
+
+
+## Level numbers of world `w` (1-5), in order; empty for other w.
+static func levels_of_world(w: int) -> Array[int]:
+	var numbers: Array[int] = []
+	var first: int = first_of_world(w)
+	if first == 0:
+		return numbers
+	for n: int in range(first, first + WORLD_SIZES[w - 1]):
+		numbers.append(n)
+	return numbers
 
 
 ## Copy of DEFAULT_ENTROPY_WEIGHTS that is safe to modify.

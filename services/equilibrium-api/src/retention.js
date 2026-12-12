@@ -124,7 +124,7 @@ const COUNTER_NOTES = {
 export const TOTALS_COLUMNS = (() => {
   const columns = [
     ["month", "the UTC calendar month the attempts were stored in, YYYY-MM"],
-    ["level", "the level, 1 to 25"],
+    ["level", "the level, 1 to 48"],
     ["build", `the game build that sent the attempts, a version number such as 0.26.0; "${OTHER}" for attempts whose build was not a version number`],
     ["lang", `the game's language when the attempt ended; "${UNKNOWN}" when not sent, "${OTHER}" for languages folded together because fewer than ${MIN_GROUP} testers shared one`],
     ["via", `the input kind most of the attempt's actions used: touch, mouse or key (keyboard and gamepad); "${UNKNOWN}" or "${OTHER}" as for lang`],

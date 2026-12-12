@@ -17,7 +17,7 @@ extends RefCounted
 ## operate event's `inputs`, `removed`, `outputs` and `actions`, and each
 ## particle's last snapshot (its "spawn", or the output of an earlier
 ## operate). tests/unit/test_operator_effect_plan.gd checks every entry of
-## the 25 stored solutions against the four operator files' tables.
+## the stored solutions against the four operator files' tables.
 ##
 ## ENTRIES. `entries` holds one Dictionary per operate event for which
 ## ReplayLightPlan.acts() is true (any action that is not a pass), in log

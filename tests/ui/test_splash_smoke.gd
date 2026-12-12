@@ -29,7 +29,9 @@ extends SceneTree
 ##     with no star and to the title on a save with one; a routed start
 ##     survives Settings, a language change and a layout flip; the
 ##     music starts some frames after the first Continue, and no way of
-##     leaving the splash keeps the music held;
+##     leaving the splash keeps the music held; the routed start is level
+##     1's first visit, so its tutorial opens first (spec 15.40) and is
+##     closed before the operator is placed;
 ##   - title -> settings -> title never shows it again;
 ##   - the arrival, driven with step() after set_process(false): the drawing
 ##     and the text ease from transparent to whole over ARRIVAL_SEC (never
@@ -600,6 +602,12 @@ func _test_routed_start_survives_reloads() -> void:
 	_check(_on_level_one(), "(level 1 is open)")
 	_check(not bool(_audio.call(&"is_music_held")), "the music hold is released")
 	var board: Control = _screen()
+	# A routed start is level 1's first visit, so its tutorial opens first
+	# (spec 15.40); closing it leaves the board to play.
+	_check(bool(board.call(&"is_tutorial_open")), "level 1's tutorial opens on its first visit")
+	board.call(&"close_dialog")
+	await _frames(2)
+	_check(not bool(board.call(&"is_tutorial_open")), "(the tutorial is closed)")
 	var cell: Vector2i = board.call(&"guide_cell")
 	_check(bool(board.call(&"place_operator_at", cell)), "an operator is placed on %s" % cell)
 	var placed: int = (board.call(&"get_resume_state") as Dictionary).get("current", []).size()

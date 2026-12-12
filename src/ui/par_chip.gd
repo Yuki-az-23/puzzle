@@ -1,7 +1,7 @@
 extends Control
 ## The par chip of the HUD's count line (spec 15.38, design
 ## docs/superpowers/specs/2026-11-30-first-run-clean-board-design.md Part E,
-## "Par chip"; node "ParChip", HudReveal shows it from level 2):
+## "Par chip"; node "ParChip", HudReveal shows it from level 4):
 ##
 ##     Kin 2 · best 1        operators used / the stored solution's count
 ##

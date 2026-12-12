@@ -29,7 +29,7 @@ extends RefCounted
 ##   timing.waves    WaveClock's per-wave records {wave, plan, replay, auto}
 ## A missing extra gives 0 / an empty list, never an error.
 ##
-## OUTPUT (attempt): {client_id, level (1-25), attempt_no (>= 1), outcome
+## OUTPUT (attempt): {client_id, level (1-48), attempt_no (>= 1), outcome
 ## ("win" / "overload" / "stasis" / "incomplete"), stars (0-3), score,
 ## turns_played, turns_total, chaos (number, null without chaos), hints_used,
 ## rewinds_used, lost_total, time_total, time_plan, time_replay (seconds,
@@ -64,13 +64,13 @@ extends RefCounted
 ## attempt() returns {} when the summary has no valid level number.
 ##
 ## OUTPUT (count): for players who share only level counts (DETAIL_COUNTS),
-## count() gives {level (1-25), outcome, stars (0-3), first_win (bool), build
+## count() gives {level (1-48), outcome, stars (0-3), first_win (bool), build
 ## (at most MAX_BUILD chars)} for POST /api/events/count, and nothing else:
 ## no id, no time, no turns. `summary["first_win"]` is set by the board
 ## (true when this attempt is the level's first win, read before the save
 ## changes); a missing one counts as false, and so does any outcome but win
 ## (the server refuses first_win on a loss). count() returns {} for a level
-## outside 1-25 or an outcome that is not one of OUTCOMES.
+## outside 1-48 or an outcome that is not one of OUTCOMES.
 ##
 ## OUTPUT (envelope): {tester_id, build (at most MAX_BUILD chars), platform:
 ## "web", detail ("anonymous" / "detailed"), attempts (at most BATCH_MAX)}.

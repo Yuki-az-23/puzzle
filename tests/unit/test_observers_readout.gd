@@ -98,3 +98,45 @@ func test_width_never_grows_within_a_level() -> void:
 	readout.set_zones([_zone(0, 3, 0, false)] as Array[Dictionary])
 	assert_true(_width(readout) < first, "a new level forgets the last one's reserve (%.1f, %.1f)" % [_width(readout), first])
 	readout.free()
+
+
+func test_chip_lines_flow() -> void:
+	var widths: Array[float] = [100.0, 100.0, 100.0]
+	assert_eq(ObserversReadout.chip_lines(widths, 400.0, 12.0), [0, 0, 0] as Array[int], "all on one line")
+	assert_eq(ObserversReadout.chip_lines(widths, 212.0, 12.0), [0, 0, 1] as Array[int], "two, then one")
+	assert_eq(ObserversReadout.chip_lines(widths, 150.0, 12.0), [0, 1, 2] as Array[int], "one a line")
+	assert_eq(ObserversReadout.chip_lines(widths, 50.0, 12.0), [0, 1, 2] as Array[int], "too wide: a line alone each")
+
+
+## What get_combined_minimum_size() gives in a tree (its cache is not
+## refreshed outside one): the readout's own minimum and its custom size.
+func _least(readout: ObserversReadout) -> Vector2:
+	return readout.get_minimum_size().max(readout.custom_minimum_size)
+
+
+## LINES (level 43 at 960x540): two waiting Observers whose chips do not fit
+## the room wrap whole onto two lines, and the readout's own minimum size is
+## the size strip_size() gave, so the count line is drawn as it was planned.
+func test_two_chips_wrap_where_one_line_does_not_fit() -> void:
+	var readout: ObserversReadout = _built()
+	readout.set_zones([_zone(0, 9, 0, true), _zone(1, 9, 0, true)] as Array[Dictionary])
+	var one_line: Vector2 = readout.strip_size(1.0e6)
+	var least: float = readout.least_width()
+	assert_true(least < one_line.x, "one chip is narrower than both (%.1f, %.1f)" % [least, one_line.x])
+	var room: float = one_line.x - 9.0
+	var wrapped: Vector2 = readout.strip_size(room)
+	assert_true(wrapped.x <= room and wrapped.x >= least, "wrapped within the room (%.1f of %.1f)" % [wrapped.x, room])
+	assert_eq(wrapped.y, one_line.y * 2.0, "two lines")
+	readout.custom_minimum_size.x = wrapped.x
+	assert_eq(_least(readout), wrapped, "the minimum size is the measured one")
+	readout.custom_minimum_size.x = one_line.x
+	assert_eq(_least(readout), one_line, "given the whole width: one line")
+	# The marks change, the size does not (SIZE), in both forms.
+	readout.custom_minimum_size.x = wrapped.x
+	for marks: int in [1, 3, 0]:
+		readout.set_zones([_zone(0, 9, marks, true), _zone(1, 9, marks, true)] as Array[Dictionary])
+		readout.set_chip_form(marks % 2 == 1)
+		assert_eq(readout.strip_size(room), wrapped, "%d marks keep the wrapped size" % marks)
+	# Never narrower than its widest chip, however little room there is.
+	assert_eq(readout.strip_size(10.0).x, least, "at least its widest chip")
+	readout.free()

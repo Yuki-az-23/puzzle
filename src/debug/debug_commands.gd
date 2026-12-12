@@ -17,7 +17,7 @@ extends RefCounted
 ##   set chaos <n>                             set chaos to n percent (0-100)
 ##   skip [n]                                  resolve n turns without the replay
 ##   god                                       toggle god mode (also: god on|off)
-##   level <n>                                 jump to level n (1-25)
+##   level <n>                                 jump to level n (1-48)
 ##   speed <x>                                 cascade playback speed (0.25 ... 4)
 ##   trace on|off                              particle path tracing
 ##   entropy                                   print the entropy values
@@ -121,7 +121,7 @@ const COMMANDS: Array[Dictionary] = [
 		"help": "toggle god mode: no win/loss checks, the waves repeat after the last turn",
 	},
 	{
-		"name": "level", "usage": "level <1-25>",
+		"name": "level", "usage": "level <1-48>",
 		"help": "jump to a level, locked or not",
 	},
 	{

@@ -1,7 +1,7 @@
 extends Control
 ## The board's "CrystalLayer": the grid-wide crystal effects of spec 8.2
 ## ("Equilibrium Wave": the grid floods with light and crystallizes) and of
-## level 25 ("Grid crystallizes", spec section 7).
+## the last level, 48 ("Grid crystallizes", spec section 7).
 ##
 ##     const CrystalField := preload("res://src/ui/crystal_field.gd")
 ##     field.play(CrystalField.MODE_PERFECT, grid_size, cell_size, ThemePalette.good())
@@ -18,7 +18,7 @@ extends Control
 ##   MODE_PERFECT  a perfect turn: from the middle of the grid outwards every
 ##                 cell lights up (a soft fill, the "flood of light") and gets
 ##                 crystal facets, then everything fades. PERFECT_SECONDS.
-##   MODE_FINALE   level 25 won: the same wave, slower (FINALE_SECONDS), and
+##   MODE_FINALE   the last level won: the same wave, slower (FINALE_SECONDS), and
 ##                 the crystal stays until the board leaves for the result.
 ##
 ## ACCESSIBILITY (style spec: glow and light never flash; no glow in high

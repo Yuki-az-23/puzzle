@@ -1,6 +1,6 @@
 {
-  "id": "level_12",
-  "number": 12,
+  "id": "level_30",
+  "number": 30,
   "name": "Double Time",
   "world": 3,
   "intro": "Echo copies move two cells per step: count steps, not cells.",

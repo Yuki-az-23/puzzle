@@ -1,5 +1,5 @@
 extends RefCounted
-## FollowMarks: the painter of the follow-me demo (levels 1-4 after a try
+## FollowMarks: the painter of the follow-me demo (levels 1-12 after a try
 ## that was not won, spec 15.30 as amended 2026-12-11). Static functions
 ## only, no state and no clock: the board owns the demo (its FOLLOW block),
 ## src/systems/follow_plan.gd (FollowPlan) says WHAT to show, and this

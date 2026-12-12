@@ -506,7 +506,7 @@ test("the Play link follows the origin: same tab on the site, a new tab elsewher
 test("the test section's lean lines", () => {
   const lines = (innerHtml("test-lines").match(/<li>[\s\S]*?<\/li>/g) ?? []).map((li) => li.replace(/<[^>]*>/g, "").trim());
   expect(lines).toEqual([
-    "25 levels in your browser. Nothing to install.",
+    "48 levels in your browser. Nothing to install.",
     "Keyboard, mouse or touch. Works with a screen reader.",
     "Reduced motion, high contrast, colour-blind modes, larger text.",
     "Not yet tested for photosensitivity. If flashing affects you, turn on Reduced motion first.",

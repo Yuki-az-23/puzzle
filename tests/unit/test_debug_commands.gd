@@ -476,7 +476,7 @@ func test_level_without_a_file_is_refused() -> void:
 	assert_eq(_navigations.size(), 0)
 	assert_eq(_run("level 1", ctx), "loading level 1")
 	assert_eq(_navigations.size(), 1)
-	_has(_run("level 26", ctx), "levels 1-25")
+	_has(_run("level 49", ctx), "levels 1-48")
 	_has(_run("level", ctx), "usage: level")
 
 
@@ -669,7 +669,7 @@ func test_unlock() -> void:
 func test_stars() -> void:
 	var save: Node = _save()
 	var ctx: DebugCommands.Context = DebugCommands.make_context(null, null, save)
-	_has(_run("stars", ctx), "0 of 75 stars")
+	_has(_run("stars", ctx), "0 of 144 stars")
 	_has(_run("stars", ctx), "nothing played yet")
 	assert_eq(_run("stars 3 2", ctx), "level 3 now has 2 stars")
 	assert_eq(save.call(&"get_stars", 3), 2)
@@ -678,7 +678,7 @@ func test_stars() -> void:
 	assert_eq(_run("stars 3 3", ctx), "level 3 now has 3 stars")
 	assert_eq(_run("stars 1 1", ctx), "level 1 now has 1 star")
 	var listing: String = _run("stars", ctx)
-	_has(listing, "4 of 75 stars")
+	_has(listing, "4 of 144 stars")
 	_has(listing, "level 3: 3 stars, best 0")
 	_has(listing, "level 1: 1 star, best 0")
 	_has(listing, "highest unlocked level 4")

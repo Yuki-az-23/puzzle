@@ -9,7 +9,7 @@ extends SceneTree
 ## It instantiates res://src/main/main.tscn with the real autoloads and
 ## drives it through GameEvents.navigate. Checks, at 1280x720 and at 960x540
 ## (the compact layout):
-##   - the HUD of level 2 (and level 23, the fullest rail): no button shows a
+##   - the HUD of level 4 (and level 46, the fullest rail): no button shows a
 ##     keycap (its icon is empty), every accessible description still names
 ##     the shortcut, and every essential HUD control lies inside the window
 ##     its tooltip has no "Shortcut:" and no keycap tooltip (the HUD's icon
@@ -19,7 +19,7 @@ extends SceneTree
 ##     hint overlay's Hide and Restart buttons show no cap
 ##   - the operator tray draws no key numbers (what its last draw put on each
 ##     button, last_drawn_key()) and its tooltips name no key
-##   - level 2's tutorial (opened on request) draws its "caption_touch" on every step that has
+##   - level 4's tutorial (opened on request) draws its "caption_touch" on every step that has
 ##     one (the words the caption control was given), the keyed caption is
 ##     still what the tutorial says aloud, and its buttons show no cap and
 ##     no "Shortcut:" tooltip
@@ -31,14 +31,14 @@ extends SceneTree
 ##   - the result screen opens with no key hints (alpha 0, the Ctrl+Tab hint
 ##     hidden) even for a keyboard player (InputMode keyboard)
 ##   - the splash's Continue button shows no cap
-##   - touch help on level 2 (spec 15.23): a selected operator's status
+##   - touch help on level 4 (spec 15.23): a selected operator's status
 ##     reads "Tap again to turn, hold to remove, drag to move." with no key,
 ##     spoken with the keys; the hold ring (GameBoard.hold_ring_progress(),
 ##     the board's _process driven by hand) is hidden for the first
 ##     HOLD_RING_DELAY, fills linearly under reduced motion, is gone on
 ##     release, after the hold removes the operator, when the finger drifts
 ##     past TAP_SLOP, on an empty cell and outside planning
-##   - a portrait phone (spec 15.25, _test_portrait_touch()): level 23 at
+##   - a portrait phone (spec 15.25, _test_portrait_touch()): level 46 at
 ##     390x664, where a cell is about 31 px. No HUD button shows a keycap;
 ##     the touch status line is on screen with none of its lines hidden;
 ##     the hold ring (GameBoard.hold_ring_rect()) stays inside its cell;
@@ -166,6 +166,9 @@ func _run() -> void:
 	_real_save_path = _saves.get("save_path")
 	_saves.set("save_path", SCRATCH_SAVE)
 	_saves.call("load_from_disk")
+	# No pass here is about a first visit (spec 15.40: a tutorial opens on a
+	# level's first visit): boards open with no tutorial over them.
+	_saves.call("mark_all_tutorials_seen")
 	_real_settings_path = _settings.get("settings_path")
 	if FileAccess.file_exists(SCRATCH_SETTINGS):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(SCRATCH_SETTINGS))
@@ -190,8 +193,8 @@ func _run() -> void:
 		var where: String = "%dx%d" % [size.x, size.y]
 		await _test_tutorial(where)
 		await _test_cue(where)
-		await _test_hud(2, where)
-		await _test_hud(23, where)
+		await _test_hud(4, where)
+		await _test_hud(46, where)
 		await _test_title(where)
 		await _test_settings(where)
 		await _test_result(where)
@@ -281,15 +284,16 @@ func _start_level(n: int) -> Control:
 # ----------------------------------------------------------------------------
 
 func _test_tutorial(where: String) -> void:
-	_section("level 2 tutorial %s" % where)
-	# Spec 15.30 (simpler start): no level opens its tutorial by itself on
-	# the first visit; the Tutorial pill / key opens it. Level 2's first
-	# step has a caption_touch.
+	_section("level 4 tutorial %s" % where)
+	# Spec 15.30, 15.40: a level opens its tutorial by itself on the first
+	# visit only; here it is seen, and the Tutorial pill / key opens it.
+	# Level 4's first step has a caption_touch.
 	_saves.call("reset_tutorials")
-	var board: Control = await _start_level(2)
+	_saves.call("mark_all_tutorials_seen")
+	var board: Control = await _start_level(4)
 	if board != null:
 		board.call("request_tutorial")
-	if not _check(board != null and bool(board.call("is_tutorial_open")), "%s: level 2's tutorial opens on request" % where):
+	if not _check(board != null and bool(board.call("is_tutorial_open")), "%s: level 4's tutorial opens on request" % where):
 		return
 	var tutorial: Control = board.call("get_tutorial")
 	var steps: Array = (board.get("level") as LevelData).tutorial.steps
@@ -313,15 +317,15 @@ func _test_tutorial(where: String) -> void:
 	_check_capless(tutorial, ["BackButton", "SkipButton", "ReplayButton", "NextButton"], "%s tutorial" % where)
 
 
-## Spec 15.30: level 7's cue on a touch phone is written without the key
+## Spec 15.30: level 19's cue on a touch phone is written without the key
 ## and points to the Tutorial button; its spoken form keeps the key. When
 ## the whole written line would be cut with "..." the help sentence writes
 ## the cue alone (Hud._fit_help_text()) and the Tutorial pill on screen is
 ## the pointer; the tooltip keeps the whole key-free line.
 func _test_cue(where: String) -> void:
-	_section("level 7 cue %s" % where)
-	var board: Control = await _start_level(7)
-	if not _check(board != null and bool(board.call("is_cue_shown")), "%s: level 7 shows its cue" % where):
+	_section("level 19 cue %s" % where)
+	var board: Control = await _start_level(19)
+	if not _check(board != null and bool(board.call("is_cue_shown")), "%s: level 19 shows its cue" % where):
 		return
 	var hud: Control = board.get_node("HUD")
 	var status: Label = hud.find_child("Status", true, false) as Label
@@ -418,7 +422,7 @@ func _test_hud(n: int, where: String) -> void:
 	await _frames(2)
 	_check(status != null and status.accessibility_name != status.text and status.accessibility_name.find(KeyBindings.label(KeyBindings.SELECT_OPS[0])) >= 0,
 		"%s level %d: the plan status is written without keys and spoken with them ('%s' / '%s')" % [where, n, status.text if status != null else "", status.accessibility_name if status != null else ""])
-	if n == 2:
+	if n == 4:
 		board.call("show_hint")
 		await _frames(3)
 		var overlay: Control = board.call("get_hint_overlay")
@@ -428,7 +432,7 @@ func _test_hud(n: int, where: String) -> void:
 		await _test_touch_help(board, hud, where)
 
 
-## The touch status line and the hold ring on level 2 (see the header;
+## The touch status line and the hold ring on level 4 (see the header;
 ## level 1 is guided, where a placed Kin says "Now Pulse." instead).
 func _test_touch_help(board: Control, hud: Control, where: String) -> void:
 	_section("touch help %s" % where)
@@ -459,7 +463,7 @@ func _test_touch_help(board: Control, hud: Control, where: String) -> void:
 	# status follows): the touch line, no key; spoken with the keys.
 	_check(board.get("_selected") == cell, "%s: placing selects the operator" % where)
 	# CONTEXT BUTTONS (spec 15.34): on touch too, Turn stands beside the
-	# selected operator (level 2 reveals Turn, not Remove), 44 px, on screen,
+	# selected operator (level 4 reveals Turn, not Remove), 44 px, on screen,
 	# with no keycap and no key in its tooltip.
 	await _frames(2)
 	var context: Control = hud.get("context_buttons")
@@ -523,13 +527,13 @@ func _test_touch_help(board: Control, hud: Control, where: String) -> void:
 	await _frames(2)
 
 
-## The touch help on a portrait phone (see the header): level 23 at 390x664.
+## The touch help on a portrait phone (see the header): level 46 at 390x664.
 func _test_portrait_touch() -> void:
 	_section("portrait touch 390x664")
 	root.size = Vector2i(390, 664)
 	await _frames(4)
-	var board: Control = await _start_level(23)
-	if not _check(board != null and UiStyle.portrait_form(), "portrait: level 23 opens in the portrait form (%s)" % UiStyle.portrait_form()):
+	var board: Control = await _start_level(46)
+	if not _check(board != null and UiStyle.portrait_form(), "portrait: level 46 opens in the portrait form (%s)" % UiStyle.portrait_form()):
 		await _restore_landscape()
 		return
 	board.call("close_dialog")
@@ -764,7 +768,7 @@ func _test_key_press() -> void:
 
 	_section("a key press on the HUD")
 	await _hide_again()
-	var board: Control = await _start_level(2)
+	var board: Control = await _start_level(4)
 	board.call("close_dialog")
 	await _frames(2)
 	var hud: Control = board.get_node_or_null("HUD") as Control
@@ -827,10 +831,11 @@ func _test_key_press() -> void:
 		_section("a key press in the open tutorial (%s)" % how)
 		await _hide_again()
 		_saves.call("reset_tutorials")
-		var tutorial_board: Control = await _start_level(2)
+		_saves.call("mark_all_tutorials_seen")
+		var tutorial_board: Control = await _start_level(4)
 		if tutorial_board != null:
 			tutorial_board.call("request_tutorial")
-		if not _check(tutorial_board != null and bool(tutorial_board.call("is_tutorial_open")), "level 2's tutorial opens on request"):
+		if not _check(tutorial_board != null and bool(tutorial_board.call("is_tutorial_open")), "level 4's tutorial opens on request"):
 			continue
 		var tutorial: Control = tutorial_board.call("get_tutorial")
 		var before: int = int((tutorial.call("state") as Dictionary).get("step", 0))

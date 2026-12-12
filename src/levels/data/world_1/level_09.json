@@ -1,0 +1,67 @@
+{
+  "id": "level_09",
+  "number": 9,
+  "name": "Crossroads",
+  "world": 1,
+  "intro": "One Kin [+] where two streams cross takes them both home.",
+  "hint": "Find the cell where a waking stream crosses the row of the Observer, and put a Kin there facing it.",
+  "tutorial": [
+    {
+      "caption": "One [adder:Kin] where | two streams cross",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [
+          {"position": [1, 1], "type": "red", "direction": "right"},
+          {"position": [3, 2], "type": "red", "direction": "up"}
+        ],
+        "collection_zones": [{"position": [0, 1], "accepts": ["red"], "required": 2}],
+        "operators": [{"type": "adder", "pos": [3, 1], "dir": "left"}]
+      }
+    }
+  ],
+  "grid_size": [5, 5],
+  "operators_available": {
+    "adder": 2,
+    "subtractor": 0,
+    "multiplier": 0,
+    "divider": 0
+  },
+  "sources": [
+    {"position": [1, 2], "type": "red", "direction": "right", "density": 1, "wave": [2, 2, 2]},
+    {"position": [2, 4], "type": "red", "direction": "up", "density": 1, "wave": [2, 0, 2]},
+    {"position": [3, 0], "type": "red", "direction": "down", "density": 1, "wave": [0, 3, 0]},
+    {"position": [4, 4], "type": "red", "direction": "up", "density": 1, "wave": [0, 0, 2]}
+  ],
+  "collection_zones": [
+    {"position": [0, 2], "accepts": ["red"], "required": 15}
+  ],
+  "obstacles": [],
+  "entropy": null,
+  "turns": 3,
+  "auto_pulse": {"plan_seconds": 60},
+  "stars": {
+    "1_star": 160,
+    "2_star": 290,
+    "3_star": 450
+  },
+  "_design": {
+    "shape": "crossing on the Observer's row: 1 Kin moved right, then moved again and a second Kin at the first crossing",
+    "idea": "Second practice of 7 Together: a Kin where two streams cross serves both. One type, one Observer, the crossing moves along one row from wave to wave; in wave 3 two crossings are live at once.",
+    "board": "5x5. The Observer [0,2] asks for 15. Emitter A [1,2] sends 2 right along row 2, away from the Observer, every wave; a Kin on row 2 facing left sends it back through A's own Emitter cell. B [2,4] sends up column 2 (2, 0, 2), C [3,0] down column 3 (wave 2 only, 3), D [4,4] up column 4 (wave 3 only, 2). Each crosses row 2 in its own column. Stock 2 Kins, par 2.",
+    "waves": [
+      "Wave 1: a Kin at [2,2] facing left takes A (step 1) and B (step 2).",
+      "Wave 2: B is silent and C wakes in column 3; move the Kin to [3,2], where A and C arrive together at step 2 and merge (density 5).",
+      "Wave 3: B and D both send; move the Kin on to [4,2] (D's crossing) and put the second Kin back at [2,2] (B's crossing). A stops at [2,2]; D's turned particle passes [3,2] and is turned again at [2,2]."
+    ],
+    "trap": "Each held board leaves a stream running off the edge: the wave-1 Kin held lets C fall through column 3, the wave-2 Kin held lets B rise through column 2 and D through column 4.",
+    "score": "Solution 15 collected, three perfect waves: 150 + 300 = 450 (no Kin left in stock). Stars 160 / 290 / 450 (3_star = the solution's score)."
+  },
+  "solution": [
+    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [2, 2], "dir": "left"}]},
+    {"turn": 1, "actions": [{"op": "move", "from": [2, 2], "to": [3, 2]}]},
+    {"turn": 2, "actions": [
+      {"op": "move", "from": [3, 2], "to": [4, 2]},
+      {"op": "place", "type": "adder", "pos": [2, 2], "dir": "left"}
+    ]}
+  ]
+}

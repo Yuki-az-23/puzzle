@@ -10,9 +10,9 @@ extends RefCounted
 ##
 ## Level arguments:
 ##   world_N       the five levels of world N (1-5)
-##   N, level_NN   level N (1-25)
+##   N, level_NN   level N (1-48)
 ##   --file PATH   a level file anywhere (res://, user:// or absolute)
-## With none of them, all 25 levels are selected.
+## With none of them, all 48 levels are selected.
 ## `flags` are options without a value ("--verbose"), `valued` options take
 ## the next argument ("--samples 4000").
 ##
@@ -51,8 +51,7 @@ static func parse(args: PackedStringArray, flags: Array[String] = [], valued: Ar
 			if world < 1 or world > GameTypes.WORLD_COUNT:
 				errors.append("unknown world '%s' (use world_1 ... world_%d)" % [arg, GameTypes.WORLD_COUNT])
 			else:
-				var first: int = (world - 1) * GameTypes.LEVELS_PER_WORLD + 1
-				for n: int in range(first, first + GameTypes.LEVELS_PER_WORLD):
+				for n: int in GameTypes.levels_of_world(world):
 					if not numbers.has(n):
 						numbers.append(n)
 		else:
@@ -83,7 +82,7 @@ static func entries(parsed: Dictionary) -> Array[Dictionary]:
 	return out
 
 
-## "7", "07", "level_07" -> 7. Returns 0 when it is not a level number 1-25.
+## "7", "07", "level_07" -> 7. Returns 0 when it is not a level number 1-48.
 static func level_number_from(text: String) -> int:
 	var digits: String = text.trim_prefix("level_")
 	if not digits.is_valid_int():

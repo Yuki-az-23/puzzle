@@ -7,7 +7,7 @@ extends Control
 ##
 ##     ◎ 1/2        Observers satisfied / all (text_for())
 ##
-## THE WAIT CHIP (spec 15.29, levels 19-20). A cell under WAIT_CHIP_BELOW
+## THE WAIT CHIP (spec 15.29, levels 41-43). A cell under WAIT_CHIP_BELOW
 ## (GridCell.MARKS_MIN_EXTENT, 48 px) draws no waiting marks, so on a waiting
 ## level the HUD sets the chip form there (chip_form_for(zones, cell)); while
 ## an Observer holds marks the readout then shows "O2 waits ◔◔" in place of
@@ -22,11 +22,22 @@ extends Control
 ## Every count is the zone's `need` (required + its waiting marks), never
 ## `required`.
 ##
-## SIZE. One line, mono at 12 px (ThemePalette.font_size(TEXT_PX)). Its width
-## is reserved per level and only grows: the widest count the level can show
+## SIZE. Mono at 12 px (ThemePalette.font_size(TEXT_PX)). Its width is
+## reserved per level and only grows: the widest count the level can show
 ## and, on a waiting level, the chip of every waiting Observer with three
-## marks. So a change of form or of marks never moves the count line.
-## reset_reserve() (the HUD calls it for a new level) starts again.
+## marks, all on one line. So a change of form or of marks never moves the
+## count line. reset_reserve() (the HUD calls it for a new level) starts
+## again.
+##
+## LINES. Where that one line is wider than the room (two waiting Observers
+## in a narrow wing, level 43 at 960x540), the chips wrap, whole, onto more
+## lines (chip_lines(), a greedy flow CHIP_GAP apart), never cut and never
+## smaller than 12 px: strip_size(max_width) gives the wrapped width and
+## height, and the HUD sets that width as custom_minimum_size.x. The height
+## is the lines at that width (_lines_at(), in _get_minimum_size() too), in
+## both forms, so the count form keeps the chip form's height (SIZE). No
+## readout is narrower than its widest single chip or its count
+## (least_width()), so the size it asks for is the size it draws.
 ##
 ## BASELINE. In a row taller than one line the text is drawn on the row's
 ## baseline (row_baseline, set by the HUD: the score's), not on the middle
@@ -74,6 +85,11 @@ var _zones: Array[Dictionary] = []
 var _chip_form: bool = false
 ## The widest width this level has asked for (SIZE).
 var _reserve_w: float = 0.0
+## LINES: the reserved width of each waiting Observer's chip (three marks),
+## in Observer order, and the count's; the widest of them is the least
+## width (least_width()). Set again with the reserve.
+var _chip_ws: Array[float] = []
+var _count_w: float = 0.0
 ## reset_reserve() was called: the next set_zones() starts the reserve again.
 var _reserve_fresh: bool = false
 
@@ -162,6 +178,21 @@ static func chip_parts(zones: Array[Dictionary]) -> Array[Dictionary]:
 	return chips
 
 
+## LINES: which line (0 first) each of `widths` takes in a flow at most
+## `max_w` wide, `gap` apart; a part wider than `max_w` takes a line alone.
+static func chip_lines(widths: Array[float], max_w: float, gap: float) -> Array[int]:
+	var lines: Array[int] = []
+	var line: int = 0
+	var used: float = -1.0
+	for width: float in widths:
+		if used >= 0.0 and used + gap + width > max_w + 0.5:
+			line += 1
+			used = -1.0
+		used = width if used < 0.0 else used + gap + width
+		lines.append(line)
+	return lines
+
+
 static func _need(zone: Dictionary) -> int:
 	var required: int = zone.get("required", 0)
 	return int(zone.get("need", required + _marks(zone)))
@@ -243,18 +274,57 @@ func apply_theme() -> void:
 
 
 ## The size the readout needs in a line at most `max_width` wide (the HUD's
-## header lines): its reserved width on one line.
+## header lines): its reserved width on one line where that fits, else its
+## chips wrapped at `max_width` (LINES); never narrower than least_width().
 func strip_size(max_width: float) -> Vector2:
 	if _zones.is_empty():
 		return Vector2.ZERO
-	var size_now: Vector2 = _get_minimum_size()
-	return Vector2(minf(size_now.x, max_width), size_now.y)
+	var width: float = _width_at(max_width)
+	return Vector2(width, _line_height() * float(_lines_at(width)))
+
+
+## LINES: the narrowest the readout can be drawn (its widest chip, or the
+## count), whatever room it is given.
+func least_width() -> float:
+	var least: float = _count_w
+	for width: float in _chip_ws:
+		least = maxf(least, width)
+	return ceilf(least + 2.0)
+
+
+## LINES: the width the readout takes in at most `max_width`: the reserve,
+## or the widest line of its chips wrapped there.
+func _width_at(max_width: float) -> float:
+	if _reserve_w <= max_width + 0.5 or _chip_ws.is_empty():
+		return _reserve_w
+	var room: float = maxf(max_width, least_width()) - 2.0
+	var lines: Array[int] = chip_lines(_chip_ws, room, CHIP_GAP)
+	var widest: float = _count_w
+	var used: float = 0.0
+	for index: int in _chip_ws.size():
+		if index > 0 and lines[index] != lines[index - 1]:
+			used = 0.0
+		used += (CHIP_GAP if used > 0.0 else 0.0) + _chip_ws[index]
+		widest = maxf(widest, used)
+	return ceilf(widest + 2.0)
+
+
+## LINES: the lines the reserved chips take at `width` (1 where they fit).
+func _lines_at(width: float) -> int:
+	if _chip_ws.is_empty() or _reserve_w <= width + 0.5:
+		return 1
+	var lines: Array[int] = chip_lines(_chip_ws, maxf(width, least_width()) - 2.0, CHIP_GAP)
+	return lines.back() + 1
 
 
 func _get_minimum_size() -> Vector2:
 	if _zones.is_empty():
 		return Vector2.ZERO
-	return Vector2(_reserve_w, _line_height())
+	# The width the HUD gave it (strip_size()), else the reserve; never under
+	# the least width, and as many lines as that width takes (LINES).
+	var width: float = custom_minimum_size.x if custom_minimum_size.x > 0.0 else _reserve_w
+	width = maxf(width, least_width())
+	return Vector2(width, _line_height() * float(_lines_at(width)))
 
 
 func _shown_chips() -> Array[Dictionary]:
@@ -306,14 +376,22 @@ func _widest() -> float:
 	var total: int = _zones.size()
 	var count_w: float = _sign_size() + SIGN_GAP + face.get_string_size("%d/%d" % [total, total], HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
 	var chips_w: float = 0.0
+	var chip_ws: Array[float] = []
 	for zone: Dictionary in _zones:
 		if not bool(zone.get("waits", false)):
 			continue
 		var text: String = I18n.t("%s waits") % Names.observer_tag(int(zone.get("zone_index", 0)))
 		if chips_w > 0.0:
 			chips_w += CHIP_GAP
-		chips_w += face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x + SIGN_GAP + _marks_w(GameTypes.WAITING_CAP)
-	return ceilf(maxf(count_w, chips_w) + 2.0)
+		var chip_w: float = face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x + SIGN_GAP + _marks_w(GameTypes.WAITING_CAP)
+		chip_ws.append(chip_w)
+		chips_w += chip_w
+	# LINES: kept with the reserve (they only grow with it, as it does).
+	var one_line: float = ceilf(maxf(count_w, chips_w) + 2.0)
+	if one_line >= _reserve_w:
+		_chip_ws = chip_ws
+		_count_w = count_w
+	return one_line
 
 
 ## Where something `w` wide whose left edge is `left` in a left-to-right
@@ -324,9 +402,11 @@ func _x(left: float, w: float) -> float:
 
 ## The baseline the text is drawn on (ROW BASELINE): the row's, or centred
 ## on the readout's own height. The ring sign and the marks are centred on
-## that text's middle.
+## that text's middle. Wrapped (LINES), that is the first line's; each
+## further line is one line height lower.
 func text_baseline() -> float:
-	return RowBaseline.resolve(row_baseline, size.y, _face(), _font_px())
+	var height: float = size.y if _lines_at(size.x) <= 1 else _line_height()
+	return RowBaseline.resolve(row_baseline, height, _face(), _font_px())
 
 
 func _draw() -> void:
@@ -354,13 +434,24 @@ func _draw() -> void:
 		draw_string(face, Vector2(_x(x, count_w), baseline), count, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px, color)
 	else:
 		var radius: float = _mark_radius()
+		# LINES: the shown chips flow at the drawn width, a line apart.
+		var widths: Array[float] = []
 		for chip: Dictionary in chips:
+			widths.append(face.get_string_size(String(chip["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x + SIGN_GAP + _marks_w(int(chip["marks"])))
+		var lines: Array[int] = chip_lines(widths, size.x - 2.0, CHIP_GAP)
+		var step: float = _line_height()
+		for index: int in chips.size():
+			var chip: Dictionary = chips[index]
+			if index > 0 and lines[index] != lines[index - 1]:
+				x = 0.0
+			var line_base: float = baseline + step * float(lines[index])
+			var line_mid: float = mid + step * float(lines[index])
 			var text: String = chip["text"]
 			var text_w: float = face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
-			draw_string(face, Vector2(_x(x, text_w), baseline), text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px, ink)
+			draw_string(face, Vector2(_x(x, text_w), line_base), text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px, ink)
 			x += text_w + SIGN_GAP
 			for k: int in int(chip["marks"]):
-				GridCell.draw_waiting_mark(self, Vector2(_x(x, radius * 2.0) + radius, mid), radius)
+				GridCell.draw_waiting_mark(self, Vector2(_x(x, radius * 2.0) + radius, line_mid), radius)
 				x += radius * 2.0 + MARK_GAP
 			x += CHIP_GAP - MARK_GAP
 	if has_focus(true):

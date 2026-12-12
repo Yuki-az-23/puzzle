@@ -10,7 +10,7 @@ extends SceneTree
 ## sideways, upright) x font scale 0.8 / 1.0 / 1.5 / 2.0 x both contrast
 ## modes x English / Hebrew x key hints shown / hidden (a touch phone) x a
 ## fresh save (no Levels button, no stars row) / progress (records on levels
-## 1-11: Levels and the stars shown, Play's subline names level 12). The
+## 1-29: Levels and the stars shown, Play's subline names level 30). The
 ## phones held sideways of PHONE_SIZES (spec 15.35, amended 2026-12-03: the
 ## title is laid out at the phone's own size there) are in the matrix with
 ## the key hints hidden only, because only a touch phone is that form (a
@@ -329,7 +329,9 @@ func _run() -> void:
 
 	for progress: bool in [false, true]:
 		if progress:
-			for n: int in range(1, 12):
+			# Levels 1-29 (spec 15.40's numbers for the old 1-11), so Play's
+			# subline names level 30, "Double Time", the level it named before.
+			for n: int in range(1, 30):
 				_save.call(&"record_result", n, 900, 2 + n % 2)
 		for language: String in [I18n.ENGLISH, "he"]:
 			_settings.call(&"set_language", language)

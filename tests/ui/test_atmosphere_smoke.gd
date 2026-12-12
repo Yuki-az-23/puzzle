@@ -133,6 +133,9 @@ func _run() -> void:
 	_saves.set("save_path", SCRATCH_SAVE)
 	_saves.call("load_from_disk")
 	_saves.call("reset_progress")
+	# No pass here is about a first visit (spec 15.40 opens every tutorial
+	# then): the boards open straight onto the grid.
+	_saves.call("mark_all_tutorials_seen")
 	_real_settings_path = _settings.get("settings_path")
 	if FileAccess.file_exists(SCRATCH_SETTINGS):
 		DirAccess.remove_absolute(SCRATCH_SETTINGS)

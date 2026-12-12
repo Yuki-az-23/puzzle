@@ -34,12 +34,12 @@ func test_flow_lines_wrap_like_hflowcontainer() -> void:
 
 func test_portrait_floor_by_phone_and_level() -> void:
 	var phone: Vector2 = Vector2(390.0, 664.0)
-	for level: int in [1, 7, 12]:
+	for level: int in [1, 19, 30]:
 		assert_eq(Hud.portrait_floor(phone, level), 44.0, "level %d keeps 44 px cells" % level)
-	for level: int in [13, 21, 25]:
+	for level: int in [31, 44, 48]:
 		assert_eq(Hud.portrait_floor(phone, level), 28.0, "level %d keeps 28 px cells" % level)
 	for small: Vector2 in [Vector2(360.0, 560.0), Vector2(375.0, 553.0), Vector2(320.0, 460.0)]:
-		for level: int in [1, 25]:
+		for level: int in [1, 48]:
 			assert_eq(Hud.portrait_floor(small, level), UiStyle.PORTRAIT_MIN_CELL, "%s level %d" % [str(small), level])
 	assert_eq(UiStyle.PORTRAIT_MIN_CELL, 24.0)
 
@@ -51,7 +51,7 @@ func test_small_phone_rule() -> void:
 	assert_eq(Hud.portrait_floor(Vector2(360.0, 612.0), 1), 44.0, "360x612 level 1")
 	assert_eq(Hud.portrait_floor(Vector2(375.0, 553.0), 1), 24.0, "375x553 level 1")
 	assert_eq(Hud.portrait_floor(Vector2(320.0, 460.0), 1), 24.0, "320x460 level 1")
-	assert_eq(Hud.portrait_floor(Vector2(390.0, 664.0), 13), 28.0, "390x664 level 13")
+	assert_eq(Hud.portrait_floor(Vector2(390.0, 664.0), 31), 28.0, "390x664 level 31")
 	assert_eq(Hud.portrait_floor(Vector2(375.0, 635.0), 1), 44.0, "375x635 level 1")
 
 

@@ -8,12 +8,13 @@ extends SceneTree
 ## the shared shell smoke test does not: the UiStyle type variations on the
 ## title and the cards, the keycap key hint and the panel trace on the title,
 ## the LED star pips and the lock pip on the cards, that no card clips its
-## focus ring (clip_contents), that all five worlds fit 1280x720 without
-## scrolling at font scale 1.0, that a 4:3 tablet (1280x960) shares its spare
-## height among the card rows and the gaps between the worlds (FILL in
-## level_select.gd: no scroll, the worlds reach the bottom, each card's
-## name and stars stay inside it, nothing shared at font scale 2.0, where
-## the list scrolls, and 1280x720 as before), and how high contrast and reduced motion
+## focus ring (clip_contents), the 48 levels in five worlds of uneven size
+## (spec 15.40: each world holds its own levels in rows of at most five that
+## line up, the star total counts 144), that the world list scrolls at
+## 1280x720 and at 1280x960 (a 4:3 tablet, where FILL in level_select.gd
+## now shares nothing) and on entry shows the focused card, the highest
+## open level, whole with its ring; the arrow keys cross from a world's last
+## row into the next world; and how high contrast and reduced motion
 ## change the screens (no glow, no breathing, nothing dimmed in high
 ## contrast). Then both screens on a 960x540 window (the compact layout,
 ## spec 15.16): the title fits without scrolling, every button and card is on
@@ -64,7 +65,8 @@ extends SceneTree
 ## Up back and from the first row to Back, Left/Right along a row and no
 ## further; the same walk in Hebrew with Left/Right mirrored; a flip
 ## reopens the level select with the focus on a card (focus_default()).
-## Landscape keeps its walk: Down from level 1 to level 6, Up to Back.
+## Landscape walks the rows of five too: Down from level 1 to level 6, Up
+## to Back, from world 1's last row (11-15) into world 2 (16-20).
 ## The play data cards (choices, age, terms) and the browser note in the
 ## Dark Stage look (entry menu plan 1.6), at 1280x720 and 960x540 in both
 ## contrast modes and on every portrait pass: the scrim is calm.shade, the
@@ -82,8 +84,9 @@ extends SceneTree
 ## short, no button under 44 px, no text under 12 px, Back, Play and the
 ## question's buttons inside the window), the title settles on its
 ## STAGE_DROPPED arrangement; level select keeps five cards a
-## row at font 1.0 on the four larger phones, its list scrolls and Back
-## stays on screen; Down from level 1 reaches level 6 and Up from level 1
+## row at font 1.0 on the four larger phones, each world in rows of at most
+## five, its list scrolls, Back stays on screen and the focused card is in
+## view on entry; Down from level 1 reaches level 6 and Up from level 1
 ## reaches Back.
 ## Any engine or script error logged on the way fails the run.
 ##
@@ -118,6 +121,10 @@ const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_menus_smoke_save.cfg"
 const SCRATCH_SETTINGS: String = "user://test_menus_smoke_settings.cfg"
 const WATCHDOG_SEC: float = 420.0
+## Levels in the game and the levels of each world (spec 15.40: 48 levels,
+## worlds of 15, 13, 6, 9 and 5).
+const LEVELS: int = 48
+const WORLD_SIZES: Array[int] = [15, 13, 6, 9, 5]
 
 
 class ErrorCatcher:
@@ -342,7 +349,7 @@ func _test_title_progress() -> void:
 				_check(false, "%s: the title is open with its menu" % where)
 				continue
 			_check(play.text == "Play" and play.has_focus(), "%s: Play reads Play and has the focus (%s)" % [where, play.text])
-			var wanted: String = "Level 4 · Its Own Type" if seeded else "Level 1 · First Pulse"
+			var wanted: String = "Level 4 · Turn" if seeded else "Level 1 · First Pulse"
 			_check(String(screen.call(&"play_subline")) == wanted, "%s: Play's subline is %s (%s)" % [where, wanted, screen.call(&"play_subline")])
 			var subline: Control = _find("PlaySubline") as Control
 			_check(subline != null and subline.is_visible_in_tree() and subline.get_global_rect().position.y >= play.get_global_rect().end.y - 0.5,
@@ -375,7 +382,7 @@ func _test_title_progress() -> void:
 			var below: Node = play.get_node_or_null(play.focus_neighbor_bottom)
 			_check(below == (levels if seeded else settings), "%s: Down from Play goes to %s (%s)" % [where, "Levels" if seeded else "Settings", below.name if below != null else "none"])
 			if seeded:
-				_check(String(screen.call(&"entry_announcement")).contains("Starts level 4, Its Own Type."), "%s: the announcement names level 4" % where)
+				_check(String(screen.call(&"entry_announcement")).contains("Starts level 4, Turn."), "%s: the announcement names level 4" % where)
 			var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
 			var bar: VScrollBar = scroll.get_v_scroll_bar() if scroll != null else null
 			_check(bar != null and bar.max_value - bar.page <= 0.5, "%s: the title fits without scrolling" % where)
@@ -484,7 +491,11 @@ func _lit_after(pills: Array[Control], seconds: float) -> Array[int]:
 
 func _test_level_select() -> void:
 	_section("level select")
+	# Levels whose files exist whatever practice files are written yet
+	# (spec 15.40): 1 open with stars, 30 open without (29 has a star),
+	# 31 locked (30 has none).
 	_save.call(&"record_result", 1, 390, 2)
+	_save.call(&"record_result", 29, 410, 1)
 	await _navigate(&"level_select")
 	var screen: Node = _screen()
 	_check(screen != null and String(screen.name) == "LevelSelect", "the level select is open")
@@ -492,7 +503,7 @@ func _test_level_select() -> void:
 		return
 	var clipped: PackedStringArray = PackedStringArray()
 	var too_short: PackedStringArray = PackedStringArray()
-	for n: int in range(1, 26):
+	for n: int in range(1, LEVELS + 1):
 		var card: Button = _find("Level_%02d" % n) as Button
 		if card == null:
 			clipped.append("missing %d" % n)
@@ -504,11 +515,11 @@ func _test_level_select() -> void:
 	_check(clipped.is_empty(), "no card clips its focus ring %s" % str(clipped))
 	_check(too_short.is_empty(), "every card is at least %d px tall %s" % [UiStyle.SIZE_TARGET, str(too_short)])
 	_check(_variation("Level_01") == UiStyle.BUTTON_CARD, "an open level is a card")
-	_check(_variation("Level_03") == UiStyle.BUTTON_CARD_DIM, "a locked level is a dim card")
+	_check(_variation("Level_31") == UiStyle.BUTTON_CARD_DIM, "a locked level is a dim card")
 	# Style spec 3.4 / 4.2: open and locked cards draw a 2 px line.control
 	# edge at rest, cut 12.
 	var edges: PackedStringArray = PackedStringArray()
-	for card_name: String in ["Level_01", "Level_03"]:
+	for card_name: String in ["Level_01", "Level_31"]:
 		var card_box: StyleBox = (_find(card_name) as Button).get_theme_stylebox(&"normal")
 		var width: int = int(card_box.get(&"border_width"))
 		var cut: float = float(card_box.get(&"cut"))
@@ -517,36 +528,44 @@ func _test_level_select() -> void:
 			edges.append("%s %d px cut %.0f" % [card_name, width, cut])
 	_check(edges.is_empty(), "cards have a 2 px line.control edge at rest, cut 12 %s" % str(edges))
 	var pip1: Control = screen.call(&"pip_for", 1)
-	var pip2: Control = screen.call(&"pip_for", 2)
-	var pip3: Control = screen.call(&"pip_for", 3)
+	var pip2: Control = screen.call(&"pip_for", 30)
+	var pip3: Control = screen.call(&"pip_for", 31)
 	_check(pip1 != null and pip1.call(&"lit"), "a level with stars has a lit LED")
 	_check(pip2 != null and pip2.visible and not pip2.call(&"lit"), "an open level without stars has a dark LED")
 	_check(pip3 != null and pip3.visible and int(pip3.get(&"mode")) == 3, "a locked level shows the lock")
-	var status3: Label = (_find("Level_03") as Node).find_child("Status", true, false) as Label
+	var status3: Label = (_find("Level_31") as Node).find_child("Status", true, false) as Label
 	_check(status3 != null and not status3.visible, "a locked card has no 'Locked' word on it")
-	_check(String((_find("Level_03") as Button).accessibility_name).contains("locked"), "the accessible name still says locked")
-	var lock3: Label = (_find("Level_03") as Node).find_child("LockCaption", true, false) as Label
-	_check(lock3 != null and lock3.is_visible_in_tree() and lock3.text == "Earn at least one star on level 2 to unlock it.", "a locked card shows the unlock caption for its level (%s)" % (lock3.text if lock3 != null else "missing"))
+	_check(String((_find("Level_31") as Button).accessibility_name).contains("locked"), "the accessible name still says locked")
+	var lock3: Label = (_find("Level_31") as Node).find_child("LockCaption", true, false) as Label
+	_check(lock3 != null and lock3.is_visible_in_tree() and lock3.text == "Earn at least one star on level 30 to unlock it.", "a locked card shows the unlock caption for its level (%s)" % (lock3.text if lock3 != null else "missing"))
 	_check(lock3 != null and lock3.size.x >= 120.0, "the caption has room to read (%.0f px wide)" % (lock3.size.x if lock3 != null else 0.0))
 	var lock1: Label = (_find("Level_01") as Node).find_child("LockCaption", true, false) as Label
 	_check(lock1 != null and not lock1.visible, "an open card shows no unlock caption")
 	var stars1: Control = screen.call(&"stars_for", 1)
 	_check(stars1 != null and int(stars1.get(&"earned")) == 2 and int(stars1.get(&"total")) == 3, "level 1 shows 2 of 3 star LEDs")
-	var stars3: Control = screen.call(&"stars_for", 3)
+	var stars3: Control = screen.call(&"stars_for", 31)
 	_check(stars3 != null and stars3.visible and int(stars3.get(&"earned")) == 0, "a locked level shows three empty star sockets")
 	var card1_h: float = (_find("Level_01") as Control).size.y
-	var card25_h: float = (_find("Level_25") as Control).size.y
+	var card25_h: float = (_find("Level_%02d" % LEVELS) as Control).size.y
 	_check(is_equal_approx(card1_h, card25_h), "every card is one size (%.0f / %.0f)" % [card1_h, card25_h])
 	_check(_variation("TotalChip") == UiStyle.CHIP, "the total stars sit in a chip")
 	_check(_variation("Readout") == UiStyle.PANEL_INSET, "the detail line is an inset readout")
 	var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
 	var bar: VScrollBar = scroll.get_v_scroll_bar() if scroll != null else null
 	var overflow: float = (bar.max_value - bar.page) if bar != null else 999.0
-	_check(scroll != null and overflow <= 0.5, "all five worlds fit 1280x720 at font scale 1.0 (overflow %.0f px)" % overflow)
+	# 48 cards do not fit one screen (spec 15.40): the list scrolls, and on
+	# entry the focused card, the highest open level, is in view with its
+	# ring and its world's heading when it is in the world's first row.
+	_check(scroll != null and overflow > 0.5, "1280x720: the world list scrolls (overflow %.0f px)" % overflow)
+	await _check_select_entry(screen, "1280x720", 30)
+	_check_world_rows(screen, "1280x720")
+	var total: Label = _find("TotalStars") as Label
+	_check(total != null and total.text == "3 of %d stars" % (LEVELS * 3), "the star total counts every level (%s)" % (total.text if total != null else "missing"))
 	_check(screen.is_processing(), "lit LEDs breathe with motion on")
 	var fill_720: Vector2i = screen.call(&"fill_extra")
-	# FILL (level_select.gd): a 4:3 tablet (laid out at 1280x960) shares its
-	# spare height among the card rows and the gaps between the worlds.
+	# FILL (level_select.gd): a 4:3 tablet (laid out at 1280x960) has no
+	# spare height with 48 levels: the list scrolls and nothing is shared;
+	# the focused card is in view.
 	root.size = Vector2i(1280, 960)
 	await _frames(4)
 	await _navigate(&"level_select")
@@ -554,34 +573,20 @@ func _test_level_select() -> void:
 	var tall: Node = _screen()
 	var tall_scroll: ScrollContainer = _find("Scroll") as ScrollContainer
 	var tall_bar: VScrollBar = tall_scroll.get_v_scroll_bar()
-	var fill: Vector2i = tall.call(&"fill_extra")
-	var last: Control = _find("Level_25") as Control
-	var under: float = tall_scroll.get_global_rect().end.y - last.get_global_rect().end.y
-	_check(fill.x > fill_720.x and fill.y > fill_720.y, "1280x960: the cards and the gaps between worlds grow (%s, at 720: %s)" % [str(fill), str(fill_720)])
-	_check(tall_bar.max_value - tall_bar.page <= 0.5, "1280x960: still no scroll (overflow %.0f px)" % (tall_bar.max_value - tall_bar.page))
-	_check(under >= 0.0 and under <= 24.0, "1280x960: the worlds reach the bottom of the list (%.0f px left under world 5)" % under)
-	_check(is_equal_approx((_find("Level_01") as Control).size.y, last.size.y), "1280x960: every card is still one size")
-	var loose: Array[String] = []
-	for n: int in [1, 4, 25]:
-		var tall_card: Control = _find("Level_%02d" % n) as Control
-		var card_rect: Rect2 = tall_card.get_global_rect().grow(0.5)
-		for part: Node in tall_card.find_children("*", "Control", true, false):
-			var control: Control = part as Control
-			if control.is_visible_in_tree() and not card_rect.encloses(control.get_global_rect()):
-				loose.append("level %d %s" % [n, control.name])
-	_check(loose.is_empty(), "1280x960: every part of a taller card stays inside it %s" % str(loose))
-	await _set_setting(&"font_scale", &"font_scale", 2.0)
-	await _frames(4)
-	_check(tall.call(&"fill_extra") == Vector2i.ZERO and tall_bar.max_value - tall_bar.page > 0.5, "1280x960 at font scale 2.0: the list scrolls and nothing is shared (%s)" % str(tall.call(&"fill_extra")))
-	await _set_setting(&"font_scale", &"font_scale", 1.0)
-	await _frames(4)
-	_check(tall.call(&"fill_extra") == fill, "1280x960: back at font scale 1.0 the same fill returns (%s)" % str(tall.call(&"fill_extra")))
+	_check(tall.call(&"fill_extra") == Vector2i.ZERO and tall_bar.max_value - tall_bar.page > 0.5, "1280x960: the list scrolls and nothing is shared (%s)" % str(tall.call(&"fill_extra")))
+	await _check_select_entry(tall, "1280x960", 30)
+	_check(is_equal_approx((_find("Level_01") as Control).size.y, (_find("Level_%02d" % LEVELS) as Control).size.y), "1280x960: every card is one size")
 	root.size = Vector2i(1280, 720)
 	await _frames(4)
 	await _navigate(&"level_select")
 	await _frames(4)
 	screen = _screen()
 	_check(screen.call(&"fill_extra") == fill_720, "back at 1280x720 the list is as before (%s)" % str(screen.call(&"fill_extra")))
+	await _check_walk(screen, 11, KEY_DOWN, 16, "landscape: Down from level 11 (world 1's last row) reaches level 16 (world 2)")
+	await _check_walk(screen, 16, KEY_UP, 11, "landscape: Up from level 16 reaches level 11")
+	await _check_walk(screen, 15, KEY_DOWN, 20, "landscape: Down from level 15 reaches level 20")
+	await _check_walk(screen, 48, KEY_DOWN, 48, "landscape: Down from level 48 stays")
+	await _check_walk(screen, 46, KEY_UP, 42, "landscape: Up from level 46 reaches level 42 (world 4's last row)")
 	await _check_walk(screen, 1, KEY_DOWN, 6, "landscape: Down from level 1 reaches level 6")
 	await _check_walk(screen, 6, KEY_UP, 1, "landscape: Up from level 6 reaches level 1")
 	await _check_walk(screen, 1, KEY_RIGHT, 2, "landscape: Right from level 1 reaches level 2")
@@ -635,7 +640,7 @@ func _test_compact() -> void:
 		var part: Control = _find(node_name) as Control
 		_check(part != null and part.is_visible_in_tree() and view.grow(0.5).encloses(part.get_global_rect()), "level select: %s is on screen" % node_name)
 	var outside: PackedStringArray = PackedStringArray()
-	for n: int in range(1, 26):
+	for n: int in range(1, LEVELS + 1):
 		var card: Button = _find("Level_%02d" % n) as Button
 		var label: Label = card.find_child("LevelName", true, false) as Label if card != null else null
 		if label == null or not card.get_global_rect().grow(1.0).encloses(label.get_global_rect()):
@@ -668,7 +673,7 @@ func _test_card_fit() -> void:
 		var small: PackedStringArray = PackedStringArray()
 		var heights: Dictionary = {}
 		var too_short: PackedStringArray = PackedStringArray()
-		for n: int in range(1, 26):
+		for n: int in range(1, LEVELS + 1):
 			var card: Button = _find("Level_%02d" % n) as Button
 			var content: Control = card.find_child("Content", true, false) as Control if card != null else null
 			if content == null:
@@ -1341,6 +1346,7 @@ func _test_level_select_portrait() -> void:
 		var view: Rect2 = root.get_visible_rect()
 		var where: String = "level select portrait %dx%d (view %dx%d)" % [frame.x, frame.y, int(view.size.x), int(view.size.y)]
 		_check_select_portrait(where, view, frame == PORTRAIT_FRAMES[0])
+		await _check_select_entry(_screen(), where, _highest_open(_screen()))
 	# Font scale 2.0 at 360x560: the titles wrap, nothing sticks out.
 	await _resize(PORTRAIT_FRAMES[1])
 	await _set_setting(&"font_scale", &"font_scale", 2.0)
@@ -1378,6 +1384,64 @@ func _test_level_select_portrait() -> void:
 	await _navigate(&"title")
 
 
+## On entry the level select has the focus on level `focus` (the highest
+## open level) and shows that card whole with its focus ring inside the
+## scrolled list (spec 15.40: the list scrolls in every form).
+func _check_select_entry(screen: Node, where: String, focus: int) -> void:
+	var card: Control = screen.call(&"card_for", focus) if screen != null else null
+	var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+	if card == null or scroll == null:
+		_check(false, "%s: the level select has card %d and its list" % [where, focus])
+		return
+	await _frames(3)
+	_check(root.gui_get_focus_owner() == card, "%s: on entry the focus is on level %d (%s)" % [where, focus, root.gui_get_focus_owner()])
+	var ring: float = float(UiStyle.BORDER_FOCUS_HIGH_CONTRAST + UiStyle.FOCUS_GAP)
+	var shown: Rect2 = scroll.get_global_rect().grow(0.5)
+	_check(shown.encloses(card.get_global_rect().grow(ring)), "%s: on entry level %d is in view with its ring (card %s, list %s)" % [where, focus, str(card.get_global_rect()), str(scroll.get_global_rect())])
+	# In its world's first row the card brings the world's heading along,
+	# where both fit the list.
+	var grid: GridContainer = card.get_parent() as GridContainer
+	var heading: Control = grid.get_parent().find_child("WorldHeader", false, false) as Control if grid != null else null
+	if heading != null and card.get_index() < grid.columns and card.get_global_rect().end.y + ring - heading.get_global_rect().position.y <= scroll.size.y:
+		_check(heading.get_global_rect().position.y >= scroll.get_global_rect().position.y - 0.5, "%s: on entry level %d's world heading is in view too" % [where, focus])
+
+
+## The highest open level of the level select `screen` (its entry focus).
+func _highest_open(screen: Node) -> int:
+	for n: int in range(LEVELS, 0, -1):
+		if int(screen.call(&"state_of", n)) == 0:
+			return n
+	return 1
+
+
+## Every world has its own cards in order, in rows of at most five that
+## line up from one world to the next (spec 15.40).
+func _check_world_rows(screen: Node, where: String) -> void:
+	var grids: Array[Node] = screen.find_children("Levels", "GridContainer", true, false)
+	var problems: PackedStringArray = PackedStringArray()
+	if grids.size() != WORLD_SIZES.size():
+		problems.append("%d worlds" % grids.size())
+	var first: int = 1
+	var columns: Dictionary = {}
+	for w: int in mini(grids.size(), WORLD_SIZES.size()):
+		var grid: GridContainer = grids[w] as GridContainer
+		columns[grid.columns] = true
+		if grid.columns > 5:
+			problems.append("world %d: %d columns" % [w + 1, grid.columns])
+		var names: PackedStringArray = PackedStringArray()
+		for child: Node in grid.get_children():
+			names.append(String(child.name))
+		var wanted: PackedStringArray = PackedStringArray()
+		for n: int in range(first, first + WORLD_SIZES[w]):
+			wanted.append("Level_%02d" % n)
+		if names != wanted:
+			problems.append("world %d holds %s" % [w + 1, ",".join(names)])
+		first += WORLD_SIZES[w]
+	if columns.size() != 1:
+		problems.append("columns differ %s" % str(columns.keys()))
+	_check(problems.is_empty(), "%s: each world holds its own levels in rows of at most five, one width %s" % [where, str(problems)])
+
+
 ## The level select's upright layout at one size (font scale 1.0).
 func _check_select_portrait(where: String, view: Rect2, expect_two: bool) -> void:
 	var screen: Node = _screen()
@@ -1393,11 +1457,12 @@ func _check_select_portrait(where: String, view: Rect2, expect_two: bool) -> voi
 		var room: float = (grid.get_parent_control() as Control).size.x
 		var card_min: float = screen.get(&"CARD_MIN_WIDTH")
 		var fits: int = int(floorf((room + sep) / (card_min + sep)))
-		var wanted: int = clampi(fits, 1, grid.get_child_count())
+		var wanted: int = clampi(fits, 1, mini(grid.get_child_count(), 5))
 		counts[grid.columns] = true
 		if grid.columns != wanted or grid.size.x > room + 0.5:
 			columns.append("%s: %d columns (fit %d), %.0f in %.0f" % [grid.get_parent().name, grid.columns, wanted, grid.size.x, room])
 	_check(columns.is_empty(), "%s: each world has as many columns as fit %s" % [where, str(columns)])
+	_check_world_rows(screen, where)
 	if expect_two:
 		_check(counts.keys() == [2], "%s: two card columns (%s)" % [where, str(counts.keys())])
 	var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
@@ -1430,8 +1495,9 @@ func _check_select_portrait(where: String, view: Rect2, expect_two: bool) -> voi
 	_check(captions > 0 and bad_captions.is_empty(), "%s: a locked card shows its unlock caption inside the card (%d, %s)" % [where, captions, str(bad_captions)])
 
 
-## The arrow keys walk the visual rows at 390x664 (two columns, worlds of
-## five: rows 1-2, 3-4, 5; 6-7, ...). Left/Right are what is drawn there.
+## The arrow keys walk the visual rows at 390x664 (two columns; world 1
+## of 15: rows 1-2, 3-4, ..., 13-14, 15; world 2 from 16-17, ...). Left/Right
+## are what is drawn there.
 func _check_portrait_walk(where: String) -> void:
 	var screen: Node = _screen()
 	var rtl: bool = screen != null and (screen.call(&"card_for", 1) as Control).is_layout_rtl()
@@ -1439,9 +1505,10 @@ func _check_portrait_walk(where: String) -> void:
 	var toward_one: Key = KEY_RIGHT if rtl else KEY_LEFT
 	await _check_walk(screen, 1, KEY_DOWN, 3, "%s: Down from level 1 reaches level 3" % where)
 	await _check_walk(screen, 3, KEY_DOWN, 5, "%s: Down from level 3 reaches level 5" % where)
-	await _check_walk(screen, 5, KEY_DOWN, 6, "%s: Down from the world's last row reaches level 6" % where)
-	await _check_walk(screen, 4, KEY_DOWN, 5, "%s: Down from level 4 reaches level 5" % where)
-	await _check_walk(screen, 6, KEY_UP, 5, "%s: Up from level 6 reaches level 5" % where)
+	await _check_walk(screen, 13, KEY_DOWN, 15, "%s: Down from level 13 reaches level 15" % where)
+	await _check_walk(screen, 15, KEY_DOWN, 16, "%s: Down from the world's last row reaches level 16" % where)
+	await _check_walk(screen, 14, KEY_DOWN, 15, "%s: Down from level 14 reaches level 15" % where)
+	await _check_walk(screen, 16, KEY_UP, 15, "%s: Up from level 16 reaches level 15" % where)
 	await _check_walk(screen, 3, KEY_UP, 1, "%s: Up from level 3 reaches level 1" % where)
 	await _check_walk(screen, 4, KEY_UP, 2, "%s: Up from level 4 reaches level 2" % where)
 	await _check_walk(screen, 1, KEY_UP, 0, "%s: Up from level 1 reaches Back" % where)
@@ -1450,7 +1517,7 @@ func _check_portrait_walk(where: String) -> void:
 	await _check_walk(screen, 2, toward_one, 1, "%s: back to level 1 along the row" % where)
 	await _check_walk(screen, 2, toward_two, 2, "%s: the row ends at level 2" % where)
 	await _check_walk(screen, 3, toward_one, 3, "%s: the row starts at level 3" % where)
-	await _check_walk(screen, 25, KEY_DOWN, 25, "%s: Down from level 25 stays" % where)
+	await _check_walk(screen, LEVELS, KEY_DOWN, LEVELS, "%s: Down from level %d stays" % [where, LEVELS])
 
 
 ## Focus level `from`, press `keycode`, expect level `to` (0 = Back).
@@ -1552,6 +1619,8 @@ func _test_sideways() -> void:
 		_check(cards.is_empty(), "%s level select: captions and names keep whole words (%s)" % [where, "; ".join(cards)])
 		var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
 		_check(scroll != null and scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED, "%s: the world list scrolls down only" % where)
+		await _check_select_entry(select, where, _highest_open(select))
+		_check_world_rows(select, where)
 		var grid: GridContainer = _find("Levels") as GridContainer
 		if scale == 1.0 and language == &"en" and frame != SidewaysMenus.SIZES[0]:
 			_check(grid != null and grid.columns == 5, "%s: five cards a row (%d)" % [where, grid.columns if grid != null else -1])

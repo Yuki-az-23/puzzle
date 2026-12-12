@@ -3,7 +3,7 @@ extends Control
 ## draft, design docs/superpowers/specs/2026-11-30-first-run-clean-board-design.md
 ## B.3, "Context buttons"). Two round 44 px icon buttons (HudIcons `rotate`
 ## and `remove`, UiStyle.BUTTON_ICON), "RotateButton" and "RemoveButton", the
-## ids HudReveal shows them by (Rotate from level 2, Remove from level 5).
+## ids HudReveal shows them by (Rotate from level 4, Remove from level 13).
 ## The HUD owns one (Hud.context_buttons), names them, writes their tooltips
 ## and descriptions with their keys (Hud.refresh_key_hints()) and sets each
 ## button's `visible` from the reveal; this control is shown only while the

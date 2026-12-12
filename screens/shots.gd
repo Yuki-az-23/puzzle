@@ -15,7 +15,7 @@ extends SceneTree
 ##   TitleStageView.freeze_at(STAGE_FREEZE_AT)), the title with the play data question
 ##   (title_consent, spec 15.21; its age card title_age and terms card
 ##   title_terms, spec 15.28), level select, settings (each of its six
-##   tabs), a board level (planning, --level, default 25), a board with
+##   tabs), a board level (planning, --level, default 48, the last), a board with
 ##   waiting marks (board_waiting, spec 15.29: level WAITING_LEVEL after a
 ##   wave that left its waiting Observer unfed, WAITING_UNFED), a board
 ##   with its level cue on the status line (board_cue, spec 15.30: level
@@ -30,7 +30,9 @@ extends SceneTree
 ##   (each with an analysis: a failure, a win below 3 stars and a 3-star win;
 ##   both tabs, Summary and What went wrong, where the screen has them: a
 ##   3-star win has only Summary), and every step of a tutorial (--tutorial,
-##   default level 5: three steps, one with key and touch captions).
+##   default level 13: three steps, one with key and touch captions).
+## The run marks every tutorial seen (SaveManager.mark_all_tutorials_seen(),
+## spec 15.40), so no board opens its tutorial for a first visit by itself.
 ## On each it runs the layout measurer (screens/layout_measurer.gd): one row
 ## per fixed region ("page", "squeeze", "parent", every scroll, "text", "collapsed"), each
 ## "short by N" px. On the board and the tutorial it also checks that the HUD
@@ -59,7 +61,7 @@ extends SceneTree
 ## --only result_win3 picks the 3-star win, --only mistakes every "What went
 ## wrong" tab, --only result every result shot.
 ## The attempts are played by the real GameSession: the failure is level
-## ATTEMPT_LEVEL (5) with nothing placed, the 3-star win its stored solution
+## ATTEMPT_LEVEL (13) with nothing placed, the 3-star win its stored solution
 ## (level 1 is guided and a one-move board, so its result says little), and the win
 ## below 3 stars the first level whose first-turn arrangement, left in place,
 ## wins short of 3 stars (spec 15.12 escalation; found at run time).
@@ -72,8 +74,8 @@ extends SceneTree
 ##                    tutorial_level_01_step_2) contains one of these texts;
 ##                    a text that matches no shot fails the run (exit 253)
 ##   --scales a,b     font scales (default 0.8,1.0,1.5,2.0)
-##   --level N        the board level (default 25)
-##   --tutorial N     the tutorial level (default 5)
+##   --level N        the board level (default 48)
+##   --tutorial N     the tutorial level (default 13)
 ##   --lang CODE      the game's language (spec 15.22; an I18n.LANGUAGES
 ##                    code, default en); PNG names then start with CODE_
 ##   --touch          a touch phone with no key pressed (spec 15.23:
@@ -117,7 +119,7 @@ const WATCHDOG_SEC: float = 900.0
 const RESULT_TAGS: Array[String] = ["fail", "win", "win3"]
 const RESULT_TABS: Array[String] = ["summary", "mistakes"]
 ## The level of the failure and the 3-star win (level 1 is guided and one move).
-const ATTEMPT_LEVEL: int = 5
+const ATTEMPT_LEVEL: int = 13
 const MAX_TUTORIAL_STEPS: int = 12
 const SETTINGS_TABS: Array[StringName] = [&"display", &"motion", &"sound", &"screen_reader", &"controls", &"progress"]
 ## ScrollContainer names that may scroll vertically, per screen kind.
@@ -176,16 +178,16 @@ const SCROLL_OK_CARD: Array[String] = ["Body"]
 const CARD_SHOTS: Array[String] = ["title_consent", "title_age", "title_terms"]
 ## board_waiting (spec 15.29): the level, and the actions that, after wave 1's
 ## stored solution, leave its waiting Observer unfed (one mark, level goes on).
-const WAITING_LEVEL: int = 19
+const WAITING_LEVEL: int = 41
 ## board_cue / board_tutorial_pill (spec 15.30): a level with a cue, and
 ## one without (the pill is focused there).
-const CUE_LEVEL: int = 7
-const PILL_LEVEL: int = 9
+const CUE_LEVEL: int = 19
+const PILL_LEVEL: int = 25
 const WAITING_UNFED: Array = [{"op": "remove", "pos": [4, 7]}]
 ## board_follow / board_follow_move (spec 15.30 as amended 2026-12-11): the
 ## level whose follow-me demo is shot (wave 1: two placements, one turned;
 ## wave 2: a move).
-const FOLLOW_LEVEL: int = 2
+const FOLLOW_LEVEL: int = 4
 ## Short regions the sideways phone tutorial may still have at font scale
 ## 2.0 (spec 15.35), by name: size -> {tutorial level: {"<region> <node>":
 ## px}}. The region is a measurer row ("page", "parent", "squeeze", "text")
@@ -292,7 +294,7 @@ var _out_dir: String = DEFAULT_OUT
 var _size: Vector2i = Vector2i(1280, 720)
 var _only: PackedStringArray = PackedStringArray()
 var _scales: Array[float] = DEFAULT_SCALES.duplicate()
-var _level: int = 25
+var _level: int = GameTypes.LEVEL_COUNT
 var _tutorial_level: int = ATTEMPT_LEVEL
 var _verbose: bool = false
 var _stage_at: PackedStringArray = []
@@ -411,9 +413,10 @@ func _run() -> void:
 	_saves.call(&"load_from_disk")
 	_saves.call(&"reset_progress")
 	# Levels 1 (3 stars) and 2 (2 stars) won, level 3 open: scores inside
-	# their own star bands.
+	# their own star bands. Every tutorial seen: no board opens one by itself.
 	_saves.call(&"record_result", 1, 230, 3)
 	_saves.call(&"record_result", 2, 170, 2)
+	_saves.call(&"mark_all_tutorials_seen")
 	_real_settings_path = _settings.get(&"settings_path")
 	if FileAccess.file_exists(_scratch_settings):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(_scratch_settings))
@@ -759,6 +762,7 @@ func _visit_board_pill() -> void:
 ## loop is stopped, so the animation stands where _follow_freeze() puts it.
 func _visit_board_follow() -> void:
 	_saves.call(&"reset_progress")
+	_saves.call(&"mark_all_tutorials_seen")
 	_saves.call(&"note_fail", FOLLOW_LEVEL)
 	_settings.call(&"set_reduced_motion", false)
 	if _wanted("board_follow"):
@@ -784,6 +788,7 @@ func _visit_board_follow() -> void:
 	_saves.call(&"reset_progress")
 	_saves.call(&"record_result", 1, 230, 3)
 	_saves.call(&"record_result", 2, 170, 2)
+	_saves.call(&"mark_all_tutorials_seen")
 	await _frames(2)
 
 
@@ -861,7 +866,7 @@ func _result_attempts() -> Array[Array]:
 	else:
 		_report_missing("result_fail")
 	var partial: GameSession = null
-	for number: int in range(1, 26):
+	for number: int in range(1, GameTypes.LEVEL_COUNT + 1):
 		var tried: GameSession = _play(number, "static")
 		if tried != null and tried.outcome == GameTypes.OUTCOME_WIN and tried.stars < 3:
 			partial = tried

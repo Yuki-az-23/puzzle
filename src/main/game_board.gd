@@ -30,7 +30,7 @@ extends Control
 ##   |- WaveLayer       src/ui/look/wave_layer.gd: the forward waves of a
 ##   |                  replayed pulse (see LIGHT IN SYNC)
 ##   |- OperatorLayer   one OperatorView per placed operator
-##   |- CrystalLayer    crystal_field.gd: perfect-turn flood, level 25 finale
+##   |- CrystalLayer    crystal_field.gd: perfect-turn flood, last-level finale
 ##   |- ParticleLayer   particle_spawner.gd: particles and effects of the replay
 ##   |- RewindLayer     rewind_effect.gd: the soft "tape pulled back" look of a
 ##   |                  rewind (spec 15.19); hidden otherwise
@@ -195,7 +195,7 @@ extends Control
 ##
 ## FOLLOW ME (spec 15.30 as amended 2026-12-11; the FOLLOW block after
 ## _find_guide_target())
-##   On levels 1-4, on a visit that starts with at least one finished try
+##   On levels 1-12 (TutorialPolicy.FOLLOW_LAST_LEVEL), on a visit that starts with at least one finished try
 ##   that was not won and no star yet, the board plays the stored solution's
 ##   moves of each wave itself, and the player repeats them. Whether a visit
 ##   has it is TutorialPolicy.follow_at_start(), asked on every load (a
@@ -506,10 +506,10 @@ extends Control
 ##   the warn colour (status.warn). The cell gets no cue: red is kept for
 ##   the edge of a refused move (GridCell.refused(), spec 15.31).
 ##
-## CRYSTAL EFFECTS (spec 8.2 "Equilibrium Wave", spec 7 level 25)
+## CRYSTAL EFFECTS (spec 8.2 "Equilibrium Wave", spec 7 level 25, now the last level 48)
 ##   A perfect turn floods the grid with light from the middle outwards and
 ##   crystallizes it (CrystalLayer, MODE_PERFECT), and a crystal grows where
-##   each particle of the turn was collected; both fade out. When level 25
+##   each particle of the turn was collected; both fade out. When the last level (48)
 ##   (FINALE_LEVEL) is won, the grid crystallizes and stays so (MODE_FINALE)
 ##   until the result screen opens; the board waits FINALE_END_SECONDS for
 ##   it. The colour is ThemePalette.good() (UiStyle status.good). Reduced
@@ -725,8 +725,12 @@ const LOST_MARK_TRIES: Array[Vector2] = [
 ## How long the result banner stays before the level-complete screen opens.
 const END_SECONDS: float = 1.7
 const END_SECONDS_REDUCED: float = 0.9
-## The last level: winning it crystallizes the grid (spec 7, level 25).
-const FINALE_LEVEL: int = 25
+## The last level: winning it crystallizes the grid (spec 7, the old level
+## 25, now 48).
+const FINALE_LEVEL: int = GameTypes.LEVEL_COUNT
+## A level's cue ends with "Press T for the tutorial." from this level on
+## (cue_has_suffix(); spec 15.40: Clean Cut, the first level after Hum).
+const CUE_SUFFIX_FROM: int = 16
 ## How long the board shows the finale before the result screen opens.
 const FINALE_END_SECONDS: float = CrystalField.FINALE_SECONDS + 0.8
 const BANNER_SECONDS: float = 2.6
@@ -782,7 +786,7 @@ var _glass_stats: Dictionary = {"redraws": 0, "builds": 0, "draws": 0}
 var _path_layer: Control = null
 var _operator_layer: Control = null
 var _particle_layer: ParticleSpawner = null
-## Perfect-turn flood and level 25 finale over the grid.
+## Perfect-turn flood and the last level's finale over the grid.
 var _crystal: CrystalField = null
 ## True while skip_replay() catches up the rest of a replay (its cascade
 ## events are emitted marked "skipped").
@@ -1308,8 +1312,8 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	return true
 
 
-## A fresh start (spec 15.30 as amended, TutorialPolicy): the tutorial once
-## after two tries that were not won (never on a first visit), else the
+## A fresh start (spec 15.30, 15.40, TutorialPolicy): the tutorial on the
+## level's first visit and once after two tries that were not won, else the
 ## level's cue on the status line, else straight onto the board.
 func _start_by_policy() -> void:
 	var saves: SaveScript = _saves()
@@ -1436,9 +1440,10 @@ func is_cue_shown() -> bool:
 
 
 ## Whether a level's cue ends with the pointer to the tutorial ("Press T for
-## the tutorial."): not on levels 1-5, where the guided start teaches by doing.
+## the tutorial."): from level CUE_SUFFIX_FROM (16, Clean Cut, spec 15.40);
+## not on Hum (1-15), where the guided start teaches by doing.
 static func cue_has_suffix(level_number: int) -> bool:
-	return level_number > 5
+	return level_number >= CUE_SUFFIX_FROM
 
 
 ## The cue line of this level ("" when it has none): the level's cue and how
@@ -1900,11 +1905,11 @@ func _find_guide_target() -> Vector2i:
 
 
 # ----------------------------------------------------------------------------
-# FOLLOW ME (header): the driver of the demo on levels 1-4
+# FOLLOW ME (header): the driver of the demo on levels 1-12
 # ----------------------------------------------------------------------------
 
 ## FOLLOW ME: true while the demo is on for the wave being planned: the visit
-## has it (levels 1-4, a try that was not won, no star), a wave is planned
+## has it (levels 1-12, a try that was not won, no star), a wave is planned
 ## and the stored line can still win from it. False during a replay, once
 ## the level is over, and on a wave fired off the stored line.
 func follow_active() -> bool:
@@ -4152,7 +4157,7 @@ func par_best() -> int:
 	return ParCount.of_solution(level)
 
 
-## PAR: writes the HUD's par chip again (HudReveal shows it from level 2).
+## PAR: writes the HUD's par chip again (HudReveal shows it from level 4).
 func _refresh_par() -> void:
 	if _hud == null or _hud.par_chip == null or level == null:
 		return
@@ -6109,7 +6114,7 @@ func _finish_replay() -> void:
 		_stamina_note = ""
 	_announce(spoken)
 	# The flood celebrates, so a perfect last wave of a level that still
-	# fails (not enough density in total) does not get it. On level 25's
+	# fails (not enough density in total) does not get it. On the last level's
 	# win the finale in _begin_ending replaces it.
 	if result.perfect and (not session.is_finished or session.outcome == GameTypes.OUTCOME_WIN):
 		_show_perfect_turn()
@@ -6308,7 +6313,7 @@ func _level_complete_params() -> Dictionary:
 		# when the language changes (spec 15.22).
 		"attempt_record": session.get_attempt_record(),
 	}
-	# PAR (spec 15.38): only where the chip shows (HudReveal from level 2).
+	# PAR (spec 15.38): only where the chip shows (HudReveal from level 4).
 	if HudReveal.shown(&"ParChip", level, _show_all_controls()):
 		params["par"] = {"used": par_used(), "best": par_best()}
 	return params
@@ -6824,7 +6829,7 @@ func _on_hint_restart_pressed() -> void:
 
 
 ## What the status line says when the hint knows no way to win (spec 15.39):
-## the way back it names is one the level shows (Rewind from level 5, or on
+## the way back it names is one the level shows (Rewind from level 13, or on
 ## every level with "Show all controls"), else only Restart.
 static func dead_end_words(p_level: LevelData, show_all: bool) -> String:
 	if HudReveal.shown(&"RewindControl", p_level, show_all):

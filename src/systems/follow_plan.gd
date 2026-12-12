@@ -1,5 +1,5 @@
 extends RefCounted
-## Follow me: the pure model of the demo the board plays on levels 1-4 after
+## Follow me: the pure model of the demo the board plays on levels 1-12 after
 ## a try that was not won (spec 15.30 as amended 2026-12-11; whether a visit
 ## shows it is TutorialPolicy.follow_at_start()). Static functions only: no
 ## scene tree, no autoload, no state, nothing random. The board owns the
@@ -86,7 +86,7 @@ extends RefCounted
 ## is whole and on its target cell, never in the lead, an appear, a slide, a
 ## rest or the settle, and a turn is at most three taps.
 ##
-## Tests: tests/unit/test_follow_plan.gd (the real level files 1-4).
+## Tests: tests/unit/test_follow_plan.gd (the real level files 1-12).
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
@@ -109,8 +109,8 @@ const STATE_EXTRA: StringName = &"extra"
 # values cost the player nothing. Two limits the unit test holds:
 # APPEAR_SEC and SETTLE_SEC stay at or above 0.5 s (UiStyle.LIGHT_EASE_MIN:
 # no light rises or falls faster; TAP_SEC is free of it, the tap ring being
-# a pointer mark and the stated exception), and every shipped wave of levels 1-4
-# stays under MAX_SEC. With the values below the waves take 1.9 s to 3.95 s
+# a pointer mark and the stated exception), and every shipped wave of levels 1-12
+# stays under MAX_SEC. With the values below the waves take 1.9 s to 5.3 s
 # (the table in tests/unit/test_follow_plan.gd pins each; change it with
 # these).
 # ----------------------------------------------------------------------------

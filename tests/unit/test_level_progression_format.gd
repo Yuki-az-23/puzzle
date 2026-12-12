@@ -3,9 +3,18 @@ extends "res://tests/test_base.gd"
 ## "allow_static" and "auto_pulse": {"plan_seconds": int}, with the exact
 ## message a level designer gets for each mistake.
 
-const NEW_LEVELS_LAST: int = 10
-## Levels with a cue (21 left in Task 28: every level has a countdown now).
-const CUE_LEVELS: Array[int] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 14, 16, 17, 19]
+## The first-run levels of spec 15.38 (the old 1-10) and the practice
+## levels among them (spec 15.40): 1-28, Hum and Surge.
+const NEW_LEVELS_LAST: int = 28
+## The ten boards rebuilt by spec 15.38 (the old levels 1-10), renumbered
+## by spec 15.40.
+const REBUILT_LEVELS: Array[int] = [1, 4, 7, 10, 13, 16, 19, 22, 25, 28]
+## Levels with a cue: the 14 teaching levels (spec 15.40; the old 1-9, 11,
+## 14, 16, 17, 19; 21 left in Task 28: every level has a countdown now).
+## A practice level has no cue.
+const CUE_LEVELS: Array[int] = [1, 4, 7, 10, 13, 16, 19, 22, 25, 29, 32, 35, 38, 41]
+## The last level with "entropy": null (Hum and Clean Cut 16-18, spec 15.40).
+const LAST_WITHOUT_ENTROPY: int = 18
 
 
 func _level_path(n: int) -> String:
@@ -135,11 +144,12 @@ func test_only_level_one_is_guided() -> void:
 	assert_eq(guided, [1] as Array[int], "only level 1 sets \"guide\": true (%s)" % [guided])
 
 
-## Spec 15.36 (Part D of the first-run design, owner's table): every level
-## has a wave countdown. 60 s per wave on levels 1-5, 55 on 6-10, 50 on
-## 11-15, 45 on 16-20 at the Standard setting; level 1 is 60; within
-## Worlds 1-4 a level is never longer than the level before it. World 5 is
-## 90, 85, 80, 70, 60 s: it grows once, at level 21, then tightens.
+## Spec 15.36 (Part D of the first-run design, owner's table), by world
+## since spec 15.40: every level has a wave countdown. 60 s per wave in Hum
+## (1-15), 55 in Surge (16-28), 50 in Feedback (29-34), 45 in Undertow
+## (35-43) at the Standard setting; level 1 is 60; within Worlds 1-4 a level
+## is never longer than the level before it. Stillness (44-48) is 90, 85,
+## 80, 70, 60 s: it grows once, at level 44, then tightens.
 func test_shipped_levels_auto_pulse_schedule() -> void:
 	const BY_WORLD: Array[int] = [60, 55, 50, 45]
 	const WORLD_5: Array[int] = [90, 85, 80, 70, 60]
@@ -151,11 +161,12 @@ func test_shipped_levels_auto_pulse_schedule() -> void:
 		assert_true(level.has_auto_pulse(), "level %d has a wave countdown" % n)
 		var seconds: int = level.auto_pulse_seconds
 		var world: int = GameTypes.world_of(n)
+		var first_5: int = GameTypes.first_of_world(5)
 		if world == 5:
-			assert_eq(seconds, WORLD_5[n - 21], "level %d (World 5)" % n)
-			if n == 21:
-				assert_true(seconds > previous, "level 21 (%d s) is longer than level 20 (%d s), the one place the schedule grows" % [seconds, previous])
-			elif n > 21:
+			assert_eq(seconds, WORLD_5[n - first_5], "level %d (World 5)" % n)
+			if n == first_5:
+				assert_true(seconds > previous, "level %d (%d s) is longer than level %d (%d s), the one place the schedule grows" % [n, seconds, n - 1, previous])
+			elif n > first_5:
 				assert_true(seconds <= previous, "level %d: %d s is not longer than the level before (%d s)" % [n, seconds, previous])
 			previous = seconds
 			continue
@@ -167,12 +178,14 @@ func test_shipped_levels_auto_pulse_schedule() -> void:
 
 
 ## Spec 15.29, section 9 and the owner's ruling of 2026-11-22: waiting
-## Observers are retrofitted onto World 4-5 only, on levels 19 and 20 (16 is
-## left out: its full Barrier row would give marks the player cannot avoid;
-## the spec allows 16, 19, 20 and 21). At least two levels opt in.
+## Observers are retrofitted onto World 4-5 only, on levels 41 and 42 (the
+## old 19 and 20; 35, the old 16, is left out: its full Barrier row would
+## give marks the player cannot avoid; the spec allows the old 16, 19, 20 and
+## 21, now 35, 41, 42 and 44). Spec 15.40 adds 43, the practice of 41. Both
+## 41 and 42 opt in.
 func test_waiting_levels() -> void:
-	const ALLOWED_BY_SPEC: Array[int] = [16, 19, 20, 21]
-	const SHIPPED: Array[int] = [19, 20]
+	const ALLOWED_BY_SPEC: Array[int] = [35, 41, 42, 43, 44]
+	const SHIPPED: Array[int] = [41, 42, 43]
 	var opted: Array[int] = []
 	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
 		var path: String = "res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(n), n]
@@ -181,19 +194,20 @@ func test_waiting_levels() -> void:
 		if not level.has_waiting():
 			continue
 		opted.append(n)
-		assert_true(ALLOWED_BY_SPEC.has(n), "level %d has a waiting Observer, but the spec allows only 16, 19, 20 and 21" % n)
-		assert_true(SHIPPED.has(n), "level %d has a waiting Observer, but the owner's ruling ships them on 19 and 20 only" % n)
-	assert_true(opted.size() >= 2, "at least two levels have a waiting Observer (found %s)" % str(opted))
+		assert_true(ALLOWED_BY_SPEC.has(n), "level %d has a waiting Observer, but the spec allows only 35, 41, 42, 43 and 44" % n)
+		assert_true(SHIPPED.has(n), "level %d has a waiting Observer, but the owner's ruling ships them on 41, 42 and 43 only" % n)
+	assert_true(opted.has(41) and opted.has(42), "levels 41 and 42 have a waiting Observer (found %s)" % str(opted))
 
 
-## Spec 15.30: the levels that bring something new carry a one-line cue,
-## and only they: 1-5 (World 1, one new limit per level: a Kin turns,
-## turning it, two streams in one Kin, an Observer's own type, Barriers and
-## the cap of 9), 6 (Tide), 7 (the gauge's chaos end), 8 (the Perfect
-## Loop), 9 (the gauge's order end), 11 (Echo), 16 (Prism), 17 (notes),
-## 14 (Resonance), 19 (waiting Observers). Level 21 has none since every
-## level got a countdown (spec 15.36). Level 19 keeps its
-## waiting Observers and its six tutorial steps (step 5 is waiting_trail).
+## Spec 15.30, numbered by spec 15.40: the levels that bring something new
+## carry a one-line cue, and only they (a practice level has none): 1, 4, 7,
+## 10, 13 (Hum, one new limit per level: a Kin turns, turning it, two
+## streams in one Kin, an Observer's own type, Barriers and the cap of 9),
+## 16 (Tide), 19 (the gauge's chaos end), 22 (the Perfect Loop), 25 (the
+## gauge's order end), 29 (Echo), 32 (Resonance), 35 (Prism), 38 (notes),
+## 41 (waiting Observers). Level 44 has none since every level got a
+## countdown (spec 15.36). Level 41 keeps its waiting Observers and its six
+## tutorial steps (step 5 is waiting_trail).
 func test_cue_levels() -> void:
 	var expected: Array[int] = CUE_LEVELS
 	var found: Array[int] = []
@@ -210,14 +224,14 @@ func test_cue_levels() -> void:
 		assert_true(level.cue.length() <= 40, "level %d: the cue is at most 40 characters" % n)
 		assert_false(level.cue.contains("{key:"), "level %d: the cue names no key" % n)
 	assert_eq(found, expected)
-	var waiting: LevelData = LevelData.load_from_file("res://src/levels/data/world_4/level_19.json")
-	assert_true(waiting.has_waiting(), "level 19 keeps its waiting Observer")
-	assert_eq(waiting.tutorial.steps.size(), 6, "level 19 keeps its six tutorial steps")
+	var waiting: LevelData = LevelData.load_from_file("res://src/levels/data/world_4/level_41.json")
+	assert_true(waiting.has_waiting(), "level 41 keeps its waiting Observer")
+	assert_eq(waiting.tutorial.steps.size(), 6, "level 41 keeps its six tutorial steps")
 
 
 ## Simpler start: a level's intro is one short sentence and its hint is
-## short. Levels 1-5: intro <= 15 words, hint <= 20. Levels 6-25: intro one
-## sentence of <= 12 words, hint <= 40.
+## short. Hum (1-15): intro <= 15 words, hint <= 20. Levels 16-48: intro
+## one sentence of <= 12 words, hint <= 40.
 func test_intro_one_sentence() -> void:
 	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
 		var path: String = "res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(n), n]
@@ -225,7 +239,7 @@ func test_intro_one_sentence() -> void:
 		assert_true(level.is_valid(), "level %d loads" % n)
 		var intro_words: int = level.intro.split(" ", false).size()
 		var hint_words: int = level.hint.split(" ", false).size()
-		if n <= 5:
+		if GameTypes.world_of(n) == 1:
 			assert_true(intro_words <= 15, "level %d intro has %d words, at most 15" % [n, intro_words])
 			assert_true(hint_words <= 20, "level %d hint has %d words, at most 20" % [n, hint_words])
 		else:
@@ -243,9 +257,9 @@ func test_level_one_has_one_wave() -> void:
 		assert_eq(source.wave.size(), 1, "level 1: an Emitter emits in one wave")
 
 
-## Each of levels 1-10 says in `_design.shape` what its board is about, and no
-## two say the same.
-func test_shapes_differ_on_one_to_ten() -> void:
+## Each of levels 1-28 (the first-run levels and their practice levels)
+## says in `_design.shape` what its board is about, and no two say the same.
+func test_shapes_differ_on_one_to_twenty_eight() -> void:
 	var seen: Dictionary = {}
 	for n: int in range(1, NEW_LEVELS_LAST + 1):
 		var design: Variant = _raw(n).get("_design")
@@ -260,36 +274,42 @@ func test_shapes_differ_on_one_to_ten() -> void:
 		seen[shape] = n
 
 
-## Levels 1-10: grids from 3x3 to 6x6 (level 1 3x3, level 10 6x6), no entropy
-## on 1-6, allow_static on level 1 only (every later wave asks for a move).
-func test_boards_one_to_ten() -> void:
+## Levels 1-28: the rebuilt boards (REBUILT_LEVELS) are grids from 3x3 to
+## 6x6 (level 1 3x3, level 28 6x6); no entropy on 1-18, allow_static on level
+## 1 only (every later wave asks for a move).
+func test_boards_one_to_twenty_eight() -> void:
 	for n: int in range(1, NEW_LEVELS_LAST + 1):
 		var level: LevelData = LevelData.load_from_file(_level_path(n))
 		assert_true(level.is_valid(), "level %d loads" % n)
 		assert_true(level.grid_size.x >= 3 and level.grid_size.y >= 3, "level %d: grid at least 3x3 (%s)" % [n, str(level.grid_size)])
-		assert_true(level.grid_size.x <= 6 and level.grid_size.y <= 6, "level %d: grid at most 6x6 (%s)" % [n, str(level.grid_size)])
-		if n <= 6:
+		if REBUILT_LEVELS.has(n):
+			assert_true(level.grid_size.x <= 6 and level.grid_size.y <= 6, "level %d: grid at most 6x6 (%s)" % [n, str(level.grid_size)])
+		if n <= LAST_WITHOUT_ENTROPY:
 			assert_true(_raw(n).has("entropy") and _raw(n)["entropy"] == null, "level %d: entropy is null" % n)
 			assert_false(level.entropy_enabled, "level %d has no entropy" % n)
 		assert_eq(level.allow_static, n == 1, "level %d: allow_static only on level 1 (spec 15.12, 2026-12-02)" % n)
 	assert_eq(LevelData.load_from_file(_level_path(1)).grid_size, Vector2i(3, 3), "level 1 is 3x3")
-	assert_eq(LevelData.load_from_file(_level_path(10)).grid_size, Vector2i(6, 6), "level 10 is 6x6")
+	assert_eq(LevelData.load_from_file(_level_path(28)).grid_size, Vector2i(6, 6), "level 28 is 6x6")
+	for n: int in range(LAST_WITHOUT_ENTROPY + 1, GameTypes.LEVEL_COUNT + 1):
+		if FileAccess.file_exists(_level_path(n)):
+			assert_true(LevelData.load_from_file(_level_path(n)).entropy_enabled, "level %d has the gauge (it starts at 19)" % n)
 
 
-## World 1: intro at most 15 words, hint at most 20 (also held for every level
-## by test_intro_one_sentence; here it is the World 1 rule on its own).
+## World 1 (Hum, 1-15): intro at most 15 words, hint at most 20 (also held
+## for every level by test_intro_one_sentence; here it is the World 1 rule on
+## its own).
 func test_word_limits_world_one() -> void:
-	for n: int in range(1, 6):
+	for n: int in GameTypes.levels_of_world(1):
 		var level: LevelData = LevelData.load_from_file(_level_path(n))
 		assert_true(level.is_valid(), "level %d loads" % n)
 		assert_true(level.intro.split(" ", false).size() <= 15, "level %d: intro at most 15 words" % n)
 		assert_true(level.hint.split(" ", false).size() <= 20, "level %d: hint at most 20 words" % n)
 
 
-## Only level 8's combo goal changes in the new design; 18, 23 and 25 keep
-## today's lists. Passes on today's levels too.
+## Only level 22's combo goal (the old 8) changed in the first-run design;
+## 39, 46 and 48 (the old 18, 23 and 25) keep their lists.
 func test_combo_goals_kept() -> void:
-	assert_eq(LevelData.load_from_file(_level_path(8)).required_combos, [&"perfect_loop"] as Array[StringName])
-	assert_eq(LevelData.load_from_file(_level_path(18)).required_combos, [&"fragment_gather_resolve"] as Array[StringName])
-	assert_eq(LevelData.load_from_file(_level_path(23)).required_combos, [&"perfect_loop", &"quantum_collapse", &"fragment_gather_resolve"] as Array[StringName])
-	assert_eq(LevelData.load_from_file(_level_path(25)).required_combos, [&"full_spectrum"] as Array[StringName])
+	assert_eq(LevelData.load_from_file(_level_path(22)).required_combos, [&"perfect_loop"] as Array[StringName])
+	assert_eq(LevelData.load_from_file(_level_path(39)).required_combos, [&"fragment_gather_resolve"] as Array[StringName])
+	assert_eq(LevelData.load_from_file(_level_path(46)).required_combos, [&"perfect_loop", &"quantum_collapse", &"fragment_gather_resolve"] as Array[StringName])
+	assert_eq(LevelData.load_from_file(_level_path(48)).required_combos, [&"full_spectrum"] as Array[StringName])

@@ -680,7 +680,7 @@ func test_turning_an_operator_in_a_demo_does_not_light_it() -> void:
 
 
 ## The waiting step (spec 15.29 section 7): the lowest level with a waiting
-## Observer (19) teaches it with one 3-turn demo of 2 Observers, one of them
+## Observer (41, the old 19) teaches it with one 3-turn demo of 2 Observers, one of them
 ## waiting and served late, so its mark appears and then shrinks. The run
 ## keeps the marks per beat, screen readers hear both changes, and the
 ## stage draws the mark after the wave's replay and takes it away again.
@@ -690,13 +690,13 @@ func test_waiting_step_shows_a_mark_that_shrinks() -> void:
 		if FileAccess.file_exists(_path(n)) and LevelData.load_from_file(_path(n)).has_waiting():
 			lowest = n
 			break
-	assert_eq(lowest, 19, "the lowest level with a waiting Observer")
-	var level: LevelData = LevelData.load_from_file(_path(19))
+	assert_eq(lowest, 41, "the lowest level with a waiting Observer")
+	var level: LevelData = LevelData.load_from_file(_path(41))
 	var found: Array[TutorialData.Step] = []
 	for step: TutorialData.Step in level.tutorial.steps:
 		if step.demo != null and step.demo.level != null and step.demo.level.has_waiting():
 			found.append(step)
-	assert_eq(found.size(), 1, "level 19 has one waiting step")
+	assert_eq(found.size(), 1, "level 41 has one waiting step")
 	if found.is_empty():
 		return
 	var step: TutorialData.Step = found[0]
@@ -876,7 +876,7 @@ func test_stage_and_board_drive_the_same_looks() -> void:
 
 ## Spec 15.39 (Part F): a demo that ends in Overlord or Basis tells screen
 ## readers that the level ends, never that it is lost. Every shipped step
-## that ends a miniature level is checked (level 19 has both endings).
+## that ends a miniature level is checked (level 41, the old 19, has both endings).
 func test_demo_endings_say_the_level_ends() -> void:
 	var endings: Dictionary = {}
 	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):

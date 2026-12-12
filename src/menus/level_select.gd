@@ -1,6 +1,9 @@
 extends Control
-## Level select: five worlds of five levels, in the Synth Console look
-## (visual style spec, section 4.2; spec 15.15).
+## Level select: 48 levels in five worlds of uneven size (GameTypes.
+## WORLD_SIZES, 15, 13, 6, 9 and 5; spec 15.40), in the Synth Console look
+## (visual style spec, section 4.2; spec 15.15). The screen reads every
+## world's levels from LevelManager and assumes no world size and no level
+## count.
 ##
 ## Each level is a card (a chamfered module, ButtonCard / ButtonCardDim from
 ## the UiStyle Theme) showing its channel number in mono, a status pip, its
@@ -24,9 +27,18 @@ extends Control
 ## can find out why they cannot be played; pressing one explains it in the
 ## readout at the bottom ("DetailLabel") and through the announcer.
 ##
-## Layout: at 1280x720 and font scale 1.0 all five worlds fit without
-## scrolling; at larger font scales the cards stack their lines, grow, and
-## the world list scrolls and follows the focus. A card's bottom row (stars,
+## Layout: each world is its heading over a grid of at most ROW_COLUMNS (5)
+## cards a row in every form, so a world of 15 is three rows (1-5, 6-10,
+## 11-15) and the list still reads world by world, in rows of five that line
+## up from one world to the next. 48 cards do not fit one screen at any
+## size (they did when there were 25): the world list scrolls in every form
+## and follows the focus, and on entry the focused card (the level the
+## screen was opened for, else the highest open level) is scrolled into view
+## (_reveal_focus()). At larger font scales the cards stack their lines and
+## grow. The arrow keys walk the visual rows in every form (_link_rows(),
+## Main.link_lines()): Up/Down to the nearest card of the row above / below,
+## also across a world's end; Up from the first row reaches Back;
+## Left/Right along a row and no further, mirrored right to left. A card's bottom row (stars,
 ## best score) stacks above STACK_FONT_SCALE, and also at any font scale
 ## where that row would not fit across the narrowest card (_needs_stack(),
 ## checked again whenever a card changes width); all cards stack together,
@@ -41,8 +53,7 @@ extends Control
 ## screen margins are SPACE_4 at the sides and SPACE_2 at the top and bottom,
 ## and the cards are SPACE_2 apart, so five cards still fit a row at 960x540
 ## (CARD_MIN_WIDTH each), with SPACE_2 inside a card at the sides instead of
-## SPACE_3 (CARD_PAD_X / CARD_PAD_X_COMPACT); the world list scrolls, as at
-## large font scales. A
+## SPACE_3 (CARD_PAD_X / CARD_PAD_X_COMPACT). A
 ## name too long for its card ends in "..." (the card's accessible name and
 ## tooltip have it in full). Stacked, a name wraps onto at most NAME_LINES
 ## lines and always keeps that room, so the stars sit at one height on every
@@ -52,26 +63,21 @@ extends Control
 ## form reopens the screen): the screen margins are SPACE_2 at the sides and
 ## the list keeps only the focus ring's room on the right (the scroll bar
 ## has its own), so each world's grid takes as many columns as fit at
-## CARD_MIN_WIDTH (portrait_columns(): 2 at 390 wide, 1 at 360, 3 at 600);
-## the header and each world's header are flow rows, so the star counts move
-## under the titles when they do not fit beside them, and the readout's text
-## has no minimum width. The arrow keys walk the visual rows
-## (Main.link_lines() over every world's rows, top to bottom, re-linked after
-## each grid sort): Up/Down to the row above / below (the nearest card
-## across), from a world's last row into the next world's first row, and Up
-## from the first row to Back; Left/Right along a row and no further,
-## mirrored right to left. Landscape keeps one row per world and
-## _link_focus()'s links.
+## CARD_MIN_WIDTH, never more than ROW_COLUMNS (portrait_columns(): 2 at 390
+## wide, 1 at 360, 3 at 600); the header and each world's header are flow
+## rows, so the star counts move under the titles when they do not fit beside
+## them, and the readout's text has no minimum width. The arrow keys walk the
+## visual rows as in every form (re-linked after each grid sort).
 ##
 ## SIDEWAYS (spec 15.35, amended 2026-12-03: the sideways phone form,
 ## UiStyle.form() == FORM_SIDEWAYS, laid out at the phone's own size, about
-## 568-870 x 280-390; built once like PORTRAIT): one row of five cards per
+## 568-870 x 280-390; built once like PORTRAIT): rows of five cards per
 ## world as in landscape, the cards sharing the list's width, each at least
 ## as wide as its content needs (SIDEWAYS_CARD_MIN or more); when five of
 ## those do not fit across (large type) the world takes as many columns as
 ## fit (sideways_columns()). The upright margins, flow headers and wrapping
 ## titles; the world list scrolls and Back, the header and the readout stay
-## on screen. The arrow keys walk the visual rows as upright
+## on screen. The arrow keys walk the visual rows as in every form
 ## (_link_rows()).
 ## ONE FULL ROW (owner, 2026-12-04): a fixed header that leaves the world
 ## list less than one full card row (a card and its focus ring's room above
@@ -109,8 +115,10 @@ extends Control
 ## stays) when not even its first word fits (_fit_lock_captions(),
 ## fitted_caption()): a caption cut inside a word ("Earn a") says nothing.
 ##
-## FILL (a window taller than the list: a 4:3 tablet, laid out at 1280x960,
-## where five worlds would end at about 71 % of the height). The spare
+## FILL (a window taller than the list; with 48 levels the list scrolls in
+## every window the game supports, 1280x960 included, so FILL shares
+## nothing today: it stays for a list that fits, e.g. while files are
+## missing in a test, and fill_spare() keeps its unit test). The spare
 ## height of the list (the Scroll's height less what the worlds need at
 ## their own size) is shared among the card rows and the gaps between the
 ## worlds, so the list fills the window evenly: fill_spare() (pure) gives
@@ -119,9 +127,8 @@ extends Control
 ## and a gap by at most FILL_GAP_MAX; what is left stays under the last
 ## world. A taller card keeps its number row at its top and its stars at its
 ## bottom, with the name between them. It never shares more than the spare,
-## so a list that fits never starts to scroll; a list that scrolls (960x540,
-## a phone, font scale 1.5 and up) is unchanged, and 1280x720, with 4 px to
-## spare, gains 1 px a gap. _apply_fill() runs deferred after a resize of
+## so a list that fits never starts to scroll; a list that scrolls is
+## unchanged. _apply_fill() runs deferred after a resize of
 ## the Scroll, after the cards' own height changed and after a settings
 ## change; fill_extra() returns what is applied now. In every form.
 ##
@@ -145,6 +152,12 @@ const NAME_LINES: int = 2
 const STACK_FONT_SCALE: float = 1.25
 ## Narrowest a card gets (five fit in 1280 with the margins).
 const CARD_MIN_WIDTH: float = 170.0
+## Most cards in one row of a world, in every form (see Layout in the
+## header): a world of 15 is three rows of five.
+const ROW_COLUMNS: int = 5
+## Frames over which the focused card is scrolled into view on entry
+## (_reveal_on_entry()).
+const ENTRY_REVEAL_FRAMES: int = 3
 ## Sideways (see the header): narrowest a card gets when five share a row.
 const SIDEWAYS_CARD_MIN: float = 96.0
 ## Space inside a card at its left and right, normal and compact layout.
@@ -202,6 +215,8 @@ var _worlds_box: VBoxContainer = null
 var _card_base: float = UiStyle.SIZE_TARGET
 var _fill: Vector2i = Vector2i.ZERO
 var _fill_queued: bool = false
+## Entry reveals still to come (_reveal_on_entry()).
+var _entry_reveals: int = 0
 ## Built in the portrait form (UiStyle.portrait_form() at _ready()).
 var _portrait: bool = false
 ## Built in the sideways phone form (UiStyle.form() at _ready()).
@@ -218,7 +233,7 @@ var _page_room: float = 0.0
 var _list_room: float = 0.0
 var _title: Label = null
 var _states: PackedInt32Array = PackedInt32Array()
-## World number -> the "x of 15 stars" label of that world.
+## World number -> the "x of 45 stars" label of that world.
 var _world_star_labels: Dictionary = {}
 var _world_titles: Array[Label] = []
 ## SIDEWAYS, ONE FULL ROW: the give-way driver (steps taken), the view it
@@ -265,7 +280,7 @@ func _ready() -> void:
 	Shell.focus_silently(start)
 	_show_detail(_initial_level())
 	# The scroll position can only follow once the layout has settled.
-	get_tree().create_timer(0.05).timeout.connect(_reveal_focus)
+	_reveal_on_entry()
 	Shell.announce(I18n.t("Level select. %s.") % _total_label.text)
 
 
@@ -292,7 +307,7 @@ func _draw() -> void:
 func focus_default() -> void:
 	var start: Button = card_for(_initial_level())
 	Shell.focus_silently(start if start != null else _back_button)
-	_reveal_focus.call_deferred()
+	_reveal_on_entry()
 
 
 ## Columns of cards that fit across `room` px with `gap` px between them, at
@@ -410,7 +425,7 @@ func _fit_portrait(view: Vector2) -> void:
 		var gap: float = float(grid.get_theme_constant(&"h_separation"))
 		if _sideways:
 			continue
-		var wanted: int = portrait_columns(_list_room, gap, grid.get_child_count())
+		var wanted: int = portrait_columns(_list_room, gap, mini(grid.get_child_count(), ROW_COLUMNS))
 		if grid.columns != wanted:
 			grid.columns = wanted
 	if _sideways:
@@ -441,7 +456,7 @@ func _fit_sideways() -> void:
 				card.custom_minimum_size = Vector2(_card_min, card.custom_minimum_size.y)
 	for grid: GridContainer in _grids:
 		var gap: float = float(grid.get_theme_constant(&"h_separation"))
-		var wanted: int = sideways_columns(_list_room, gap, _card_min, grid.get_child_count())
+		var wanted: int = sideways_columns(_list_room, gap, _card_min, mini(grid.get_child_count(), ROW_COLUMNS))
 		if grid.columns != wanted:
 			grid.columns = wanted
 
@@ -621,10 +636,12 @@ func _build() -> void:
 	var level_node: Shell.LevelsScript = Shell.levels()
 	var world_numbers: Array = _worlds.keys()
 	world_numbers.sort()
+	# Every world has the same columns (at most ROW_COLUMNS), so the rows
+	# line up from one world to the next.
 	var columns: int = 1
 	for world: int in world_numbers:
 		var members: Array[int] = _worlds[world]
-		columns = maxi(columns, members.size())
+		columns = maxi(columns, mini(members.size(), ROW_COLUMNS))
 	for world: int in world_numbers:
 		var members: Array[int] = _worlds[world]
 		var section: VBoxContainer = VBoxContainer.new()
@@ -665,10 +682,9 @@ func _build() -> void:
 		grid.add_theme_constant_override(&"v_separation", UiStyle.SPACE_3)
 		section.add_child(grid)
 		_grids.append(grid)
-		if _narrow:
-			# The rows are linked by where the cards are drawn: again after
-			# every sort (a change of columns or widths).
-			grid.sort_children.connect(_queue_relink)
+		# The rows are linked by where the cards are drawn: again after
+		# every sort (a change of columns or widths).
+		grid.sort_children.connect(_queue_relink)
 		for n: int in members:
 			grid.add_child(_make_card(n))
 
@@ -693,7 +709,7 @@ func _build() -> void:
 	_detail_label.custom_minimum_size = Vector2(0.0 if _narrow else 320.0, 0.0)
 	readout_row.add_child(_detail_label)
 
-	_link_focus(world_numbers)
+	_link_focus()
 
 
 func _make_card(n: int) -> Button:
@@ -753,9 +769,8 @@ func _make_card(n: int) -> Button:
 	box.add_child(name_label)
 	# A locked card says why in words (spec 15.39): the rule is one star on
 	# the level before. Hidden on every other card, so they keep their height.
-	# Upright the page scrolls, so the whole sentence wraps in its own line
-	# under the name. Sideways the five worlds must fit 1280x720 without a
-	# scroll and the card has no spare line: the caption takes the free
+	# Upright the whole sentence wraps in its own line under the name.
+	# Landscape and sideways the card has no spare line: the caption takes the free
 	# width of the top row, in one line at the smallest text size, trimmed
 	# with "..."; the whole sentence is the card's description and tooltip.
 	var lock_label: Label = _label("", UiStyle.LABEL_CAPTION)
@@ -808,41 +823,16 @@ func _make_card(n: int) -> Button:
 	return card
 
 
-## Arrow keys: left/right inside a world, up/down to the same column of the
-## neighbouring world; up from the first world reaches the Back button.
-## Upright the cards are linked by visual rows instead (_link_rows()).
-func _link_focus(world_numbers: Array) -> void:
-	# Upright no card is linked here (only Back): _link_rows() does it.
-	var linked: int = 0 if _narrow else world_numbers.size()
-	for w: int in linked:
-		var members: Array[int] = _worlds[world_numbers[w]]
-		for c: int in members.size():
-			var card: Button = card_for(members[c])
-			var left: Control = card_for(members[c - 1]) if c > 0 else card
-			var right: Control = card_for(members[c + 1]) if c < members.size() - 1 else card
-			var above: Control = _back_button
-			if w > 0:
-				var previous: Array[int] = _worlds[world_numbers[w - 1]]
-				above = card_for(previous[mini(c, previous.size() - 1)])
-			var below: Control = card
-			if w < world_numbers.size() - 1:
-				var next: Array[int] = _worlds[world_numbers[w + 1]]
-				below = card_for(next[mini(c, next.size() - 1)])
-			# Right to left (Hebrew) a world's row is mirrored: the next card is
-			# drawn on the left, so Left and Right swap (spec 15.22).
-			var mirrored: bool = card.is_layout_rtl()
-			card.focus_neighbor_left = card.get_path_to(right if mirrored else left)
-			card.focus_neighbor_right = card.get_path_to(left if mirrored else right)
-			card.focus_neighbor_top = card.get_path_to(above)
-			card.focus_neighbor_bottom = card.get_path_to(below)
+## Arrow keys: Back's own links; the cards are linked by visual rows in
+## every form (_link_rows(), see Layout in the header).
+func _link_focus() -> void:
 	_back_button.focus_neighbor_left = _back_button.get_path_to(_back_button)
 	_back_button.focus_neighbor_top = _back_button.get_path_to(_back_button)
 	_back_button.focus_neighbor_right = _back_button.get_path_to(_back_button)
 	var first: Button = card_for(1)
 	if first != null:
 		_back_button.focus_neighbor_bottom = _back_button.get_path_to(first)
-	if _narrow:
-		_queue_relink()
+	_queue_relink()
 
 
 ## Re-links the visual rows once the layout has settled (deferred, at most
@@ -854,7 +844,7 @@ func _queue_relink() -> void:
 	_link_rows.call_deferred()
 
 
-## Upright and sideways: every world's grid rows, top to bottom, through
+## Every world's grid rows, top to bottom, through
 ## Main.link_lines() (see the header); Up from the first row reaches Back.
 func _link_rows() -> void:
 	_relink_queued = false
@@ -1256,27 +1246,57 @@ func _show_detail(n: int) -> void:
 	_detail_led.mode = StatusPip.Mode.LED_ON if state_of(n) == CardState.OPEN else StatusPip.Mode.LED_OFF
 
 
+## On entry (and focus_default()): the focused card is scrolled into view
+## over the first frames, while the grids, the card sizes and the fill
+## settle, and once more a moment later (the list scrolls in every form, so
+## the highest open level is often far down; Layout in the header).
+func _reveal_on_entry() -> void:
+	_entry_reveals = ENTRY_REVEAL_FRAMES
+	var tree: SceneTree = get_tree()
+	if tree != null and not tree.process_frame.is_connected(_on_entry_frame):
+		# Bound to this screen: freed with it, never called on a freed screen.
+		tree.process_frame.connect(_on_entry_frame)
+
+
+func _on_entry_frame() -> void:
+	_entry_reveals -= 1
+	if is_inside_tree():
+		_reveal_focus()
+	if _entry_reveals <= 0 or not is_inside_tree():
+		get_tree().process_frame.disconnect(_on_entry_frame)
+		if is_inside_tree():
+			get_tree().create_timer(0.05).timeout.connect(_reveal_focus)
+
+
 func _reveal_focus() -> void:
 	var focused: Control = get_viewport().gui_get_focus_owner() if is_inside_tree() else null
 	if focused != null and _scroll.is_ancestor_of(focused):
 		_scroll.ensure_control_visible(focused)
-		if _sideways:
-			# The focus ring too (ONE FULL ROW): a card shown whole with its
-			# ring, not cut at the list's edge.
-			# Measured in the list's own coordinates: the new scroll reaches
-			# the children's positions only at the next sort.
-			var content: Control = focused
-			while content != null and content.get_parent() != _scroll:
-				content = content.get_parent() as Control
-			if content != null:
-				var ring: float = float(_ring_px())
-				var top: float = focused.get_global_rect().position.y - content.get_global_rect().position.y
-				var bottom: float = top + focused.size.y
-				var view_top: float = float(_scroll.scroll_vertical)
-				if bottom + ring > view_top + _scroll.size.y:
-					_scroll.scroll_vertical = int(ceilf(bottom + ring - _scroll.size.y))
-				elif top - ring < view_top:
-					_scroll.scroll_vertical = maxi(0, int(floorf(top - ring)))
+		# The focus ring too (ONE FULL ROW; in every form, since the list
+		# always scrolls): a card shown whole with its ring, not cut at
+		# the list's edge.
+		# Measured in the list's own coordinates: the new scroll reaches
+		# the children's positions only at the next sort.
+		var content: Control = focused
+		while content != null and content.get_parent() != _scroll:
+			content = content.get_parent() as Control
+		if content != null:
+			var ring: float = float(_ring_px())
+			var top: float = focused.get_global_rect().position.y - content.get_global_rect().position.y
+			var bottom: float = top + focused.size.y
+			# A card in its world's first row brings the world's heading
+			# with it, where both fit: the list reads world by world.
+			var grid: GridContainer = focused.get_parent() as GridContainer
+			var section: Control = grid.get_parent() as Control if grid != null else null
+			if section != null and focused.get_index() < grid.columns:
+				var head: float = section.get_global_rect().position.y - content.get_global_rect().position.y
+				if bottom + ring - head <= _scroll.size.y:
+					top = head + ring
+			var view_top: float = float(_scroll.scroll_vertical)
+			if bottom + ring > view_top + _scroll.size.y:
+				_scroll.scroll_vertical = int(ceilf(bottom + ring - _scroll.size.y))
+			elif top - ring < view_top:
+				_scroll.scroll_vertical = maxi(0, int(floorf(top - ring)))
 
 
 func _on_card_pressed(n: int) -> void:

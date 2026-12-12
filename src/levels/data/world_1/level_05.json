@@ -1,94 +1,77 @@
 {
   "id": "level_05",
   "number": 5,
-  "name": "At Most Nine",
+  "name": "Down, Then Right",
   "world": 1,
-  "intro": "A particle holds at most 9.",
-  "hint": "Over 9, the rest is lost: give one stream its own road. Rewind takes back a wave.",
-  "cue": "New: at most 9; the rest is lost.",
+  "intro": "Turn the Kin [+] away from the Barrier.",
+  "hint": "Turn the Kin down before the Barrier; next wave, move it to the bottom row and turn it.",
   "tutorial": [
     {
-      "caption": "At most 9: | the rest is [bad:destroyed]",
+      "caption": "[wall:Barriers] destroy | every particle",
       "demo": {
-        "grid_size": [5, 3],
-        "sources": [
-          {"position": [0, 0], "type": "red", "direction": "right", "wave": [6]},
-          {"position": [4, 0], "type": "red", "direction": "left", "wave": [6]}
-        ],
-        "collection_zones": [{"position": [2, 2], "accepts": ["red"], "required": 9}],
-        "operators": [{"type": "adder", "pos": [2, 0], "dir": "down"}]
+        "grid_size": [4, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],
+        "collection_zones": [{"position": [2, 2], "accepts": ["red"]}],
+        "obstacles": [{"position": [3, 0], "type": "wall"}],
+        "operators": [{"type": "adder", "pos": [2, 0], "dir": "right"}]
       }
     },
     {
-      "caption": "Give each stream | its own [adder:Kin]",
+      "caption": "Tap again, or {key:rotate_operator}: | it turns",
+      "caption_touch": "Tap again: | it turns",
+      "cue": "end",
       "demo": {
-        "grid_size": [5, 3],
-        "sources": [
-          {"position": [0, 0], "type": "red", "direction": "right", "wave": [6]},
-          {"position": [4, 0], "type": "red", "direction": "left", "wave": [6]}
-        ],
-        "collection_zones": [
-          {"position": [1, 2], "accepts": ["red"], "required": 6},
-          {"position": [3, 2], "accepts": ["red"], "required": 6}
-        ],
-        "operators": [
-          {"type": "adder", "pos": [1, 0], "dir": "down"},
-          {"type": "adder", "pos": [3, 0], "dir": "down"}
-        ]
+        "grid_size": [4, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],
+        "collection_zones": [{"position": [2, 2], "accepts": ["red"]}],
+        "obstacles": [{"position": [3, 0], "type": "wall"}],
+        "operators": [{"type": "adder", "pos": [2, 0], "dir": "right"}],
+        "turns": [{"actions": [{"op": "rotate", "pos": [2, 0], "dir": "down"}]}]
       }
-    },
-    {
-      "caption": "Rewind takes back | a wave"
     }
   ],
   "grid_size": [4, 4],
   "operators_available": {
-    "adder": 4,
+    "adder": 2,
     "subtractor": 0,
     "multiplier": 0,
     "divider": 0
   },
   "sources": [
-    {"position": [0, 2], "type": "red", "direction": "right", "density": 1, "wave": [3, 5, 6]},
-    {"position": [1, 1], "type": "red", "direction": "down", "density": 1, "wave": [4, 0, 0]},
-    {"position": [1, 3], "type": "red", "direction": "up", "density": 1, "wave": [0, 6, 5]},
-    {"position": [0, 1], "type": "red", "direction": "right", "density": 1, "wave": [0, 0, 4]}
+    {"position": [0, 1], "type": "red", "direction": "right", "density": 1, "wave": [1, 0]},
+    {"position": [1, 0], "type": "red", "direction": "down", "density": 1, "wave": [0, 2]}
   ],
   "collection_zones": [
-    {"position": [3, 2], "accepts": ["red"], "required": 33}
+    {"position": [2, 3], "accepts": ["red"], "required": 3}
   ],
-  "obstacles": [],
+  "obstacles": [
+    {"position": [3, 1], "type": "wall"}
+  ],
   "entropy": null,
-  "turns": 3,
+  "turns": 2,
   "auto_pulse": {"plan_seconds": 60},
   "stars": {
-    "1_star": 260,
-    "2_star": 440,
-    "3_star": 680
+    "1_star": 100,
+    "2_star": 185,
+    "3_star": 280
   },
   "_design": {
-    "shape": "split: move one Kin, add a second, then one Kin turns a late stream into the room left on a road",
-    "idea": "Cap of 9, and Rewind (spec 15.38, Part E row 5). Three Amplitude Emitters around one junction [1,2]; the junction is right in wave 1 and overflows from wave 2.",
-    "board": "4x4, one Observer [3,2] asking for 33. Emitter A [0,2] facing right (3, 5, 6); Emitter C [1,1] facing down (4, then nothing: the wave-1-only stream); Emitter B [1,3] facing up (wakes in wave 2 with 6, then 5); Emitter D [0,1] facing right, the fourth Emitter (not in the idea's count of three), added for wave 3 (wakes with 4; its plate shows x0 before). Wave 1: a Kin at [1,2] facing right merges A and C (7). Wave 2: that Kin moves to [1,0] (it keeps facing right) and a second Kin at [3,0] faces down, so B has its own road: up column 1, right along row 0, down column 3. Wave 3: D runs along row 1 and off the right edge; one Kin at [3,1] facing down turns it into column 3, the last cells of B's road, where B carries 5: 5 + 4 = 9, so even a merge there loses nothing. Stock 4, par 3: one spare.",
+    "shape": "one Kin turned down, then moved to the bottom row and turned right",
+    "idea": "Practice of 4 Turn: a Kin can face any way. One Kin, turned in both waves; the Barrier is level 4's trap again (a new Kin faces right, into it). No merging: the two Emitters never send in the same wave.",
+    "board": "4x4. Wave 1: Emitter A [0,1] sends 1 Amplitude right along row 1; the Barrier [3,1] closes the row. Wave 2: Emitter B [1,0] drops 2 down column 1. The Observer [2,3] on the bottom row asks for 3. Solution: wave 1 a Kin at [2,1] turned down; wave 2 the Kin moved to [1,3] and turned right. Stock 2, par 1.",
+    "trap": "A new Kin at [2,1] faces right: A's particle goes into the Barrier. In wave 2 a new Kin at [1,3] needs no turn but costs the spare (2 stars); the moved Kin faces down and must be turned.",
     "waves": [
-      "Wave 1: place one Kin at [1,2] facing right so A and C merge (7) and reach the Observer.",
-      "Wave 2: B wakes with 6 up column 1 and meets A (5) at the junction, 11 cut to 9; move the Kin to [1,0] and add one at [3,0] facing down so B has its own road over the top.",
-      "Wave 3: D wakes with 4 at [0,1] and runs along row 1 off the board on the wave-2 board; one Kin at [3,1] facing down turns it into B's column, which has room (B 5 + D 4 = 9)."
+      "Wave 1: a Kin at [2,1], turned down to the Observer's column.",
+      "Wave 2: A is silent and B falls down column 1, past the old Kin's column; move it to [1,3] and turn it right."
     ],
-    "held_layout": "C emits only in wave 1, so the split layout cannot be set up from the start: held from wave 1 it lets C fall off the bottom past B's Emitter, and the junction layout held overflows. No arrangement held all level wins (the verifier's static play).",
-    "trap": "Wave 2: the wave-1 junction held, A and B meet in the Kin at [1,2], 11 cut to 9. Wave 3: the wave-2 board held, D's 4 leave the board along row 1 (29 of 33, incomplete). Wave 3 has no timing trick: D and B pass the Kin at [3,1] at different steps (3 and 6), and if they met it would be 9, not over.",
-    "trap_trace": "verify_levels --trace-file, solution wave 3: 'operate [+]@[3,1]v merge in: #12,#13,#14,#15 out: #17 red d4' at step 3, B's '#16 red d5' passes [3,1] at step 6; zone 0 33/33, win (2026-12-02).",
-    "score": "Solution 170 + 210 + 300 (250 + 50 for the Kin left in stock) = 680; it collects exactly 33. Stars 260 / 440 / 680 (3_star = the solution's score; a win that uses all 4 Kins scores 630, 2 stars).",
-    "slack": "level_slack --file (2026-12-02): static 6000 sampled + 1693 searched + 205 near stored, 0 win (best 93% of a win); one move before a later wave: 2316 lines, 10 win (best 680, median 630, 3 stars 2, 2 stars 8). Sloppiest win 630 = 93%, 2 stars. Stars 38% / 65% / 100% of best 680."
+    "score": "verify_levels (2026-12-12): 110 + 170 = 280. Two-Kin layouts (3 static ones) = 230 = 2 stars. Stars 100 / 185 / 280.",
+    "slack": "level_slack (2026-12-12): all 1104 static layouts played, 3 win, all 230 = 2 stars; the stored wave-1 board held: incomplete, 110. Stars 36% / 66% / 100% of best 280; sloppiest win 230 = 82%, 2 stars. hint_player and --scramble: WIN 3 stars."
   },
   "solution": [
-    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [1, 2], "dir": "right"}]},
+    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [2, 1], "dir": "down"}]},
     {"turn": 1, "actions": [
-      {"op": "move", "from": [1, 2], "to": [1, 0]},
-      {"op": "place", "type": "adder", "pos": [3, 0], "dir": "down"}
-    ]},
-    {"turn": 2, "actions": [
-      {"op": "place", "type": "adder", "pos": [3, 1], "dir": "down"}
+      {"op": "move", "from": [2, 1], "to": [1, 3]},
+      {"op": "rotate", "pos": [1, 3], "dir": "right"}
     ]}
   ]
 }

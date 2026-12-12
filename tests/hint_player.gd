@@ -10,7 +10,7 @@ extends SceneTree
 ##   godot --headless --path . --script res://tests/hint_player.gd -- --file user://draft.json
 ##
 ## Arguments after "--":
-##   world_N, N, level_NN, --file PATH   which levels (default: all 25)
+##   world_N, N, level_NN, --file PATH   which levels (default: all 48)
 ##   --verbose        print every hint, change and pulse of every level
 ##                    (a failing level always prints them)
 ##   --scramble       also spoil the board at the start of every turn (move,
@@ -35,7 +35,7 @@ extends SceneTree
 ##   L10 Balance Act   LOST  incomplete  ...  (the hint itself said: no known way to win)
 ##       turn 1: Hint: row 8, column 6, a Kin facing right.  [place, route solution]
 ##       turn 1: pulse with Kin [5,5] down, ...: +330 points, 5 collected, 1 lost, chaos 55.0
-##   === hint player: 25 won, 0 failed ===
+##   === hint player: 48 won, 0 failed ===
 ## "chaos 66.0 [30-70]" is the final chaos and the equilibrium zone; "hints"
 ## counts the times the hint was asked, "changes" the changes made.
 ##

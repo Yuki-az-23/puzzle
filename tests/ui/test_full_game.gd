@@ -8,9 +8,13 @@ extends SceneTree
 ##   1. For EVERY level (LevelManager.get_level_count()): title -> "Level
 ##      select" -> the level's card -> game board (on a save with no star the
 ##      title has no Levels button, so level 1 opens through Play). What the board shows at
-##      the start follows the tutorial policy (spec 15.30, TutorialPolicy with
+##      the start follows the tutorial policy (spec 15.30, 15.40: every
+##      tutorial opens on the level's first visit; TutorialPolicy with
 ##      the scratch save's facts): an opened tutorial is closed with Escape
-##      or its Skip button, a cue level shows its cue; each turn
+##      or its Skip button, a cue level shows its cue. Only level 1 is first
+##      visited from its card: every later level's first visit is the "Next
+##      level" press of the level before (its tutorial opens there and is
+##      seen), so its card start shows the cue or nothing; each turn
 ##      applies the stored solution (play_solution_step) and starts the pulse
 ##      with the key bound to "start_pulse"; the replay is skipped. The level
 ##      must be won, the result screen must show the right stars, the progress
@@ -26,10 +30,10 @@ extends SceneTree
 ##   2. A deliberate failure (no operators placed): the result screen shows
 ##      "What happened", and "Retry with notes on the board" opens the board
 ##      with the markers.
-##   2b. Two fails (spec 15.30): level 2 played from the title twice with
-##      nothing placed; the third fresh start opens its tutorial (the one
-##      start in this run that does, since no level opens it on the first
-##      visit), and its Skip button closes it.
+##   2b. Two fails (spec 15.30): level 2 (its tutorial already seen on its
+##      first visit in pass 1) played from the title twice with nothing
+##      placed; the third fresh start opens its tutorial again, once, and its
+##      Skip button closes it.
 ##   3. Settings round trip from the board: a key is rebound in the Controls
 ##      section, Back returns to the same playthrough, and the new key works
 ##      on the board while the old one does not.
@@ -294,7 +298,7 @@ func _close_start_panel(board: Control, n: int, use_skip: bool) -> void:
 	var has_tutorial: bool = session.level.tutorial.has_steps()
 	var has_intro: bool = not session.level.intro.strip_edges().is_empty()
 	if _expect_start != TutorialPolicy.SHOW_TUTORIAL:
-		_check(not board.call(&"is_dialog_open"), "level %d: tutorials are closed by default (%s)" % [n, _expect_start])
+		_check(not board.call(&"is_dialog_open"), "level %d: no tutorial opens on this start (%s)" % [n, _expect_start])
 		_check(board.call(&"is_cue_shown") == (_expect_start == TutorialPolicy.SHOW_CUE), "level %d: the cue is %s" % [n, "shown" if _expect_start == TutorialPolicy.SHOW_CUE else "not shown"])
 	elif has_tutorial:
 		_check(board.call(&"is_tutorial_open"), "level %d: the tutorial opens at level start" % n)
@@ -539,6 +543,10 @@ func _test_all_levels() -> void:
 			await _press(_find_button("NextButton"), "level %d: Next level" % n)
 			var next_board: Control = _board()
 			_check(next_board != null and int(next_board.get(&"level_number")) == n + 1, "level %d: Next level opens level %d" % [n, n + 1])
+			# Spec 15.40: that is level n + 1's first visit, so its tutorial
+			# (or intro) opens.
+			if next_board != null and bool(next_board.call(&"has_tutorial_content")):
+				_check(bool(next_board.call(&"is_dialog_open")), "level %d: its first visit opens its tutorial" % (n + 1))
 		await _back_to_title()
 		if reduced:
 			_set_setting(&"reduced_motion", &"reduced_motion", false)

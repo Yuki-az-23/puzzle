@@ -4,7 +4,7 @@ extends "res://tests/test_base.gd"
 ## from the TurnResult. Three sources: the look sample's real turn
 ## (LookWave.build(): Kin, Tide, Prism and Echo act in a line), event logs
 ## written by hand for the cases a level may not hold (the cap of 9, a
-## mixed event, the three ways an output goes on), and the 25 stored
+## mixed event, the three ways an output goes on), and the stored
 ## solutions, whose every part is checked against the operator files'
 ## tables.
 
@@ -264,8 +264,8 @@ func test_sample_turn_follows_the_operator_tables() -> void:
 func test_all_stored_solutions_build() -> void:
 	var seen: Dictionary = {}
 	var entries: int = 0
-	for number: int in range(1, 26):
-		var path: String = "res://src/levels/data/world_%d/level_%02d.json" % [(number - 1) / 5 + 1, number]
+	for number: int in range(1, GameTypes.LEVEL_COUNT + 1):
+		var path: String = "res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(number), number]
 		var level: LevelData = LevelData.load_from_file(path)
 		assert_true(level.is_valid(), "level %d loads" % number)
 		if not level.is_valid():

@@ -298,7 +298,7 @@ func test_level_names_do_not_repeat_a_name_that_means_something_else() -> void:
 	# name for something that is not the operator ("Flood Tide"), misleads.
 	# A level may be named after the operator it introduces (level 11, Echo).
 	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
-		var path: String = "res://src/levels/data/world_%d/level_%02d.json" % [(n - 1) / 5 + 1, n]
+		var path: String = "res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(n), n]
 		if not FileAccess.file_exists(path):
 			continue
 		var level: LevelData = LevelData.load_from_file(path)
@@ -314,7 +314,7 @@ func test_the_gauge_names_are_taught_where_the_gauge_begins() -> void:
 	# Overlord and Basis can end a level from the first level with a gauge,
 	# so that level's intro names both, and Equilibrium.
 	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
-		var path: String = "res://src/levels/data/world_%d/level_%02d.json" % [(n - 1) / 5 + 1, n]
+		var path: String = "res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(n), n]
 		if not FileAccess.file_exists(path):
 			continue
 		var level: LevelData = LevelData.load_from_file(path)
@@ -421,7 +421,7 @@ func test_no_level_text_uses_a_working_name() -> void:
 	var counts: Dictionary = {}
 	var files: int = 0
 	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
-		var world: int = (n - 1) / 5 + 1
+		var world: int = GameTypes.world_of(n)
 		var path: String = "res://src/levels/data/world_%d/level_%02d.json" % [world, n]
 		if not FileAccess.file_exists(path):
 			continue
@@ -444,20 +444,20 @@ func test_no_level_text_uses_a_working_name() -> void:
 
 
 func test_note_cycle_is_taught() -> void:
-	# Level 17 teaches the Prism's cycle (spec 15.27, A.9): each piece shifts
+	# Level 38 (the old 17) teaches the Prism's cycle (spec 15.27, A.9): each piece shifts
 	# to the next note, Amplitude, Frequency, Resonance, Decay, then back.
-	var level: LevelData = LevelData.load_from_file("res://src/levels/data/world_4/level_17.json")
+	var level: LevelData = LevelData.load_from_file("res://src/levels/data/world_4/level_38.json")
 	assert_true(level.is_valid(), str(level.errors))
 	var from: int = 0
 	for name_text: String in Names.PARTICLES:
 		var at: int = level.intro.find(name_text, from)
-		assert_true(at >= 0, "level 17's intro names %s after the notes before it: %s" % [name_text, level.intro])
+		assert_true(at >= 0, "level 38's intro names %s after the notes before it: %s" % [name_text, level.intro])
 		if at >= 0:
 			from = at + name_text.length()
-	assert_true(level.intro.find(Names.PARTICLES[0], from) >= 0, "level 17's intro returns to %s after %s: %s" % [Names.PARTICLES[0], Names.PARTICLES[-1], level.intro])
+	assert_true(level.intro.find(Names.PARTICLES[0], from) >= 0, "level 38's intro returns to %s after %s: %s" % [Names.PARTICLES[0], Names.PARTICLES[-1], level.intro])
 	# The generic word is "type" (as in every other text); the intro says once
 	# that the notes are the types of particle.
-	assert_true(level.intro.contains("types of particle"), "level 17's intro says that the notes are the types of particle: %s" % level.intro)
+	assert_true(level.intro.contains("types of particle"), "level 38's intro says that the notes are the types of particle: %s" % level.intro)
 
 
 func test_every_operator_is_introduced_with_its_sign() -> void:
@@ -465,7 +465,7 @@ func test_every_operator_is_introduced_with_its_sign() -> void:
 	# an operator writes it as "Kin [+]".
 	var introduced: Dictionary[int, bool] = {}
 	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
-		var path: String = "res://src/levels/data/world_%d/level_%02d.json" % [(n - 1) / 5 + 1, n]
+		var path: String = "res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(n), n]
 		if not FileAccess.file_exists(path):
 			continue
 		var level: LevelData = LevelData.load_from_file(path)

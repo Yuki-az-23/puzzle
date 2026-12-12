@@ -58,8 +58,8 @@ func test_removed_operator_still_counts() -> void:
 	assert_eq(ParCount.of_solution(level), 2, "an operator placed and removed was used")
 
 
-func test_of_solution_level_two() -> void:
-	assert_eq(ParCount.of_solution(_file_level(2)), 2)
+func test_of_solution_level_four() -> void:
+	assert_eq(ParCount.of_solution(_file_level(4)), 2)
 
 
 func test_of_solution_without_solution() -> void:
@@ -68,7 +68,7 @@ func test_of_solution_without_solution() -> void:
 
 
 func test_chip_texts() -> void:
-	var level: LevelData = _file_level(2)
+	var level: LevelData = _file_level(4)
 	assert_eq(ParCount.label_for(level), Names.operator(ADDER), "one type: its display name")
 	assert_eq(ParCount.chip_text(level, 2, 1), "%s 2 · best 1" % Names.operator(ADDER))
 	var mixed: LevelData = make_level({"operators_available": {"adder": 1, "subtractor": 1}})

@@ -10,7 +10,7 @@ extends "res://tests/test_base.gd"
 ## use the exact spoilt plays of fixed boards that once had no pattern (the
 ## corner board and the old boards of levels 7-9, _old_boards())
 ## (the fallback kinds: perfect turn, denser particles, fewer operators) and
-## the plans of levels 12 and 19 that their _design notes describe.
+## the plans of levels 30 and 41 (the old 12 and 19) that their _design notes describe.
 
 const MissedPattern := preload("res://src/systems/missed_pattern.gd")
 const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
@@ -24,14 +24,19 @@ const OperatorBase := preload("res://src/operators/operator_base.gd")
 ## the full line, 3 stars; a Kin one pulse late fails. (12 Double Time was here: its 1-star win, its _design's "one
 ## synced turn plus 2 from an unsynced turn", needs a turn arrangement the
 ## stored solution never uses, so the generator now also plays each level's
-## _design_note_plans(). 19 Hot and Cold was here until the generator learnt
+## _design_note_plans(). 41 Hot and Cold (the old 19) was here until the generator learnt
 ## to exchange two operators for one turn; since its redesign of 2026-12-02
 ## its 2-star win is the _design's line that holds a board, in
 ## _design_note_plans().)
-## 6 Clean Cut (spec 15.38): par 2 = stock, so no spare operator, and its
+## 16 Clean Cut (the old 6; spec 15.38): par 2 = stock, so no spare operator, and its
 ## only wins are the Kin-Tide chain in either of two rows, both 340 points,
 ## 3 stars (its _design's slack: 7 one-move wins, all 340).
-const NO_SUB_THREE_STAR_WIN: Array[int] = [1, 6]
+## The practice levels 9, 12, 14, 17, 26 and 27 (spec 15.40, 2026-12-12): small
+## boards built so that a board one move off the stored line loses (their
+## _design's slack: 0 or 1 static or one-move winners), so the generator's
+## spoilt attempts reach no 1- or 2-star win there. The wins it does find on
+## them all have a pattern (the loop above).
+const NO_SUB_THREE_STAR_WIN: Array[int] = [1, 9, 12, 14, 16, 17, 26, 27]
 ## The generator's failures that get no pattern ({}, MissedPattern header
 ## "WHEN {} IS STILL POSSIBLE"), as "level N, how". None today: the old level 7
 ## failures that tie every turn and lose only on the final chaos get the
@@ -40,15 +45,15 @@ const NO_SUB_THREE_STAR_WIN: Array[int] = [1, 6]
 const EMPTY_PATTERN_FAILURES: Array[String] = []
 ## Levels where some spoilt FAILURE gets a pattern without points: the
 ## attempt outscored the best known play on the turns where the pattern is
-## short (MissedPattern header, "0 points"). 22 High Water: wave 1 played
+## short (MissedPattern header, "0 points"). 45 High Water (the old 22): wave 1 played
 ## with wave 2's board (the Tide in front of the red Emitter, not the blue
 ## one) keeps the twelve Frequency, scores more than the best known play on
-## that wave and ends one past the zone. (19 Hot and Cold was here until its
+## that wave and ends one past the zone. (41 Hot and Cold was here until its
 ## redesign of 2026-12-02; its line that never moves the Echo onto Frequency
 ## still is such a failure, test_a_failure_that_outscored_the_best_play_gets_a_pattern_without_points,
 ## but the generator no longer makes it.) A new level here needs its reason,
 ## by hand.
-const ZERO_POINT_FAILURE_LEVELS: Array[int] = [22]
+const ZERO_POINT_FAILURE_LEVELS: Array[int] = [45]
 ## At most this many wins of the "spare operator" kind are kept per level
 ## (there are hundreds on some levels, all of the same kind).
 const MAX_SPARE_WINS: int = 4
@@ -266,7 +271,7 @@ func _spoilt_arrangements(level: LevelData) -> Array:
 ## [[how: String, plan: Dictionary, stars: int]] ([] for other levels).
 ## _spoilt_attempts() plays them too, so the generator covers them.
 func _design_note_plans(level: LevelData) -> Array:
-	if level.number == 19:
+	if level.number == 41:
 		# Hot and Cold: its _design's 2-star line that holds a board, "(Tide +
 		# Prism) twice then B, Tide + Prism": the Echo on Frequency for wave 3
 		# only (1270 points, 2 stars).
@@ -278,7 +283,7 @@ func _design_note_plans(level: LevelData) -> Array:
 			3: [{"op": "remove", "pos": [1, 1]},
 				{"op": "place", "type": "subtractor", "pos": [1, 1], "dir": "up"}],
 		}, 2]]
-	if level.number == 12:
+	if level.number == 30:
 		# Double Time: "one synced turn plus 2 from an unsynced turn: 400
 		# points, 1 star".
 		return [["the design-note plan (one synced turn, then unsynced)", {
@@ -739,7 +744,7 @@ func test_a_chaos_only_failure_gets_the_balance_pattern() -> void:
 ## no single-action change of the solution reaches.
 func test_design_note_wins_have_a_pattern() -> void:
 	var played: int = 0
-	for level: LevelData in [_level(19), _level(12)]:
+	for level: LevelData in [_level(41), _level(30)]:
 		for entry: Variant in _design_note_plans(level):
 			var note: Array = entry
 			played += 1
@@ -755,12 +760,12 @@ func test_design_note_wins_have_a_pattern() -> void:
 	assert_eq(played, 2, "both design-note plans")
 
 
-## Level 19 played without ever moving the Echo onto Frequency (its _design's
+## Level 41 (the old 19) played without ever moving the Echo onto Frequency (its _design's
 ## boards A, Tide + Prism, A, A: the Echo on Amplitude, a Prism there for
 ## wave 2) loses on blue while scoring more than the best known play: its
 ## pattern has no points and no points text, and still a change.
 func test_a_failure_that_outscored_the_best_play_gets_a_pattern_without_points() -> void:
-	var level: LevelData = _level(19)
+	var level: LevelData = _level(41)
 	var plan: Dictionary = {
 		0: [{"op": "place", "type": "subtractor", "pos": [1, 1], "dir": "up"},
 			{"op": "place", "type": "multiplier", "pos": [4, 7], "dir": "up"}],
@@ -1180,11 +1185,11 @@ func test_shards_of_two_debug_spawns_keep_their_own_waves() -> void:
 ## A combo's wave is the wave of the particles its operation acted on, and
 ## a combo that two waves trigger names none. Traced by hand on the stored
 ## solutions: the old level 8 board's Perfect Loop is once carried by blue
-## ("old 8"), level 13's Quantum Collapse once by blue, level 22's Full
-## Spectrum and level 24's Quantum Collapse by another wave on a later turn;
-## level 23's Perfect Loop is always red (a chain-based guess once said
-## green), and so are the Perfect Loops of the new levels 8 and 10, whose
-## particles are all Amplitude.
+## ("old 8"), level 31's Quantum Collapse once by blue, level 45's Full
+## Spectrum and level 47's Quantum Collapse by another wave on a later turn;
+## level 46's Perfect Loop is always red (a chain-based guess once said
+## green), and so are the Perfect Loops of levels 22 and 28, whose
+## particles are all Amplitude (level numbers of spec 15.40).
 func test_a_combo_names_a_wave_only_when_one_wave_carries_it() -> void:
 	var waves: Dictionary = {}
 	var boards: Array[LevelData] = _levels()
@@ -1195,21 +1200,21 @@ func test_a_combo_names_a_wave_only_when_one_wave_carries_it() -> void:
 		for pattern: Dictionary in reference["patterns"]:
 			if String(pattern["kind"]) == MissedPattern.KIND_COMBO:
 				waves["%s %s" % [prefix, pattern["id"]]] = int(pattern["wave"])
-	for unnamed: String in ["old 8 perfect_loop", "13 quantum_collapse", "22 full_spectrum", "24 quantum_collapse"]:
+	for unnamed: String in ["old 8 perfect_loop", "31 quantum_collapse", "45 full_spectrum", "47 quantum_collapse"]:
 		assert_eq(waves.get(unnamed, -2), -1, "%s names no wave" % unnamed)
-	for red_loop: String in ["8 perfect_loop", "10 perfect_loop", "23 perfect_loop"]:
+	for red_loop: String in ["22 perfect_loop", "28 perfect_loop", "46 perfect_loop"]:
 		assert_eq(waves.get(red_loop, -2), int(GameTypes.ParticleType.RED), "%s is red" % red_loop)
 	# Bystander inputs of the same Merger (the other wave's particle, or a
 	# pass-through) do not trigger the combo, so they must not clear its wave.
-	assert_eq(waves.get("18 fragment_gather_resolve", -2), int(GameTypes.ParticleType.BLUE), "level 18's is blue")
-	# Level 20's Adder merges blue with red shards; the merged particle keeps
+	assert_eq(waves.get("39 fragment_gather_resolve", -2), int(GameTypes.ParticleType.BLUE), "level 39's is blue")
+	# Level 42's Adder merges blue with red shards; the merged particle keeps
 	# the red shards' history (Divider first), so the combo is red's.
-	for red: String in ["20 fragment_gather_resolve", "20 full_spectrum"]:
+	for red: String in ["42 fragment_gather_resolve", "42 full_spectrum"]:
 		assert_eq(waves.get(red, -2), int(GameTypes.ParticleType.RED), "%s is red" % red)
 
 
 ## A merged particle takes the wave of the input whose history it keeps (the
-## Adder's donor), not the wave of its first member: level 20's advice must
+## Adder's donor), not the wave of its first member: level 42's advice must
 ## never tell the blue wave to pass the Divider that only red passes.
 func test_a_merge_takes_the_wave_of_the_history_it_keeps() -> void:
 	var adder: int = GameTypes.OpType.ADDER
@@ -1225,17 +1230,17 @@ func test_a_merge_takes_the_wave_of_the_history_it_keeps() -> void:
 	assert_eq(GameSession.operate_output_waves(event, waves, chains), {9: 1}, "equal histories: the first input")
 	waves[9] = 2
 	assert_eq(GameSession.operate_output_waves(event, waves, chains), {}, "a surviving id keeps its wave")
-	var pattern: Dictionary = MissedPattern.find(_level(20), _idle(_level(20)).get_attempt_record())
-	assert_eq(int(pattern.get("wave", -1)), int(GameTypes.ParticleType.RED), "level 20 names red: %s" % str(pattern.get("change", "")))
+	var pattern: Dictionary = MissedPattern.find(_level(42), _idle(_level(42)).get_attempt_record())
+	assert_eq(int(pattern.get("wave", -1)), int(GameTypes.ParticleType.RED), "level 42 names red: %s" % str(pattern.get("change", "")))
 
 
 ## The advice names the pattern's wave, so its counts and half-done steps
-## come from that wave's chains only. Level 21's Fragment-Gather-Resolve is
+## come from that wave's chains only. Level 44's Fragment-Gather-Resolve is
 ## blue; with its first Divider swapped for an Adder only a red [Adder]
 ## chain is collected, which must not become "through three operators, not
 ## one" on the blue wave.
 func test_combo_advice_reads_only_its_own_waves_chains() -> void:
-	var level: LevelData = _level(21)
+	var level: LevelData = _level(44)
 	var first: Array = level.solution_actions(0).duplicate(true)
 	(first[0] as Dictionary)["type"] = "adder"
 	var session: GameSession = _play_plan(level, {0: first})

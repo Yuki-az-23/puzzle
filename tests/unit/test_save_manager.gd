@@ -1,5 +1,7 @@
 extends "res://tests/test_base.gd"
-## SaveManager: unlock logic, best results, persistence.
+## SaveManager: unlock logic, best results, persistence, and the level
+## migrations (version 2: levels 1-10 rebuilt; version 3: 25 levels
+## renumbered among 48, spec 15.40).
 ## Uses a scratch save file so the real user://save.cfg is never touched.
 
 const SaveManagerScript := preload("res://src/levels/save_manager.gd")
@@ -25,6 +27,14 @@ func _delete_file() -> void:
 
 
 ## A SaveManager outside the scene tree, pointed at the scratch file.
+## A ConfigFile already at the current levels version, so a seeded save is
+## read as a save of today's numbering (no migration runs on it).
+func _current_config() -> ConfigFile:
+	var config: ConfigFile = ConfigFile.new()
+	config.set_value("meta", "levels_version", SaveManagerScript.LEVELS_VERSION)
+	return config
+
+
 func _manager() -> Node:
 	var manager: Node = SaveManagerScript.new()
 	manager.set("save_path", TEST_PATH)
@@ -36,7 +46,7 @@ func _manager() -> Node:
 func test_fresh_save_has_only_level_one_unlocked() -> void:
 	var save: Node = _manager()
 	assert_true(save.is_unlocked(1))
-	for n: int in range(2, 26):
+	for n: int in range(2, 49):
 		assert_false(save.is_unlocked(n), "level %d" % n)
 	assert_eq(save.get_stars(1), 0)
 	assert_eq(save.get_best_score(1), 0)
@@ -75,11 +85,11 @@ func test_out_of_range_levels() -> void:
 	var save: Node = _manager()
 	assert_false(save.is_unlocked(0))
 	assert_false(save.is_unlocked(-3))
-	assert_false(save.is_unlocked(26))
+	assert_false(save.is_unlocked(49))
 	save.record_result(0, 999, 3)
-	save.record_result(26, 999, 3)
+	save.record_result(49, 999, 3)
 	assert_eq(save.total_stars(), 0, "results for unknown levels are ignored")
-	assert_eq(save.get_stars(26), 0)
+	assert_eq(save.get_stars(49), 0)
 
 
 func test_record_keeps_the_best_of_each_value() -> void:
@@ -100,16 +110,16 @@ func test_total_stars() -> void:
 	save.record_result(1, 10, 3)
 	save.record_result(2, 10, 2)
 	save.record_result(3, 10, 1)
-	save.record_result(25, 10, 3)
+	save.record_result(48, 10, 3)
 	assert_eq(save.total_stars(), 9)
 
 
 func test_unlock_all_debug_flag() -> void:
 	var save: Node = _manager()
 	save.set("unlock_all", true)
-	for n: int in range(1, 26):
+	for n: int in range(1, 49):
 		assert_true(save.is_unlocked(n))
-	assert_false(save.is_unlocked(26), "still only 25 levels")
+	assert_false(save.is_unlocked(49), "still only 48 levels")
 	save.set("unlock_all", false)
 	assert_false(save.is_unlocked(2))
 
@@ -180,7 +190,7 @@ func test_progress_changed_signal() -> void:
 
 
 func test_corrupt_values_read_as_zero() -> void:
-	var config: ConfigFile = ConfigFile.new()
+	var config: ConfigFile = _current_config()
 	config.set_value("progress", "stars_1", "three")
 	config.set_value("progress", "best_1", [1, 2])
 	config.set_value("progress", "stars_2", 99)
@@ -202,7 +212,7 @@ func test_attempt_counter_counts_every_finish_and_resets() -> void:
 	assert_eq(save.get_attempts(5), 0, "per level")
 	assert_eq(emitted[0], 0, "a count changes no star or unlock")
 	assert_eq(save.note_attempt(0), 0)
-	assert_eq(save.note_attempt(26), 0)
+	assert_eq(save.note_attempt(49), 0)
 	save.flush()
 	var reloaded: Node = _manager()
 	assert_eq(reloaded.get_attempts(4), 2, "kept on disk")
@@ -216,7 +226,7 @@ func test_fails_seen_and_popped_are_saved_and_reset() -> void:
 	assert_eq(first.call("note_fail", 8), 1)
 	assert_eq(first.call("note_fail", 8), 2)
 	assert_eq(first.call("note_fail", 0), 0, "out of range")
-	assert_eq(first.call("note_fail", 26), 0, "out of range")
+	assert_eq(first.call("note_fail", 49), 0, "out of range")
 	assert_false(first.call("tutorial_seen", 1))
 	first.call("mark_tutorial_seen", 1)
 	first.call("mark_tutorial_popped", 8)
@@ -249,10 +259,25 @@ func test_reset_tutorials_keeps_stars() -> void:
 	assert_false(manager.call("tutorial_popped", 1))
 
 
+## Spec 15.40: tests and tools that are not about the first visit mark
+## every tutorial seen; fails and popped stay as they are.
+func test_mark_all_tutorials_seen() -> void:
+	var save: Node = _manager()
+	save.note_fail(5)
+	save.mark_all_tutorials_seen()
+	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
+		assert_true(save.tutorial_seen(n), "level %d" % n)
+	assert_false(save.tutorial_seen(0))
+	assert_false(save.tutorial_popped(5))
+	assert_eq(save.get_fails(5), 1)
+	save.reset_tutorials()
+	assert_false(save.tutorial_seen(1), "reset_tutorials forgets it")
+
+
 ## A save from before spec 15.30 (attempts or stars, no tutorial section):
 ## a level already finished counts as seen, an unplayed one does not.
 func test_older_save_counts_finished_levels_as_seen() -> void:
-	var config := ConfigFile.new()
+	var config: ConfigFile = _current_config()
 	config.set_value("progress", "attempts_1", 3)
 	config.set_value("progress", "stars_2", 1)
 	assert_eq(config.save(TEST_PATH), OK)
@@ -275,7 +300,7 @@ func test_older_save_counts_finished_levels_as_seen() -> void:
 ## Tutorial flags of another type (a hand-edited or damaged save) read as
 ## false without an engine error; marking one writes a real bool.
 func test_tutorial_flags_of_another_type_read_false() -> void:
-	var config := ConfigFile.new()
+	var config: ConfigFile = _current_config()
 	config.set_value("tutorial", "seen_1", "yes")
 	config.set_value("tutorial", "seen_2", 1)
 	config.set_value("tutorial", "popped_3", "true")
@@ -291,7 +316,9 @@ func test_tutorial_flags_of_another_type_read_false() -> void:
 	assert_eq(typeof(manager.call("get_value", "tutorial", "popped_3")), TYPE_BOOL)
 
 
-## A save from before levels_version 2: stars on 1-10, tutorial facts on 1-12.
+## A save from before levels_version 2 (no "meta" section, 25 levels):
+## stars on 1-10, tutorial facts and fails on 1-12. Loading it runs both
+## migrations, version 2 then version 3.
 func _seed_old_save() -> void:
 	var config: ConfigFile = ConfigFile.new()
 	for n: int in range(1, 11):
@@ -304,6 +331,23 @@ func _seed_old_save() -> void:
 	config.save(TEST_PATH)
 
 
+## A version 2 save (25 levels, levels 1-10 already rebuilt), as written.
+func _seed_v2_save(progress: Dictionary, tutorial: Dictionary = {}) -> void:
+	var config: ConfigFile = ConfigFile.new()
+	config.set_value("meta", "levels_version", 2)
+	for key: String in progress:
+		config.set_value("progress", key, progress[key])
+	for key: String in tutorial:
+		config.set_value("tutorial", key, tutorial[key])
+	config.set_value("audio", "music_volume", 0.4)
+	assert_eq(config.save(TEST_PATH), OK)
+
+
+## The new number of old level `n` (1-25).
+func _new(n: int) -> int:
+	return SaveManagerScript.RENUMBER_V3[n]
+
+
 func _has(save: Node, section: String, key: String) -> bool:
 	return save.get_value(section, key, null) != null
 
@@ -312,25 +356,26 @@ func test_new_levels_reset_tutorial_flags_once() -> void:
 	_seed_old_save()
 	var save: Node = _manager()
 	for n: int in range(1, 11):
-		assert_false(_has(save, "tutorial", "seen_%d" % n), "seen_%d" % n)
-		assert_false(_has(save, "tutorial", "popped_%d" % n), "popped_%d" % n)
-		assert_false(_has(save, "progress", "fails_%d" % n), "fails_%d" % n)
+		assert_false(_has(save, "tutorial", "seen_%d" % _new(n)), "seen of old %d" % n)
+		assert_false(_has(save, "tutorial", "popped_%d" % _new(n)), "popped of old %d" % n)
+		assert_false(_has(save, "progress", "fails_%d" % _new(n)), "fails of old %d" % n)
 	for n: int in range(11, 13):
-		assert_true(_has(save, "tutorial", "seen_%d" % n), "seen_%d kept" % n)
-		assert_true(_has(save, "tutorial", "popped_%d" % n), "popped_%d kept" % n)
-		assert_eq(save.get_fails(n), 3, "fails_%d kept" % n)
-	assert_eq(save.get_value("meta", "levels_version", 0), 2)
+		assert_true(_has(save, "tutorial", "seen_%d" % _new(n)), "seen of old %d kept" % n)
+		assert_true(_has(save, "tutorial", "popped_%d" % _new(n)), "popped of old %d kept" % n)
+		assert_eq(save.get_fails(_new(n)), 3, "fails of old %d kept" % n)
+		assert_false(_has(save, "tutorial", "seen_%d" % n), "seen_%d moved away" % n)
+	assert_eq(save.get_value("meta", "levels_version", 0), SaveManagerScript.LEVELS_VERSION)
 
 
 func test_new_levels_keep_progress() -> void:
 	_seed_old_save()
 	var save: Node = _manager()
 	for n: int in range(1, 11):
-		assert_eq(save.get_stars(n), 2, "stars %d" % n)
-		assert_eq(save.get_best_score(n), 100 + n, "best %d" % n)
-	for n: int in range(1, 12):
+		assert_eq(save.get_stars(_new(n)), 2, "stars of old %d" % n)
+		assert_eq(save.get_best_score(_new(n)), 100 + n, "best of old %d" % n)
+	for n: int in range(1, _new(11) + 1):
 		assert_true(save.is_unlocked(n), "unlocked %d" % n)
-	assert_false(save.is_unlocked(12))
+	assert_false(save.is_unlocked(_new(11) + 1))
 
 
 func test_new_levels_reset_runs_once() -> void:
@@ -345,9 +390,135 @@ func test_new_levels_reset_runs_once() -> void:
 
 func test_fresh_save_is_untouched() -> void:
 	var save: Node = _manager()
-	assert_eq(save.get_value("meta", "levels_version", 0), 2)
+	assert_eq(save.get_value("meta", "levels_version", 0), SaveManagerScript.LEVELS_VERSION)
 	save.flush()
 	var config: ConfigFile = ConfigFile.new()
 	assert_eq(config.load(TEST_PATH), OK, "stored")
 	assert_eq(config.get_sections().size(), 1)
 	assert_eq(config.get_section_keys("meta").size(), 1)
+
+
+# ----------------------------------------------------------------------------
+# Version 3 (spec 15.40): 25 levels renumbered among 48
+# ----------------------------------------------------------------------------
+
+func test_renumber_table() -> void:
+	assert_eq(SaveManagerScript.LEVELS_VERSION, 3)
+	assert_eq(SaveManagerScript.RENUMBER_V3.size(), 25)
+	var previous: int = 0
+	for n: int in range(1, 26):
+		assert_true(_new(n) > previous and _new(n) <= GameTypes.LEVEL_COUNT, "old %d -> %d" % [n, _new(n)])
+		previous = _new(n)
+	assert_eq(_new(1), 1)
+	assert_eq(_new(25), 48, "the last level stays last")
+
+
+func test_v3_moves_every_numbered_key() -> void:
+	_seed_v2_save({"stars_2": 3, "best_2": 640, "attempts_5": 4, "fails_19": 2, "stars_26": 1, "stars_1": 1, "stars_3": 1},
+			{"seen_19": true, "popped_19": true, "seen_2": true})
+	var save: Node = _manager()
+	assert_eq(save.get_stars(4), 3, "stars of old 2 -> 4")
+	assert_eq(save.get_best_score(4), 640, "best of old 2 -> 4")
+	assert_eq(save.get_attempts(13), 4, "attempts of old 5 -> 13")
+	assert_eq(save.get_fails(41), 2, "fails of old 19 -> 41")
+	assert_true(save.tutorial_seen(41), "seen of old 19 -> 41")
+	assert_true(save.tutorial_popped(41), "popped of old 19 -> 41")
+	assert_true(_has(save, "tutorial", "seen_4"), "seen of old 2 -> 4")
+	assert_eq(save.get_stars(2), 0, "level 2 is a new practice level")
+	assert_false(_has(save, "progress", "stars_2"))
+	assert_false(_has(save, "progress", "fails_19"), "level 19 is old 7, which had none")
+	assert_false(_has(save, "tutorial", "seen_2"), "the practice level 2 is unseen")
+	assert_false(save.tutorial_seen(2), "so its tutorial opens on its first visit")
+	assert_false(_has(save, "progress", "stars_26"), "a number past 25 is dropped")
+	assert_eq(save.total_stars(), 5)
+	assert_near(save.get_value("audio", "music_volume", 1.0), 0.4, "other sections are kept")
+	assert_eq(save.get_value("meta", "levels_version", 0), 3)
+
+
+## "unlocked_through" keeps the player's reach: every level up to the new
+## number of the highest old level that was open is open, the practice
+## levels before it too, and the normal rule goes on from there.
+func test_v3_unlocked_through_keeps_reach() -> void:
+	_seed_v2_save({"stars_1": 2, "stars_2": 1, "stars_3": 1})
+	var save: Node = _manager()
+	assert_eq(save.get_value("progress", "unlocked_through", 0), 10, "old 4 was open -> 10")
+	for n: int in range(1, 11):
+		assert_true(save.is_unlocked(n), "level %d open" % n)
+	assert_false(save.is_unlocked(11), "level 10 has no star yet")
+	save.record_result(10, 100, 1)
+	assert_true(save.is_unlocked(11), "the normal rule goes on")
+	assert_eq(save.highest_unlocked(), 11)
+
+
+func test_v3_a_gap_ends_the_reach() -> void:
+	_seed_v2_save({"stars_1": 2, "stars_3": 3})
+	var save: Node = _manager()
+	assert_eq(save.get_value("progress", "unlocked_through", 0), 4, "old 2 was the highest open level")
+	assert_true(save.is_unlocked(4))
+	assert_false(save.is_unlocked(5))
+	assert_eq(save.get_stars(7), 3, "the stars of old 3 still move")
+
+
+func test_v3_with_no_star_writes_no_reach() -> void:
+	_seed_v2_save({"attempts_1": 2})
+	var save: Node = _manager()
+	assert_false(_has(save, "progress", "unlocked_through"))
+	assert_false(save.is_unlocked(2))
+	assert_eq(save.get_attempts(1), 2)
+
+
+func test_v3_runs_once() -> void:
+	_seed_v2_save({"stars_1": 1, "stars_2": 1}, {"seen_2": true})
+	var first: Node = _manager()
+	assert_eq(first.get_stars(4), 1)
+	first.record_result(2, 50, 2)
+	first.mark_tutorial_seen(5)
+	first.flush()
+	var second: Node = _manager()
+	assert_eq(second.get_stars(4), 1, "not moved again to 10")
+	assert_eq(second.get_stars(10), 0)
+	assert_eq(second.get_stars(2), 2, "a result of the practice level 2 stays on 2")
+	assert_true(second.tutorial_seen(5), "a new fact stays on its number")
+	assert_true(second.tutorial_seen(4))
+	assert_false(_has(second, "tutorial", "seen_10"))
+	assert_eq(second.get_value("progress", "unlocked_through", 0), 7, "the reach is kept, not raised")
+
+
+func test_v3_leaves_a_current_save_alone() -> void:
+	var config: ConfigFile = _current_config()
+	config.set_value("progress", "stars_2", 1)
+	config.set_value("tutorial", "seen_2", true)
+	assert_eq(config.save(TEST_PATH), OK)
+	var save: Node = _manager()
+	assert_eq(save.get_stars(2), 1)
+	assert_true(save.tutorial_seen(2))
+	assert_false(_has(save, "progress", "unlocked_through"))
+
+
+## A version 1 save runs version 2 first (old 1-10 forget their tutorial
+## facts and fails), then version 3 (the numbers move): so old 3's fact is
+## gone, not moved to 7, and old 12's moves to 30.
+func test_v1_save_gets_both_migrations_in_order() -> void:
+	var config: ConfigFile = ConfigFile.new()
+	config.set_value("progress", "stars_1", 1)
+	config.set_value("progress", "fails_5", 2)
+	config.set_value("progress", "fails_15", 4)
+	config.set_value("tutorial", "seen_3", true)
+	config.set_value("tutorial", "seen_12", true)
+	config.set_value("tutorial", "popped_7", true)
+	assert_eq(config.save(TEST_PATH), OK)
+	var save: Node = _manager()
+	assert_false(_has(save, "tutorial", "seen_7"), "old 3's fact was forgotten by version 2, not moved")
+	assert_false(_has(save, "tutorial", "seen_3"))
+	assert_false(_has(save, "tutorial", "popped_19"), "old 7's popped was forgotten")
+	assert_true(_has(save, "tutorial", "seen_30"), "old 12 -> 30")
+	assert_false(_has(save, "tutorial", "seen_12"))
+	assert_eq(save.get_fails(13), 0, "old 5's fails were forgotten")
+	assert_eq(save.get_fails(33), 4, "old 15 -> 33")
+	assert_eq(save.get_stars(1), 1)
+	assert_eq(save.get_value("progress", "unlocked_through", 0), 4, "old 2 was open -> 4")
+	assert_eq(save.get_value("meta", "levels_version", 0), 3)
+	var on_disk: ConfigFile = ConfigFile.new()
+	assert_eq(on_disk.load(TEST_PATH), OK)
+	assert_eq(on_disk.get_value("meta", "levels_version", 0), 3, "a migrated save is written at once, before any flush")
+	assert_true(on_disk.has_section_key("tutorial", "seen_30"))

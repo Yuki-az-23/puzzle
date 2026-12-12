@@ -1,0 +1,51 @@
+{
+  "id": "level_37",
+  "number": 37,
+  "name": "Count the Clusters",
+  "world": 4,
+  "intro": "The Prism breaks two clusters; the Kin passes one whole.",
+  "hint": "Two clusters at a Kin merge into one 9; the rest never arrives. Count each Emitter's clusters: the Prism takes the stream with two, the Kin turns the stream with one.",
+  "tutorial": [
+    {
+      "caption": "Two clusters at a [adder:Kin]: | [bad:only 9] arrive",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 9, "wave": [2]}],
+        "collection_zones": [{"position": [2, 0], "accepts": ["red", "blue"], "required": 9}],
+        "operators": [{"type": "adder", "pos": [2, 1], "dir": "up"}]
+      }
+    },
+    {
+      "caption": "The [divider:Prism] | keeps them all",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 9, "wave": [2]}],
+        "collection_zones": [{"position": [2, 0], "accepts": ["red", "blue"], "required": 18}],
+        "operators": [{"type": "divider", "pos": [2, 1], "dir": "up"}]
+      }
+    }
+  ],
+  "grid_size": [8, 8],
+  "operators_available": {"adder": 1, "subtractor": 0, "multiplier": 0, "divider": 1},
+  "sources": [
+    {"position": [0, 1], "type": "red", "direction": "right", "density": 9, "wave": [2, 1, 1, 2]},
+    {"position": [7, 6], "type": "red", "direction": "left", "density": 9, "wave": [0, 2, 0, 1]},
+    {"position": [3, 0], "type": "red", "direction": "down", "density": 9, "wave": [0, 0, 2, 0]}
+  ],
+  "collection_zones": [
+    {"position": [6, 3], "accepts": ["red", "blue"], "required": 45},
+    {"position": [1, 4], "accepts": ["red", "blue"], "required": 40}
+  ],
+  "obstacles": [],
+  "entropy": {"equilibrium_min": 38, "equilibrium_max": 75, "overload_threshold": 95, "stagnation_threshold": 5, "start": 18},
+  "turns": 4,
+  "auto_pulse": {"plan_seconds": 45},
+  "stars": {"1_star": 520, "2_star": 850, "3_star": 1290},
+  "_design": "Practice of 35 (Break It Down), the second of two, a bit harder than 36: one more wave, one more Emitter, two Observers, and two streams at once in three waves, so the Prism and the Kin share the work. No note shift: both Observers accept Amplitude and Frequency. Board 8x8, no Barrier. Amplitude density 9 from [0,1] right (2, 1, 1, 2 clusters) to the Observer [6,3] (45 of 54), from [7,6] left (0, 2, 0, 1) and from [3,0] down (0, 0, 2, 0) to the Observer [1,4] (40 of 45). The rule to practise: two clusters at one Kin merge into a capped 9 (9 lost), the Prism keeps every piece and warms the cold start (18, zone 38-75; a broken cluster +5, a cluster passed whole +1). Stored solution: wave 1 Prism [6,1] down (28); wave 2 Prism to [1,6] up for the two [7,6] clusters, Kin [6,1] down for the single [0,1] one (39, perfect); wave 3 Prism to [3,4] left for the two [3,0] clusters, Kin stays (50, perfect); wave 4 Prism back to [6,1], Kin to [1,6] up (61, perfect). 180 + 370 + 370 + 370 = 1290. Waves: each wave the stream with two clusters moves, so the Prism moves every wave; holding wave 1 in wave 2 loses the two [7,6] clusters (incomplete), holding wave 2 in wave 3 loses the two [3,0] clusters, holding wave 3 in wave 4 merges the two [0,1] clusters at the Kin and loses the [7,6] one (both Observers short). Swapping Prism and Kin in wave 4 still wins with 45 of 45, 1100 points, 2 stars. Stars 520 / 850 / 1290 = 40 / 66 / 100% of 1290 (3_star = the solution's score rounded down to 10). level_slack 2026-12-12: ends 23 above the zone minimum and 14 below its maximum, 34 from Overlord and 23 from Basis (ok); no static layout wins (0 of 6000 sampled, 0 of 1594 searched, 0 of 411 near the stored), no best static layout plus one move wins (0 of 6000). Hint player: 3 stars, 1290.",
+  "solution": [
+    {"turn": 0, "actions": [{"op": "place", "type": "divider", "pos": [6, 1], "dir": "down"}]},
+    {"turn": 1, "actions": [{"op": "move", "from": [6, 1], "to": [1, 6]}, {"op": "rotate", "pos": [1, 6], "dir": "up"}, {"op": "place", "type": "adder", "pos": [6, 1], "dir": "down"}]},
+    {"turn": 2, "actions": [{"op": "move", "from": [1, 6], "to": [3, 4]}, {"op": "rotate", "pos": [3, 4], "dir": "left"}]},
+    {"turn": 3, "actions": [{"op": "move", "from": [6, 1], "to": [1, 6]}, {"op": "rotate", "pos": [1, 6], "dir": "up"}, {"op": "move", "from": [3, 4], "to": [6, 1]}, {"op": "rotate", "pos": [6, 1], "dir": "down"}]}
+  ]
+}

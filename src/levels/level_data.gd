@@ -12,14 +12,14 @@ extends RefCounted
 ## ============================================================================
 ## LEVEL FILE FORMAT (JSON)  -  spec 11.4 + 15.8
 ## ============================================================================
-## Files live at res://src/levels/data/world_W/level_NN.json (W = 1-5, NN = 01-25,
+## Files live at res://src/levels/data/world_W/level_NN.json (W = 1-5, NN = 01-48,
 ## five levels per world). Keys starting with "_" are ignored (use them for
 ## comments). Unknown keys produce a warning, not an error. JSON numbers that
 ## must be integers may be written as 3 or 3.0.
 ##
 ## {
 ##   "id": "level_07",              optional string, default "level_NN"
-##   "number": 7,                   REQUIRED int 1-25
+##   "number": 7,                   REQUIRED int 1-48
 ##   "name": "The Perfect Loop",    REQUIRED non-empty string
 ##   "world": 2,                    optional int 1-5; must equal ceil(number / 5)
 ##   "intro": "Text shown at level start.",   optional string
@@ -103,7 +103,7 @@ extends RefCounted
 ##   ],
 ##
 ##   "entropy": null,               null or missing = no gauge and no entropy
-##                                  conditions (levels 1-6). Otherwise:
+##                                  conditions (levels 1-18). Otherwise:
 ##   "entropy": {
 ##     "equilibrium_min": 30,       optional, default 30
 ##     "equilibrium_max": 70,       optional, default 70
@@ -141,8 +141,8 @@ extends RefCounted
 ##   "allow_static": false,         optional (spec 15.12). true tells the level
 ##                                  verifier that reaching 3 stars while keeping
 ##                                  the solution's round-1 arrangement for every
-##                                  round is intended. Meant for levels 1-3
-##                                  at most; every other level must make the player
+##                                  round is intended. Meant for level 1
+##                                  only; every other level must make the player
 ##                                  re-plan between pulses.
 ##
 ##   "guide": false,                optional (simpler start). true marks a
@@ -331,7 +331,7 @@ var source_path: String = ""
 
 ## File id, e.g. "level_07" (defaults to "level_NN" from the number).
 var id: String = ""
-## Level number, 1-25.
+## Level number, 1-48.
 var number: int = 0
 ## Display name, e.g. "The Perfect Loop".
 var name: String = ""
@@ -385,7 +385,7 @@ var star_3: int = 0
 ## The level may be won without placing any operator (verifier hint).
 var allow_trivial: bool = false
 ## Reaching 3 stars with the round-1 arrangement left in place is intended
-## (verifier hint, spec 15.12; levels 1-3 at most).
+## (verifier hint, spec 15.12; level 1 only).
 var allow_static: bool = false
 ## A guided level (simpler start): the board walks the player through it.
 var guide: bool = false
