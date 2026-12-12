@@ -142,8 +142,8 @@ extends SceneTree
 ## _test_follow_me(), alone with `-- --follow`): the demo the board plays on
 ## levels 1-12 after a try that was not won (the pass uses the teaching
 ## levels 1, 4, 7 and 10, the old 1-4), driven with the board's own
-## _process(delta) after set_process(false), never with real waits. A first
-## visit opens its tutorial and shows no demo. With one fail on level 4 (the
+## _process(delta) after set_process(false), never with real waits. A
+## level with a finished try that was won shows no demo. With one fail on level 4 (the
 ## tutorials marked seen): the cue stays on the status
 ## line, the demo starts once the game has announced nothing for
 ## GameBoard.FOLLOW_QUIET_SEC (the entry line, the cue and the countdown's
@@ -221,6 +221,7 @@ const ParticleMeetings := preload("res://src/ui/look/particle_meetings.gd")
 const HintPlanner := preload("res://src/systems/hint_planner.gd")
 const GameBoardScript := preload("res://src/main/game_board.gd")
 const FollowPlan := preload("res://src/systems/follow_plan.gd")
+const FollowMarks := preload("res://src/ui/follow_marks.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_board_smoke_save.cfg"
@@ -4968,6 +4969,12 @@ func _follow_board(n: int, resume: Dictionary = {}) -> Control:
 
 
 ## Moves the board's own frame loop on by `seconds`, `step` at a time.
+## The name of the control that has the focus now ("none" for none).
+func _focus_name(board: Control) -> String:
+	var owner_now: Control = board.get_viewport().gui_get_focus_owner()
+	return String(owner_now.name) if owner_now != null else "none"
+
+
 func _follow_tick(board: Control, seconds: float, step: float = 0.05) -> void:
 	var left: float = seconds
 	while left > 0.0001:
@@ -5012,6 +5019,8 @@ func _follow_save(n: int, fails: int, seen: bool = true) -> void:
 	if seen:
 		_saves.call("mark_all_tutorials_seen")
 	for i: int in fails:
+		# A try not won is a finished try too (the board counts both).
+		_saves.call("note_attempt", n)
 		_saves.call("note_fail", n)
 
 
@@ -5032,19 +5041,20 @@ func _test_follow_me() -> void:
 	var second: Vector2i = Vector2i(2, 0)
 	var wave_1_line: String = "Follow me. Place the Kin on row 3, column 3, facing right. Place the Kin on row 1, column 3, facing down."
 
-	# 1. A first visit shows no demo: its tutorial opens (spec 15.40), and
-	# once that is closed there is still none.
-	_follow_save(4, 0, false)
+	# 1. A level with a finished try that was won is past its first visit
+	# and has a star: no demo (the first visit itself is the first-visit
+	# pass, _test_follow_first_visit()).
+	_follow_save(4, 0)
+	_saves.call("note_attempt", 4)
+	_saves.call("record_result", 4, 100, 1)
 	var from: int = _announced.size()
 	var board: Control = await _follow_board(4)
-	_check(board.call("is_tutorial_open"), "level 4, first visit: the tutorial opens")
-	board.call("close_dialog")
 	_follow_tick(board, 0.5)
 	_check(not board.call("follow_active") and not board.call("follow_hold") and (board.call("follow_marks_now") as Array).is_empty(),
-		"level 4, first visit: no demo, no hold, no marks")
+		"level 4, won once: no demo, no hold, no marks")
 	_check(_follow_said(from).is_empty() and not _follow_cell_text(board, first).contains("Follow me"),
-		"level 4, first visit: nothing is said and no cell carries a note")
-	_check(not bool(board.get_node("HUD").call("pulse_ready")), "level 4, first visit: Pulse is not lifted")
+		"level 4, won once: nothing is said and no cell carries a note")
+	_check(not bool(board.get_node("HUD").call("pulse_ready")), "level 4, won once: Pulse is not lifted")
 	await _free_board(board)
 
 	# 2. One try that was not won: the demo plays wave 1's moves.
@@ -5108,6 +5118,10 @@ func _test_follow_me() -> void:
 	_check(not board.call("follow_hold") and pacer.hold_reason() != WavePacer.HOLD_FOLLOW and (board.call("follow_pose") as Dictionary).is_empty(),
 		"one fail: after its %.2f s the animation is over and the clock is released ('%s')" % [seconds, pacer.hold_reason()])
 	_check((board.call("follow_marks_now") as Array).size() == 2, "one fail: the two still marks stay")
+	# THE CUE FIRST: once the demo has played, the guide line takes the
+	# cue's place (the cue was announced when it was written).
+	_check(not board.call("is_cue_shown") and status.text == "Follow me: tap the framed cell to place \u2066Kin\u00a0[+]\u2069." and board.get("_cursor") == first,
+		"one fail: after the demo the guide line replaces the cue, on the framed first cell ('%s', %s)" % [status.text, board.get("_cursor")])
 	draws[0] = 0
 	overlay.queue_redraw()
 	await _frames(2)
@@ -5124,11 +5138,26 @@ func _test_follow_me() -> void:
 	marks = board.call("follow_marks_now")
 	_check(marks.size() == 1 and not board.call("follow_ready") and status.text != "Now Pulse." and not board.call("is_cue_shown"),
 		"repeat: one mark left, not ready yet ('%s')" % status.text)
+	# THE GUIDE LINE: the status line writes the next step, short; screen
+	# readers hear it whole, with the cell named.
+	_check(status.text == "Follow me: tap the framed cell to place \u2066Kin\u00a0[+]\u2069." and status.accessibility_name == "Follow me. Place the Kin on row 1, column 3, facing down.",
+		"repeat: the guide line names the next step ('%s' / '%s')" % [status.text, status.accessibility_name])
+	board.call("_process", FOLLOW_DT)
+	# THE NOW FRAME: the frame goes to the next step's cell; the keyboard
+	# cursor stays the player's.
+	_check(board.call("follow_frame_cell") == second and (board.call("follow_frame") as Dictionary)["cell"] == second,
+		"repeat: the frame moves to the next step's cell (%s)" % [board.call("follow_frame_cell")])
+	_follow_tick(board, FollowMarks.FRAME_GLIDE_SEC + 0.05, FOLLOW_DT)
+	_check((board.call("follow_frame") as Dictionary)["at"] == Vector2(second), "repeat: and has glided there (%s)" % [(board.call("follow_frame") as Dictionary)["at"]])
 	_check(board.call("place_operator_at", second), "repeat: the second Kin is placed (facing right)")
 	marks = board.call("follow_marks_now")
 	_check(marks.size() == 1 and marks[0]["state"] == FollowPlan.STATE_TURN and marks[0]["pos"] == second and not board.call("follow_ready"),
 		"repeat: it is still to turn (%s)" % [marks])
 	_check(_follow_cell_text(board, second).ends_with("Follow me: turn it to face down."), "repeat: its cell says so ('%s')" % _follow_cell_text(board, second))
+	var rotate_label: String = KeyBindings.active().label_for(KeyBindings.ROTATE)
+	_check(status.text == "Follow me: tap the framed \u2066Kin\u00a0[+]\u2069 or press %s until it faces down." % rotate_label
+		and status.accessibility_name == "Follow me. Turn the Kin on row 1, column 3 to face down. Tap it or press %s to rotate." % rotate_label,
+		"repeat: the guide line says the turn, with its key ('%s' / '%s')" % [status.text, status.accessibility_name])
 	_check(not bool(hud.call("pulse_ready")), "repeat: Pulse is not lifted yet")
 	_check(board.call("rotate_operator_at", second), "repeat: one turn")
 	_check(board.call("follow_ready") and (board.call("follow_marks_now") as Array).is_empty(), "repeat: the board matches the stored wave")
@@ -5163,6 +5192,8 @@ func _test_follow_me() -> void:
 	_check(board.call("follow_hold") and pacer.hold_reason() == WavePacer.HOLD_FOLLOW, "wave 2: then the animation starts and holds the clock ('%s')" % pacer.hold_reason())
 	_check(steps.size() == 1 and steps[0]["kind"] == FollowPlan.KIND_MOVE and steps[0]["from"] == first and steps[0]["pos"] == Vector2i(3, 3) and int(steps[0]["taps"]) == 3,
 		"wave 2: one move with three turns (%s)" % [steps])
+	_check(status.text == "Follow me: drag the framed \u2066Kin\u00a0[+]\u2069 along its arrow." and status.accessibility_name == "Follow me. Take the Kin from row 3, column 3 and place it on row 4, column 4.",
+		"wave 2: the demo's start writes the guide line ('%s' / '%s')" % [status.text, status.accessibility_name])
 	said = _follow_said(from)
 	_check(said.size() == 1 and said[0] == "Follow me. Take the Kin from row 3, column 3 and place it on row 4, column 4. Turn the Kin on row 4, column 4 to face up.",
 		"wave 2: the announcement (%s)" % [said])
@@ -5472,7 +5503,247 @@ func _test_follow_me() -> void:
 	await _free_board(board)
 	_saves.call("reset_progress")
 	_levels.set("rewind_stamina", stamina_before)
+	await _test_follow_first_visit()
+	await _test_follow_swap()
 	_follow_done = true
+
+
+## Follow me on a first visit (spec 15.30 amended 2026-12-12, owner): on a
+## fresh save levels 1, 2 and the teaching levels 13 and 19 open their
+## tutorial, and when it closes the demo plays every wave; the pass repeats
+## each wave's steps with the board's own actions to "Now Pulse.", pulses
+## and wins with no hint. A practice level (5) shows no demo on its first
+## visit, and a teaching level with a finished try (13, won) none either.
+## THE GUIDE LINE's written form for `step` (FollowPlan.steps()) with key
+## hints shown, as GameBoard._follow_guide() writes it: the operator as the
+## tray shows it ("Kin [+]", GameBoard.signed_written()), the framed cell
+## (the now frame), the tray first
+## when the step's type is not armed.
+func _guide_line(board: Control, step: Dictionary) -> String:
+	var name: String = GameBoardScript.signed_written(int(step["type"]))
+	var kind: StringName = step["kind"]
+	if kind == FollowPlan.KIND_PLACE:
+		if int(board.call("get_armed_operator")) != int(step["type"]):
+			return "Follow me: tap %s, then tap the framed cell." % name
+		return "Follow me: tap the framed cell to place %s." % name
+	if kind == FollowPlan.KIND_MOVE:
+		return "Follow me: drag the framed %s along its arrow." % name
+	if kind == FollowPlan.KIND_REMOVE:
+		return "Follow me: hold the framed %s or press %s to remove it." % [name, KeyBindings.active().label_for(KeyBindings.REMOVE)]
+	return "Follow me: tap the framed %s or press %s until it faces %s." % [name, KeyBindings.active().label_for(KeyBindings.ROTATE), GameTypes.dir_word(step["dir"])]
+
+
+## THE SWAP CELL and THE GUIDE LINE on level 16's first visit: a Tide put on
+## the cell where the stored wave wants the Kin. The cell shows the Tide
+## leaving first (the Kin's mark waits), its note says so, and the guide
+## line says to hold it; on a touch phone the line has no key, its spoken
+## form keeps it. A refusal shows its own line for FOLLOW_GUIDE_BACK_SEC,
+## then the guide line comes back. Removing, placing and turning ends on
+## "Now Pulse.".
+func _test_follow_swap() -> void:
+	print("")
+	print("--- follow me: the swap cell and the guide line (level 16) ---")
+	var stamina_before: Variant = _levels.get("rewind_stamina")
+	_levels.set("rewind_stamina", RewindStamina.new())
+	_saves.call("reset_progress")
+	_saves.call("reset_tutorials")
+	var board: Control = await _follow_board(16)
+	var session: GameSession = _session_of(board)
+	var status: Label = _status_label_of(board)
+	board.call("close_dialog")
+	_follow_start(board)
+	_follow_tick(board, FollowPlan.duration(board.call("follow_steps_now")) + 0.1, FOLLOW_DT)
+	var cell: Vector2i = Vector2i(3, 0)
+	var tide: int = GameTypes.OpType.SUBTRACTOR
+	var remove_label: String = KeyBindings.active().label_for(KeyBindings.REMOVE)
+	_check(board.call("follow_active") and not board.call("follow_hold"), "level 16: the demo has played")
+	_check(board.call("place_operator_at", cell, tide, Vector2i.RIGHT), "level 16: a Tide on the Kin's cell")
+	var marks: Array = board.call("follow_marks_now")
+	var waiting: int = 0
+	var extra: int = 0
+	for mark: Dictionary in marks:
+		if mark["pos"] == cell and mark["state"] == FollowPlan.STATE_EMPTY and int(mark["waits"]) == tide:
+			waiting += 1
+		if mark["pos"] == cell and mark["state"] == FollowPlan.STATE_EXTRA:
+			extra += 1
+	_check(waiting == 1 and extra == 1, "swap cell: the Kin's mark waits for the Tide, which is marked to go (%s)" % [marks])
+	# THE SWAP CELL on screen: the frame is on the Tide, and nothing drawn
+	# there shows the Kin (no follow pill, no placement ghost) or a second
+	# frame (no dashed edge), even with the Kin armed and the cursor on it.
+	board.call("arm_operator", GameTypes.OpType.ADDER)
+	board.set("_cursor", cell)
+	board.call("_focus_cursor")
+	board.call("_process", FOLLOW_DT)
+	var swap_parts: Array[StringName] = []
+	for mark: Dictionary in board.call("follow_marks_now"):
+		if mark["pos"] == cell:
+			swap_parts.append_array(FollowMarks.mark_parts(mark, board.call("_placement_ghost_cell", cell), Vector2i.RIGHT, cell))
+	_check(board.call("follow_frame_cell") == cell and swap_parts.is_empty() and board.call("_placement_ghost_cell", cell) == Vector2i(-1, -1),
+		"swap cell: framed, the Tide alone shows there (parts %s, ghost %s)" % [swap_parts, board.call("_placement_ghost_cell", cell)])
+	board.call("arm_operator", -1)
+	_check(_follow_cell_text(board, cell).ends_with("Follow me: remove this Tide first, then place the Kin here, facing down."),
+		"swap cell: the note says to remove the Tide first ('%s')" % _follow_cell_text(board, cell))
+	_check(status.text == "Follow me: hold the framed \u2066Tide\u00a0[-]\u2069 or press %s to remove it." % remove_label
+		and status.accessibility_name == "Follow me. Remove the Tide on row 1, column 4: hold it, or press %s." % remove_label,
+		"swap cell: the guide line says to hold the Tide ('%s' / '%s')" % [status.text, status.accessibility_name])
+	_check(String(board.get_node("HUD").get("_status_bare")) == "Hold the framed \u2066Tide\u00a0[-]\u2069 to remove it.",
+		"swap cell: the guide line's short form is ready where the line would be cut ('%s')" % String(board.get_node("HUD").get("_status_bare")))
+	_check(String(board.get_node("HUD").get("_status_tiny")) == "Hold the frame.",
+		"swap cell: and its shortest form ('%s')" % String(board.get_node("HUD").get("_status_tiny")))
+	# A touch phone: the written line has no key, the spoken one keeps it.
+	KeyHints.touch_override = 1
+	KeyHints.shared().reset()
+	board.call("_on_key_hints_changed")
+	_check(status.text == "Follow me: hold the framed \u2066Tide\u00a0[-]\u2069 to remove it."
+		and status.accessibility_name == "Follow me. Remove the Tide on row 1, column 4: hold it, or press %s." % remove_label,
+		"swap cell, touch: no key in the written line ('%s' / '%s')" % [status.text, status.accessibility_name])
+	KeyHints.touch_override = -1
+	KeyHints.shared().reset()
+	board.call("_on_key_hints_changed")
+	# A refusal shows its own line, then the guide line comes back.
+	var blocked: Vector2i = Vector2i(-1, -1)
+	for y: int in session.grid.size.y:
+		for x: int in session.grid.size.x:
+			if blocked == Vector2i(-1, -1) and session.get_operator(Vector2i(x, y)) == null and not session.can_place(GameTypes.OpType.ADDER, Vector2i(x, y)):
+				blocked = Vector2i(x, y)
+	if blocked != Vector2i(-1, -1):
+		board.call("place_operator_at", blocked, GameTypes.OpType.ADDER)
+		_check(status.text.begins_with("Cannot place"), "a refusal: its own line ('%s')" % status.text)
+		board.call("_process", FOLLOW_DT)
+		_check(board.call("follow_frame_cell") == cell and (board.call("follow_frame") as Dictionary)["cell"] == cell,
+			"a refusal: the frame stays on the next step's cell %s (%s)" % [cell, board.call("follow_frame_cell")])
+		_follow_tick(board, GameBoardScript.FOLLOW_GUIDE_BACK_SEC + 0.1)
+		_check(status.text.begins_with("Follow me: hold the framed \u2066Tide"), "a refusal: after %.1f s the guide line is back ('%s')" % [GameBoardScript.FOLLOW_GUIDE_BACK_SEC, status.text])
+	_check(board.call("remove_operator_at", cell), "swap cell: the Tide is removed")
+	marks = board.call("follow_marks_now")
+	var shown: bool = false
+	for mark: Dictionary in marks:
+		if mark["pos"] == cell and mark["state"] == FollowPlan.STATE_EMPTY and int(mark["waits"]) == -1:
+			shown = true
+	_check(shown and _follow_cell_text(board, cell).ends_with("Follow me: place the Kin here, facing down."),
+		"swap cell: once empty the Kin's mark shows (%s, '%s')" % [marks, _follow_cell_text(board, cell)])
+	_check(status.text == "Follow me: tap \u2066Kin\u00a0[+]\u2069, then tap the framed cell." or status.text == "Follow me: tap the framed cell to place \u2066Kin\u00a0[+]\u2069.", "swap cell: the guide line moves on ('%s')" % status.text)
+	_check(board.call("place_operator_at", cell, GameTypes.OpType.ADDER), "swap cell: the Kin is placed")
+	var guard: int = 0
+	while not board.call("follow_ready") and guard < 4:
+		guard += 1
+		board.call("rotate_operator_at", cell)
+	_check(board.call("follow_ready") and status.text == "Now Pulse.", "swap cell: turned to face down: 'Now Pulse.' ('%s')" % status.text)
+	_check_no_errors("the swap cell")
+	await _free_board(board)
+	_saves.call("reset_progress")
+	_levels.set("rewind_stamina", stamina_before)
+
+
+func _test_follow_first_visit() -> void:
+	print("")
+	print("--- follow me on a first visit: levels 1-3 and the teaching levels (spec 15.30, 2026-12-12) ---")
+	var stamina_before: Variant = _levels.get("rewind_stamina")
+	for n: int in [1, 2, 13, 19]:
+		_levels.set("rewind_stamina", RewindStamina.new())
+		_saves.call("reset_progress")
+		_saves.call("reset_tutorials")
+		var board: Control = await _follow_board(n)
+		var session: GameSession = _session_of(board)
+		var pacer: WavePacer = board.get_node("WavePacer") as WavePacer
+		var status: Label = _status_label_of(board)
+		_check(board.call("is_tutorial_open"), "level %d, first visit: the tutorial opens first" % n)
+		_follow_start(board)
+		_check(not board.call("follow_hold") and (board.call("follow_steps_now") as Array).is_empty(),
+			"level %d, first visit: no demo plays behind the tutorial" % n)
+		board.call("close_dialog")
+		_check(board.call("follow_active"), "level %d, first visit: the demo is on" % n)
+		var wave: int = 0
+		while not session.is_finished and wave < 6:
+			var guard: int = 0
+			while float(board.get("_banner_left")) > 0.0 and guard < 200:
+				guard += 1
+				board.call("_process", 0.1)
+			var from: int = _announced.size()
+			_follow_start(board)
+			var steps: Array = board.call("follow_steps_now")
+			# Level 1's guide hold comes first (WavePacer asks it before the
+			# demo's), until the first placement.
+			var held_by: StringName = WavePacer.HOLD_GUIDE if n == 1 and wave == 0 else WavePacer.HOLD_FOLLOW
+			_check(board.call("follow_hold") and pacer.hold_reason() == held_by and not steps.is_empty() and _follow_said(from).size() == 1,
+				"level %d wave %d: the demo plays (%d steps), the clock is held ('%s') and it is announced once (%s)" % [n, wave + 1, steps.size(), pacer.hold_reason(), _follow_said(from)])
+			if n == 1 and wave == 0:
+				_check(board.call("guide_cell") == steps[0]["pos"], "level 1: the guide glow and the demo's first step are on one cell (%s)" % [board.call("guide_cell")])
+			_follow_tick(board, FollowPlan.duration(steps) + 0.1, FOLLOW_DT)
+			_check(not board.call("follow_hold"), "level %d wave %d: the animation ends and releases the clock" % [n, wave + 1])
+			if wave > 0:
+				# THE NOW FRAME does not need the focus: Pulse has it, and the
+				# frame the guide line names is drawn on the first step's cell.
+				var pulse_now: Button = board.get_node("HUD").get("pulse_button") as Button
+				var owner_now: Control = board.get_viewport().gui_get_focus_owner()
+				var frame_now: Dictionary = board.call("follow_frame")
+				_check(owner_now == pulse_now and board.call("_focused_cell") == Vector2i(-1, -1) and frame_now["cell"] == steps[0]["from"] and float(frame_now["level"]) > 0.0,
+					"level %d wave %d: with Pulse focused the frame is on %s (%s, focus on %s)" % [n, wave + 1, steps[0]["from"], frame_now, _focus_name(board)])
+			# THE CUE FIRST: a teaching level's cue stays while the demo plays
+			# and gives way to the guide line when it ends.
+			_check(not board.call("is_cue_shown"), "level %d wave %d: after the demo no cue is left on the status line ('%s')" % [n, wave + 1, status.text])
+			for step: Dictionary in steps:
+				var pos: Vector2i = step["pos"]
+				var done: bool = true
+				if not board.call("is_upright_line_shown"):
+					var guide: String = _guide_line(board, step)
+					_check(status.text == guide and status.accessibility_name.begins_with("Follow me. "),
+						"level %d wave %d: the guide line before %s on %s ('%s', expected '%s')" % [n, wave + 1, step["kind"], pos, status.text, guide])
+				# The frame the line names is on the step's cell, whatever has
+				# the focus: from wave 2 on the player's last tap was Pulse.
+				board.call("_process", FOLLOW_DT)
+				var frame: Dictionary = board.call("follow_frame")
+				_check(board.call("follow_frame_cell") == step["from"] and board.call("follow_guide_cell") == step["from"] and frame["cell"] == step["from"] and float(frame["level"]) > 0.0,
+					"level %d wave %d: the frame is drawn on the step's cell %s (%s, focus on %s)" % [n, wave + 1, step["from"], frame, _focus_name(board)])
+				# No count plate on the framed cell (KEEP OFF).
+				for badge: Dictionary in board.call("stream_badges_now"):
+					var plate: Vector2 = badge["at"]
+					var touches: bool = Rect2(Vector2(step["from"]), Vector2.ONE).grow(0.01).has_point(plate)
+					_check(not touches, "level %d wave %d: no count plate on the framed cell %s (%s)" % [n, wave + 1, step["from"], plate])
+				if step["kind"] == FollowPlan.KIND_PLACE:
+					done = board.call("place_operator_at", pos, int(step["type"]))
+				elif step["kind"] == FollowPlan.KIND_REMOVE:
+					done = board.call("remove_operator_at", pos)
+				elif step["kind"] == FollowPlan.KIND_MOVE:
+					done = board.call("move_operator_to", step["from"], pos)
+				for i: int in int(step["taps"]):
+					board.call("rotate_operator_at", pos)
+				_check(done, "level %d wave %d: the player repeats %s on %s" % [n, wave + 1, step["kind"], pos])
+			_check(board.call("follow_ready") and status.text == "Now Pulse.",
+				"level %d wave %d: the board is the stored wave, 'Now Pulse.' ('%s')" % [n, wave + 1, status.text])
+			_check(board.call("start_pulse"), "level %d wave %d: pulsed" % [n, wave + 1])
+			_check(board.call("follow_frame_cell") == Vector2i(-1, -1), "level %d wave %d: no frame during the replay" % [n, wave + 1])
+			board.call("skip_replay")
+			# The player's tap was on Pulse: Pulse keeps the focus.
+			var pulse: Button = board.get_node("HUD").get("pulse_button") as Button
+			if pulse != null and pulse.is_visible_in_tree():
+				pulse.grab_focus()
+			_follow_tick(board, 0.5)
+			wave += 1
+		_check(session.is_finished and session.outcome == &"win" and int(session.hints_used) == 0,
+			"level %d, first visit: won by following every wave (%s, %d waves, %d hints)" % [n, session.outcome, wave, int(session.hints_used)])
+		await _free_board(board)
+	# The first finished try ends the first visit: level 19 (just won,
+	# past level 12) shows no demo on its next visit.
+	_check(int(_saves.call("get_attempts", 19)) == 1, "level 19 has its one finished try")
+	_saves.call("mark_all_tutorials_seen")
+	var again: Control = await _follow_board(19)
+	_follow_start(again)
+	_check(not again.call("follow_active") and not again.call("follow_hold"), "level 19 after a finished try: no demo")
+	await _free_board(again)
+	# A practice level: its tutorial opens on the first visit, no demo.
+	_saves.call("reset_progress")
+	_saves.call("reset_tutorials")
+	var practice: Control = await _follow_board(5)
+	_check(practice.call("is_tutorial_open"), "level 5, first visit: the tutorial opens")
+	practice.call("close_dialog")
+	_follow_start(practice)
+	_follow_tick(practice, 0.5)
+	_check(not practice.call("follow_active") and not practice.call("follow_hold") and (practice.call("follow_marks_now") as Array).is_empty(),
+		"level 5 (practice), first visit: no demo")
+	await _free_board(practice)
+	_saves.call("reset_progress")
+	_levels.set("rewind_stamina", stamina_before)
 
 
 ## The HUD's Tutorial pill (spec 15.30): next to Hint, it opens the

@@ -10,6 +10,9 @@ extends RefCounted
 ##     BoardMarks.turn_glyph(self, rect, color, width)
 ##     BoardMarks.facing_tick(self, rect, Vector2i.RIGHT, color, width)
 ##     BoardMarks.tap_ring(self, center, cell_size, t)      # t 0..1
+##     BoardMarks.hold_ring(self, center, cell_size, t, alpha)  # t 0..1
+##     BoardMarks.ring_points(cell_rect, width)             # the cursor's ring
+##     BoardMarks.solid_frame(self, cell_rect, width, color, glow, inner)
 ##
 ## dashed_rect(), dashed_arrow() and turn_glyph() are the hint's own marks,
 ## moved here unchanged: HintOverlay's private methods of those names call
@@ -39,6 +42,29 @@ extends RefCounted
 ##                 light rule (UiStyle.LIGHT_EASE_MIN; spec 15.30 as amended
 ##                 2026-12-11). Its caller shows it only while an animation
 ##                 plays, never under reduced motion.
+##   hold_ring     the board's own hold-to-remove ring (GameBoard
+##                 _draw_hold_ring(): a track in line.control and a fill in
+##                 text.primary that grows clockwise from the top), drawn at
+##                 `alpha`; hold_ring_width() and hold_ring_radius() are its
+##                 numbers (pure), the board's for a cell at font scale 1.
+##                 The follow-me demo shows it round a removal's ghost. A
+##                 pointer mark like the tap ring, so the same stated
+##                 exception: it is whole at the press, and its caller fades
+##                 it out with the ghost it is drawn round.
+##   ring_points   the rounded ring just inside a cell's glass square
+##                 (GridCell.glass_rect(), GridCell.GLASS_RADIUS), its outer
+##                 edge on the glass edge, closed (the first point again at
+##                 the end), `inset` px further in. The board's keyboard
+##                 cursor ring is ring_points(cell_rect, cursor width), so a
+##                 mark drawn on the same points with the same width lies
+##                 exactly on it. Pure.
+##   solid_frame   a SOLID rounded frame on ring_points(): a dark backing
+##                 line, a glow band under it at `glow` alpha (0: none), the
+##                 line itself, and with `inner` a second, thinner line
+##                 inside it with a dark gap between (the high-contrast form,
+##                 where there is no glow to tell it from the cursor ring).
+##                 The follow-me demo's "now" frame (FollowMarks
+##                 draw_frame()). solid_frame_lines() is its plan (pure).
 ##
 ## The caller picks the colour (a token, never a literal; no red) and decides
 ## whether a mark is drawn at all (LookLevel); nothing here reads a setting
@@ -46,6 +72,7 @@ extends RefCounted
 ## Shapes carry the meaning, never colour alone. Nothing here moves by
 ## itself: tap_ring() draws the moment it is asked for.
 
+const GridCell := preload("res://src/grid/grid_cell.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 
@@ -61,6 +88,13 @@ const TICK_LENGTH: float = 0.16
 const TICK_HALF_WIDTH: float = 0.15
 ## The room kept between the tick's backing and the cell's edge, in pixels.
 const TICK_EDGE: float = 1.0
+
+## The solid frame: the glow band's width as a multiple of the line's, the
+## inner line's width and the dark gap before it, as shares of the line's
+## width (the inner line never thinner than 1.5 px).
+const FRAME_GLOW_WIDTH: float = 3.0
+const FRAME_INNER_SHARE: float = 0.5
+const FRAME_GAP_SHARE: float = 0.75
 
 
 static func dashed_rect(canvas: CanvasItem, rect: Rect2, color: Color, width: float, cell_size: float) -> void:
@@ -158,3 +192,88 @@ static func tap_ring(canvas: CanvasItem, center: Vector2, cell: float, t: float)
 	canvas.draw_circle(center, cell * TAP_DOT, Color(ring.r, ring.g, ring.b, 0.9 * (1.0 - held)))
 	canvas.draw_arc(center, radius, 0.0, TAU, 32, Color(UiStyle.color(&"bg.base"), 0.7 * (1.0 - held)), 6.0, true)
 	canvas.draw_arc(center, radius, 0.0, TAU, 32, Color(ring.r, ring.g, ring.b, tap_ring_alpha(held)), 3.0, true)
+
+
+## The hold ring's stroke for a cell of `cell` pixels: 3 px (font scaled),
+## at most a tenth of a cell (GameBoard._hold_ring_width()).
+static func hold_ring_width(cell: float) -> float:
+	return minf(float(UiStyle.px(3)), maxf(1.0, cell * 0.1))
+
+
+## The hold ring's radius for a cell of `cell` pixels: 0.46 of the cell, the
+## stroke kept inside it (GameBoard.hold_ring_rect()).
+static func hold_ring_radius(cell: float) -> float:
+	return minf(cell * 0.46, cell * 0.5 - hold_ring_width(cell) * 0.5)
+
+
+## The board's hold ring at `center`, filled to `t` (0..1) clockwise from
+## the top, at `alpha` (0..1).
+static func hold_ring(canvas: CanvasItem, center: Vector2, cell: float, t: float, alpha: float = 1.0) -> void:
+	var strength: float = clampf(alpha, 0.0, 1.0)
+	if strength <= 0.0 or cell <= 0.0:
+		return
+	var width: float = hold_ring_width(cell)
+	var radius: float = hold_ring_radius(cell)
+	canvas.draw_arc(center, radius, 0.0, TAU, 48, Color(UiStyle.color(&"line.control"), strength), width, true)
+	var progress: float = clampf(t, 0.0, 1.0)
+	if progress > 0.0:
+		var start: float = -PI * 0.5
+		var points: int = maxi(4, int(48.0 * progress))
+		canvas.draw_arc(center, radius, start, start + TAU * progress, points, Color(UiStyle.color(&"text.primary"), strength), width, true)
+
+
+## The closed rounded ring just inside the glass square of the cell in
+## `cell_rect`: the line of `width` px whose outer edge lies on the glass
+## edge, moved `inset` px further in (the keyboard cursor's ring with inset
+## 0). Pure.
+static func ring_points(cell_rect: Rect2, width: float, inset: float = 0.0) -> PackedVector2Array:
+	var extent: float = minf(cell_rect.size.x, cell_rect.size.y)
+	var glass: Rect2 = GridCell.glass_rect(cell_rect.size)
+	glass.position += cell_rect.position
+	var pull: float = maxf(0.0, inset) + width * 0.5
+	var ring: Rect2 = glass.grow(-pull)
+	if ring.size.x <= 0.0 or ring.size.y <= 0.0:
+		return PackedVector2Array()
+	var radius: float = maxf(0.0, extent * GridCell.GLASS_RADIUS - pull)
+	var points: PackedVector2Array = GridCell.rounded_points(ring, radius)
+	if not points.is_empty():
+		points.append(points[0])
+	return points
+
+
+## The lines of solid_frame() in drawing order (pure): each {part: &"backing"
+## / &"glow" / &"line" / &"gap" / &"inner", width: float, inset: float (px in
+## from the glass edge, ring_points()), alpha: float (a share of the
+## caller's colour alpha; the backing and the gap are bg.base)}.
+static func solid_frame_lines(width: float, glow: float, inner: bool) -> Array[Dictionary]:
+	var lines: Array[Dictionary] = []
+	var w: float = maxf(1.0, width)
+	lines.append({"part": &"backing", "width": w * 2.0, "inset": -w * 0.5, "alpha": 0.7})
+	if glow > 0.0:
+		lines.append({"part": &"glow", "width": w * FRAME_GLOW_WIDTH, "inset": -w, "alpha": clampf(glow, 0.0, 1.0)})
+	lines.append({"part": &"line", "width": w, "inset": 0.0, "alpha": 1.0})
+	if inner:
+		var gap: float = maxf(1.0, w * FRAME_GAP_SHARE)
+		var inner_w: float = maxf(1.5, w * FRAME_INNER_SHARE)
+		lines.append({"part": &"gap", "width": gap, "inset": w, "alpha": 1.0})
+		lines.append({"part": &"inner", "width": inner_w, "inset": w + gap, "alpha": 1.0})
+	return lines
+
+
+## A solid rounded frame inside the glass square of `cell_rect`
+## (solid_frame_lines()): `color` for the line (its alpha is the frame's
+## strength), `glow` the glow band's alpha share (0: none), `inner` the
+## high-contrast second line.
+static func solid_frame(canvas: CanvasItem, cell_rect: Rect2, width: float, color: Color, glow: float = 0.0, inner: bool = false) -> void:
+	if color.a <= 0.0:
+		return
+	var dark: Color = UiStyle.color(&"bg.base")
+	for line: Dictionary in solid_frame_lines(width, glow, inner):
+		var part: StringName = line["part"]
+		var w: float = line["width"]
+		var points: PackedVector2Array = ring_points(cell_rect, w, float(line["inset"]))
+		if points.size() < 3:
+			continue
+		var share: float = float(line["alpha"])
+		var ink: Color = Color(dark, share * color.a) if part == &"backing" or part == &"gap" else Color(color, share * color.a)
+		canvas.draw_polyline(points, ink, w, part != &"backing")

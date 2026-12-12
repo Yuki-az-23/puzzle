@@ -196,10 +196,14 @@ extends Control
 ## FOLLOW ME (spec 15.30 as amended 2026-12-11; the FOLLOW block after
 ## _find_guide_target())
 ##   On levels 1-12 (TutorialPolicy.FOLLOW_LAST_LEVEL), on a visit that starts with at least one finished try
-##   that was not won and no star yet, the board plays the stored solution's
+##   that was not won and no star yet, and (spec 15.30 amended 2026-12-12)
+##   on levels 1-3 and every teaching level (a "cue") while the level has no
+##   finished try at all, the board plays the stored solution's
 ##   moves of each wave itself, and the player repeats them. Whether a visit
-##   has it is TutorialPolicy.follow_at_start(), asked on every load (a
-##   restart too) from SaveManager's fails and stars; nothing is stored.
+##   has it is TutorialPolicy.follow_on(), asked on every load (a
+##   restart too) from SaveManager's attempts, fails and stars; nothing is
+##   stored. On a first visit the tutorial opens first and the demo starts
+##   when it closes.
 ##   WHAT to show is the pure FollowPlan (src/systems/follow_plan.gd: the
 ##   steps, the still marks, the timeline), the painter is FollowMarks
 ##   (src/ui/follow_marks.gd), and LookLevel says whether it moves
@@ -227,7 +231,11 @@ extends Control
 ##     starts when the tutorial closes. At the start the steps
 ##     are built from the board as it stands and the placement facing, the
 ##     still marks and the cells' notes appear, and one announcement says
-##     "Follow me." and one whole sentence per step. Then the animation
+##     "Follow me." and one whole sentence per step (a removal's names the
+##     hold and, where the remove action has one, its key:
+##     _follow_remove_sentence()). A cell's note (_follow_note()) says what
+##     its mark asks; on a swap cell (FollowPlan THE SWAP CELL) it says that
+##     the operator there goes first. Then the animation
 ##     plays (FollowPlan.pose_at()), unless LookLevel.follow_motion() is
 ##     still (reduced motion) or there is no step. A restart plays wave 1's
 ##     demo again, a rewind the demo of the wave gone back to; a board
@@ -255,10 +263,83 @@ extends Control
 ##     target cell the mark leaves its pill out. While the animation plays
 ##     the board's placement ghost is not drawn. A visible hint hides the
 ##     marks and the notes.
+##   - THE GUIDE LINE (2026-12-12): while the marks show and the board is
+##     not the stored wave, the plan status (_plan_status()) is the NEXT step
+##     of FollowPlan.steps() from the board as it stands, in finger words
+##     (tap, hold, drag), the operator named as the tray tile shows it
+##     (Names.signed(): "Kin [+]", name and sign joined by a no-break space,
+##     NBSP, so a wrap never parts them), and ONE cell: "the framed cell",
+##     the NOW FRAME below (not "ringed": the Emitters and Observers are
+##     rings; the later steps' marks are dim and dashed, the frame is solid
+##     and lit). _follow_guide():
+##       place, its type not armed  "Follow me: tap Kin [+], then tap the
+##                                  framed cell."
+##       place, armed               "Follow me: tap the framed cell to place
+##                                  Kin [+]."
+##       move                       "Follow me: drag the framed Kin [+]
+##                                  along its arrow." (the mark's arrow)
+##       turn                       "Follow me: tap the framed Kin [+] until
+##                                  it faces up."
+##       removal                    "Follow me: hold the framed Kin [+] to
+##                                  remove it."
+##     with the rotate / remove key while key hints show (spec 15.23: "... or
+##     press R ..."). Its spoken form is "Follow me." and the step's whole
+##     sentence with the cell named and the key kept. Where the whole line
+##     would be cut ("..."), the HUD writes its short form (FORM_SHORT: no
+##     "Follow me:", no key, "Hold the framed Kin [+] to remove it.";
+##     Hud.set_status() `cue_bare`), and where that is cut too its tiny form
+##     (FORM_TINY, `tiny`): "Tap the frame.", "Drag from the frame.", "Hold
+##     the frame." (a turn and an armed place both "Tap the frame."), each
+##     still saying where. The one tiny form without the frame is a place
+##     whose type is not armed, "Tap Kin [+] first.": that tap goes to the
+##     tray tile it names, and the line then says "Tap the frame.".
+##     THE NOW FRAME (2026-12-12): the framed cell has a frame of its own,
+##     never the keyboard cursor's ring and never tied to the focus: after a
+##     tap on Pulse, the tray or a HUD button, a resume after the language
+##     popup or Settings, a rewind or a restart it is on the next step's
+##     cell all the same. follow_frame_cell() is that cell
+##     (follow_guide_cell() while the board can be edited and no animation
+##     plays), asked every frame (_step_follow_frame(); the next step is
+##     cached per board, _follow_next_step()), so it follows the NEXT step
+##     always: after an edit, a refused tap, a tap on an Emitter, Observer or
+##     Barrier, a pick of another operator, a hint closed. FollowMarks
+##     draws it (THE NOW FRAME there: solid, lit in the glass form, a second
+##     inner line in high contrast, rising over LIGHT_EASE_MIN, gliding from
+##     cell to cell, gone at once with the marks on a ready board or a
+##     pulse), first on the Overlay (the marks' pill and tick on its cell
+##     and the cursor ring are drawn over it), on the cursor's ring
+##     (BoardMarks.ring_points()) but thicker; on its cell the marks leave
+##     out their dashed edge and the level 1 guide edge is not drawn (one
+##     frame a cell). On a touch phone with no key pressed yet the cursor
+##     ring and its halo are not drawn while the frame shows
+##     (_cursor_ring_cell()), so a finger player sees one frame. KEEP OFF:
+##     the streams' count badges (stream_badges() `avoid`) and the lost
+##     marks keep off the frame's cell, the badges off every follow mark's
+##     cell too (_follow_keep_off()). The keyboard cursor itself is the
+##     player's: it goes to the first step's cell when the demo starts
+##     (_follow_cursor_to_start(), taking the focus only from a cell of the
+##     board) and otherwise moves only with the player.
+##     THE CUE FIRST: on a level with a "New: ..." cue on the status line the
+##     cue stays while the animation plays and the guide line replaces it
+##     when the animation ends (with no animation, after
+##     FOLLOW_GUIDE_BACK_SEC); a board action ends the cue sooner, as ever.
+##     The cue was announced when it was written. The demo's start writes the
+##     guide line otherwise (not over the upright line), and so does every
+##     edit (the edit's own sentence is still announced). A status line of
+##     its own (a refusal, a pick from the tray) stays for
+##     FOLLOW_GUIDE_BACK_SEC, then the guide line comes back
+##     (_follow_guide_back, _follow_guide_return()). A step that cannot be
+##     played (no stock) leaves the ordinary plan status.
 ##   - Ready (follow_ready(): the board is the stored wave exactly): the
-##     plan status is "Now Pulse.", the edit that got there announces its
+##     plan status is the ready line, the edit that got there announces its
 ##     own sentence and "Now Pulse." (_say_edit()), and the HUD lifts
-##     Pulse's halo (Hud.set_pulse_ready()).
+##     Pulse's halo (Hud.set_pulse_ready()). THE READY LINE (_ready_line()):
+##     "Now Pulse." where Pulse shows its word; where it shows only the play
+##     triangle and the time (Hud.pulse_word_shown() false: narrow phones)
+##     the written line is "Now tap the play button." (short form "Tap the
+##     triangle."; the fonts have no triangle glyph to write), spoken "Now
+##     Pulse."; Hud.pulse_word_changed writes it again. Level 1's guided
+##     "ready" uses the same line.
 ##   - The keyboard cursor starts on the first step's cell (_default_cursor();
 ##     a move's source cell).
 ##   - Level 1 keeps its GUIDE: the glow, the guide hold (asked first) and
@@ -630,6 +711,15 @@ const WavePacer := preload("res://src/main/wave_pacer.gd")
 const HintPlanner := preload("res://src/systems/hint_planner.gd")
 const FollowPlan := preload("res://src/systems/follow_plan.gd")
 const FollowMarks := preload("res://src/ui/follow_marks.gd")
+const BoardMarks := preload("res://src/ui/board_marks.gd")
+## ONE WORD (_follow_guide()): a no-break space (U+00A0) joins an
+## operator's name and its sign in the follow-me guide line, and a
+## left-to-right isolate (U+2066 ... U+2069) keeps them in that order in a
+## right-to-left line ("Kin [+]", never "[+] Kin"). Both are invisible and
+## take no width.
+const NBSP: String = "\u00a0"
+const LTR_ISOLATE: String = "\u2066"
+const POP_ISOLATE: String = "\u2069"
 const TutorialDemo := preload("res://src/systems/tutorial_demo.gd")
 const HintOverlay := preload("res://src/ui/hint_overlay.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
@@ -679,6 +769,17 @@ const FOLLOW_QUIET_SEC: float = 0.3
 ## own cap), so a frame that took seconds (a hidden tab, a locked phone)
 ## does not end a demo nobody saw.
 const FOLLOW_MAX_FRAME_SEC: float = WavePacer.MAX_FRAME_SEC
+## FOLLOW ME, THE GUIDE LINE: seconds a status line of its own (a refusal,
+## an operator picked from the tray, a pulse refused) stays on screen before
+## the guide line comes back.
+const FOLLOW_GUIDE_BACK_SEC: float = 3.0
+## FOLLOW ME, THE GUIDE LINE: the forms of _follow_guide(): the whole line,
+## the short one (no "Follow me:", no key) and the tiny one (the fewest words
+## that still say where), which the HUD writes in turn where the one before
+## would be cut (Hud.set_status() `cue_bare`, `tiny`).
+const FORM_WHOLE: int = 0
+const FORM_SHORT: int = 1
+const FORM_TINY: int = 2
 ## Room around the grid area (UiStyle.COMPACT_BOARD_MARGIN in the compact
 ## layout, see board_margin()).
 const BOARD_MARGIN: float = 16.0
@@ -839,7 +940,7 @@ var _guide_glow: Node2D = null
 var _guide_level: float = 0.0
 var _guide_glow_cell: Vector2i = Vector2i(-1, -1)
 var _guide_time: float = 0.0
-## FOLLOW ME: the demo is on for this visit (TutorialPolicy.follow_at_start(),
+## FOLLOW ME: the demo is on for this visit (TutorialPolicy.follow_on(),
 ## asked in load_level()).
 var _follow_on: bool = false
 ## FOLLOW ME: the wave _follow_begin_wave() last looked at (-1: none), and
@@ -861,6 +962,24 @@ var _follow_shown: int = -1
 ## FOLLOW ME: seconds left of the quiet time after the game's last
 ## announcement (FOLLOW_QUIET_SEC); a due demo waits for it.
 var _follow_quiet_left: float = 0.0
+## FOLLOW ME, THE GUIDE LINE: seconds until the guide line comes back over a
+## status line of its own (FOLLOW_GUIDE_BACK_SEC), -1 while none is due.
+var _follow_guide_back: float = -1.0
+## FOLLOW ME, THE NOW FRAME: the frame's state (FollowMarks.step_frame():
+## its cell, where it is drawn while it glides, its level), moved on every
+## frame by _step_follow_frame().
+var _follow_frame: Dictionary = {"cell": Vector2i(-1, -1), "at": Vector2(-1.0, -1.0), "level": 0.0, "speed": 0.0}
+## FOLLOW ME, THE GUIDE LINE: the next step (_follow_next_step()) and the
+## board it was computed for, so the frame loop does not compute the steps
+## again on every frame.
+var _follow_next_key: String = ""
+var _follow_next_cache: Dictionary = {}
+## The shorter form the next _set_status() hands the HUD (Hud.set_status()
+## `cue_bare`; the guide line's form without a key), "" for none. Used once.
+var _status_bare: String = ""
+## The shortest form the next _set_status() hands the HUD (Hud.set_status()
+## `tiny`; the guide line's "Place the Kin."), "" for none. Used once.
+var _status_tiny: String = ""
 var _banner_holder: CenterContainer = null
 ## Portrait form at a font scale above 1.0 only: the page that scrolls the
 ## board screen as one (see NODES) and its content.
@@ -1972,13 +2091,16 @@ func _follow_motion() -> StringName:
 	return LookLevel.follow_motion(LookLevel.of_settings(ThemePalette.settings()), _reduced())
 
 
-## FOLLOW ME: this visit has the demo (TutorialPolicy.follow_at_start() with
-## the save's fails and stars). Off on a board without SaveManager.
+## FOLLOW ME: this visit has the demo (TutorialPolicy.follow_on() with the
+## save's finished tries, fails and stars and the level's cue: after a try
+## not won on levels 1-12, or the first visit of levels 1-3 and the teaching
+## levels). Off on a board without SaveManager.
 func _follow_wanted() -> bool:
 	var saves: SaveScript = _saves()
 	if saves == null or level == null:
 		return false
-	return TutorialPolicy.follow_at_start(level.number, saves.get_fails(level.number), saves.get_stars(level.number), level.has_solution)
+	var n: int = level.number
+	return TutorialPolicy.follow_on(n, saves.get_attempts(n), saves.get_fails(n), saves.get_stars(n), level.has_solution, level.has_cue())
 
 
 ## FOLLOW ME: the marks and the notes are on screen: the demo is active, has
@@ -1997,6 +2119,7 @@ func _follow_begin_wave() -> void:
 	_follow_line_ok = false
 	_follow_target = []
 	_follow_steps = []
+	_follow_next_key = ""
 	if _follow_on and session != null and level != null and not session.is_finished:
 		var turn: int = session.turn_index
 		var stored: Array = HintPlanner.target_arrangements(level, turn, turn)
@@ -2029,6 +2152,8 @@ func _follow_line_wins(turn: int) -> bool:
 ## the language popup or the console stands still.
 func _step_follow(delta: float) -> void:
 	_follow_quiet_left = maxf(0.0, _follow_quiet_left - maxf(delta, 0.0))
+	_step_follow_guide(delta)
+	_step_follow_frame(delta)
 	if _follow_time >= 0.0:
 		if not follow_active() or not _can_edit() or _hint_tier != HintPlanner.TIER_NONE:
 			_follow_cut()
@@ -2040,6 +2165,9 @@ func _step_follow(delta: float) -> void:
 		_follow_time += clampf(delta, 0.0, FOLLOW_MAX_FRAME_SEC)
 		if _follow_time >= FollowPlan.duration(_follow_steps):
 			_follow_time = -1.0
+			# THE CUE FIRST (_follow_start()): the guide line now.
+			if _cue_shown:
+				_follow_guide_return()
 		_overlay.queue_redraw()
 		return
 	if not _follow_pending or not follow_active():
@@ -2082,6 +2210,17 @@ func _follow_start() -> void:
 	_announce(_follow_spoken())
 	if not _follow_steps.is_empty() and _follow_motion() == LookLevel.FOLLOW_PLAY:
 		_follow_time = 0.0
+	_follow_cursor_to_start()
+	# THE GUIDE LINE: the status line says the first step from now on. THE
+	# CUE FIRST: a level's "New: ..." cue (announced when it was written)
+	# stays while the animation plays and gives way to the guide line when
+	# it ends; with no animation (reduced motion) it stays
+	# FOLLOW_GUIDE_BACK_SEC. A board action ends the cue sooner (and the
+	# plan status it leaves is the guide line).
+	if _cue_shown:
+		_follow_guide_back = FOLLOW_GUIDE_BACK_SEC if _follow_time < 0.0 else -1.0
+	elif not _upright_shown and _can_edit():
+		_set_plan_status()
 
 
 ## FOLLOW ME: ends the animation; the still marks stay. It never ends the
@@ -2105,6 +2244,9 @@ func _follow_refresh() -> void:
 		_hud.set_pulse_ready(follow_ready())
 	if _overlay != null:
 		_overlay.queue_redraw()
+	# THE NOW FRAME: the lost marks keep off the frame's cell.
+	if _path_layer != null:
+		_path_layer.queue_redraw()
 
 
 ## FOLLOW ME: the cell of the demo's first step on a follow visit (a move's
@@ -2135,9 +2277,208 @@ func _follow_spoken() -> String:
 			parts.append(I18n.t("Take the %s from %s and place it on %s.") % [op_name, _where(from), _where(pos)])
 			if int(step["taps"]) > 0:
 				parts.append(I18n.t("Turn the %s on %s to face %s.") % [op_name, _where(pos), GameTypes.dir_word(dir)])
+		elif kind == FollowPlan.KIND_REMOVE:
+			parts.append(_follow_remove_sentence(op_name, pos))
 		else:
 			parts.append(I18n.t("Turn the %s on %s to face %s.") % [op_name, _where(pos), GameTypes.dir_word(dir)])
 	return " ".join(parts)
+
+
+## FOLLOW ME: the spoken sentence of a removal step: the gesture (hold it)
+## and, where the remove action has a key, that key (spoken texts keep it,
+## spec 15.23; the written form is _follow_guide()'s).
+func _follow_remove_sentence(op_name: String, pos: Vector2i) -> String:
+	if _key_remove.is_empty():
+		return I18n.t("Remove the %s on %s: hold it.") % [op_name, _where(pos)]
+	return I18n.t("Remove the %s on %s: hold it, or press %s.") % [op_name, _where(pos), _key_remove]
+
+
+## FOLLOW ME, THE GUIDE LINE: the next step from the board as it stands
+## (FollowPlan.steps()), {} when the marks do not show, the board is the
+## stored wave or no step can be played.
+func _follow_next_step() -> Dictionary:
+	if not _follow_shows() or follow_ready() or session == null:
+		return {}
+	var now: Array = HintPlanner.arrangement_of(session)
+	var key: String = "%d|%s|%s" % [session.turn_index, str(_place_dir), str(now)]
+	if key != _follow_next_key:
+		_follow_next_key = key
+		var steps: Array[Dictionary] = FollowPlan.steps(now, _follow_target, session, _place_dir)
+		_follow_next_cache = {} if steps.is_empty() else steps[0]
+	return _follow_next_cache
+
+
+## FOLLOW ME, THE GUIDE LINE: the status line's sentence for the next step,
+## "" without one. It says what a finger does (tap, hold, drag), names the
+## operator as the tray shows it (Names.signed(): "Kin [+]", joined by NBSP)
+## and says which ONE cell: the framed cell, THE NOW FRAME on the next
+## step's cell (a move's source), follow_frame_cell(). "Framed", not
+## "ringed": the Emitters and Observers are drawn as rings; the now frame is
+## the one solid, lit rounded frame on the board (the later steps' marks are
+## dim and dashed). `form` is FORM_WHOLE (with "Follow me:", and the rotate / remove
+## key while key hints show, spec 15.23), FORM_SHORT (no "Follow me:", no
+## key) or FORM_TINY (the fewest words that still say where: "Tap the
+## frame.", "Hold the frame.", "Drag from the frame."; the frame says which
+## cell and which operator). `written` false: the spoken form, "Follow me." and the step's
+## whole sentence with the cell named and the key kept.
+func _follow_guide(written: bool = true, form: int = FORM_WHOLE) -> String:
+	var step: Dictionary = _follow_next_step()
+	if step.is_empty():
+		return ""
+	var kind: StringName = step["kind"]
+	var pos: Vector2i = step["pos"]
+	var from: Vector2i = step["from"]
+	var dir: Vector2i = step["dir"]
+	var op_type: int = int(step["type"])
+	if not written:
+		var op_name: String = GameTypes.op_name(op_type)
+		var said: String = ""
+		if kind == FollowPlan.KIND_PLACE:
+			said = I18n.t("Place the %s on %s, facing %s.") % [op_name, _where(pos), GameTypes.dir_word(dir)]
+		elif kind == FollowPlan.KIND_MOVE:
+			said = I18n.t("Take the %s from %s and place it on %s.") % [op_name, _where(from), _where(pos)]
+		elif kind == FollowPlan.KIND_REMOVE:
+			said = _follow_remove_sentence(op_name, pos)
+		else:
+			var tap: String = I18n.t("Tap it to rotate.") if _key_rotate.is_empty() else I18n.t("Tap it or press %s to rotate.") % _key_rotate
+			said = I18n.t("Turn the %s on %s to face %s.") % [op_name, _where(pos), GameTypes.dir_word(dir)] + " " + tap
+		return I18n.t("Follow me.") + " " + said
+	# ONE WORD: the name and its sign never part at the end of a line
+	# ("Kin" / "[+]." in Hebrew): a no-break space joins them in the written
+	# line (TextServer does not break at U+00A0), and a left-to-right
+	# isolate keeps "Kin [+]" in that order inside a Hebrew line (without it
+	# the bidi algorithm draws "[+] Kin"). The spoken form is unchanged.
+	var signed: String = signed_written(op_type)
+	var facing: String = GameTypes.dir_word(dir)
+	if kind == FollowPlan.KIND_PLACE:
+		if _armed != op_type:
+			# The tray first (its tile shows the same sign). The tiny form
+			# names only the tile, which is where this tap goes; once it is
+			# armed the line names the framed cell ("Tap the framed cell."):
+			# no form that keeps both fits one line on the smallest phones.
+			if form == FORM_WHOLE:
+				return I18n.t("Follow me: tap %s, then tap the framed cell.") % signed
+			if form == FORM_SHORT:
+				return I18n.t("Tap %s, then the framed cell.") % signed
+			return I18n.t("Tap %s first.") % signed
+		if form == FORM_WHOLE:
+			return I18n.t("Follow me: tap the framed cell to place %s.") % signed
+		if form == FORM_SHORT:
+			return I18n.t("Tap the framed cell to place %s.") % signed
+		return I18n.t("Tap the frame.")
+	if kind == FollowPlan.KIND_MOVE:
+		if form == FORM_WHOLE:
+			return I18n.t("Follow me: drag the framed %s along its arrow.") % signed
+		if form == FORM_SHORT:
+			return I18n.t("Drag the framed %s along its arrow.") % signed
+		return I18n.t("Drag from the frame.")
+	if kind == FollowPlan.KIND_REMOVE:
+		if form == FORM_WHOLE:
+			var remove_key: String = _shown_key(_key_remove)
+			if remove_key.is_empty():
+				return I18n.t("Follow me: hold the framed %s to remove it.") % signed
+			return I18n.t("Follow me: hold the framed %s or press %s to remove it.") % [signed, remove_key]
+		if form == FORM_SHORT:
+			return I18n.t("Hold the framed %s to remove it.") % signed
+		return I18n.t("Hold the frame.")
+	if form == FORM_WHOLE:
+		var rotate_key: String = _shown_key(_key_rotate)
+		if rotate_key.is_empty():
+			return I18n.t("Follow me: tap the framed %s until it faces %s.") % [signed, facing]
+		return I18n.t("Follow me: tap the framed %s or press %s until it faces %s.") % [signed, rotate_key, facing]
+	if form == FORM_SHORT:
+		return I18n.t("Tap the framed %s until it faces %s.") % [signed, facing]
+	return I18n.t("Tap the frame.")
+
+
+## FOLLOW ME, THE GUIDE LINE, ONE WORD: an operator's name and sign as the
+## written guide line has them (Names.signed() joined by NBSP inside a
+## left-to-right isolate). Pure.
+static func signed_written(op_type: int) -> String:
+	return LTR_ISOLATE + Names.signed(op_type).replace(" ", NBSP) + POP_ISOLATE
+
+
+## FOLLOW ME, THE GUIDE LINE: the cell the guide line calls "the framed
+## cell": the next step's cell (a move's source), NO_CELL without a step.
+func follow_guide_cell() -> Vector2i:
+	var step: Dictionary = _follow_next_step()
+	if step.is_empty():
+		return NO_CELL
+	var cell: Vector2i = step["from"]
+	return cell
+
+
+## FOLLOW ME, THE NOW FRAME: the cell the frame is drawn on: the guide
+## line's cell (follow_guide_cell()) while the board can be edited and no
+## animation plays; NO_CELL otherwise (no follow, a ready board, a hint, a
+## replay). It does not depend on the focus: a tap on Pulse, the tray or the
+## HUD leaves it where the next step is.
+func follow_frame_cell() -> Vector2i:
+	if not _can_edit() or _follow_time >= 0.0:
+		return NO_CELL
+	return follow_guide_cell()
+
+
+## FOLLOW ME, THE NOW FRAME: the frame's state now (FollowMarks.step_frame();
+## for tests).
+func follow_frame() -> Dictionary:
+	return _follow_frame.duplicate()
+
+
+## FOLLOW ME, THE NOW FRAME: moves the frame on by `delta`
+## (FollowMarks.step_frame()) towards follow_frame_cell(), and redraws what
+## it touches: the Overlay while it rises or glides, the path layer (whose
+## lost marks keep off it) when its cell changes.
+func _step_follow_frame(delta: float) -> void:
+	var before: Dictionary = _follow_frame
+	_follow_frame = FollowMarks.step_frame(before, follow_frame_cell(), delta, _reduced())
+	if _follow_frame == before:
+		return
+	if _overlay != null:
+		_overlay.queue_redraw()
+	if _path_layer != null and _follow_frame.get("cell") != before.get("cell"):
+		_path_layer.queue_redraw()
+
+
+## FOLLOW ME: the demo starts: the keyboard cursor goes to its first step's
+## cell (a move's source), and takes the focus there only when a cell of
+## the board already has it (the frame is drawn whatever has the focus).
+func _follow_cursor_to_start() -> void:
+	var cell: Vector2i = follow_guide_cell()
+	if cell == NO_CELL or not _cells.has(cell):
+		return
+	_cursor = cell
+	if _focused_cell() != NO_CELL:
+		_focus_cursor()
+	if _overlay != null:
+		_overlay.queue_redraw()
+
+
+## FOLLOW ME, THE GUIDE LINE: a status line of its own has stood for
+## FOLLOW_GUIDE_BACK_SEC: the guide line comes back (not over the cue or the
+## upright line, nor while the board cannot be edited).
+func _step_follow_guide(delta: float) -> void:
+	if _follow_guide_back < 0.0:
+		return
+	_follow_guide_back -= maxf(delta, 0.0)
+	if _follow_guide_back > 0.0:
+		return
+	_follow_guide_back = -1.0
+	_follow_guide_return()
+
+
+## FOLLOW ME, THE GUIDE LINE: writes the guide line again (over a status
+## line of its own, or over the level's cue once the demo has shown, THE CUE
+## FIRST: the cue was announced when it was written, and stays in the
+## guide line's place only while the demo shows); never over the upright line, nor while
+## the board cannot be edited or there is no next step.
+func _follow_guide_return() -> void:
+	if _upright_shown or not _can_edit() or _follow_guide().is_empty():
+		return
+	if _cue_shown:
+		_dismiss_cue()
+		return
+	_set_plan_status()
 
 
 ## FOLLOW ME: the sentence the mark on `pos` adds to the cell's description
@@ -2145,6 +2486,21 @@ func _follow_spoken() -> String:
 func _follow_note(pos: Vector2i) -> String:
 	if not _follow_shows():
 		return ""
+	# THE SWAP CELL: the operator on the cell goes first, then the wanted one
+	# comes (FollowPlan's `waits`).
+	for mark: Dictionary in _follow_marks:
+		var at: Vector2i = mark["pos"]
+		if at != pos or StringName(mark["state"]) != FollowPlan.STATE_EMPTY or int(mark.get("waits", -1)) < 0:
+			continue
+		var wanted: String = GameTypes.op_name(int(mark["type"]))
+		var there: String = GameTypes.op_name(int(mark["waits"]))
+		var wanted_dir: Vector2i = mark["dir"]
+		for other: Dictionary in _follow_marks:
+			var source: Vector2i = other["from"]
+			var target: Vector2i = other["pos"]
+			if StringName(other["state"]) == FollowPlan.STATE_EMPTY and source == pos and target != pos:
+				return I18n.t("Follow me: this %s goes to %s first, then place the %s here, facing %s.") % [there, _where(target), wanted, GameTypes.dir_word(wanted_dir)]
+		return I18n.t("Follow me: remove this %s first, then place the %s here, facing %s.") % [there, wanted, GameTypes.dir_word(wanted_dir)]
 	for mark: Dictionary in _follow_marks:
 		var state: StringName = mark["state"]
 		var at: Vector2i = mark["pos"]
@@ -2169,6 +2525,10 @@ func _say_edit(text: String) -> void:
 	if follow_ready():
 		_set_plan_status()
 		_announce(text + " " + I18n.t("Now Pulse."))
+	elif not _follow_guide().is_empty():
+		# THE GUIDE LINE: the status line says the next step.
+		_set_plan_status()
+		_announce(text)
 	else:
 		_set_status(text)
 		_announce(text)
@@ -2183,11 +2543,22 @@ func _draw_follow(layer: Control, editable: bool, focused: Vector2i) -> void:
 		return
 	var form: StringName = follow_form()
 	if _follow_time >= 0.0:
-		FollowMarks.draw_pose(layer, FollowPlan.pose_at(_follow_steps, _follow_time), _follow_steps, _cell_size, form)
+		FollowMarks.draw_pose(layer, FollowPlan.pose_at(_follow_steps, _follow_time), _follow_steps, _cell_size, form, NO_CELL, Vector2i.ZERO, Vector2.ZERO, _follow_marks)
 		return
 	if _follow_marks.is_empty():
 		return
-	FollowMarks.draw_still(layer, _follow_marks, _cell_size, form, _placement_ghost_cell(focused), _place_dir)
+	FollowMarks.draw_still(layer, _follow_marks, _cell_size, form, _placement_ghost_cell(focused), _place_dir, Vector2.ZERO, FollowPlan.STILL_ALPHA, _follow_frame_on())
+
+
+## FOLLOW ME, THE NOW FRAME: the cell the frame stands on, NO_CELL while it
+## is not drawn (or glides between cells).
+func _follow_frame_on() -> Vector2i:
+	var cell: Vector2i = _follow_frame.get("cell", NO_CELL)
+	if cell == NO_CELL or float(_follow_frame.get("level", 0.0)) <= 0.0:
+		return NO_CELL
+	if _follow_frame.get("at", Vector2(-1.0, -1.0)) != Vector2(cell):
+		return NO_CELL
+	return cell
 
 
 ## The cell where _draw_overlay() draws the placement ghost's pill now
@@ -2237,7 +2608,7 @@ func place_operator_at(pos: Vector2i, op_type: int = -1, dir: Vector2i = Vector2
 	var tap_spoken: String = I18n.t("Tap it to rotate.") if _key_rotate.is_empty() else I18n.t("Tap it or press %s to rotate.") % _key_rotate
 	# FOLLOW ME: the placement that completes the stored wave says so.
 	var followed: bool = follow_ready()
-	if _guided_ready_to_pulse() or followed:
+	if _guided_ready_to_pulse() or followed or not _follow_guide().is_empty():
 		_set_plan_status()
 	else:
 		_set_status(text + " " + tap, false, text + " " + tap_spoken)
@@ -2722,6 +3093,7 @@ func _build_ui() -> void:
 	_hud.menu_pressed.connect(_on_menu_pressed)
 	_hud.settings_pressed.connect(_on_settings_pressed)
 	_hud.operator_chosen.connect(_on_operator_chosen)
+	_hud.pulse_word_changed.connect(_on_pulse_word_changed)
 	_hud.rotate_pressed.connect(_on_rotate_pressed)
 	_hud.remove_pressed.connect(_on_remove_pressed)
 	for context_button: Button in [_hud.rotate_button, _hud.remove_button]:
@@ -3418,8 +3790,15 @@ func _set_status(text: String, is_error: bool = false, spoken: String = "") -> v
 		_cue_shown = false
 	if not _writing_upright:
 		_upright_shown = false
+	# FOLLOW ME, THE GUIDE LINE: a line of its own gives way to the guide line
+	# after FOLLOW_GUIDE_BACK_SEC.
+	var guide: String = "" if _writing_cue or _writing_upright else _follow_guide()
+	_follow_guide_back = FOLLOW_GUIDE_BACK_SEC if not guide.is_empty() and text != guide else -1.0
 	if _hud != null:
-		_hud.set_status(text, is_error, spoken, _writing_cue, cue_short_text() if _writing_cue else "", cue_bare_text() if _writing_cue else "")
+		var bare: String = cue_bare_text() if _writing_cue else _status_bare
+		_hud.set_status(text, is_error, spoken, _writing_cue, cue_short_text() if _writing_cue else "", bare, "" if _writing_cue else _status_tiny)
+	_status_bare = ""
+	_status_tiny = ""
 
 
 ## Puts the level's cue on the status line (spec 15.30); `announce` also
@@ -3499,7 +3878,16 @@ func _on_graphics_switched_to_light(text: String) -> void:
 ## The status line says what to do next (_plan_status): written without key
 ## names while key hints are hidden, spoken with them.
 func _set_plan_status() -> void:
-	_set_status(_plan_status(), false, _plan_status(false))
+	var text: String = _plan_status()
+	# THE GUIDE LINE: its short form is written where the whole line would
+	# be cut (Hud.set_status() `cue_bare`).
+	if not text.is_empty() and text == _follow_guide(true):
+		_status_bare = _follow_guide(true, FORM_SHORT)
+		_status_tiny = _follow_guide(true, FORM_TINY)
+	elif text == I18n.t("Now tap the play button."):
+		# THE READY LINE's short form, where the whole one would be cut.
+		_status_bare = I18n.t("Tap the triangle.")
+	_set_status(text, false, _plan_status(false))
 
 
 func _can_edit() -> bool:
@@ -3567,6 +3955,7 @@ func _stop_everything() -> void:
 	_follow_pending = false
 	_follow_shown = -1
 	_follow_time = -1.0
+	_follow_guide_back = -1.0
 	_follow_target = []
 	_follow_marks = []
 	_follow_steps = []
@@ -3846,7 +4235,11 @@ func _plan_status(written: bool = true) -> String:
 	var remove_key: String = _shown_key(_key_remove) if written else _key_remove
 	var select_key: String = _shown_key(_key_select) if written else _key_select
 	if _guided_ready_to_pulse() or follow_ready():
-		return I18n.t("Now Pulse.")
+		return _ready_line(written)
+	# FOLLOW ME, THE GUIDE LINE: the next step of the demo.
+	var guide: String = _follow_guide(written)
+	if not guide.is_empty():
+		return guide
 	if _armed >= 0:
 		var op_name: String = GameTypes.op_name(_armed)
 		var facing: String = GameTypes.dir_word(_place_dir)
@@ -3870,6 +4263,27 @@ func _plan_status(written: bool = true) -> String:
 			return I18n.t("Pick an operator, place it, then press Pulse.")
 		return I18n.t("Pick an operator (keys %s), place it, then press Pulse.") % select_key
 	return I18n.t("Press Pulse to send this wave.")
+
+
+## THE READY LINE: "Now Pulse." where Pulse shows its word; where it shows
+## only the play triangle and the time (narrow phones, Hud.pulse_word_shown())
+## the written line names what is there: "Now tap the play button." The
+## spoken form is always "Now Pulse." (the button's accessible name is
+## Pulse).
+func _ready_line(written: bool = true) -> String:
+	if written and _hud != null and not _hud.pulse_word_shown():
+		return I18n.t("Now tap the play button.")
+	return I18n.t("Now Pulse.")
+
+
+## THE READY LINE: Pulse's word came or went; a ready line on the status
+## line is written again in the form that matches the button.
+func _on_pulse_word_changed() -> void:
+	if _hud == null or not _can_edit():
+		return
+	var shown: String = _hud.status_text()
+	if shown == I18n.t("Now Pulse.") or shown == I18n.t("Now tap the play button."):
+		_set_plan_status()
 
 
 ## GUIDE: a guided level's first wave with every operator in stock placed.
@@ -5265,6 +5679,12 @@ func lost_marks_now() -> Array[Vector2]:
 			for text: Dictionary in piece.drawn_labels():
 				var rect: Rect2 = text[&"rect"]
 				texts.append(Rect2(corner + rect.position, rect.size))
+	# FOLLOW ME, KEEP OFF: nor on the now frame's cell (its glass square).
+	var frame: Vector2i = follow_frame_cell() if _follow_shows() else NO_CELL
+	if frame != NO_CELL:
+		var frame_rect: Rect2 = _cell_rect(frame)
+		var glass: Rect2 = GridCell.glass_rect(frame_rect.size)
+		texts.append(Rect2(frame_rect.position + glass.position, glass.size))
 	for mark: Dictionary in _path_ends:
 		if mark["kind"] != &"lost":
 			continue
@@ -5293,8 +5713,15 @@ func lost_mark_reach() -> float:
 ## first cell gets none (the Emitter's own count says it), and neither does
 ## one with an operator in its first or second cell (`operators`: a set of
 ## cells): the operator's pill is drawn over the path layer and would cover
-## the badge, and after an operator the count may be another. Pure.
-static func stream_badges(wave: Array[Dictionary], segments: Array[Dictionary], operators: Dictionary[Vector2i, bool] = {}) -> Array[Dictionary]:
+## the badge, and after an operator the count may be another.
+## KEEP OFF (2026-12-12): `avoid` is a set of cells the badge must not lie
+## on (the follow-me frame's cell and the cells with a follow mark, whose
+## ghost it would hide). A badge that would touch one moves on along the
+## stream to the first edge between two cells of it that are both free of
+## `avoid`, as long as the stream runs straight there with no operator in
+## either; where there is none it is left out (the Emitter's own plate
+## still says the count). With no `avoid` the rule is the one above. Pure.
+static func stream_badges(wave: Array[Dictionary], segments: Array[Dictionary], operators: Dictionary[Vector2i, bool] = {}, avoid: Dictionary[Vector2i, bool] = {}) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for entry: Dictionary in wave:
 		var count: int = entry.get("count", 0)
@@ -5304,20 +5731,30 @@ static func stream_badges(wave: Array[Dictionary], segments: Array[Dictionary], 
 		var pos: Vector2i = entry["pos"]
 		var dir: Vector2i = entry["dir"]
 		var type: int = entry["type"]
-		if operators.has(pos + dir) or operators.has(pos + dir * 2):
-			continue
-		var second: bool = false
-		for segment: Dictionary in segments:
-			var from: Vector2i = segment["from"]
-			var to: Vector2i = segment["to"]
-			# Not the segment's type: one line is kept per pair of cells, with
-			# the type of the first particle that crossed it.
-			if from == pos + dir and to == pos + dir * 2 and not segment["exit"]:
-				second = true
+		var step: int = 1
+		while true:
+			var first: Vector2i = pos + dir * step
+			var second: Vector2i = pos + dir * (step + 1)
+			if operators.has(first) or operators.has(second) or not _stream_runs(segments, first, second):
 				break
-		if second:
-			out.append({"at": Vector2(pos) + Vector2(0.5, 0.5) + Vector2(dir) * 1.5, "type": type, "count": count})
+			if avoid.has(first) or avoid.has(second):
+				step += 1
+				continue
+			out.append({"at": Vector2(pos) + Vector2(0.5, 0.5) + Vector2(dir) * (float(step) + 0.5), "type": type, "count": count})
+			break
 	return out
+
+
+## THE STREAM: the preview's line runs from cell `from` to cell `to` (not
+## out of the board). Not the segment's type: one line is kept per pair of
+## cells, with the type of the first particle that crossed it. Pure.
+static func _stream_runs(segments: Array[Dictionary], from: Vector2i, to: Vector2i) -> bool:
+	for segment: Dictionary in segments:
+		var a: Vector2i = segment["from"]
+		var b: Vector2i = segment["to"]
+		if a == from and b == to and not segment["exit"]:
+			return true
+	return false
 
 
 ## The badges of the wave being planned (stream_badges(); for tests).
@@ -5330,10 +5767,32 @@ func stream_badges_now() -> Array[Dictionary]:
 	for entry: Dictionary in wave:
 		var pos: Vector2i = entry["pos"]
 		var dir: Vector2i = entry["dir"]
-		for step: int in [1, 2]:
-			if session.grid.has_operator(pos + dir * step):
-				operators[pos + dir * step] = true
-	return stream_badges(wave, _path_segments, operators)
+		var at: Vector2i = pos + dir
+		while _cells.has(at):
+			if session.grid.has_operator(at):
+				operators[at] = true
+			at += dir
+	return stream_badges(wave, _path_segments, operators, _follow_keep_off())
+
+
+## FOLLOW ME, KEEP OFF: the cells the stream's badges and the lost marks
+## keep off while the follow marks show: the now frame's cell and every cell
+## a follow mark is drawn on (its target, a move's source).
+func _follow_keep_off() -> Dictionary[Vector2i, bool]:
+	var cells: Dictionary[Vector2i, bool] = {}
+	if not _follow_shows():
+		return cells
+	var frame: Vector2i = follow_frame_cell()
+	if frame != NO_CELL:
+		cells[frame] = true
+	for mark: Dictionary in _follow_marks:
+		if FollowMarks.mark_parts(mark).is_empty():
+			continue
+		var at: Vector2i = mark["pos"]
+		var from: Vector2i = mark["from"]
+		cells[at] = true
+		cells[from] = true
+	return cells
 
 
 ## Draws each stream's badge: "x3" in the text colour on a dark plate with an
@@ -5436,7 +5895,13 @@ func _draw_overlay() -> void:
 	var editable: bool = _can_edit()
 	var focused: Vector2i = _focused_cell()
 
-	# FOLLOW ME: first, under the placement ghost and the cursor ring.
+	# FOLLOW ME, THE NOW FRAME: the next step's solid frame, whatever has the
+	# focus, first: the marks' pill and facing tick on its cell are drawn
+	# over it, and the cursor ring, which lies on it where both are on one
+	# cell, over everything (FollowMarks THE NOW FRAME).
+	if editable:
+		FollowMarks.draw_frame(layer, _follow_frame, _cell_size, follow_form(), cursor_ring_width(), _reduced())
+	# FOLLOW ME: then the marks, under the placement ghost and the cursor ring.
 	_draw_follow(layer, editable, focused)
 
 	if editable and _hover != NO_CELL and not _dragging and not _is_web_mobile():
@@ -5471,19 +5936,27 @@ func _draw_overlay() -> void:
 
 	# Keyboard cursor: a rounded ring inside the cell's glass square, on a
 	# dark backing (its halo is the CursorHalo child, behind this drawing).
-	if focused != NO_CELL:
-		var cell_rect: Rect2 = _cell_rect(focused)
+	var cursor_cell: Vector2i = _cursor_ring_cell(focused)
+	if cursor_cell != NO_CELL:
 		var width: float = cursor_ring_width()
-		var glass: Rect2 = GridCell.glass_rect(cell_rect.size)
-		glass.position += cell_rect.position
-		var ring: Rect2 = glass.grow(-width * 0.5)
-		var radius: float = maxf(0.0, _cell_size * GridCell.GLASS_RADIUS - width * 0.5)
-		var points: PackedVector2Array = GridCell.rounded_points(ring, radius)
-		points.append(points[0])
+		var points: PackedVector2Array = BoardMarks.ring_points(_cell_rect(cursor_cell), width)
 		layer.draw_polyline(points, Color(UiStyle.color(&"bg.base"), 0.7), width * 2.0)
 		layer.draw_polyline(points, ThemePalette.focus(), width, true)
 	# THE STREAM: the counts, above the cursor's ring.
 	_draw_stream_badges(layer)
+
+
+## The cell the keyboard cursor ring is drawn on: the focused cell, except
+## on a touch phone with no key pressed yet (Keycap.hints_shown() false,
+## spec 15.23) while the follow-me frame shows (follow_frame_cell()): a
+## finger player then sees ONE frame on the board, the one the guide line
+## names, and no second ring on the cell last tapped.
+func _cursor_ring_cell(focused: Vector2i) -> Vector2i:
+	if focused == NO_CELL:
+		return NO_CELL
+	if not Keycap.hints_shown() and follow_frame_cell() != NO_CELL:
+		return NO_CELL
+	return focused
 
 
 ## Width of the keyboard cursor ring in pixels: the focus border of the
@@ -5507,7 +5980,7 @@ func cursor_halo_allowed() -> bool:
 func _step_cursor_halo(delta: float) -> void:
 	if _cursor_halo == null:
 		return
-	var focused: Vector2i = _focused_cell()
+	var focused: Vector2i = _cursor_ring_cell(_focused_cell())
 	if focused != NO_CELL:
 		_cursor_halo_cell = focused
 	var allowed: bool = cursor_halo_allowed()
@@ -5587,6 +6060,9 @@ func _draw_guide_glow() -> void:
 ## Never red.
 func _draw_guide_edge(layer: Control) -> void:
 	if _guide_level <= 0.0 or _guide_glow_cell == NO_CELL or guide_glow_mode() != LookLevel.GUIDE_EDGE:
+		return
+	# FOLLOW ME, THE NOW FRAME: one frame a cell (the frame says it).
+	if _follow_frame_on() == _guide_glow_cell:
 		return
 	var cell_rect: Rect2 = _cell_rect(_guide_glow_cell)
 	var width: float = cursor_ring_width()

@@ -1,8 +1,11 @@
 extends "res://tests/test_base.gd"
-## Follow me (spec 15.30 as amended 2026-12-11; FollowPlan's header): the pure
-## model of the demo that levels 1-12 play after a try that was not won.
+## Follow me (spec 15.30 as amended 2026-12-11 and 2026-12-12; FollowPlan's
+## header): the pure model of the demo that levels 1-12 play after a try that
+## was not won and that levels 1-3 and the teaching levels play on a first
+## visit.
 ##
-## The shipped waves are read from the REAL level files 1-12 through
+## The shipped waves are read from the REAL level files (1-12 and the
+## teaching levels 13, 16, 19, 22, 25, 29, 32, 35, 38, 41) through
 ## LevelData.load_from_file() and HintPlanner.target_arrangement(), and
 ## _play_level() is a truthful model of the player: a place appears facing the
 ## place direction, one tap turns one step clockwise, a move keeps its facing,
@@ -10,7 +13,10 @@ extends "res://tests/test_base.gd"
 ## facing (GameBoard._place_dir). The pinned table of the teaching levels 1,
 ## 4, 7, 10 is the one of the design, section 5; the practice levels 2-3,
 ## 5-6, 8-9 and 11-12 (2026-12-12) are pinned from what FollowPlan computes,
-## checked by hand against each file's "solution" and "_design".
+## checked by hand against each file's "solution" and "_design"; so are the
+## teaching levels from 13 on (TEACH, _teach_pins(), 2026-12-12), the first
+## waves the demo plays with removals, other types on target cells and THE
+## FIT.
 
 const FollowPlan := preload("res://src/systems/follow_plan.gd")
 const HintPlanner := preload("res://src/systems/hint_planner.gd")
@@ -18,7 +24,7 @@ const TutorialPolicy := preload("res://src/systems/tutorial_policy.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const OperatorBase := preload("res://src/operators/operator_base.gd")
 
-const LEVEL_FILE: String = "res://src/levels/data/world_1/level_%02d.json"
+const LEVEL_FILE: String = "res://src/levels/data/world_%d/level_%02d.json"
 ## Waves per level with the demo, 1 to TutorialPolicy.FOLLOW_LAST_LEVEL: the
 ## teaching levels 1, 4, 7, 10 (the old 1-4, spec 15.40) and the practice
 ## levels 2-3, 5-6, 8-9, 11-12. test_waves_cover_every_follow_level holds it
@@ -27,16 +33,38 @@ const WAVES: Dictionary[int, int] = {
 	1: 1, 2: 2, 3: 3, 4: 2, 5: 2, 6: 3,
 	7: 2, 8: 2, 9: 3, 10: 2, 11: 3, 12: 3,
 }
+## The teaching levels after 12 (the CUE_LEVELS of
+## test_level_progression_format from 13 on), whose first visit plays the
+## demo too (owner 2026-12-12), with their waves. With WAVES they are every
+## level the demo is pinned on.
+const TEACH: Dictionary[int, int] = {
+	13: 3, 16: 2, 19: 4, 22: 3, 25: 3, 29: 3, 32: 3, 35: 3, 38: 2, 41: 4,
+}
 
 
 func _level(number: int) -> LevelData:
-	var level: LevelData = LevelData.load_from_file(LEVEL_FILE % number)
+	var level: LevelData = LevelData.load_from_file(LEVEL_FILE % [GameTypes.world_of(number), number])
 	assert_true(level.is_valid(), "level %d loads" % number)
 	return level
 
 
 func _entry(pos: Vector2i, dir: Vector2i, order: int = 0, type: int = ADDER) -> Dictionary:
 	return {"type": type, "pos": pos, "dir": dir, "order": order}
+
+
+## The waves of `number` the demo is pinned on (WAVES, then TEACH).
+func _waves(number: int) -> int:
+	return int(WAVES[number]) if WAVES.has(number) else int(TEACH[number])
+
+
+## Every level the demo is pinned on: 1-12, then the teaching levels.
+func _pinned_levels() -> Array[int]:
+	var out: Array[int] = []
+	for number: int in WAVES:
+		out.append(number)
+	for number: int in TEACH:
+		out.append(number)
+	return out
 
 
 func _list(entries: Array) -> Array[Dictionary]:
@@ -59,6 +87,18 @@ func _apply(session: GameSession, steps: Array[Dictionary], place_dir: Vector2i)
 			assert_eq(from, pos, "a place has from == pos")
 			assert_eq(step["dir_from"], facing, "a place appears facing the place direction")
 			assert_true(session.place_operator(int(step["type"]), pos, facing), "place on %s" % pos)
+		elif kind == FollowPlan.KIND_REMOVE:
+			assert_eq(from, pos, "a removal has from == pos")
+			assert_eq(step["taps"], 0, "a removal has no tap")
+			var removed: OperatorBase = session.get_operator(pos)
+			assert_not_null(removed, "a removal has an operator on %s" % pos)
+			if removed == null:
+				continue
+			assert_eq(removed.type, step["type"], "a removal names the type on its cell")
+			assert_eq(step["dir_from"], removed.dir, "a removal shows the facing on the board")
+			assert_eq(step["dir"], removed.dir)
+			assert_true(session.remove_operator(pos), "remove %s" % pos)
+			continue
 		elif kind == FollowPlan.KIND_MOVE:
 			var moved: OperatorBase = session.get_operator(from)
 			assert_not_null(moved, "a move has an operator on its source %s" % from)
@@ -95,9 +135,9 @@ func _play_level(number: int) -> Array:
 	var session: GameSession = GameSession.create(level)
 	var place_dir: Vector2i = RIGHT
 	var waves: Array = []
-	for turn: int in int(WAVES[number]):
+	for turn: int in _waves(number):
 		var target: Array[Dictionary] = HintPlanner.target_arrangement(level, turn)
-		assert_false(target.is_empty(), "level %d wave %d has a stored arrangement" % [number, turn + 1])
+		assert_false(target.is_empty() and FollowPlan.matches(HintPlanner.arrangement_of(session), target), "level %d wave %d asks for something" % [number, turn + 1])
 		var steps: Array[Dictionary] = FollowPlan.steps(HintPlanner.arrangement_of(session), target, session, place_dir)
 		waves.append(steps)
 		place_dir = _apply(session, steps, place_dir)
@@ -350,6 +390,127 @@ func test_level_12_waves() -> void:
 	assert_near(FollowPlan.duration(third), 5.3)
 
 
+# The teaching levels from 13 on (2026-12-12): their first visit plays the
+# demo too. Each wave is [duration, [[kind, type, pos, from, dir_from, dir,
+# taps], ...]], pinned from what FollowPlan computes and checked by hand
+# against each file's "solution": 19 wave 2 and 25 wave 2 remove; 29 wave 2
+# moves both Echoes out before the Kin takes [2,2] (the file removes them
+# and places three: two moves and a place cost fewer taps) and plays at THE
+# FIT's tempo; 29 wave 3, 41 waves 2-4 remove what holds a target cell
+# first; 41 wave 4 is the trade untied (a removal, a move, a place).
+func _teach_pins() -> Dictionary:
+	var place: StringName = FollowPlan.KIND_PLACE
+	var move: StringName = FollowPlan.KIND_MOVE
+	var remove: StringName = FollowPlan.KIND_REMOVE
+	return {
+		13: [
+			[1.9, [[place, ADDER, Vector2i(1, 2), Vector2i(1, 2), RIGHT, RIGHT, 0]]],
+			[3.95, [[move, ADDER, Vector2i(1, 0), Vector2i(1, 2), RIGHT, RIGHT, 0], [place, ADDER, Vector2i(3, 0), Vector2i(3, 0), RIGHT, DOWN, 1]]],
+			[1.9, [[place, ADDER, Vector2i(3, 1), Vector2i(3, 1), DOWN, DOWN, 0]]],
+		],
+		16: [
+			[2.35, [[place, ADDER, Vector2i(3, 0), Vector2i(3, 0), RIGHT, DOWN, 1]]],
+			[3.25, [[place, SUBTRACTOR, Vector2i(2, 0), Vector2i(2, 0), DOWN, RIGHT, 3]]],
+		],
+		19: [
+			[5.05, [[place, ADDER, Vector2i(1, 0), Vector2i(1, 0), RIGHT, DOWN, 1], [place, ADDER, Vector2i(3, 0), Vector2i(3, 0), DOWN, LEFT, 1], [place, ADDER, Vector2i(3, 3), Vector2i(3, 3), LEFT, UP, 1]]],
+			[5.15, [[remove, ADDER, Vector2i(3, 0), Vector2i(3, 0), LEFT, LEFT, 0], [place, SUBTRACTOR, Vector2i(3, 0), Vector2i(3, 0), UP, LEFT, 3]]],
+			[2.8, [[place, SUBTRACTOR, Vector2i(0, 1), Vector2i(0, 1), LEFT, RIGHT, 2]]],
+			[3.25, [[place, ADDER, Vector2i(3, 1), Vector2i(3, 1), RIGHT, UP, 3]]],
+		],
+		22: [
+			[2.8, [[place, ADDER, Vector2i(1, 4), Vector2i(1, 4), RIGHT, RIGHT, 0], [place, SUBTRACTOR, Vector2i(3, 4), Vector2i(3, 4), RIGHT, RIGHT, 0]]],
+			[5.1, [[move, ADDER, Vector2i(4, 1), Vector2i(1, 4), RIGHT, DOWN, 1], [move, SUBTRACTOR, Vector2i(4, 3), Vector2i(3, 4), RIGHT, DOWN, 1]]],
+			[3.95, [[move, ADDER, Vector2i(1, 3), Vector2i(4, 1), DOWN, RIGHT, 3]]],
+		],
+		25: [
+			[1.9, [[place, SUBTRACTOR, Vector2i(2, 2), Vector2i(2, 2), RIGHT, RIGHT, 0]]],
+			[2.9, [[remove, SUBTRACTOR, Vector2i(2, 2), Vector2i(2, 2), RIGHT, RIGHT, 0]]],
+			[1.9, [[place, SUBTRACTOR, Vector2i(2, 2), Vector2i(2, 2), RIGHT, RIGHT, 0]]],
+		],
+		29: [
+			[3.25, [[place, MULTIPLIER, Vector2i(1, 2), Vector2i(1, 2), RIGHT, RIGHT, 0], [place, MULTIPLIER, Vector2i(2, 2), Vector2i(2, 2), RIGHT, DOWN, 1]]],
+			[5.8, [[move, MULTIPLIER, Vector2i(6, 2), Vector2i(2, 2), DOWN, LEFT, 1], [move, MULTIPLIER, Vector2i(5, 2), Vector2i(1, 2), RIGHT, UP, 3], [place, ADDER, Vector2i(2, 2), Vector2i(2, 2), UP, DOWN, 2]]],
+			[5.8, [[remove, ADDER, Vector2i(2, 2), Vector2i(2, 2), DOWN, DOWN, 0], [move, MULTIPLIER, Vector2i(2, 2), Vector2i(6, 2), LEFT, DOWN, 3]]],
+		],
+		32: [
+			[5.05, [[place, ADDER, Vector2i(2, 4), Vector2i(2, 4), RIGHT, RIGHT, 0], [place, SUBTRACTOR, Vector2i(6, 4), Vector2i(6, 4), RIGHT, RIGHT, 0], [place, MULTIPLIER, Vector2i(6, 6), Vector2i(6, 6), RIGHT, UP, 3]]],
+			[4.65, [[move, ADDER, Vector2i(3, 4), Vector2i(2, 4), RIGHT, RIGHT, 0], [move, MULTIPLIER, Vector2i(2, 4), Vector2i(6, 6), UP, RIGHT, 1]]],
+			[5.55, [[move, MULTIPLIER, Vector2i(6, 6), Vector2i(2, 4), RIGHT, UP, 3], [move, ADDER, Vector2i(2, 4), Vector2i(3, 4), RIGHT, RIGHT, 0]]],
+		],
+		35: [
+			[2.35, [[place, DIVIDER, Vector2i(6, 1), Vector2i(6, 1), RIGHT, DOWN, 1]]],
+			[3.5, [[move, DIVIDER, Vector2i(4, 7), Vector2i(6, 1), DOWN, UP, 2]]],
+			[2.8, [[place, ADDER, Vector2i(6, 1), Vector2i(6, 1), UP, DOWN, 2]]],
+		],
+		38: [
+			[2.35, [[place, DIVIDER, Vector2i(6, 2), Vector2i(6, 2), RIGHT, DOWN, 1]]],
+			[4.85, [[place, ADDER, Vector2i(5, 0), Vector2i(5, 0), DOWN, LEFT, 1], [move, DIVIDER, Vector2i(5, 6), Vector2i(6, 2), DOWN, UP, 2]]],
+		],
+		41: [
+			[4.15, [[place, SUBTRACTOR, Vector2i(1, 1), Vector2i(1, 1), RIGHT, UP, 3], [place, MULTIPLIER, Vector2i(4, 7), Vector2i(4, 7), UP, UP, 0]]],
+			[5.4, [[remove, SUBTRACTOR, Vector2i(1, 1), Vector2i(1, 1), UP, UP, 0], [move, MULTIPLIER, Vector2i(1, 1), Vector2i(4, 7), UP, UP, 0], [place, DIVIDER, Vector2i(4, 7), Vector2i(4, 7), UP, UP, 0]]],
+			[5.4, [[remove, DIVIDER, Vector2i(4, 7), Vector2i(4, 7), UP, UP, 0], [move, MULTIPLIER, Vector2i(4, 7), Vector2i(1, 1), UP, UP, 0], [place, SUBTRACTOR, Vector2i(1, 1), Vector2i(1, 1), UP, UP, 0]]],
+			[5.4, [[remove, MULTIPLIER, Vector2i(4, 7), Vector2i(4, 7), UP, UP, 0], [move, SUBTRACTOR, Vector2i(4, 7), Vector2i(1, 1), UP, UP, 0], [place, MULTIPLIER, Vector2i(1, 1), Vector2i(1, 1), UP, UP, 0]]],
+		],
+	}
+
+
+func test_teaching_levels_are_won_by_following_and_pinned() -> void:
+	var pins: Dictionary = _teach_pins()
+	assert_eq(pins.size(), TEACH.size(), "every teaching level is pinned")
+	for number: int in TEACH:
+		var waves: Array = _play_level(number)
+		var pinned: Array = pins[number]
+		assert_eq(waves.size(), pinned.size(), "level %d: one pin per wave" % number)
+		for w: int in mini(waves.size(), pinned.size()):
+			var steps: Array[Dictionary] = waves[w]
+			var pin: Array = pinned[w]
+			var want: Array = pin[1]
+			var what: String = "%d.%d" % [number, w + 1]
+			assert_near(FollowPlan.duration(steps), float(pin[0]), what + " seconds", 0.0005)
+			assert_eq(steps.size(), want.size(), what + " steps")
+			for i: int in mini(steps.size(), want.size()):
+				var step: Dictionary = steps[i]
+				var row: Array = want[i]
+				var label: String = "%s step %d" % [what, i + 1]
+				assert_eq(step["kind"], row[0], label + " kind")
+				assert_eq(step["type"], row[1], label + " type")
+				assert_eq(step["pos"], row[2], label + " pos")
+				assert_eq(step["from"], row[3], label + " from")
+				assert_eq(step["dir_from"], row[4], label + " dir_from")
+				assert_eq(step["dir"], row[5], label + " dir")
+				assert_eq(step["taps"], row[6], label + " taps")
+
+
+## TEACH is the teaching levels from 13 on, read from the level files' cue
+## ("New: ..."), and each pin covers every wave of its file.
+func test_teach_covers_every_teaching_level() -> void:
+	for number: int in range(TutorialPolicy.FOLLOW_LAST_LEVEL + 1, GameTypes.LEVEL_COUNT + 1):
+		var level: LevelData = _level(number)
+		assert_eq(TEACH.has(number), level.has_cue(), "level %d: pinned exactly when it teaches" % number)
+		if TEACH.has(number):
+			assert_eq(TEACH[number], level.turns, "level %d: one demo per wave" % number)
+
+
+## Applying the steps reaches the stored arrangement on every wave of levels
+## 1-3 and of every teaching level, and the level is won (_play_level()
+## checks both); a removal shows only where the file's solution removes.
+func test_following_wins_every_first_visit_level() -> void:
+	var levels: Array[int] = [1, 2, 3, 4, 7, 10]
+	for number: int in TEACH:
+		levels.append(number)
+	for number: int in levels:
+		_play_level(number)
+	var removing: Array[int] = []
+	for number: int in _pinned_levels():
+		for steps: Array[Dictionary] in _play_level(number):
+			for step: Dictionary in steps:
+				if StringName(step["kind"]) == FollowPlan.KIND_REMOVE and not removing.has(number):
+					removing.append(number)
+	assert_eq(removing, [19, 25, 29, 41] as Array[int], "the levels whose solution removes")
+
+
 func test_waves_cover_every_follow_level() -> void:
 	for number: int in range(1, TutorialPolicy.FOLLOW_LAST_LEVEL + 1):
 		assert_true(WAVES.has(number), "level %d has the demo and is pinned here" % number)
@@ -358,7 +519,8 @@ func test_waves_cover_every_follow_level() -> void:
 	assert_eq(WAVES.size(), TutorialPolicy.FOLLOW_LAST_LEVEL, "no level past the demo's last")
 
 
-## The demo never removes (FollowPlan's header): every step of every wave of
+## Levels 1-12 never need a removal (the demo can remove since 2026-12-12,
+## for the teaching levels from 13 on): every step of every wave of
 ## levels 1-12 is a place, a move or a turn, and the wave before a level's
 ## next one leaves no spare behind, so no stored solution of these levels
 ## asks for a removal (an EXTRA mark before or after the steps would mean
@@ -386,7 +548,7 @@ func test_no_follow_level_needs_a_removal() -> void:
 
 
 func test_every_shipped_wave_is_under_the_longest_demo() -> void:
-	for number: int in WAVES:
+	for number: int in _pinned_levels():
 		for steps: Array[Dictionary] in _play_level(number):
 			assert_true(FollowPlan.duration(steps) > 0.0)
 			assert_true(FollowPlan.duration(steps) < FollowPlan.MAX_SEC, "level %d: %.2f s" % [number, FollowPlan.duration(steps)])
@@ -482,9 +644,11 @@ func test_a_move_takes_the_nearest_spare() -> void:
 	var current: Array[Dictionary] = _list([_entry(Vector2i(0, 0), RIGHT), _entry(Vector2i(3, 2), RIGHT)])
 	var target: Array[Dictionary] = _list([_entry(Vector2i(3, 3), RIGHT, 1)])
 	var steps: Array[Dictionary] = FollowPlan.steps(current, target, null, RIGHT)
-	assert_eq(steps.size(), 1)
+	assert_eq(steps.size(), 2)
 	assert_eq(steps[0]["kind"], FollowPlan.KIND_MOVE)
 	assert_eq(steps[0]["from"], Vector2i(3, 2))
+	assert_eq(steps[1]["kind"], FollowPlan.KIND_REMOVE, "the far one is not needed")
+	assert_eq(steps[1]["pos"], Vector2i(0, 0))
 	var marks: Array[Dictionary] = FollowPlan.marks(current, target, null)
 	assert_eq(marks.size(), 2)
 	assert_eq(marks[0]["state"], FollowPlan.STATE_EMPTY)
@@ -512,7 +676,10 @@ func test_no_place_without_stock() -> void:
 	assert_eq(marks[0]["from"], other)
 
 
-func test_an_extra_blocks_matches_and_is_a_mark_not_a_step() -> void:
+## An operator the target does not want at all is an EXTRA mark and a
+## removal step (2026-12-12: the demo removes since the teaching levels from
+## 13 on ask for it).
+func test_an_extra_blocks_matches_and_is_a_mark_and_a_removal() -> void:
 	var level: LevelData = _level(4)
 	var session: GameSession = GameSession.create(level)
 	var target: Array[Dictionary] = HintPlanner.target_arrangement(level, 0)
@@ -523,13 +690,232 @@ func test_an_extra_blocks_matches_and_is_a_mark_not_a_step() -> void:
 	assert_true(session.place_operator(ADDER, extra, LEFT))
 	var current: Array[Dictionary] = HintPlanner.arrangement_of(session)
 	assert_false(FollowPlan.matches(current, target))
-	assert_eq(FollowPlan.steps(current, target, session, RIGHT).size(), 0)
+	var steps: Array[Dictionary] = FollowPlan.steps(current, target, session, RIGHT)
+	assert_eq(steps.size(), 1)
+	_check_step(steps[0], FollowPlan.KIND_REMOVE, extra, extra, LEFT, LEFT, 0, "the removal")
 	var marks: Array[Dictionary] = FollowPlan.marks(current, target, session)
 	assert_eq(marks.size(), 1)
 	assert_eq(marks[0]["state"], FollowPlan.STATE_EXTRA)
 	assert_eq(marks[0]["pos"], extra)
 	assert_eq(marks[0]["type"], ADDER)
 	assert_eq(marks[0]["have_dir"], LEFT)
+	assert_eq(_apply(session, steps, RIGHT), RIGHT, "a removal leaves the place direction alone")
+	var after: Array[Dictionary] = HintPlanner.arrangement_of(session)
+	assert_true(FollowPlan.matches(after, target))
+	assert_eq(FollowPlan.marks(after, target, session).size(), 0, "no extra mark is left once it is removed")
+
+
+## A move is preferred to a removal: a spare of the wanted type moves, and
+## only what no move takes is removed, after the targets (a removal that
+## empties nothing a later step needs comes last).
+func test_moves_first_and_only_the_rest_is_removed() -> void:
+	var current: Array[Dictionary] = _list([_entry(Vector2i(0, 0), RIGHT), _entry(Vector2i(4, 4), RIGHT)])
+	var target: Array[Dictionary] = _list([_entry(Vector2i(1, 0), RIGHT, 1)])
+	var steps: Array[Dictionary] = FollowPlan.steps(current, target, null, RIGHT)
+	assert_eq(steps.size(), 2)
+	_check_step(steps[0], FollowPlan.KIND_MOVE, Vector2i(1, 0), Vector2i(0, 0), RIGHT, RIGHT, 0, "the near one moves")
+	_check_step(steps[1], FollowPlan.KIND_REMOVE, Vector2i(4, 4), Vector2i(4, 4), RIGHT, RIGHT, 0, "the far one goes")
+	var none: Array[Dictionary] = []
+	var all_gone: Array[Dictionary] = FollowPlan.steps(current, none, null, RIGHT)
+	assert_eq(all_gone.size(), 2, "an empty target removes everything")
+	assert_eq(all_gone[0]["pos"], Vector2i(0, 0), "row-major")
+	assert_eq(all_gone[1]["pos"], Vector2i(4, 4))
+
+
+## Levels 29 and 32, wave 2, before 2026-12-12: a target cell held by an
+## operator of ANOTHER type got no step at all (the diff skipped the cell),
+## although that operator was a spare that moved away; the cell was left
+## empty and the wave never matched. Now the cell is filled after the step
+## that empties it, whichever comes first in stored order.
+func test_a_target_cell_held_by_another_type_is_filled_after_it_leaves() -> void:
+	var current: Array[Dictionary] = _list([_entry(Vector2i(0, 0), RIGHT, 0, MULTIPLIER)])
+	var target: Array[Dictionary] = _list([
+		_entry(Vector2i(0, 0), RIGHT, 1, ADDER),
+		_entry(Vector2i(2, 0), RIGHT, 2, MULTIPLIER),
+	])
+	var steps: Array[Dictionary] = FollowPlan.steps(current, target, null, RIGHT)
+	assert_eq(steps.size(), 2)
+	assert_eq(steps[0]["kind"], FollowPlan.KIND_MOVE, "the Echo leaves first")
+	assert_eq(steps[0]["from"], Vector2i(0, 0))
+	assert_eq(steps[0]["pos"], Vector2i(2, 0))
+	assert_eq(steps[1]["kind"], FollowPlan.KIND_PLACE, "then the Kin takes its cell")
+	assert_eq(steps[1]["pos"], Vector2i(0, 0))
+	assert_eq(steps[1]["type"], ADDER)
+	var marks: Array[Dictionary] = FollowPlan.marks(current, target, null)
+	assert_eq(marks.size(), 2, "the still picture shows both cells")
+	assert_eq(marks[0]["state"], FollowPlan.STATE_EMPTY)
+	assert_eq(marks[0]["pos"], Vector2i(0, 0))
+	assert_eq(marks[0]["type"], ADDER)
+	# Held by another type that nothing wants: removed, then placed on.
+	var held: Array[Dictionary] = _list([_entry(Vector2i(0, 0), DOWN, 0, MULTIPLIER)])
+	var only_kin: Array[Dictionary] = _list([_entry(Vector2i(0, 0), RIGHT, 1, ADDER)])
+	var swap: Array[Dictionary] = FollowPlan.steps(held, only_kin, null, RIGHT)
+	assert_eq(swap.size(), 2)
+	assert_eq(swap[0]["kind"], FollowPlan.KIND_REMOVE, "the removal comes first: it empties the cell")
+	assert_eq(swap[0]["type"], MULTIPLIER)
+	assert_eq(swap[0]["dir_from"], DOWN)
+	assert_eq(swap[1]["kind"], FollowPlan.KIND_PLACE)
+
+
+## THE SWAP CELL (2026-12-12): a target cell that still holds an operator of
+## another type that must go shows that operator leaving first; the wanted
+## operator's mark waits (its `waits` is the type there) until the cell is
+## empty, and then no longer waits.
+func test_a_swap_cell_shows_the_removal_first() -> void:
+	var held: Array[Dictionary] = _list([_entry(Vector2i(0, 0), DOWN, 0, MULTIPLIER)])
+	var only_kin: Array[Dictionary] = _list([_entry(Vector2i(0, 0), RIGHT, 1, ADDER)])
+	var marks: Array[Dictionary] = FollowPlan.marks(held, only_kin, null)
+	assert_eq(marks.size(), 2)
+	assert_eq(marks[0]["state"], FollowPlan.STATE_EMPTY)
+	assert_eq(marks[0]["type"], ADDER)
+	assert_eq(marks[0]["waits"], MULTIPLIER, "the Kin's mark waits for the Echo to go")
+	assert_eq(marks[1]["state"], FollowPlan.STATE_EXTRA)
+	assert_eq(marks[1]["pos"], Vector2i(0, 0))
+	assert_eq(marks[1]["waits"], -1)
+	var steps: Array[Dictionary] = FollowPlan.steps(held, only_kin, null, RIGHT)
+	assert_eq(steps[0]["kind"], FollowPlan.KIND_REMOVE, "the steps agree: the removal first")
+	var emptied: Array[Dictionary] = []
+	var after: Array[Dictionary] = FollowPlan.marks(emptied, only_kin, null)
+	assert_eq(after.size(), 1)
+	assert_eq(after[0]["state"], FollowPlan.STATE_EMPTY)
+	assert_eq(after[0]["waits"], -1, "once the cell is empty the Kin's mark shows")
+
+
+## THE SWAP CELL, a move: the operator on the cell moves to a free cell, so
+## the wanted operator's mark waits for that move.
+func test_a_swap_cell_waits_for_a_move_away() -> void:
+	var current: Array[Dictionary] = _list([_entry(Vector2i(0, 0), RIGHT, 0, MULTIPLIER)])
+	var target: Array[Dictionary] = _list([
+		_entry(Vector2i(0, 0), RIGHT, 1, ADDER),
+		_entry(Vector2i(2, 0), RIGHT, 2, MULTIPLIER),
+	])
+	var marks: Array[Dictionary] = FollowPlan.marks(current, target, null)
+	assert_eq(marks.size(), 2)
+	assert_eq(marks[0]["pos"], Vector2i(0, 0))
+	assert_eq(marks[0]["waits"], MULTIPLIER, "the Kin waits for the Echo to move")
+	assert_eq(marks[1]["pos"], Vector2i(2, 0))
+	assert_eq(marks[1]["from"], Vector2i(0, 0))
+	assert_eq(marks[1]["waits"], -1, "the move to a free cell leads")
+
+
+## THE TRADE: two types trading cells would wait for each other in a ring;
+## the marks are untied as the steps are (the first stuck move, the Echo's,
+## becomes a place on (1, 1) and an extra on (4, 7)), so the one mark drawn
+## is the Echo's removal, and the other two wait for it.
+func test_marks_of_a_trade_are_untied_like_the_steps() -> void:
+	var current: Array[Dictionary] = _list([_entry(Vector2i(4, 7), UP, 0, MULTIPLIER), _entry(Vector2i(1, 1), UP, 0, SUBTRACTOR)])
+	var target: Array[Dictionary] = _list([
+		_entry(Vector2i(1, 1), UP, 1, MULTIPLIER),
+		_entry(Vector2i(4, 7), UP, 2, SUBTRACTOR),
+	])
+	var marks: Array[Dictionary] = FollowPlan.marks(current, target, null)
+	assert_eq(marks.size(), 3)
+	assert_eq(marks[0]["state"], FollowPlan.STATE_EMPTY)
+	assert_eq(marks[0]["pos"], Vector2i(1, 1))
+	assert_eq(marks[0]["from"], Vector2i(1, 1), "the Echo is placed, not moved")
+	assert_eq(marks[0]["waits"], SUBTRACTOR, "the Echo's place waits for the Tide to go")
+	assert_eq(marks[1]["from"], Vector2i(1, 1), "the Tide moves")
+	assert_eq(marks[1]["waits"], MULTIPLIER, "the Tide waits for the Echo's removal")
+	assert_eq(marks[2]["state"], FollowPlan.STATE_EXTRA)
+	assert_eq(marks[2]["pos"], Vector2i(4, 7))
+	assert_eq(marks[2]["type"], MULTIPLIER)
+	var steps: Array[Dictionary] = FollowPlan.steps(current, target, null, UP)
+	assert_eq(steps[0]["kind"], FollowPlan.KIND_REMOVE, "the steps begin with the same removal")
+	assert_eq(steps[0]["pos"], marks[2]["pos"])
+	# A chain into an extra: the Echo goes to a cell held by a Tide that is
+	# removed, so both marks wait.
+	var chain: Array[Dictionary] = _list([_entry(Vector2i(0, 0), UP, 0, MULTIPLIER), _entry(Vector2i(1, 0), UP, 0, SUBTRACTOR)])
+	var wants: Array[Dictionary] = _list([
+		_entry(Vector2i(0, 0), UP, 1, ADDER),
+		_entry(Vector2i(1, 0), UP, 2, MULTIPLIER),
+	])
+	var chained: Array[Dictionary] = FollowPlan.marks(chain, wants, null)
+	assert_eq(chained[0]["waits"], MULTIPLIER, "the Kin waits for the Echo")
+	assert_eq(chained[1]["waits"], SUBTRACTOR, "the Echo waits for the Tide")
+	assert_eq(chained[2]["state"], FollowPlan.STATE_EXTRA, "the Tide's removal is what shows")
+
+
+## Two types trading cells: each move would wait for the other, so the first
+## is played as a removal and a place, and the removal (which also gives its
+## stock back) comes before the place (level 41 wave 4, with no stock left).
+func test_two_types_trading_cells_are_untied() -> void:
+	var level: LevelData = _level(41)
+	var session: GameSession = GameSession.create(level)
+	assert_true(session.place_operator(MULTIPLIER, Vector2i(4, 7), UP))
+	assert_true(session.place_operator(SUBTRACTOR, Vector2i(1, 1), UP))
+	var current: Array[Dictionary] = HintPlanner.arrangement_of(session)
+	var target: Array[Dictionary] = _list([
+		_entry(Vector2i(1, 1), UP, 1, MULTIPLIER),
+		_entry(Vector2i(4, 7), UP, 2, SUBTRACTOR),
+	])
+	var steps: Array[Dictionary] = FollowPlan.steps(current, target, session, UP)
+	_apply(session, steps, UP)
+	assert_true(FollowPlan.matches(HintPlanner.arrangement_of(session), target), "the trade is reached on the real rules")
+	var swap: Array[Dictionary] = FollowPlan.steps(_list([_entry(Vector2i(4, 7), UP, 0, MULTIPLIER), _entry(Vector2i(1, 1), UP, 0, SUBTRACTOR)]), target, null, UP)
+	var kinds: Array[StringName] = []
+	for step: Dictionary in swap:
+		kinds.append(step["kind"])
+	assert_eq(kinds, [FollowPlan.KIND_REMOVE, FollowPlan.KIND_MOVE, FollowPlan.KIND_PLACE] as Array[StringName], "removal, move, place")
+	assert_eq(swap[0]["pos"], Vector2i(4, 7))
+	assert_eq(swap[1]["from"], Vector2i(1, 1))
+	assert_eq(swap[2]["pos"], Vector2i(1, 1))
+	assert_eq(swap[2]["type"], MULTIPLIER)
+
+
+## Level 41 wave 4, followed from the start: on every wave the first step
+## and the still picture agree. A removal's cell has an extra mark of the
+## same type and no mark moves the operator away from it; a move's source
+## is a drawn move mark; a place or a turn has its own drawn mark. Wave 4
+## is the trade: its first step removes the Echo on (4, 7), and the marks
+## show that removal, not the Echo moving to (1, 1).
+func test_level_41_steps_and_marks_agree_on_every_wave() -> void:
+	var level: LevelData = _level(41)
+	var session: GameSession = GameSession.create(level)
+	var place_dir: Vector2i = RIGHT
+	var saw_trade: bool = false
+	for turn: int in level.turns:
+		var target: Array[Dictionary] = HintPlanner.target_arrangement(level, turn)
+		var now: Array[Dictionary] = HintPlanner.arrangement_of(session)
+		while not FollowPlan.matches(now, target):
+			var steps: Array[Dictionary] = FollowPlan.steps(now, target, session, place_dir)
+			var marks: Array[Dictionary] = FollowPlan.marks(now, target, session)
+			assert_false(steps.is_empty(), "41.%d: a step while the marks show" % (turn + 1))
+			if steps.is_empty():
+				return
+			var first: Dictionary = steps[0]
+			var what: String = "41.%d %s %s" % [turn + 1, first["kind"], first["pos"]]
+			var drawn: bool = false
+			for mark: Dictionary in marks:
+				var state: StringName = mark["state"]
+				if int(mark["waits"]) >= 0:
+					continue
+				match StringName(first["kind"]):
+					FollowPlan.KIND_REMOVE:
+						if state == FollowPlan.STATE_EXTRA and mark["pos"] == first["pos"] and int(mark["type"]) == int(first["type"]):
+							drawn = true
+						assert_false(state == FollowPlan.STATE_EMPTY and mark["from"] == first["pos"] and mark["pos"] != first["pos"], what + ": no mark moves what the step removes")
+					FollowPlan.KIND_MOVE:
+						if state == FollowPlan.STATE_EMPTY and mark["from"] == first["from"] and mark["pos"] == first["pos"]:
+							drawn = true
+					FollowPlan.KIND_TURN:
+						if state == FollowPlan.STATE_TURN and mark["pos"] == first["pos"]:
+							drawn = true
+					_:
+						if state == FollowPlan.STATE_EMPTY and mark["pos"] == first["pos"] and mark["from"] == first["pos"]:
+							drawn = true
+			assert_true(drawn, what + ": the first step is a drawn mark")
+			if turn == 3 and now.size() == 2:
+				assert_eq(first["kind"], FollowPlan.KIND_REMOVE, "41.4 begins with the removal")
+				assert_eq(first["pos"], Vector2i(4, 7))
+				saw_trade = true
+			var one: Array[Dictionary] = [first]
+			place_dir = _apply(session, one, place_dir)
+			now = HintPlanner.arrangement_of(session)
+		session.resolve_pulse()
+		if not session.is_finished:
+			assert_true(session.begin_plan())
+	assert_true(saw_trade, "wave 4 starts on the trade")
+	assert_eq(session.outcome, GameTypes.OUTCOME_WIN, "level 41 is won by following one step at a time")
 
 
 func test_marks_of_the_shipped_waves() -> void:
@@ -593,6 +979,9 @@ func test_on_line() -> void:
 func test_lights_are_never_faster_than_the_stage_allows() -> void:
 	assert_true(FollowPlan.APPEAR_SEC >= UiStyle.LIGHT_EASE_MIN)
 	assert_true(FollowPlan.SETTLE_SEC >= UiStyle.LIGHT_EASE_MIN)
+	assert_true(FollowPlan.REMOVE_FADE_SEC >= UiStyle.LIGHT_EASE_MIN)
+	assert_true(FollowPlan.FIT_SEC < FollowPlan.MAX_SEC)
+	assert_true(FollowPlan.MIN_TEMPO > 0.0 and FollowPlan.MIN_TEMPO <= 1.0)
 	assert_true(FollowPlan.STILL_ALPHA < FollowPlan.PLAY_ALPHA)
 
 
@@ -602,7 +991,7 @@ func test_lights_are_never_faster_than_the_stage_allows() -> void:
 ## played strength to the still one.
 func test_every_shipped_wave_eases_its_lights() -> void:
 	const DT: float = 1.0 / 240.0
-	for number: int in WAVES:
+	for number: int in _pinned_levels():
 		for steps: Array[Dictionary] in _play_level(number):
 			var total: float = FollowPlan.duration(steps)
 			var dark_at: float = -1.0
@@ -633,7 +1022,7 @@ func test_every_shipped_wave_eases_its_lights() -> void:
 ## settle, and at most three in a row (a turn is at most three taps).
 func test_the_tap_ring_is_the_one_stated_exception() -> void:
 	const DT: float = 1.0 / 240.0
-	for number: int in WAVES:
+	for number: int in _pinned_levels():
 		for steps: Array[Dictionary] in _play_level(number):
 			var taps: int = 0
 			for step: Dictionary in steps:
@@ -662,7 +1051,7 @@ func test_the_tap_ring_is_the_one_stated_exception() -> void:
 					ring_time += DT
 				t += DT
 			assert_eq(rings, taps, "level %d: one ring per tap" % number)
-			assert_near(ring_time, float(taps) * FollowPlan.TAP_SEC, "level %d: each ring lives one beat" % number, 3.0 * DT * float(maxi(taps, 1)))
+			assert_near(ring_time, float(taps) * FollowPlan.TAP_SEC * FollowPlan.tempo(steps), "level %d: each ring lives one beat" % number, 3.0 * DT * float(maxi(taps, 1)))
 
 
 func test_no_steps_no_time() -> void:
@@ -743,7 +1132,7 @@ func test_pose_counts_the_steps_done() -> void:
 
 
 func test_pose_ends_on_the_still_picture() -> void:
-	for number: int in WAVES:
+	for number: int in _pinned_levels():
 		for steps: Array[Dictionary] in _play_level(number):
 			var total: float = FollowPlan.duration(steps)
 			var settling: Dictionary = FollowPlan.pose_at(steps, total - FollowPlan.SETTLE_SEC * 0.5)
@@ -760,3 +1149,95 @@ func test_pose_ends_on_the_still_picture() -> void:
 				assert_true((last["ghost"] as Dictionary).is_empty())
 				assert_true((last["arrow"] as Dictionary).is_empty())
 				assert_true((last["tap"] as Dictionary).is_empty())
+
+
+# ----------------------------------------------------------------------------
+# A removal on the timeline, and THE FIT
+# ----------------------------------------------------------------------------
+
+func _removal() -> Array[Dictionary]:
+	var current: Array[Dictionary] = _list([_entry(Vector2i(2, 2), LEFT)])
+	var none: Array[Dictionary] = []
+	return FollowPlan.steps(current, none, null, RIGHT)
+
+
+func test_a_removal_appears_holds_and_fades() -> void:
+	var steps: Array[Dictionary] = _removal()
+	assert_eq(steps.size(), 1)
+	var lead: float = FollowPlan.LEAD_SEC
+	var appear: float = FollowPlan.APPEAR_SEC
+	var hold: float = FollowPlan.REMOVE_HOLD_SEC
+	var fade: float = FollowPlan.REMOVE_FADE_SEC
+	assert_near(FollowPlan.duration(steps), lead + appear + hold + fade + FollowPlan.REST_SEC + FollowPlan.SETTLE_SEC)
+	assert_near(FollowPlan.tempo(steps), 1.0)
+	var rising: Dictionary = FollowPlan.pose_at(steps, lead + appear * 0.5)
+	assert_eq(rising["ghost"]["at"], Vector2(2.0, 2.0), "the ghost lies over the operator")
+	assert_eq(rising["ghost"]["dir"], LEFT)
+	assert_true(float(rising["ghost"]["alpha"]) < FollowPlan.PLAY_ALPHA)
+	assert_true((rising["hold"] as Dictionary).is_empty(), "no ring before the ghost is whole")
+	assert_true((rising["arrow"] as Dictionary).is_empty() and (rising["tap"] as Dictionary).is_empty())
+	var holding: Dictionary = FollowPlan.pose_at(steps, lead + appear + hold * 0.5)
+	assert_near(float(holding["ghost"]["alpha"]), FollowPlan.PLAY_ALPHA)
+	assert_eq(holding["hold"]["pos"], Vector2i(2, 2))
+	assert_near(float(holding["hold"]["t"]), 0.5, "the ring fills over the hold")
+	assert_near(float(holding["hold"]["alpha"]), 1.0)
+	var fading: Dictionary = FollowPlan.pose_at(steps, lead + appear + hold + fade * 0.5)
+	assert_near(float(fading["hold"]["t"]), 1.0, "a full ring while it fades")
+	assert_true(float(fading["ghost"]["alpha"]) > 0.0 and float(fading["ghost"]["alpha"]) < FollowPlan.PLAY_ALPHA)
+	assert_near(float(fading["hold"]["alpha"]) * FollowPlan.PLAY_ALPHA, float(fading["ghost"]["alpha"]), "the ring leaves with the ghost")
+	var gone: Dictionary = FollowPlan.pose_at(steps, lead + appear + hold + fade + FollowPlan.REST_SEC * 0.5)
+	assert_true((gone["ghost"] as Dictionary).is_empty(), "the rest after a removal shows nothing")
+	assert_true((gone["hold"] as Dictionary).is_empty())
+	assert_eq(gone["done_steps"], 0)
+
+
+## A removal's fade is a light falling from whole to nothing: it takes at
+## least UiStyle.LIGHT_EASE_MIN, on every shipped wave that removes.
+func test_every_removal_fades_no_faster_than_the_stage_allows() -> void:
+	const DT: float = 1.0 / 240.0
+	var seen: int = 0
+	for number: int in _pinned_levels():
+		for steps: Array[Dictionary] in _play_level(number):
+			var whole_at: float = -1.0
+			var total: float = FollowPlan.duration(steps)
+			var t: float = 0.0
+			while t < total:
+				var pose: Dictionary = FollowPlan.pose_at(steps, t)
+				var hold: Dictionary = pose["hold"]
+				var ghost: Dictionary = pose["ghost"]
+				if not hold.is_empty() and is_equal_approx(float(hold["t"]), 1.0) and whole_at < 0.0:
+					whole_at = t
+				if whole_at >= 0.0 and ghost.is_empty():
+					assert_true(t - whole_at >= UiStyle.LIGHT_EASE_MIN - 2.0 * DT, "level %d: a removal faded in %.3f s" % [number, t - whole_at])
+					seen += 1
+					whole_at = -1.0
+				t += DT
+	assert_eq(seen, 6, "19.2, 25.2, 29.3, 41.2, 41.3, 41.4")
+
+
+func test_the_fit_plays_long_waves_faster_and_never_the_short_ones() -> void:
+	for number: int in WAVES:
+		for steps: Array[Dictionary] in _play_level(number):
+			assert_near(FollowPlan.tempo(steps), 1.0, "level %d plays at tempo 1" % number)
+	var fitted: int = 0
+	for number: int in _pinned_levels():
+		for steps: Array[Dictionary] in _play_level(number):
+			var scale: float = FollowPlan.tempo(steps)
+			assert_true(scale >= FollowPlan.MIN_TEMPO and scale <= 1.0)
+			if scale < 1.0:
+				fitted += 1
+				assert_near(FollowPlan.duration(steps), FollowPlan.FIT_SEC, "level %d: a fitted wave lasts FIT_SEC" % number, 0.0005)
+	assert_eq(fitted, 2, "29.2 and 29.3")
+	var long_wave: Array[Dictionary] = _play_level(29)[1]
+	assert_true(FollowPlan.tempo(long_wave) < 0.7, "29.2 plays its beats at %.2f" % FollowPlan.tempo(long_wave))
+	# The beats THE FIT never changes: the appear stays whole.
+	var at_appear: Dictionary = FollowPlan.pose_at(long_wave, FollowPlan.LEAD_SEC * FollowPlan.tempo(long_wave) + FollowPlan.APPEAR_SEC * 0.5)
+	assert_true(float(at_appear["ghost"]["alpha"]) < FollowPlan.PLAY_ALPHA, "still easing in half way through APPEAR_SEC")
+	# Many steps never go under MIN_TEMPO, so they may run past FIT_SEC.
+	var entries: Array = []
+	for i: int in 8:
+		entries.append(_entry(Vector2i(i, 0), LEFT, i + 1))
+	var none: Array[Dictionary] = []
+	var many: Array[Dictionary] = FollowPlan.steps(none, _list(entries), null, RIGHT)
+	assert_near(FollowPlan.tempo(many), FollowPlan.MIN_TEMPO)
+	assert_true(FollowPlan.duration(many) > FollowPlan.FIT_SEC)

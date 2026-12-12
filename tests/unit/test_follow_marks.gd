@@ -52,6 +52,52 @@ func test_parts_of_an_extra_are_a_dim_edge() -> void:
 	assert_eq(FollowMarks.mark_parts(extra), [FollowMarks.PART_DIM_EDGE] as Array[StringName])
 
 
+## THE SWAP CELL: a mark that waits for the operator on its cell to leave
+## draws nothing; the cell shows that operator's extra mark alone.
+func test_a_waiting_mark_has_no_parts() -> void:
+	var waiting: Dictionary = _mark(FollowPlan.STATE_EMPTY, Vector2i(1, 1), Vector2i.UP, Vector2i.ZERO, Vector2i(1, 1))
+	waiting["waits"] = GameTypes.OpType.SUBTRACTOR
+	assert_eq(FollowMarks.mark_parts(waiting), [] as Array[StringName])
+	waiting["waits"] = -1
+	assert_true(FollowMarks.mark_parts(waiting).has(FollowMarks.PART_PILL), "waits -1: the place mark")
+	var held: Array = [{"type": GameTypes.OpType.SUBTRACTOR, "pos": Vector2i(1, 1), "dir": Vector2i.DOWN}]
+	var target: Array = [{"type": KIN, "pos": Vector2i(1, 1), "dir": Vector2i.UP, "order": 1}]
+	var drawn: Array[Dictionary] = []
+	for mark: Dictionary in FollowPlan.marks(held, target, null):
+		if not FollowMarks.mark_parts(mark).is_empty():
+			drawn.append(mark)
+	assert_eq(drawn.size(), 1, "one mark is drawn on the swap cell")
+	assert_eq(drawn[0]["state"], FollowPlan.STATE_EXTRA, "and it is the removal's")
+
+
+## THE HAND-OVER: at the end of the demo of a swap cell the place mark the
+## played picture leaves fades out and the still picture's extra mark fades
+## in; marks both pictures share are kept.
+func test_the_hand_over_eases_onto_the_still_marks() -> void:
+	var held: Array = [
+		{"type": GameTypes.OpType.SUBTRACTOR, "pos": Vector2i(1, 1), "dir": Vector2i.DOWN},
+		{"type": KIN, "pos": Vector2i(0, 0), "dir": Vector2i.RIGHT},
+	]
+	var target: Array = [
+		{"type": KIN, "pos": Vector2i(1, 1), "dir": Vector2i.RIGHT, "order": 1},
+		{"type": KIN, "pos": Vector2i(0, 0), "dir": Vector2i.DOWN, "order": 2},
+		{"type": KIN, "pos": Vector2i(2, 2), "dir": Vector2i.RIGHT, "order": 3},
+	]
+	var steps: Array[Dictionary] = FollowPlan.steps(held, target, null, Vector2i.RIGHT)
+	var still: Array[Dictionary] = FollowPlan.marks(held, target, null)
+	var plan: Dictionary = FollowMarks.hand_over(steps, steps.size(), still)
+	var faded: Array[Vector2i] = []
+	for i: int in plan["fade_out"]:
+		faded.append(steps[i]["pos"])
+	assert_eq(faded, [Vector2i(1, 1)] as Array[Vector2i], "only the swap cell's place fades out")
+	var arriving: Array = plan["fade_in"]
+	assert_eq(arriving.size(), 1)
+	assert_eq(arriving[0]["state"], FollowPlan.STATE_EXTRA, "the Tide's extra mark fades in")
+	assert_eq(arriving[0]["pos"], Vector2i(1, 1))
+	var none: Dictionary = FollowMarks.hand_over(steps, steps.size(), null)
+	assert_eq(none["fade_out"].size() + none["fade_in"].size(), 0, "no still marks given: no hand-over")
+
+
 ## One pill never has two chevrons: where the board's own placement ghost
 ## sits on a target cell the follow pill is left out. The ghost facing the
 ## wanted way needs no turn glyph; any other facing (or an unknown one) does.
@@ -197,3 +243,117 @@ func test_the_played_ghost_rises_no_faster_than_the_light_rule() -> void:
 	# The outline form is whole only at the end of the appear.
 	assert_true(FollowMarks.line_alpha(LookLevel.GHOST_OUTLINE, FollowPlan.STILL_ALPHA, true) < 0.75, "outline: the still strength on the way up is not yet whole")
 	assert_eq(FollowMarks.line_alpha(LookLevel.GHOST_OUTLINE, FollowPlan.PLAY_ALPHA, true), 1.0, "outline: whole at the played strength")
+
+
+## A removal being played marks the operator that goes with the extra mark
+## (the dim edge), the still picture's own; a finished one leaves nothing
+## (draw_pose() skips it), and no part of it is red or text.
+func test_a_removal_marks_the_operator_that_goes() -> void:
+	var step: Dictionary = _step(FollowPlan.KIND_REMOVE, Vector2i(2, 2), Vector2i(2, 2), Vector2i.LEFT, Vector2i.LEFT)
+	assert_eq(step["taps"], 0)
+	var mark: Dictionary = FollowMarks.mark_of_step(step)
+	assert_eq(mark["state"], FollowPlan.STATE_EXTRA)
+	assert_eq(mark["pos"], Vector2i(2, 2))
+	assert_eq(mark["have_dir"], Vector2i.LEFT)
+	assert_eq(FollowMarks.mark_parts(mark), [FollowMarks.PART_DIM_EDGE] as Array[StringName])
+	# The still picture of the same board (reduced motion) says it with the
+	# same mark.
+	var current: Array = [{"type": KIN, "pos": Vector2i(2, 2), "dir": Vector2i.LEFT}]
+	var marks: Array[Dictionary] = FollowPlan.marks(current, [], null)
+	assert_eq(marks.size(), 1)
+	assert_eq(FollowMarks.mark_parts(marks[0]), FollowMarks.mark_parts(mark))
+
+
+## The removal's ghost and its hold ring fall from whole to nothing over
+## REMOVE_FADE_SEC together, in either form, no faster than the light rule.
+func test_a_removal_fades_with_its_ring() -> void:
+	var steps: Array = [_step(FollowPlan.KIND_REMOVE, Vector2i(1, 1), Vector2i(1, 1), Vector2i.UP, Vector2i.UP)]
+	var fade_from: float = FollowPlan.LEAD_SEC + FollowPlan.APPEAR_SEC + FollowPlan.REMOVE_HOLD_SEC
+	for form: StringName in LookLevel.FOLLOW_GHOSTS:
+		var whole_until: float = -1.0
+		var dark_from: float = -1.0
+		var t: float = fade_from - 0.1
+		while t <= fade_from + FollowPlan.REMOVE_FADE_SEC + 0.1:
+			var pose: Dictionary = FollowPlan.pose_at(steps, t)
+			var ghost: Dictionary = pose["ghost"]
+			var line: float = FollowMarks.line_alpha(form, float(ghost.get("alpha", 0.0)), true)
+			var hold: Dictionary = pose["hold"]
+			if not hold.is_empty():
+				assert_near(float(hold["alpha"]) * FollowPlan.PLAY_ALPHA, float(ghost["alpha"]), "%s: the ring leaves with the ghost" % form)
+			if line >= FollowMarks.line_alpha(form, FollowPlan.PLAY_ALPHA, true) - 0.0001:
+				whole_until = t
+			elif line <= 0.0001 and dark_from < 0.0:
+				dark_from = t
+			t += 1.0 / 240.0
+		assert_true(whole_until >= 0.0 and dark_from > whole_until, "%s: whole, then gone" % form)
+		assert_true(dark_from - whole_until >= UiStyle.LIGHT_EASE_MIN - 0.01, "%s: the fade takes %.3f s" % [form, dark_from - whole_until])
+
+
+## ONE FRAME A CELL: on the now frame's cell a mark leaves out its dashed
+## edge (the frame is that cell's edge); elsewhere nothing changes.
+func test_the_frame_cell_has_no_second_edge() -> void:
+	var cell: Vector2i = Vector2i(2, 1)
+	var place: Dictionary = _mark(FollowPlan.STATE_EMPTY, cell, Vector2i.DOWN, Vector2i.ZERO, cell)
+	assert_eq(FollowMarks.mark_parts(place, FollowMarks.NO_CELL, Vector2i.ZERO, cell), [FollowMarks.PART_PILL, FollowMarks.PART_TICK] as Array[StringName], "a place: the pill and the tick in the frame")
+	assert_eq(FollowMarks.mark_parts(place, FollowMarks.NO_CELL, Vector2i.ZERO, Vector2i(0, 0)), FollowMarks.mark_parts(place), "a frame elsewhere changes nothing")
+	var extra: Dictionary = _mark(FollowPlan.STATE_EXTRA, cell, Vector2i.LEFT, Vector2i.LEFT, cell)
+	assert_true(FollowMarks.mark_parts(extra, FollowMarks.NO_CELL, Vector2i.ZERO, cell).is_empty(), "a removal: the frame alone")
+	var move: Dictionary = _mark(FollowPlan.STATE_EMPTY, Vector2i(4, 1), Vector2i.DOWN, Vector2i.RIGHT, cell)
+	var moved: Array[StringName] = FollowMarks.mark_parts(move, FollowMarks.NO_CELL, Vector2i.ZERO, cell)
+	assert_true(not moved.has(FollowMarks.PART_SOURCE) and moved.has(FollowMarks.PART_ARROW) and moved.has(FollowMarks.PART_EDGE) and moved.has(FollowMarks.PART_PILL),
+		"a move framed on its source: the arrow and the dashed target stay, the source edge is the frame")
+
+
+## THE SWAP CELL under the frame: nothing of the wanted operator is drawn
+## over the one that goes first.
+func test_a_framed_swap_cell_shows_only_the_operator_that_goes() -> void:
+	var cell: Vector2i = Vector2i(3, 0)
+	var waits: Dictionary = _mark(FollowPlan.STATE_EMPTY, cell, Vector2i.LEFT, Vector2i.ZERO, cell)
+	waits["waits"] = KIN
+	waits["type"] = GameTypes.OpType.SUBTRACTOR
+	for ghost: Vector2i in [FollowMarks.NO_CELL, cell]:
+		assert_true(FollowMarks.mark_parts(waits, ghost, Vector2i.LEFT, cell).is_empty(), "no pill, edge or glyph of the wanted Tide (ghost %s)" % ghost)
+
+
+## THE NOW FRAME's motion (pure): it rises from nothing over the light rule,
+## glides to another cell at full strength (jumps under reduced motion), and
+## leaves at once with the marks.
+func test_the_now_frame_rises_glides_and_leaves() -> void:
+	var state: Dictionary = FollowMarks.frame_none()
+	assert_eq(state["cell"], FollowMarks.NO_CELL)
+	state = FollowMarks.step_frame(state, Vector2i(1, 2), 0.0, false)
+	assert_eq(state["cell"], Vector2i(1, 2))
+	assert_eq(state["at"], Vector2(1.0, 2.0), "a new frame starts on its cell")
+	assert_eq(float(state["level"]), 0.0, "and from nothing")
+	var seconds: float = 0.0
+	var dt: float = 1.0 / 60.0
+	while float(state["level"]) < 1.0 and seconds < 5.0:
+		state = FollowMarks.step_frame(state, Vector2i(1, 2), dt, false)
+		seconds += dt
+	assert_true(seconds >= UiStyle.LIGHT_EASE_MIN - 0.02, "it rises no faster than the light rule (%.2f s)" % seconds)
+	state = FollowMarks.step_frame(state, Vector2i(3, 2), dt, false)
+	assert_eq(state["cell"], Vector2i(3, 2), "the next step's cell at once")
+	assert_true(Vector2(state["at"]).x > 1.0 and Vector2(state["at"]).x < 3.0, "gliding there (%s)" % state["at"])
+	assert_eq(float(state["level"]), 1.0, "at full strength")
+	var glide: float = dt
+	while Vector2(state["at"]) != Vector2(3.0, 2.0) and glide < 2.0:
+		state = FollowMarks.step_frame(state, Vector2i(3, 2), dt, false)
+		glide += dt
+	assert_true(glide <= FollowMarks.FRAME_GLIDE_SEC + dt * 2.0, "the glide takes FRAME_GLIDE_SEC (%.2f s)" % glide)
+	var still: Dictionary = FollowMarks.step_frame(state, Vector2i(0, 0), dt, true)
+	assert_eq(still["at"], Vector2(0.0, 0.0), "reduced motion: it jumps")
+	assert_eq(FollowMarks.step_frame(state, FollowMarks.NO_CELL, dt, false), FollowMarks.frame_none(), "the guide ends: it leaves at once")
+	assert_eq(FollowMarks.step_frame(state, Vector2i(3, 2), dt, false), state, "at rest it does not change (no redraw)")
+
+
+func test_the_now_frame_differs_from_the_cursor_by_shape() -> void:
+	for cell: float in [24.0, 40.0, 64.0, 104.0]:
+		for cursor: float in [float(UiStyle.BORDER_FOCUS), float(UiStyle.BORDER_FOCUS_HIGH_CONTRAST)]:
+			var width: float = FollowMarks.frame_width(cursor, cell)
+			assert_true(width >= cursor + 1.0, "cell %.0f: thicker than the cursor ring (%.1f > %.1f)" % [cell, width, cursor])
+	assert_true(FollowMarks.frame_glow(LookLevel.GHOST_GLASS, false), "glass: lit")
+	assert_false(FollowMarks.frame_glow(LookLevel.GHOST_GLASS, true), "reduced motion: no glow")
+	assert_false(FollowMarks.frame_glow(LookLevel.GHOST_OUTLINE, false), "high contrast: no glow")
+	assert_true(FollowMarks.frame_inner(LookLevel.GHOST_OUTLINE) and not FollowMarks.frame_inner(LookLevel.GHOST_GLASS), "high contrast: the inner line instead")
+	assert_eq(FollowMarks.mark_color(LookLevel.GHOST_OUTLINE), ThemePalette.focus(), "high contrast: focus.ring")
+	assert_eq(FollowMarks.mark_color(LookLevel.GHOST_GLASS), ThemePalette.solus(), "glass: light.solus, never red")

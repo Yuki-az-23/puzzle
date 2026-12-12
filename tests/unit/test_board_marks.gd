@@ -3,10 +3,11 @@ extends "res://tests/test_base.gd"
 ## the facing tick and the tap ring. The tick must stay inside its own cell
 ## in all four directions (the hint's bold arrow reaches into the next cell;
 ## this one must not), point the way it says, and the ring must grow from
-## the tutorial stage's start radius to its end radius and fade to nothing.
-## Pure geometry: nothing is drawn.
+## the tutorial stage's start radius to its end radius and fade to nothing;
+## the hold ring is the board's own. Pure geometry: nothing is drawn.
 
 const BoardMarks := preload("res://src/ui/board_marks.gd")
+const GridCell := preload("res://src/grid/grid_cell.gd")
 
 const DIRS: Array[Vector2i] = [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
 const CELLS: Array[float] = [24.0, 36.0, 60.0, 104.0]
@@ -81,3 +82,51 @@ func test_tap_ring_grows_and_fades() -> void:
 		var alpha: float = BoardMarks.tap_ring_alpha(float(i) / 10.0)
 		assert_true(alpha < last, "the ring only fades (t %s)" % (float(i) / 10.0))
 		last = alpha
+
+
+## The hold ring the follow-me demo draws round a removal is the board's own
+## hold-to-remove ring (GameBoard._hold_ring_width() / hold_ring_rect()):
+## the same stroke and radius, and its stroke stays inside the cell.
+func test_hold_ring_is_the_boards_and_stays_in_its_cell() -> void:
+	const UiStyle := preload("res://src/ui/ui_style.gd")
+	for cell: float in CELLS:
+		var width: float = BoardMarks.hold_ring_width(cell)
+		assert_near(width, minf(float(UiStyle.px(3)), maxf(1.0, cell * 0.1)), "the board's stroke at %s px" % cell)
+		var radius: float = BoardMarks.hold_ring_radius(cell)
+		assert_near(radius, minf(cell * 0.46, cell * 0.5 - width * 0.5), "the board's radius at %s px" % cell)
+		assert_true(radius + width * 0.5 <= cell * 0.5 + 0.001, "the stroke stays inside a %s px cell" % cell)
+		assert_true(radius > 0.0)
+
+
+func test_ring_points_lie_on_the_cursor_ring_inside_the_glass() -> void:
+	for cell: float in CELLS:
+		var rect: Rect2 = Rect2(Vector2(cell * 2.0, cell), Vector2(cell, cell))
+		var glass: Rect2 = GridCell.glass_rect(rect.size)
+		glass.position += rect.position
+		for width: float in WIDTHS:
+			var points: PackedVector2Array = BoardMarks.ring_points(rect, width)
+			assert_true(points.size() > 4, "cell %.0f width %.0f: a ring" % [cell, width])
+			assert_eq(points[0], points[points.size() - 1], "closed")
+			for point: Vector2 in points:
+				assert_true(glass.grow(-width * 0.5 + 0.01).has_point(point), "cell %.0f width %.0f: its outer edge on the glass edge (%s)" % [cell, width, point])
+			var inner: PackedVector2Array = BoardMarks.ring_points(rect, width, width)
+			for point: Vector2 in inner:
+				assert_true(glass.grow(-width * 1.5 + 0.01).has_point(point), "an inset ring lies further in")
+
+
+func test_a_solid_frame_is_solid_and_differs_by_shape() -> void:
+	var glass: Array[Dictionary] = BoardMarks.solid_frame_lines(6.0, 0.3, false)
+	var parts: Array[StringName] = []
+	for line: Dictionary in glass:
+		parts.append(line["part"])
+	assert_eq(parts, [&"backing", &"glow", &"line"] as Array[StringName], "glass: backing, glow, line")
+	var contrast: Array[Dictionary] = BoardMarks.solid_frame_lines(6.0, 0.0, true)
+	parts.clear()
+	for line: Dictionary in contrast:
+		parts.append(line["part"])
+	assert_eq(parts, [&"backing", &"line", &"gap", &"inner"] as Array[StringName], "high contrast: no glow, a second inner line")
+	for line: Dictionary in contrast:
+		if line["part"] == &"line":
+			assert_eq(line["inset"], 0.0, "the line's outer edge on the glass edge, as the cursor ring's")
+		if line["part"] == &"inner":
+			assert_true(float(line["width"]) >= 1.5 and float(line["inset"]) > 6.0, "the inner line inside, apart from the line")

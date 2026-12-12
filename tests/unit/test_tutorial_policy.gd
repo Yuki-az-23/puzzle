@@ -101,3 +101,49 @@ func test_follow_table() -> void:
 					var expected: bool = n >= 1 and n <= 12 and fails >= 1 and stars == 0 and has_solution
 					assert_eq(TutorialPolicy.follow_at_start(n, fails, stars, has_solution), expected,
 						"level %d, %d fails, %d stars, solution %s" % [n, fails, stars, has_solution])
+
+
+## The first-visit demo (spec 15.30 amended 2026-12-12, owner): levels 1-3
+## and every teaching level (a level with a cue) play the demo while the
+## level has no finished try; practice levels and level 28 never on a first
+## visit.
+const FIRST_VISIT_FOLLOW: Array[int] = [1, 2, 3, 4, 7, 10, 13, 16, 19, 22, 25, 29, 32, 35, 38, 41]
+
+
+func test_first_visit_constant() -> void:
+	assert_eq(TutorialPolicy.FIRST_VISIT_PLAIN_LAST, 3)
+
+
+func test_first_visit_follow_on_the_listed_levels() -> void:
+	for n: int in range(1, 49):
+		var path: String = "res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(n), n]
+		var data: LevelData = LevelData.load_from_file(path)
+		assert_true(data.is_valid(), "level %d loads" % n)
+		var expected: bool = FIRST_VISIT_FOLLOW.has(n)
+		assert_eq(TutorialPolicy.follow_first_visit(n, 0, 0, data.has_solution, data.has_cue()), expected, "level %d, first visit" % n)
+		assert_eq(TutorialPolicy.follow_on(n, 0, 0, 0, data.has_solution, data.has_cue()), expected, "level %d, follow_on, first visit" % n)
+
+
+func test_first_visit_ends_with_the_first_finished_try() -> void:
+	for n: int in [1, 2, 3]:
+		for attempts: int in [1, 2, 5]:
+			assert_false(TutorialPolicy.follow_first_visit(n, attempts, 0, true, n == 1), "level %d, %d tries" % [n, attempts])
+		assert_true(TutorialPolicy.follow_first_visit(n, -1, 0, true, false), "level %d, a negative count is 0" % n)
+	for n: int in [13, 19, 41]:
+		assert_true(TutorialPolicy.follow_first_visit(n, 0, 0, true, true), "teaching level %d, no try" % n)
+		assert_false(TutorialPolicy.follow_first_visit(n, 1, 0, true, true), "teaching level %d, one try" % n)
+		# Past level 12 a try not won does not bring it back.
+		assert_false(TutorialPolicy.follow_on(n, 1, 1, 0, true, true), "teaching level %d, one try not won" % n)
+	# Levels 1-12 keep the old rule after a try not won.
+	assert_true(TutorialPolicy.follow_on(5, 1, 1, 0, true, false), "level 5, one try not won")
+	assert_true(TutorialPolicy.follow_on(4, 1, 1, 0, true, true), "level 4, one try not won")
+	assert_false(TutorialPolicy.follow_on(4, 1, 0, 0, true, true), "level 4, one try won")
+
+
+func test_first_visit_needs_no_star_and_a_solution() -> void:
+	for n: int in [1, 3, 4, 41]:
+		assert_false(TutorialPolicy.follow_first_visit(n, 0, 1, true, true), "level %d, a star" % n)
+		assert_false(TutorialPolicy.follow_first_visit(n, 0, 0, false, true), "level %d, no solution" % n)
+	assert_false(TutorialPolicy.follow_first_visit(0, 0, 0, true, true), "level 0")
+	for n: int in [5, 6, 20, 28, 44, 48]:
+		assert_false(TutorialPolicy.follow_first_visit(n, 0, 0, true, false), "level %d, no cue" % n)

@@ -138,3 +138,35 @@ func test_a_lost_mark_steps_off_a_cells_text() -> void:
 	var tight: Rect2 = Rect2(0.0, 0.0, 108.0, 400.0)
 	var kept: Vector2 = GameBoard.clear_mark_at(at, Vector2.LEFT, 6.0, edge, tight)
 	assert_true(tight.encloses(Rect2(kept - Vector2(6.0, 6.0), Vector2(12.0, 12.0))), "kept whole in the room (%s)" % kept)
+
+
+func test_a_badge_keeps_off_the_follow_frame() -> void:
+	# KEEP OFF: a badge that would touch an avoided cell moves on along the
+	# stream to the first edge whose two cells are both free.
+	var pos: Vector2i = Vector2i(0, 3)
+	var dir: Vector2i = Vector2i(1, 0)
+	var wave: Array[Dictionary] = [_entry(0, pos, dir, 3)]
+	var segments: Array[Dictionary] = _straight(pos, dir, 6)
+	var avoid: Dictionary[Vector2i, bool] = {Vector2i(2, 3): true}
+	var badges: Array[Dictionary] = GameBoard.stream_badges(wave, segments, {}, avoid)
+	assert_eq(badges.size(), 1)
+	assert_eq(badges[0]["at"], Vector2(4.0, 3.5), "between the 3rd and 4th cell, clear of the 2nd")
+	avoid = {Vector2i(1, 3): true}
+	assert_eq(GameBoard.stream_badges(wave, segments, {}, avoid)[0]["at"], Vector2(3.0, 3.5), "the 1st cell avoided: between the 2nd and 3rd")
+	assert_eq(GameBoard.stream_badges(wave, segments, {}, {})[0]["at"], Vector2(2.0, 3.5), "no avoid: the rule as before")
+
+
+func test_a_badge_with_no_free_edge_is_left_out() -> void:
+	var pos: Vector2i = Vector2i(0, 0)
+	var dir: Vector2i = Vector2i(0, 1)
+	var wave: Array[Dictionary] = [_entry(0, pos, dir, 2)]
+	# The stream leaves the board after its second cell, the frame on it.
+	var segments: Array[Dictionary] = [_segment(pos, pos + dir), _segment(pos + dir, pos + dir * 2), _segment(pos + dir * 2, pos + dir * 3, 0, true)]
+	assert_eq(GameBoard.stream_badges(wave, segments, {}, {pos + dir * 2: true}).size(), 0, "level 1: the frame on the second cell, no room")
+	# An operator further on stops it too: after an operator the count may differ.
+	var long: Array[Dictionary] = _straight(pos, dir, 6)
+	var ops: Dictionary[Vector2i, bool] = {pos + dir * 3: true}
+	assert_eq(GameBoard.stream_badges(wave, long, ops, {pos + dir: true}).size(), 0, "never past an operator")
+	# A turn further on: none either.
+	var turned: Array[Dictionary] = [_segment(pos, pos + dir), _segment(pos + dir, pos + dir * 2), _segment(pos + dir * 2, Vector2i(1, 2))]
+	assert_eq(GameBoard.stream_badges(wave, turned, {}, {pos + dir: true}).size(), 0, "never round a turn")

@@ -1,6 +1,6 @@
 extends RefCounted
-## FollowMarks: the painter of the follow-me demo (levels 1-12 after a try
-## that was not won, spec 15.30 as amended 2026-12-11). Static functions
+## FollowMarks: the painter of the follow-me demo (spec 15.30 as amended
+## 2026-12-11 and 2026-12-12). Static functions
 ## only, no state and no clock: the board owns the demo (its FOLLOW block),
 ## src/systems/follow_plan.gd (FollowPlan) says WHAT to show, and this
 ## script draws it on the canvas it is given, in that canvas's coordinates.
@@ -32,7 +32,20 @@ extends RefCounted
 ##                says where the operator comes from.
 ##   STATE_TURN   the turn glyph (PART_GLYPH) and the facing tick; no pill,
 ##                the real operator is there.
-##   STATE_EXTRA  a dim dashed edge (PART_DIM_EDGE).
+##   STATE_EXTRA  a dim dashed edge (PART_DIM_EDGE): the operator there is
+##                not wanted, the demo removes it (FollowPlan.KIND_REMOVE).
+##   THE SWAP CELL: a STATE_EMPTY mark that `waits` (FollowPlan MARKS: the
+##                cell still holds an operator of another type that leaves
+##                first) has no parts. Its cell shows only that operator
+##                leaving (its extra mark, or the source edge and arrow of its
+##                move), and the wanted operator's edge, pill and tick come
+##                once the cell is empty, so "remove it first" is the one
+##                thing the cell says (2026-12-12: the place mark used to be
+##                drawn over the operator that had to go).
+## ONE FRAME A CELL: on the cell of the "now" frame (`frame_cell`, THE NOW
+## FRAME below) a mark leaves out its own dashed edge (PART_EDGE, the dim
+## PART_DIM_EDGE, and a move's PART_SOURCE when the frame is on the source):
+## the frame is that cell's edge.
 ## ONE PILL, ONE CHEVRON: where the board's own placement ghost sits on an
 ## empty target cell (`ghost_cell`), the follow pill is left out and the
 ## cell shows the turn form instead: its edge, the tick, and the turn glyph
@@ -43,7 +56,15 @@ extends RefCounted
 ## FollowPlan.pose_at(steps, t). `steps` are the same steps the pose was
 ## made from.
 ##   - Every finished step (pose.done_steps) is drawn as the still mark it
-##     leaves (mark_of_step()) at pose.alpha. A finished TURN also keeps its
+##     leaves (mark_of_step()) at pose.alpha; a finished REMOVE leaves
+##     nothing (the cell it emptied is either empty in the picture or the
+##     target of a later step's mark). THE HAND-OVER: when the board's live
+##     marks are given (`still`), the settle also eases the picture onto
+##     them: a finished step whose mark is not among the still picture's
+##     drawn marks (a place on a swap cell, whose still mark waits) fades
+##     out with settle_share(), and a drawn still mark that no finished step
+##     leaves (the extra mark of a removal, the operator being still there)
+##     fades in, so the end of the demo never cuts a mark. A finished TURN also keeps its
 ##     ghost pill on the real operator, and that pill fades out over the
 ##     settle (settle_share()), so the picture arrives on the still one
 ##     with no cut. `ghost_cell` applies to the finished steps.
@@ -54,9 +75,36 @@ extends RefCounted
 ##     facing pose.ghost.dir, then the tap ring of pose.tap
 ##     (BoardMarks.tap_ring()). pose.arrow is not read: the step's kind
 ##     says the same and lasts longer.
+##   - A REMOVE being played: its extra mark (the dim edge) and the ghost
+##     pill over the real operator at the ghost's strength, then the board's
+##     own hold ring round it (pose.hold, BoardMarks.hold_ring(): the
+##     gesture the player makes, hold to remove), which fills and then
+##     fades out with the ghost. Under reduced motion there is no pose: the
+##     still picture's extra mark says it.
 ##   - A pose that is `done` draws every step as its still mark; the board
 ##     then usually switches to draw_still() with the live marks, which is
 ##     the same picture.
+##
+## THE NOW FRAME (2026-12-12): the cell the guide line calls "the framed
+## cell" (GameBoard.follow_frame_cell(): the next step's cell, a move's
+## source) gets a SOLID rounded frame of its own, drawn whatever has the
+## focus: draw_frame(canvas, state, cell, form, cursor_width, reduced).
+## It lies on the keyboard cursor's ring (BoardMarks.ring_points(), the
+## same outer edge) but is thicker (frame_width()), so where the cursor is
+## on the same cell the two are one frame, and elsewhere they differ by
+## shape, never by colour alone: glass form, a light.solus line with a glow
+## band under it (frame_glow(): none under reduced motion); outline form
+## (high contrast), a focus.ring line with a second, inner line
+## (frame_inner()). The later steps' marks are dashed and at STILL_ALPHA:
+## only the next step is solid and lit. No red.
+## Its motion is step_frame() (pure; the board calls it every frame with
+## the cell it wants, NO_CELL for none): from nothing it rises over
+## UiStyle.LIGHT_EASE_MIN (frame_rise()); to another cell it glides at full
+## strength over FRAME_GLIDE_SEC (under reduced motion it jumps: still);
+## when the guide ends (the board is the stored wave, a pulse, a hint, the
+## demo not active) it leaves at once with the marks it belongs to, a
+## pointer mark like the cursor ring (the stated exception to the light
+## rule, as the tap ring is), so it is never drawn on a ready board.
 ##
 ## THE FORMS. GHOST_GLASS: the pill is OperatorView.draw_operator() at the
 ## given strength and every line is light.solus (the guide's colour, so the
@@ -76,8 +124,10 @@ extends RefCounted
 ## PLAY_ALPHA, the end of its appear (a still picture is whole from
 ## STILL_ALPHA up, so the settle does not dim an outline). The unit test
 ## measures the rise of both forms over the real timeline. The one stated
-## exception is the tap ring (BoardMarks.tap_ring()): a pointer mark, not a
-## light, as the cursor ring is.
+## exceptions are the tap ring (BoardMarks.tap_ring()) and a removal's hold
+## ring (BoardMarks.hold_ring()): pointer marks, not lights, as the cursor
+## ring is; the hold ring leaves with the ghost's fade, never faster. No red:
+## a removal is the dim edge and the ring, never a cross or a warning.
 
 const BoardMarks := preload("res://src/ui/board_marks.gd")
 const FollowPlan := preload("res://src/systems/follow_plan.gd")
@@ -111,6 +161,12 @@ const OUTLINE_PILL_ALPHA: float = 0.6
 ## hint's own insets).
 const EDGE_INSET: float = 3.0
 const DIM_EDGE_INSET: float = 6.0
+## THE NOW FRAME: seconds of a glide to the next cell; the frame's width as
+## a share of the cell at most (never under the cursor ring's width + 1);
+## the glow band's alpha share.
+const FRAME_GLIDE_SEC: float = 0.2
+const FRAME_WIDTH_SHARE: float = 0.07
+const FRAME_GLOW: float = 0.3
 
 
 # ----------------------------------------------------------------------------
@@ -126,12 +182,18 @@ static func cell_rect(at: Vector2, cell: float, origin: Vector2 = Vector2.ZERO) 
 ## What the mark `mark` (FollowPlan.marks()) is made of, in drawing order
 ## (THE STILL PICTURE and ONE PILL, ONE CHEVRON in the header). `ghost_cell`:
 ## the cell of the board's own placement ghost, `ghost_dir` its facing.
-static func mark_parts(mark: Dictionary, ghost_cell: Vector2i = NO_CELL, ghost_dir: Vector2i = Vector2i.ZERO) -> Array[StringName]:
+## `frame_cell`: the cell of the now frame (ONE FRAME A CELL), NO_CELL for
+## none.
+static func mark_parts(mark: Dictionary, ghost_cell: Vector2i = NO_CELL, ghost_dir: Vector2i = Vector2i.ZERO, frame_cell: Vector2i = NO_CELL) -> Array[StringName]:
 	var parts: Array[StringName] = []
 	var state: StringName = StringName(mark.get("state", &""))
 	var pos: Vector2i = mark.get("pos", NO_CELL)
+	if int(mark.get("waits", -1)) >= 0:
+		return parts  # THE SWAP CELL: the operator there leaves first
+	var framed: bool = frame_cell != NO_CELL and pos == frame_cell
 	if state == FollowPlan.STATE_EXTRA:
-		parts.append(PART_DIM_EDGE)
+		if not framed:
+			parts.append(PART_DIM_EDGE)
 	elif state == FollowPlan.STATE_TURN:
 		parts.append(PART_GLYPH)
 		parts.append(PART_TICK)
@@ -139,9 +201,11 @@ static func mark_parts(mark: Dictionary, ghost_cell: Vector2i = NO_CELL, ghost_d
 		var from: Vector2i = mark.get("from", pos)
 		var dir: Vector2i = mark.get("dir", Vector2i.ZERO)
 		if from != pos:
-			parts.append(PART_SOURCE)
+			if frame_cell == NO_CELL or from != frame_cell:
+				parts.append(PART_SOURCE)
 			parts.append(PART_ARROW)
-		parts.append(PART_EDGE)
+		if not framed:
+			parts.append(PART_EDGE)
 		if ghost_cell == pos and pos != NO_CELL:
 			if ghost_dir != dir:
 				parts.append(PART_GLYPH)
@@ -151,20 +215,32 @@ static func mark_parts(mark: Dictionary, ghost_cell: Vector2i = NO_CELL, ghost_d
 	return parts
 
 
-## The still mark a played step (FollowPlan.steps()) leaves on the board: a
-## place or a move wants an operator on its target cell, a turn wants the
-## one there turned.
+## The mark of a played step (FollowPlan.steps()): a place or a move wants
+## an operator on its target cell, a turn wants the one there turned, a
+## removal marks the operator that is not wanted (the extra mark, drawn
+## while it plays; once done it leaves nothing, draw_pose()).
 static func mark_of_step(step: Dictionary) -> Dictionary:
 	var kind: StringName = StringName(step.get("kind", FollowPlan.KIND_PLACE))
 	var pos: Vector2i = step.get("pos", NO_CELL)
+	var state: StringName = FollowPlan.STATE_EMPTY
+	if kind == FollowPlan.KIND_TURN:
+		state = FollowPlan.STATE_TURN
+	elif kind == FollowPlan.KIND_REMOVE:
+		state = FollowPlan.STATE_EXTRA
 	return {
-		"state": FollowPlan.STATE_TURN if kind == FollowPlan.KIND_TURN else FollowPlan.STATE_EMPTY,
+		"state": state,
 		"type": int(step.get("type", 0)),
 		"pos": pos,
 		"dir": step.get("dir", Vector2i.ZERO),
 		"have_dir": step.get("dir_from", Vector2i.ZERO),
 		"from": step.get("from", pos),
 	}
+
+
+## THE HAND-OVER: what identifies a mark between the played picture and the
+## still one (its state, type and cell).
+static func mark_key(mark: Dictionary) -> String:
+	return "%s|%d|%s" % [str(mark.get("state", &"")), int(mark.get("type", -1)), str(mark.get("pos", NO_CELL))]
 
 
 ## How far the picture has settled from the played strength
@@ -223,34 +299,125 @@ static func pill_alpha(form: StringName, alpha: float, played: bool = false) -> 
 # ----------------------------------------------------------------------------
 
 ## THE STILL PICTURE: `marks` (FollowPlan.marks()) at strength `alpha`.
+## `frame_cell`: the now frame's cell (ONE FRAME A CELL).
 static func draw_still(
 		canvas: CanvasItem, marks: Array, cell: float, form: StringName,
 		ghost_cell: Vector2i = NO_CELL, ghost_dir: Vector2i = Vector2i.ZERO,
-		origin: Vector2 = Vector2.ZERO, alpha: float = FollowPlan.STILL_ALPHA) -> void:
+		origin: Vector2 = Vector2.ZERO, alpha: float = FollowPlan.STILL_ALPHA,
+		frame_cell: Vector2i = NO_CELL) -> void:
 	if canvas == null or cell <= 0.0:
 		return
 	for mark: Dictionary in marks:
-		_draw_mark(canvas, mark, mark_parts(mark, ghost_cell, ghost_dir), cell, origin, form, alpha)
+		_draw_mark(canvas, mark, mark_parts(mark, ghost_cell, ghost_dir, frame_cell), cell, origin, form, alpha)
 
 
-## THE PLAYED PICTURE: one `pose` of FollowPlan.pose_at(steps, t).
+# ----------------------------------------------------------------------------
+# The now frame
+# ----------------------------------------------------------------------------
+
+## THE NOW FRAME: the state before any frame: {cell: NO_CELL, at: the
+## cell it is drawn on (in cells, fractional while it glides), level: 0..1,
+## speed: cells a second of the glide under way}.
+static func frame_none() -> Dictionary:
+	return {"cell": NO_CELL, "at": Vector2(-1.0, -1.0), "level": 0.0, "speed": 0.0}
+
+
+## THE NOW FRAME: how far the frame rises in `delta` seconds (a share of
+## full): from nothing to whole over UiStyle.LIGHT_EASE_MIN.
+static func frame_rise(delta: float) -> float:
+	return maxf(delta, 0.0) / maxf(UiStyle.LIGHT_EASE_MIN, 0.001)
+
+
+## THE NOW FRAME (pure): `state` (frame_none() or an earlier result) moved
+## on by `delta` seconds towards the frame on `target` (NO_CELL: none).
+## None: it leaves at once (frame_none()). A new frame starts on its cell
+## at level 0 and rises (frame_rise()); a frame that changes cell keeps its
+## level and glides there over FRAME_GLIDE_SEC, or jumps when `reduced`.
+static func step_frame(state: Dictionary, target: Vector2i, delta: float, reduced: bool) -> Dictionary:
+	if target == NO_CELL:
+		return frame_none()
+	var out: Dictionary = state.duplicate()
+	if not out.has("cell") or out["cell"] == NO_CELL:
+		out = frame_none()
+		out["cell"] = target
+		out["at"] = Vector2(target)
+	var goal: Vector2 = Vector2(target)
+	var at: Vector2 = out["at"]
+	if out["cell"] != target:
+		out["cell"] = target
+		out["speed"] = at.distance_to(goal) / FRAME_GLIDE_SEC
+	if reduced:
+		at = goal
+	else:
+		var speed: float = maxf(float(out["speed"]), 0.001)
+		at = at.move_toward(goal, speed * maxf(delta, 0.0))
+	out["at"] = at
+	if at == goal:
+		out["speed"] = 0.0
+	out["level"] = minf(1.0, float(out["level"]) + frame_rise(delta))
+	return out
+
+
+## THE NOW FRAME: its line width for a cell of `cell` px, the keyboard
+## cursor ring being `cursor_width` px: thicker than the cursor, at most
+## FRAME_WIDTH_SHARE of the cell.
+static func frame_width(cursor_width: float, cell: float) -> float:
+	return maxf(cursor_width + 1.0, minf(cursor_width * 2.0, cell * FRAME_WIDTH_SHARE))
+
+
+## THE NOW FRAME: whether it has its glow band (the glass form, not under
+## reduced motion).
+static func frame_glow(form: StringName, reduced: bool) -> bool:
+	return form != LookLevel.GHOST_OUTLINE and not reduced
+
+
+## THE NOW FRAME: whether it has its inner line (the outline form, high
+## contrast, where it has no glow).
+static func frame_inner(form: StringName) -> bool:
+	return form == LookLevel.GHOST_OUTLINE
+
+
+## THE NOW FRAME: draws `state` (step_frame()) for cells of `cell` px:
+## nothing while its cell is NO_CELL or its level 0.
+static func draw_frame(canvas: CanvasItem, state: Dictionary, cell: float, form: StringName, cursor_width: float, reduced: bool, origin: Vector2 = Vector2.ZERO) -> void:
+	if canvas == null or cell <= 0.0 or state.is_empty():
+		return
+	var level: float = clampf(float(state.get("level", 0.0)), 0.0, 1.0)
+	if state.get("cell", NO_CELL) == NO_CELL or level <= 0.0:
+		return
+	var rect: Rect2 = cell_rect(state.get("at", Vector2.ZERO), cell, origin)
+	var glow: float = FRAME_GLOW if frame_glow(form, reduced) else 0.0
+	BoardMarks.solid_frame(canvas, rect, frame_width(cursor_width, cell), Color(mark_color(form), level), glow, frame_inner(form))
+
+
+## THE PLAYED PICTURE: one `pose` of FollowPlan.pose_at(steps, t). `still`:
+## the board's live marks (FollowPlan.marks()) for THE HAND-OVER, null for
+## none.
 static func draw_pose(
 		canvas: CanvasItem, pose: Dictionary, steps: Array, cell: float, form: StringName,
 		ghost_cell: Vector2i = NO_CELL, ghost_dir: Vector2i = Vector2i.ZERO,
-		origin: Vector2 = Vector2.ZERO) -> void:
+		origin: Vector2 = Vector2.ZERO, still: Variant = null) -> void:
 	if canvas == null or cell <= 0.0 or pose.is_empty():
 		return
 	var done_steps: int = clampi(int(pose.get("done_steps", 0)), 0, steps.size())
 	var alpha: float = float(pose.get("alpha", FollowPlan.PLAY_ALPHA))
-	var turn_pill: float = pill_alpha(form, alpha) * (1.0 - settle_share(alpha))
+	var settled: float = settle_share(alpha)
+	var turn_pill: float = pill_alpha(form, alpha) * (1.0 - settled)
+	var plan: Dictionary = hand_over(steps, done_steps, still)
 	for i: int in done_steps:
 		var step: Dictionary = steps[i]
+		if StringName(step.get("kind", &"")) == FollowPlan.KIND_REMOVE:
+			continue
 		var mark: Dictionary = mark_of_step(step)
-		_draw_mark(canvas, mark, mark_parts(mark, ghost_cell, ghost_dir), cell, origin, form, alpha)
+		var keep: float = 1.0 - settled if plan["fade_out"].has(i) else 1.0
+		_draw_mark(canvas, mark, mark_parts(mark, ghost_cell, ghost_dir), cell, origin, form, alpha, false, keep)
 		if StringName(mark["state"]) == FollowPlan.STATE_TURN and turn_pill > 0.0:
 			var turned: Vector2i = mark["pos"]
 			var turned_dir: Vector2i = mark["dir"]
-			_draw_pill(canvas, cell_rect(Vector2(turned), cell, origin), int(mark["type"]), turned_dir, form, turn_pill, line_alpha(form, alpha) * (1.0 - settle_share(alpha)))
+			_draw_pill(canvas, cell_rect(Vector2(turned), cell, origin), int(mark["type"]), turned_dir, form, turn_pill, line_alpha(form, alpha) * (1.0 - settled))
+	if settled > 0.0:
+		for arriving: Dictionary in plan["fade_in"]:
+			_draw_mark(canvas, arriving, mark_parts(arriving, ghost_cell, ghost_dir), cell, origin, form, alpha, false, settled)
 
 	var ghost: Dictionary = pose.get("ghost", {})
 	if not ghost.is_empty():
@@ -269,11 +436,47 @@ static func draw_pose(
 		var tap_cell: Vector2i = tap.get("pos", NO_CELL)
 		BoardMarks.tap_ring(canvas, cell_rect(Vector2(tap_cell), cell, origin).get_center(), cell, float(tap.get("t", 0.0)))
 
+	var hold: Dictionary = pose.get("hold", {})
+	if not hold.is_empty():
+		var hold_cell: Vector2i = hold.get("pos", NO_CELL)
+		BoardMarks.hold_ring(canvas, cell_rect(Vector2(hold_cell), cell, origin).get_center(), cell, float(hold.get("t", 0.0)), float(hold.get("alpha", 1.0)))
+
+
+## THE HAND-OVER (pure): {fade_out: Array[int], the indices of finished
+## steps (below `done_steps`, removals left out) whose mark the still picture
+## does not draw; fade_in: Array[Dictionary], the still picture's drawn
+## marks that no finished step leaves}. Both empty when `still` is null.
+static func hand_over(steps: Array, done_steps: int, still: Variant) -> Dictionary:
+	var fade_out: Array[int] = []
+	var fade_in: Array[Dictionary] = []
+	if not (still is Array):
+		return {"fade_out": fade_out, "fade_in": fade_in}
+	var still_marks: Array = still
+	var drawn: Dictionary[String, bool] = {}
+	for mark: Dictionary in still_marks:
+		if not mark_parts(mark).is_empty():
+			drawn[mark_key(mark)] = true
+	var left: Dictionary[String, bool] = {}
+	for i: int in clampi(done_steps, 0, steps.size()):
+		var step: Dictionary = steps[i]
+		if StringName(step.get("kind", &"")) == FollowPlan.KIND_REMOVE:
+			continue
+		var key: String = mark_key(mark_of_step(step))
+		left[key] = true
+		if not drawn.has(key):
+			fade_out.append(i)
+	for mark: Dictionary in still_marks:
+		if mark_parts(mark).is_empty() or left.has(mark_key(mark)):
+			continue
+		fade_in.append(mark)
+	return {"fade_out": fade_out, "fade_in": fade_in}
+
 
 ## The `parts` of `mark` at picture strength `alpha` (`played` as
-## line_alpha(): the mark of the step being played, at its ghost's strength).
-static func _draw_mark(canvas: CanvasItem, mark: Dictionary, parts: Array[StringName], cell: float, origin: Vector2, form: StringName, alpha: float, played: bool = false) -> void:
-	var strength: float = line_alpha(form, alpha, played)
+## line_alpha(): the mark of the step being played, at its ghost's strength),
+## all of it at `share` of that (THE HAND-OVER's fades).
+static func _draw_mark(canvas: CanvasItem, mark: Dictionary, parts: Array[StringName], cell: float, origin: Vector2, form: StringName, alpha: float, played: bool = false, share: float = 1.0) -> void:
+	var strength: float = line_alpha(form, alpha, played) * clampf(share, 0.0, 1.0)
 	if strength <= 0.0 or parts.is_empty():
 		return
 	var pos: Vector2i = mark.get("pos", NO_CELL)
@@ -296,7 +499,7 @@ static func _draw_mark(canvas: CanvasItem, mark: Dictionary, parts: Array[String
 			PART_DIM_EDGE:
 				BoardMarks.dashed_rect(canvas, rect.grow(-DIM_EDGE_INSET), dim, width * 0.8, cell)
 			PART_PILL:
-				_draw_pill(canvas, rect, int(mark.get("type", 0)), dir, form, pill_alpha(form, alpha, played), strength)
+				_draw_pill(canvas, rect, int(mark.get("type", 0)), dir, form, pill_alpha(form, alpha, played) * clampf(share, 0.0, 1.0), strength)
 			PART_GLYPH:
 				BoardMarks.turn_glyph(canvas, rect, ink, width)
 			PART_TICK:

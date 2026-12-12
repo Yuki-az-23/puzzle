@@ -164,3 +164,40 @@ func test_below_is_clamped_into_the_view() -> void:
 	var bottom: Rect2 = Rect2(120.0, 240.0, 60.0, 60.0)
 	var rect: Rect2 = ContextButtons.rect_for(ContextButtons.SIDE_BELOW, bottom, PAIR, false, view)
 	assert_true(view.encloses(rect) and not rect.intersects(bottom), "inside the view and off the operator %s" % rect)
+
+
+## KEEP OFF THE HUD (level 19 on an upright phone): an operator on the top
+## row with no side free on the board used to take "above" clamped into the
+## view, over the help sentence. With the HUD's parts kept off, the pair
+## stays in the view, off the operators, and touches no part.
+func test_the_pair_never_covers_the_hud() -> void:
+	var view: Rect2 = Rect2(0.0, 0.0, 390.0, 664.0)
+	var board: Rect2 = Rect2(30.0, 190.0, 330.0, 330.0)
+	var help: Rect2 = Rect2(20.0, 136.0, 350.0, 20.0)
+	var gauge: Rect2 = Rect2(20.0, 162.0, 350.0, 20.0)
+	var keep_off: Array[Rect2] = [help, gauge]
+	var op: Rect2 = Rect2(board.position + Vector2(3, 0) * 66.0, Vector2(66.0, 66.0))
+	var blocked: Array[Rect2] = [Rect2(board.position + Vector2(1, 0) * 66.0, Vector2(66.0, 66.0))]
+	var pieces: Array[Rect2] = [Rect2(board.position + Vector2(2, 1) * 66.0, Vector2(66.0, 66.0)), Rect2(board.position + Vector2(4, 1) * 66.0, Vector2(66.0, 66.0))]
+	var side: StringName = ContextButtons.side_for(op, board, view, blocked, PAIR, false, pieces)
+	var before: Rect2 = ContextButtons.rect_for(side, op, PAIR, false, view)
+	assert_true(before.intersects(help) or before.intersects(gauge), "the old rule covered the HUD %s" % before)
+	var rect: Rect2 = ContextButtons.rescue_rect(before, op, board, view, blocked, PAIR, false, pieces, keep_off)
+	for part: Rect2 in keep_off:
+		assert_false(rect.intersects(part), "off the HUD part %s (%s)" % [part, rect])
+	assert_false(rect.intersects(op), "off its operator %s" % rect)
+	assert_true(view.encloses(rect), "inside the view %s" % rect)
+	for other: Rect2 in blocked:
+		assert_false(rect.intersects(other), "off the other operator %s" % rect)
+	# With the whole view's free room taken by the HUD, the pair goes inside
+	# the board, still off the HUD and its operator.
+	var walls: Array[Rect2] = keep_off.duplicate()
+	walls.append(Rect2(0.0, 0.0, board.position.x, view.size.y))
+	walls.append(Rect2(board.end.x, 0.0, view.size.x - board.end.x, view.size.y))
+	walls.append(Rect2(0.0, 0.0, view.size.x, board.position.y))
+	var inside: Rect2 = ContextButtons.rescue_rect(before, op, board, view, blocked, PAIR, false, pieces, walls)
+	assert_true(board.grow(0.5).encloses(inside), "inside the board %s" % inside)
+	assert_false(inside.intersects(op), "off its operator %s" % inside)
+	# A rect that touches no kept-off part is kept as it is.
+	var free: Rect2 = Rect2(200.0, 400.0, 96.0, 44.0)
+	assert_eq(ContextButtons.rescue_rect(free, op, board, view, blocked, PAIR, false, pieces, keep_off), free)

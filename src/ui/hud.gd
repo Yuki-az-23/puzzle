@@ -367,6 +367,10 @@ signal settings_pressed()
 signal operator_chosen(op_type: int)
 signal rotate_pressed()
 signal remove_pressed()
+## Pulse's word ("Pulse") came or went (narrow phones drop it; the play
+## triangle and the time stay): the board writes its ready line again
+## (pulse_word_shown()).
+signal pulse_word_changed()
 ## The mistakes toggle was pressed; `shown` is the new state.
 signal mistakes_toggled(shown: bool)
 ## Portrait form only: board_area() changed (a resize, the grid size, a row
@@ -543,6 +547,8 @@ var _tray_press_down: bool = false
 var _tray_move_waiting: bool = false
 ## Portrait: Pulse shows its triangle without "Pulse" (PULSE WORD).
 var _pulse_bare: bool = false
+## pulse_word_shown() when _show_pulse_face() last ran (pulse_word_changed).
+var _pulse_word_was: bool = true
 var _compact: bool = false
 ## The breathing halo around the Pulse button (drawn by _draw_pulse_glow()).
 var _pulse_glow: GlassPillBox = null
@@ -564,8 +570,11 @@ var _status_is_error: bool = false
 ## True while the status line shows the level's cue (spec 15.30, set_status()
 ## with `cue`).
 var _status_cue: bool = false
-## The cue alone, written when the whole cue line would be cut (set_status()).
+## The line's shorter form (the cue alone, the guide line without its key),
+## written when the whole line would be cut (set_status()).
 var _status_bare: String = ""
+## The line's shortest form, written when `_status_bare` would be cut too.
+var _status_tiny: String = ""
 ## The status line's text as given to set_status().
 var _status_full: String = ""
 ## show_help_for(): seconds left (-1 = no loan), the sentence to put back
@@ -811,15 +820,20 @@ func _fit_wait_chip() -> void:
 ## `_cue_short`: the cue's shorter form (GameBoard.cue_short_text()); kept in
 ## the signature for its callers, not shown since the help sentence has one
 ## rule for every line (spec 15.34, B.1).
-## `cue_bare`: the cue without its pointer to the tutorial
-## (GameBoard.cue_bare_text()); written instead of `text` when `text` would
-## be cut with "..." (_fit_help_text()), since the Tutorial pill is on
-## screen. The tooltip and the accessible name keep `text` / `spoken`.
-func set_status(text: String, is_error: bool = false, spoken: String = "", cue: bool = false, _cue_short: String = "", cue_bare: String = "") -> void:
+## `cue_bare`: the line's shorter form, written instead of `text` when
+## `text` would be cut with "..." (_fit_help_text()): for the cue, the cue
+## without its pointer to the tutorial (GameBoard.cue_bare_text()), since the
+## Tutorial pill is on screen; for the follow-me guide line, its form without
+## a key (GameBoard._follow_guide()). The tooltip and the accessible name
+## keep `text` / `spoken`. "" = none.
+## `tiny`: a shorter form still, written when `cue_bare` would be cut too
+## (the guide line's tiny form, "Hold the frame."). "" = none.
+func set_status(text: String, is_error: bool = false, spoken: String = "", cue: bool = false, _cue_short: String = "", cue_bare: String = "", tiny: String = "") -> void:
 	_help_loan_left = -1.0
 	_status_cue = cue and not text.is_empty()
 	_status_full = text
-	_status_bare = cue_bare if cue else ""
+	_status_bare = cue_bare if cue_bare != text else ""
+	_status_tiny = tiny if tiny != text and tiny != cue_bare else ""
 	_status_is_error = is_error
 	_status_label.text = text
 	_status_label.accessibility_name = text if spoken.is_empty() else spoken
@@ -828,7 +842,7 @@ func set_status(text: String, is_error: bool = false, spoken: String = "", cue: 
 	_fit_help_text()
 
 
-## The help sentence's written text: the whole line, or the cue alone
+## The help sentence's written text: the whole line, or its shorter form
 ## (`_status_bare`) when the whole line needs more lines than the label
 ## shows (it would end in "..."). Called on set_status() and when the
 ## label's place or line count changes.
@@ -841,6 +855,8 @@ func _fit_help_text() -> void:
 		return
 	if _status_label.get_line_count() > _status_label.max_lines_visible:
 		_status_label.text = _status_bare
+		if not _status_tiny.is_empty() and _status_label.get_line_count() > _status_label.max_lines_visible:
+			_status_label.text = _status_tiny
 
 
 ## Shows `text` as the help sentence for `seconds`, then puts the previous
@@ -849,7 +865,7 @@ func _fit_help_text() -> void:
 ## runs on the tree's clock; step() is the same clock for a test.
 func show_help_for(text: String, seconds: float) -> void:
 	if _help_loan_left < 0.0:
-		_help_before = [_status_full, _status_is_error, _status_label.accessibility_name, _status_cue, _status_bare]
+		_help_before = [_status_full, _status_is_error, _status_label.accessibility_name, _status_cue, _status_bare, _status_tiny]
 	set_status(text, false)
 	_help_loan_left = maxf(seconds, 0.0)
 	_help_loan_id += 1
@@ -880,7 +896,7 @@ func _end_help_loan(id: int) -> void:
 func _finish_help_loan() -> void:
 	_help_loan_left = -1.0
 	var before: Array = _help_before
-	set_status(before[0] as String, before[1] as bool, before[2] as String, before[3] as bool, "", before[4] as String)
+	set_status(before[0] as String, before[1] as bool, before[2] as String, before[3] as bool, "", before[4] as String, before[5] as String)
 
 
 ## A tap on the gauge: on a touch phone (no key hints) its numbers and advice
@@ -1111,13 +1127,30 @@ func set_edit_enabled(enabled: bool) -> void:
 ## CONTEXT BUTTONS: shows Turn and Remove beside `op`, the operator's cell
 ## (HUD coordinates), inside `board` (the board's area) and this HUD, apart
 ## from `blocked` (the other operators' cells) and, where a side allows it,
-## from `pieces` (the Emitter, Observer and Barrier cells). Only while
-## planning; with no button revealed nothing shows.
+## from `pieces` (the Emitter, Observer and Barrier cells), and never over
+## a part of the HUD (context_keep_off(); ContextButtons KEEP OFF THE HUD).
+## Only while planning; with no button revealed nothing shows.
 func show_context(op: Rect2, board: Rect2, blocked: Array[Rect2], pieces: Array[Rect2] = []) -> void:
 	if _mode != MODE_PLAN:
 		hide_context()
 		return
-	context_buttons.place(op, board, Rect2(Vector2.ZERO, size), blocked, pieces)
+	context_buttons.place(op, board, Rect2(Vector2.ZERO, size), blocked, pieces, context_keep_off())
+
+
+## CONTEXT BUTTONS: the rects (HUD coordinates) Turn and Remove never cover:
+## every part of the layout plan but the board (the help sentence, the
+## header lines, the gauge, the control rows, Pulse, the key line, the
+## corners; in the wings, both wings).
+func context_keep_off() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	var rects: Dictionary = layout_plan().get(&"rects", {}) as Dictionary
+	for id: Variant in rects:
+		if StringName(id) == &"board":
+			continue
+		var rect: Rect2 = rects[id]
+		if rect.has_area():
+			out.append(rect)
+	return out
 
 
 ## CONTEXT BUTTONS: hides the pair.
@@ -1351,7 +1384,7 @@ func apply_theme() -> void:
 	_style_rail()
 	set_process(_mode == MODE_PLAN and not UiStyle.reduced_motion() and not UiStyle.high_contrast())
 	_settle_pulse_ready()
-	set_status(_status_full, _status_is_error, _status_label.accessibility_name, _status_cue, "", _status_bare)
+	set_status(_status_full, _status_is_error, _status_label.accessibility_name, _status_cue, "", _status_bare, _status_tiny)
 	entropy_gauge.apply_theme()
 	operator_tray.apply_theme()
 	score_display.apply_theme()
@@ -1651,6 +1684,24 @@ func _show_pulse_face() -> void:
 	var dropped: bool = _pulse_word_dropped() or (_skip_bare if replay else _pulse_bare)
 	HudIcons.set_icon(pulse_button, &"skip" if replay else &"play")
 	HudIcons.set_word(pulse_button, "" if dropped else (I18n.t("Skip") if replay else I18n.t("Pulse")))
+	var word_now: bool = pulse_word_shown()
+	if word_now != _pulse_word_was:
+		_pulse_word_was = word_now
+		pulse_word_changed.emit()
+
+
+## True while Pulse shows its word while planning ("Pulse" beside the play
+## triangle); false on a view that drops it, where the button shows only the
+## triangle and the time, so a written line that sends the player to it
+## names the play button instead ("Now tap the play button.").
+func pulse_word_shown() -> bool:
+	return not (_pulse_word_dropped() or _pulse_bare)
+
+
+## The status line's whole text as given to set_status() (the help sentence
+## may show a shorter form of it).
+func status_text() -> String:
+	return _status_full
 
 
 ## The countdown took or gave back its line on Pulse (PULSE FACE): Pulse's

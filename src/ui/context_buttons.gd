@@ -12,7 +12,7 @@ extends Control
 ## revealed.
 ##
 ##     const ContextButtons := preload("res://src/ui/context_buttons.gd")
-##     buttons.place(op_rect, board_rect, view_rect, blocked)   # HUD coordinates
+##     buttons.place(op_rect, board_rect, view_rect, blocked, pieces, keep_off)   # HUD coordinates
 ##     buttons.hide_buttons()
 ##
 ## PLACE (pure, static; side_for() and rect_for(), ruling F4)
@@ -27,6 +27,18 @@ extends Control
 ##   goes below it instead, clamped too. So the chosen rect never covers the
 ##   operator, stays inside the view, and touches no other operator unless no
 ##   side is free and an operator sits above too.
+##   KEEP OFF THE HUD (2026-12-12). With `keep_off` (the HUD gives the rects
+##   of its own parts: the help sentence, the header lines, the gauge, the
+##   buttons and the tray) the chosen rect never touches one of them: before
+##   this, a pair with no side free on the board went "above" clamped into
+##   the whole view, which on an upright phone put Turn and Remove over the
+##   help sentence (level 19, an operator on the top row). When the side the
+##   rules above choose touches a kept-off rect, rescue_rect() takes the
+##   first side (trailing, leading, above, below) that, clamped into the
+##   view, is clear of the operator, the other operators and the kept-off
+##   rects; else the side, clamped into the board, that covers least of the
+##   other operators and then of the pieces (never the operator itself, and
+##   inside the board, so never a part of the HUD).
 ##   PIECES (owner 2026-12-03). With `pieces` (the board gives the Emitter,
 ##   Observer and Barrier cells) a side must be clear of them too, and the
 ##   order is trailing, leading, above, &"below" (under the operator, GAP
@@ -141,6 +153,48 @@ static func rect_for(chosen: StringName, op: Rect2, size_wanted: Vector2, rtl: b
 	return clamped
 
 
+## KEEP OFF THE HUD (header): the rect for the pair when the chosen side's
+## rect (`chosen_rect`) touches a rect of `keep_off`; `chosen_rect` itself
+## when it touches none.
+static func rescue_rect(chosen_rect: Rect2, op: Rect2, board: Rect2, view: Rect2, blocked: Array[Rect2], size_wanted: Vector2, rtl: bool = false, pieces: Array[Rect2] = [], keep_off: Array[Rect2] = []) -> Rect2:
+	if not _touches(chosen_rect, keep_off):
+		return chosen_rect
+	var sides: Array[StringName] = [SIDE_TRAILING, SIDE_LEADING, SIDE_ABOVE, SIDE_BELOW]
+	for candidate: StringName in sides:
+		var rect: Rect2 = rect_for(candidate, op, size_wanted, rtl, view)
+		if not rect.intersects(op) and not _touches(rect, blocked) and not _touches(rect, keep_off):
+			return rect
+	var inside: Rect2 = board.intersection(view) if view.has_area() else board
+	var best: Rect2 = Rect2()
+	var best_cost: float = INF
+	for candidate: StringName in sides:
+		var rect: Rect2 = rect_for(candidate, op, size_wanted, rtl, inside)
+		if rect.intersects(op):
+			continue
+		var cost: float = _cover(rect, blocked) * 1000.0 + _cover(rect, pieces)
+		if cost < best_cost:
+			best_cost = cost
+			best = rect
+	if best_cost < INF:
+		return best
+	return chosen_rect
+
+
+static func _touches(rect: Rect2, others: Array[Rect2]) -> bool:
+	for other: Rect2 in others:
+		if rect.intersects(other):
+			return true
+	return false
+
+
+## The area of `rect` that `others` cover (overlaps counted once each).
+static func _cover(rect: Rect2, others: Array[Rect2]) -> float:
+	var total: float = 0.0
+	for other: Rect2 in others:
+		total += rect.intersection(other).get_area()
+	return total
+
+
 static func _free(rect: Rect2, op: Rect2, board: Rect2, view: Rect2, blocked: Array[Rect2]) -> bool:
 	if not board.grow(0.5).encloses(rect) or not view.grow(0.5).encloses(rect) or rect.intersects(op):
 		return false
@@ -194,16 +248,17 @@ func _button_size(button: Button) -> Vector2:
 ## Shows the buttons beside `op` (all rects in this control's parent's
 ## coordinates): `board` is the board's area, `view` the screen, `blocked`
 ## the other operators' cells, `pieces` the Emitter, Observer and Barrier
-## cells. Hides them when no button is revealed.
-func place(op: Rect2, board: Rect2, view: Rect2, blocked: Array[Rect2], pieces: Array[Rect2] = []) -> void:
-	_last = [op, board, view, blocked, pieces]
+## cells, `keep_off` the HUD's own parts (KEEP OFF THE HUD). Hides them when
+## no button is revealed.
+func place(op: Rect2, board: Rect2, view: Rect2, blocked: Array[Rect2], pieces: Array[Rect2] = [], keep_off: Array[Rect2] = []) -> void:
+	_last = [op, board, view, blocked, pieces, keep_off]
 	var wanted: Vector2 = pair_size()
 	if wanted.x <= 0.0:
 		hide_buttons(false)
 		return
 	var rtl: bool = I18n.is_rtl()
 	side = side_for(op, board, view, blocked, wanted, rtl, pieces)
-	var rect: Rect2 = rect_for(side, op, wanted, rtl, view)
+	var rect: Rect2 = rescue_rect(rect_for(side, op, wanted, rtl, view), op, board, view, blocked, wanted, rtl, pieces, keep_off)
 	size = rect.size
 	position = rect.position.round()
 	var x: float = 0.0
@@ -219,13 +274,15 @@ func place(op: Rect2, board: Rect2, view: Rect2, blocked: Array[Rect2], pieces: 
 ## Places the buttons again with the last place() arguments (a reveal or a
 ## theme changed their size); nothing while hidden.
 func refit() -> void:
-	if not visible or _last.size() != 5:
+	if not visible or _last.size() != 6:
 		return
 	var blocked: Array[Rect2] = []
 	blocked.assign(_last[3])
 	var pieces: Array[Rect2] = []
 	pieces.assign(_last[4])
-	place(_last[0] as Rect2, _last[1] as Rect2, _last[2] as Rect2, blocked, pieces)
+	var keep_off: Array[Rect2] = []
+	keep_off.assign(_last[5])
+	place(_last[0] as Rect2, _last[1] as Rect2, _last[2] as Rect2, blocked, pieces, keep_off)
 
 
 ## Hides the buttons. `forget`: the last placement is dropped too.
