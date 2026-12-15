@@ -197,7 +197,7 @@ extends Control
 ## _find_guide_target())
 ##   On levels 1-19 (TutorialPolicy.FOLLOW_LAST_LEVEL), on a visit that starts with at least one finished try
 ##   that was not won and no star yet, and (spec 15.30 amended 2026-12-12)
-##   on levels 1-3 and every teaching level (a "cue") while the level has no
+##   on levels 1-4 and every teaching level (a "cue") while the level has no
 ##   finished try at all, the board plays the stored solution's
 ##   moves of each wave itself, and the player repeats them. Whether a visit
 ##   has it is TutorialPolicy.follow_on(), asked on every load (a
@@ -2141,7 +2141,7 @@ func _follow_motion() -> StringName:
 
 ## FOLLOW ME: this visit has the demo (TutorialPolicy.follow_on() with the
 ## save's finished tries, fails and stars and the level's cue: after a try
-## not won on levels 1-19, or the first visit of levels 1-3 and the teaching
+## not won on levels 1-19, or the first visit of levels 1-4 and the teaching
 ## levels). Off on a board without SaveManager.
 func _follow_wanted() -> bool:
 	var saves: SaveScript = _saves()

@@ -103,15 +103,15 @@ func test_follow_table() -> void:
 						"level %d, %d fails, %d stars, solution %s" % [n, fails, stars, has_solution])
 
 
-## The first-visit demo (spec 15.30 amended 2026-12-12, owner): levels 1-3
-## and every teaching level (a level with a cue) play the demo while the
-## level has no finished try; practice levels (4 too) and level 35 never on
-## a first visit.
-const FIRST_VISIT_FOLLOW: Array[int] = [1, 2, 3, 5, 10, 15, 20, 23, 26, 29, 32, 36, 39, 42, 45, 48]
+## The first-visit demo (spec 15.30 amended 2026-12-12, owner): levels 1-4
+## (level 4 added 2026-12-15, owner) and every teaching level (a level with a
+## cue) play the demo while the level has no finished try; the practice
+## levels from 6 and level 35 never on a first visit.
+const FIRST_VISIT_FOLLOW: Array[int] = [1, 2, 3, 4, 5, 10, 15, 20, 23, 26, 29, 32, 36, 39, 42, 45, 48]
 
 
 func test_first_visit_constant() -> void:
-	assert_eq(TutorialPolicy.FIRST_VISIT_PLAIN_LAST, 3)
+	assert_eq(TutorialPolicy.FIRST_VISIT_PLAIN_LAST, 4)
 
 
 func test_first_visit_follow_on_the_listed_levels() -> void:
@@ -125,7 +125,7 @@ func test_first_visit_follow_on_the_listed_levels() -> void:
 
 
 func test_first_visit_ends_with_the_first_finished_try() -> void:
-	for n: int in [1, 2, 3]:
+	for n: int in [1, 2, 3, 4]:
 		for attempts: int in [1, 2, 5]:
 			assert_false(TutorialPolicy.follow_first_visit(n, attempts, 0, true, n == 1), "level %d, %d tries" % [n, attempts])
 		assert_true(TutorialPolicy.follow_first_visit(n, -1, 0, true, false), "level %d, a negative count is 0" % n)
@@ -142,9 +142,9 @@ func test_first_visit_ends_with_the_first_finished_try() -> void:
 
 
 func test_first_visit_needs_no_star_and_a_solution() -> void:
-	for n: int in [1, 3, 5, 48]:
+	for n: int in [1, 3, 4, 5, 48]:
 		assert_false(TutorialPolicy.follow_first_visit(n, 0, 1, true, true), "level %d, a star" % n)
 		assert_false(TutorialPolicy.follow_first_visit(n, 0, 0, false, true), "level %d, no solution" % n)
 	assert_false(TutorialPolicy.follow_first_visit(0, 0, 0, true, true), "level 0")
-	for n: int in [4, 6, 7, 27, 35, 51, 55]:
+	for n: int in [6, 7, 27, 35, 51, 55]:
 		assert_false(TutorialPolicy.follow_first_visit(n, 0, 0, true, false), "level %d, no cue" % n)

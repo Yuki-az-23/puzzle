@@ -47,7 +47,8 @@ extends RefCounted
 ## THE FIRST-VISIT DEMO (spec 15.30 amended 2026-12-12, owner: a first-time
 ## player on a phone got no guidance on the board)
 ##   follow_first_visit(level, attempts, stars, has_solution, has_cue) adds a
-##   second way in: on levels 1 to FIRST_VISIT_PLAIN_LAST (3) and on every
+##   second way in: on levels 1 to FIRST_VISIT_PLAIN_LAST (4; owner 2026-12-15: level 4
+##   too, the last level of rule 1) and on every
 ##   teaching level (a level file with a "cue", so a new teaching level needs
 ##   no list here: 5, 10, 15, 20, 23, 26, 29, 32, 36, 39, 42, 45, 48), the
 ##   demo plays every wave while the level has no finished try yet.
@@ -72,7 +73,7 @@ const FOLLOW_LAST_LEVEL: int = 19
 const FAILS_TO_FOLLOW: int = 1
 ## The first-visit demo: levels 1 to this one have it with no cue (levels
 ## with a cue, the teaching levels, have it at any number).
-const FIRST_VISIT_PLAIN_LAST: int = 3
+const FIRST_VISIT_PLAIN_LAST: int = 4
 
 const SHOW_TUTORIAL: StringName = &"tutorial"
 const SHOW_CUE: StringName = &"cue"
@@ -136,7 +137,7 @@ static func follow_first_visit(level: int, attempts: int, stars: int, has_soluti
 
 
 ## The follow-me demo is on for this visit by either rule: after a try not
-## won on levels 1-19 (follow_at_start()) or the first visit of levels 1-3
+## won on levels 1-19 (follow_at_start()) or the first visit of levels 1-4
 ## and the teaching levels (follow_first_visit()). The board asks this.
 static func follow_on(level: int, attempts: int, fails: int, stars: int, has_solution: bool, has_cue: bool) -> bool:
 	return follow_at_start(level, fails, stars, has_solution) \

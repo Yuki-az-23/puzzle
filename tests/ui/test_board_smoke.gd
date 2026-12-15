@@ -5775,9 +5775,9 @@ func _test_follow_swap() -> void:
 
 func _test_follow_first_visit() -> void:
 	print("")
-	print("--- follow me on a first visit: levels 1-3 and the teaching levels (spec 15.30, 2026-12-12) ---")
+	print("--- follow me on a first visit: levels 1-4 and the teaching levels (spec 15.30, 2026-12-12) ---")
 	var stamina_before: Variant = _levels.get("rewind_stamina")
-	for n: int in [1, 2, 20, 26]:
+	for n: int in [1, 2, 4, 20, 26]:
 		_levels.set("rewind_stamina", RewindStamina.new())
 		_saves.call("reset_progress")
 		_saves.call("reset_tutorials")

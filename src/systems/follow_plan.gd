@@ -162,7 +162,7 @@ const STATE_EXTRA: StringName = &"extra"
 # LIGHT_EASE_MIN: no light rises or falls faster; TAP_SEC and
 # REMOVE_HOLD_SEC are free of it, the tap ring and the hold ring being
 # pointer marks and the stated exceptions), FIT_SEC stays under MAX_SEC, and
-# every shipped wave of levels 1-3 and of the teaching levels stays under
+# every shipped wave of levels 1-4 and of the teaching levels stays under
 # MAX_SEC. With the values below the waves of levels 1-19 take 1.9 s to
 # 5.5 s, at tempo 1 (the tables in tests/unit/test_follow_plan.gd pin each;
 # change them with these).

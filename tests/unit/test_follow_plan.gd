@@ -1,7 +1,7 @@
 extends "res://tests/test_base.gd"
 ## Follow me (spec 15.30 as amended 2026-12-11 and 2026-12-12; FollowPlan's
 ## header): the pure model of the demo that levels 1-19 play after a try that
-## was not won and that levels 1-3 and the teaching levels play on a first
+## was not won and that levels 1-4 and the teaching levels play on a first
 ## visit (55-level numbering, spec 15.40 amended 2026-12-12).
 ##
 ## The shipped waves are read from the REAL level files (1-19 and the
