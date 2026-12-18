@@ -235,6 +235,25 @@ describe("runRetention", () => {
     });
   });
 
+  it("pulses_to_first_win is per build: a level number of an older build never adds to a newer build's first win", async () => {
+    // One tester: on 0.41.1 old level 2 is won at once; after the 0.42.0
+    // renumbering the new level 2 is missed once and then won.
+    const tester = await addTester();
+    const withPulses = (n, over = {}) => ({ actions: { events: events("touch", n), context: context() }, level: 2, ...over });
+    await addAttempt(tester, day("2027-02-02"), withPulses(4, { build: "0.41.1", outcome: "win", first_win: true }));
+    await addAttempt(tester, day("2027-02-10"), withPulses(1, { build: "0.42.0", attempt_no: 1 }));
+    await addAttempt(tester, day("2027-02-11"), withPulses(1, { build: "0.42.0", attempt_no: 2, outcome: "win", first_win: true }));
+    await group(4, day("2027-02-12"), { level: 2, build: "0.41.1" });
+    await group(4, day("2027-02-12"), { level: 2, build: "0.42.0" });
+
+    await runRetention(pool, NOW, START);
+    const rows = await totalsRows(pool);
+    const old = rows.find((r) => r.build === "0.41.1");
+    const fresh = rows.find((r) => r.build === "0.42.0");
+    expect(old).toMatchObject({ level: 2, first_wins: 1, pulses_to_first_win: 4 });
+    expect(fresh).toMatchObject({ level: 2, first_wins: 1, pulses_to_first_win: 1 + 1 });
+  });
+
   it("deletes attempts older than three months with their turns and actions, and no younger one", async () => {
     const tester = await addTester();
     const old = await addAttempt(tester, new Date("2027-03-09T23:59:59Z"), { turns: 2 });

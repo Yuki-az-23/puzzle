@@ -48,10 +48,18 @@ extends RefCounted
 ##                 text.primary that grows clockwise from the top), drawn at
 ##                 `alpha`; hold_ring_width() and hold_ring_radius() are its
 ##                 numbers (pure), the board's for a cell at font scale 1.
-##                 The follow-me demo shows it round a removal's ghost. A
-##                 pointer mark like the tap ring, so the same stated
-##                 exception: it is whole at the press, and its caller fades
-##                 it out with the ghost it is drawn round.
+##                 The board still shows its hold-to-remove ring on every
+##                 hold, drawn by GameBoard._draw_hold_ring() itself (its
+##                 own draw_arc calls, the same numbers). This static copy
+##                 of that picture was drawn by the follow-me demo round a
+##                 removal until THE TAP CYCLE (2026-12-17), when the demo
+##                 began to show a removal as taps (tap_ring); since then no
+##                 script calls BoardMarks.hold_ring(), and it is kept, with
+##                 hold_ring_width() and hold_ring_radius(), as the board
+##                 ring's shared numbers and picture. A pointer mark like
+##                 the tap ring, so the same stated exception: it is whole
+##                 at the press, and a caller fades it out with what it is
+##                 drawn round.
 ##   collect_ring  the path preview's "collected here" ring on an Observer
 ##                 (GameBoard._draw_paths()): a circle inside the cell's
 ##                 glass square (collect_ring_radius(), its outer edge on the

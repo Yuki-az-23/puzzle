@@ -15,7 +15,7 @@ extends SceneTree
 ##   TitleStageView.freeze_at(STAGE_FREEZE_AT)), the title with the play data question
 ##   (title_consent, spec 15.21; its age card title_age and terms card
 ##   title_terms, spec 15.28), level select, settings (each of its six
-##   tabs), a board level (planning, --level, default 55, the last), a board with
+##   tabs), a board level (planning, --level, default 64, the last), a board with
 ##   waiting marks (board_waiting, spec 15.29: level WAITING_LEVEL after a
 ##   wave that left its waiting Observer unfed, WAITING_UNFED), a board
 ##   with its level cue on the status line (board_cue, spec 15.30: level
@@ -23,14 +23,14 @@ extends SceneTree
 ##   (board_tutorial_pill, spec 15.30: level PILL_LEVEL), the follow-me
 ##   demo (spec 15.30 as amended 2026-12-11) on level FOLLOW_LEVEL with one
 ##   try that was not won and no star, motion on and its animation frozen
-##   by hand at a fixed time (board_follow: wave 1, the second Kin being
+##   by hand at a fixed time (board_follow: wave 1, the first Kin being
 ##   turned, FollowPlan times; board_follow_move: wave 2, the Kin half way
 ##   along its slide), the result
 ##   screen of three attempts
 ##   (each with an analysis: a failure, a win below 3 stars and a 3-star win;
 ##   both tabs, Summary and What went wrong, where the screen has them: a
 ##   3-star win has only Summary), and every step of a tutorial (--tutorial,
-##   default level 20: three steps, one with key and touch captions).
+##   default level 29: three steps, one with key and touch captions).
 ## The run marks every tutorial seen (SaveManager.mark_all_tutorials_seen(),
 ## spec 15.40), so no board opens its tutorial for a first visit by itself.
 ## On each it runs the layout measurer (screens/layout_measurer.gd): one row
@@ -61,10 +61,15 @@ extends SceneTree
 ## --only result_win3 picks the 3-star win, --only mistakes every "What went
 ## wrong" tab, --only result every result shot.
 ## The attempts are played by the real GameSession: the failure is level
-## ATTEMPT_LEVEL (13) with nothing placed, the 3-star win its stored solution
+## ATTEMPT_LEVEL (29) with nothing placed, the 3-star win its stored solution
 ## (level 1 is guided and a one-move board, so its result says little), and the win
-## below 3 stars the first level whose first-turn arrangement, left in place,
-## wins short of 3 stars (spec 15.12 escalation; found at run time).
+## below 3 stars a real play found at run time (_win_below_three()): the
+## first level, in order, whose stored solution with one spare operator from
+## its stock placed on wave 1 and kept wins short of 3 stars (one piece more
+## than needed costs the efficiency bonus), else whose stored solution with
+## one wave left as it was wins short of 3 stars. (Until the exact rule a
+## first-wave arrangement left in place did that; no level allows it now,
+## spec 15.12 "every wave asks for a move".)
 ##
 ## Options after `--`:
 ##   --out DIR        where the PNGs go (default user://shots/)
@@ -74,8 +79,8 @@ extends SceneTree
 ##                    tutorial_level_01_step_2) contains one of these texts;
 ##                    a text that matches no shot fails the run (exit 253)
 ##   --scales a,b     font scales (default 0.8,1.0,1.5,2.0)
-##   --level N        the board level (default 55)
-##   --tutorial N     the tutorial level (default 20)
+##   --level N        the board level (default 64)
+##   --tutorial N     the tutorial level (default 29)
 ##   --lang CODE      the game's language (spec 15.22; an I18n.LANGUAGES
 ##                    code, default en); PNG names then start with CODE_
 ##   --touch          a touch phone with no key pressed (spec 15.23:
@@ -95,6 +100,7 @@ extends SceneTree
 const MainScript := preload("res://src/main/main.gd")
 const LayoutMeasurer := preload("res://screens/layout_measurer.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
+const LevelData := preload("res://src/levels/level_data.gd")
 const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
@@ -119,7 +125,7 @@ const WATCHDOG_SEC: float = 900.0
 const RESULT_TAGS: Array[String] = ["fail", "win", "win3"]
 const RESULT_TABS: Array[String] = ["summary", "mistakes"]
 ## The level of the failure and the 3-star win (level 1 is guided and one move).
-const ATTEMPT_LEVEL: int = 20
+const ATTEMPT_LEVEL: int = 29
 const MAX_TUTORIAL_STEPS: int = 12
 const SETTINGS_TABS: Array[StringName] = [&"display", &"motion", &"sound", &"screen_reader", &"controls", &"progress"]
 ## ScrollContainer names that may scroll vertically, per screen kind.
@@ -178,16 +184,16 @@ const SCROLL_OK_CARD: Array[String] = ["Body"]
 const CARD_SHOTS: Array[String] = ["title_consent", "title_age", "title_terms"]
 ## board_waiting (spec 15.29): the level, and the actions that, after wave 1's
 ## stored solution, leave its waiting Observer unfed (one mark, level goes on).
-const WAITING_LEVEL: int = 48
+const WAITING_LEVEL: int = 57
 ## board_cue / board_tutorial_pill (spec 15.30): a level with a cue, and
 ## one without (the pill is focused there).
-const CUE_LEVEL: int = 26
-const PILL_LEVEL: int = 32
+const CUE_LEVEL: int = 35
+const PILL_LEVEL: int = 41
 const WAITING_UNFED: Array = [{"op": "remove", "pos": [4, 7]}]
 ## board_follow / board_follow_move (spec 15.30 as amended 2026-12-11): the
 ## level whose follow-me demo is shot (wave 1: two placements, one turned;
 ## wave 2: a move).
-const FOLLOW_LEVEL: int = 5
+const FOLLOW_LEVEL: int = 14
 ## Short regions the sideways phone tutorial may still have at font scale
 ## 2.0 (spec 15.35), by name: size -> {tutorial level: {"<region> <node>":
 ## px}}. The region is a measurer row ("page", "parent", "squeeze", "text")
@@ -289,6 +295,8 @@ var _scratch_settings: String = SCRATCH_SETTINGS
 var _real_save_path: String = ""
 var _real_settings_path: String = ""
 var _done: bool = false
+## The win below 3 stars is named once a run (_result_attempts()).
+var _win_below_told: bool = false
 
 var _out_dir: String = DEFAULT_OUT
 var _size: Vector2i = Vector2i(1280, 720)
@@ -412,10 +420,11 @@ func _run() -> void:
 	_saves.set(&"save_path", _scratch_save)
 	_saves.call(&"load_from_disk")
 	_saves.call(&"reset_progress")
-	# Levels 1 (3 stars) and 2 (2 stars) won, level 3 open: scores inside
+	# Levels 1 (3 stars) and 11 (2 stars) won, level 12 open: scores inside
 	# their own star bands. Every tutorial seen: no board opens one by itself.
+	# (Level 11 is the 55-level 2; the first stretch 2-10 has no record.)
 	_saves.call(&"record_result", 1, 230, 3)
-	_saves.call(&"record_result", 2, 170, 2)
+	_saves.call(&"record_result", 11, 170, 2)
 	_saves.call(&"mark_all_tutorials_seen")
 	_real_settings_path = _settings.get(&"settings_path")
 	if FileAccess.file_exists(_scratch_settings):
@@ -768,10 +777,11 @@ func _visit_board_follow() -> void:
 	if _wanted("board_follow"):
 		var board: Control = await _open_follow_board("board_follow")
 		if board != null:
-			# Wave 1, in the last step's first tap beat: the first Kin's
-			# ghost stands, the second shows its tap ring before it turns.
-			var steps: Array = board.call(&"follow_steps_now")
-			var at: float = FollowPlan.duration(steps) - FollowPlan.SETTLE_SEC - FollowPlan.REST_SEC - 0.75 * FollowPlan.TAP_SEC
+			# Wave 1, in the first step's tap beat (THE TAP CYCLE: the
+			# steps in the file's order, [2,0] first): the first Kin's
+			# ghost shows its tap ring before it turns down; the second
+			# step has not started.
+			var at: float = FollowPlan.LEAD_SEC + FollowPlan.APPEAR_SEC + 0.25 * FollowPlan.TAP_SEC
 			await _follow_freeze(board, at, "board_follow")
 	if _wanted("board_follow_move"):
 		var board_2: Control = await _open_follow_board("board_follow_move")
@@ -787,7 +797,7 @@ func _visit_board_follow() -> void:
 	_settings.call(&"set_reduced_motion", true)
 	_saves.call(&"reset_progress")
 	_saves.call(&"record_result", 1, 230, 3)
-	_saves.call(&"record_result", 2, 170, 2)
+	_saves.call(&"record_result", 11, 170, 2)
 	_saves.call(&"mark_all_tutorials_seen")
 	await _frames(2)
 
@@ -839,9 +849,9 @@ func _follow_freeze(board: Control, seconds: float, shot: String) -> void:
 	await _shoot(shot, &"game")
 
 
-## Plays level `number` headless: `plan` "none" (nothing placed), "solution"
-## (the stored solution, re-planned every turn) or "static" (the first turn's
-## actions only, left in place). Returns the finished session, or null.
+## Plays level `number` headless: `plan` "none" (nothing placed) or
+## "solution" (the stored solution, re-planned every turn). Returns the
+## finished session, or null.
 func _play(number: int, plan: String) -> GameSession:
 	var level: Variant = _levels.call(&"load_level", number)
 	if level == null:
@@ -849,7 +859,72 @@ func _play(number: int, plan: String) -> GameSession:
 	var session: GameSession = GameSession.create(level)
 	var turns: int = 0
 	while not session.is_finished and turns < 200:
-		if plan == "solution" or (plan == "static" and turns == 0):
+		if plan == "solution":
+			session.apply_actions(session.solution_actions_for_current_turn())
+		session.resolve_pulse()
+		turns += 1
+	return session if session.is_finished else null
+
+
+## A real win below 3 stars (the header): for each level in order, the stored
+## solution with one spare operator of its stock placed on wave 1 and kept
+## (the types in OpType order, the empty cells row-major, facing right, down,
+## left, up), else the stored solution with one wave's actions left out (the
+## board stays as it was). The first finished session that wins with fewer
+## than 3 stars; null when no level has one.
+func _win_below_three() -> GameSession:
+	for number: int in range(1, GameTypes.LEVEL_COUNT + 1):
+		var level: LevelData = _levels.call(&"load_level", number) as LevelData
+		if level == null:
+			continue
+		var spare: GameSession = _spare_operator_win(level)
+		if spare != null:
+			return spare
+		for skipped: int in range(1, level.turns):
+			var tried: GameSession = _play_skipping(level, skipped)
+			if _below_three(tried):
+				return tried
+	return null
+
+
+func _below_three(session: GameSession) -> bool:
+	return session != null and session.outcome == GameTypes.OUTCOME_WIN and session.stars < 3
+
+
+## The stored solution of `level` with one more operator placed on wave 1
+## and kept: the first placement (see _win_below_three()) that wins below 3
+## stars, played to its end; null when none does.
+func _spare_operator_win(level: LevelData) -> GameSession:
+	# The stock that wave 1 of the solution leaves.
+	var stock: GameSession = GameSession.create(level)
+	stock.apply_actions(stock.solution_actions_for_current_turn())
+	for op_type: int in GameTypes.OpType.values():
+		if stock.stock_remaining(op_type) <= 0:
+			continue
+		for y: int in level.grid_size.y:
+			for x: int in level.grid_size.x:
+				for dir: Vector2i in [GameTypes.DIR_RIGHT, GameTypes.DIR_DOWN, GameTypes.DIR_LEFT, GameTypes.DIR_UP]:
+					var session: GameSession = GameSession.create(level)
+					session.apply_actions(session.solution_actions_for_current_turn())
+					if not session.place_operator(op_type, Vector2i(x, y), dir):
+						break
+					var turns: int = 0
+					while not session.is_finished and turns < 200:
+						if turns > 0:
+							session.apply_actions(session.solution_actions_for_current_turn())
+						session.resolve_pulse()
+						turns += 1
+					if _below_three(session):
+						return session
+	return null
+
+
+## The stored solution of `level` with wave `skipped`'s actions left out.
+func _play_skipping(level: LevelData, skipped: int) -> GameSession:
+	var session: GameSession = GameSession.create(level)
+	var turns: int = 0
+	while not session.is_finished and turns < 200:
+		if turns != skipped:
 			session.apply_actions(session.solution_actions_for_current_turn())
 		session.resolve_pulse()
 		turns += 1
@@ -865,13 +940,12 @@ func _result_attempts() -> Array[Array]:
 		attempts.append(["fail", fail])
 	else:
 		_report_missing("result_fail")
-	var partial: GameSession = null
-	for number: int in range(1, GameTypes.LEVEL_COUNT + 1):
-		var tried: GameSession = _play(number, "static")
-		if tried != null and tried.outcome == GameTypes.OUTCOME_WIN and tried.stars < 3:
-			partial = tried
-			break
+	var partial: GameSession = _win_below_three()
 	if partial != null:
+		if not _win_below_told:
+			_win_below_told = true
+			print("result_win: level %d won with %d star(s), score %d (3 stars at %d)" % [
+				partial.level.number, partial.stars, partial.score, partial.level.star_3])
 		attempts.append(["win", partial])
 	else:
 		_report_missing("result_win")

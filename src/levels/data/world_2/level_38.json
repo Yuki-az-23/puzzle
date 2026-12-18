@@ -1,0 +1,107 @@
+{
+  "id": "level_38",
+  "number": 38,
+  "name": "Wave Collapse",
+  "world": 2,
+  "intro": "Kin, then Tide, on the same particles: Perfect Loop, x2.",
+  "hint": "Merge the busier stream with a Kin, then refine it with the Tide. When the other stream gets busier, move both to it: the Tide shrinks density 5 or more to half.",
+  "cue": "New: Kin, then Tide: a Perfect Loop.",
+  "tutorial": [
+    {
+      "caption": "The [subtractor:Tide] | [bad:shatters] small particles",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [3]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
+        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "[adder:Kin], then [subtractor:Tide]: | [combo:Perfect Loop]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [3]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
+        "operators": [
+          {"type": "adder", "pos": [1, 1], "dir": "right"},
+          {"type": "subtractor", "pos": [3, 1], "dir": "right"}
+        ]
+      }
+    },
+    {
+      "caption": "5 or more | [subtractor:collapses] to half",
+      "cue": "collect",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [6]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
+        "operators": [
+          {"type": "adder", "pos": [1, 1], "dir": "right"},
+          {"type": "subtractor", "pos": [3, 1], "dir": "right"}
+        ]
+      }
+    }
+  ],
+  "grid_size": [5, 5],
+  "operators_available": {
+    "adder": 2,
+    "subtractor": 1,
+    "multiplier": 0,
+    "divider": 0
+  },
+  "sources": [
+    {"position": [0, 4], "type": "red", "direction": "right", "density": 1, "wave": [4, 1, 1]},
+    {"position": [4, 0], "type": "red", "direction": "down", "density": 1, "wave": [2, 8, 1]},
+    {"position": [0, 3], "type": "red", "direction": "right", "density": 1, "wave": [0, 0, 5]}
+  ],
+  "collection_zones": [
+    {"position": [4, 4], "accepts": ["red"], "required": 15}
+  ],
+  "obstacles": [],
+  "entropy": {
+    "equilibrium_min": 40,
+    "equilibrium_max": 60,
+    "overload_threshold": 70,
+    "stagnation_threshold": 30,
+    "start": 45
+  },
+  "turns": 3,
+  "auto_pulse": {"plan_seconds": 55},
+  "required_combos": ["perfect_loop"],
+  "stars": {
+    "1_star": 470,
+    "2_star": 830,
+    "3_star": 1240
+  },
+  "_design": {
+    "exact_rule": "2026-12-17 exact rule: required set to the stored line's delivery (was 14); redesign in project 2.",
+    "shape": "Sharpen, moved, then fed: the Kin-Tide pair follows the busier stream to the second Emitter, then the Kin moves onto a third Emitter's row that the Tide's corner already turns",
+    "idea": "The Perfect Loop (spec 15.38, Part E row 8): a Kin merges a stack, the Tide refines the merged particle on the same history, and the turn's points double. A Tide halves density 5 or more.",
+    "board": "5x5, no Barrier, one Observer in the corner [4,4] asking for 14, Perfect Loop required once. Emitter A [0,4] sends single Amplitude right along row 4 (4, 1, 1); Emitter B [4,0] sends them down column 4 (2, 8, 1); Emitter C [0,3] wakes in wave 3 and sends 5 right along row 3, which leaves the board at [4,3] unless something there turns it down. Wave 1: Kin [1,4] right merges A's 4, Tide [3,4] right refines them (Perfect Loop). Wave 2: Kin [4,1] down merges B's 8, Tide [4,3] down collapses them to a refined 4. Wave 3: the Kin moves to [1,3] right and merges C's 5; the Tide at [4,3] turns the stack down and collapses it to a refined 3; A's single goes straight in and B's single is shattered by the Tide. Stock 2 Kins + 1 Tide; the second Kin is the spare (+50). Zone 40-60, Overlord 70, Basis 30, start 45.",
+    "waves": [
+      "Wave 1 (A 4, B 2, C 0): place the Kin and then the Tide on A's row; nothing is on the board yet.",
+      "Wave 2 (A 1, B 8, C 0): move both to B's column, because the pair on the row now meets one lone particle (the Tide shatters it) while B's 8 come in unrefined: no Perfect Loop that wave and chaos 57 instead of 52; the level can still be won in wave 3, with 2 stars (1210).",
+      "Wave 3 (A 1, B 1, C 5): move the Kin onto the new Emitter's row 3, because on the column board C's 5 singles reach the Tide one by one and are shattered: no Perfect Loop and too little density, so the level ends incomplete (950)."
+    ],
+    "trap": "Leaving the Kin on the column in wave 3 and adding the spare Kin on row 3: it wins, but without the spare-Kin bonus, 1190 = 2 stars. Keeping the column board in wave 3: C's singles are shattered, incomplete. Keeping the wave-1 row board all level (static play): C's stream leaves the board at [4,3] in wave 3, Overlord (chaos 83), 620 points.",
+    "trace": "Wave 1: merge 4, refine, x2, plus B's 2 singles: 430 (chaos 49). Wave 2: merge 8, collapse to a refined 4, x2, plus A's single: 410 (52). Wave 3: merge C's 5, collapse to a refined 3, x2, plus A's single, B's single shattered, plus the spare Kin (+50): 400 (52, no near-miss bonus). Total 1240; 15 density delivered of 14.",
+    "score": "Solution 1240, ending at chaos 52, so 3 stars do not need the near-miss bonus. Holding the row board in wave 2 then moving on: 1210 (with the near-miss bonus, chaos 57) = 2 stars. Spare Kin used in wave 3 instead of moving the Kin: 1190 = 2 stars. A scrambled hint run found 1290 at chaos 57 (with the near-miss bonus). Stars 470 / 830 / 1240 (38% / 67% / 100%); 3_star 1240 > 1240 - 50.",
+    "slack": "level_slack (2026-12-02): chaos after each wave 49 52 52; ends 12 above the zone minimum and 8 below its maximum (ok), 18 from Overlord, 19 from Basis (ok); static layouts: 12 of 6000 sampled + 123 of 2483 searched win, 0 of 544 near the stored arrangements, all 2 stars (850-1160, chaos 55-58; the best routes C's stream down into a row-4 Kin with the spare Kin); stored turn-1 board held: Overlord, 620. Stars 38% / 67% / 100% of best 1240; sloppiest win 850 = 2 stars."
+  },
+  "solution": [
+    {"turn": 0, "actions": [
+      {"op": "place", "type": "adder", "pos": [1, 4], "dir": "right"},
+      {"op": "place", "type": "subtractor", "pos": [3, 4], "dir": "right"}
+    ]},
+    {"turn": 1, "actions": [
+      {"op": "move", "from": [1, 4], "to": [4, 1]},
+      {"op": "rotate", "pos": [4, 1], "dir": "down"},
+      {"op": "move", "from": [3, 4], "to": [4, 3]},
+      {"op": "rotate", "pos": [4, 3], "dir": "down"}
+    ]},
+    {"turn": 2, "actions": [
+      {"op": "move", "from": [4, 1], "to": [1, 3]},
+      {"op": "rotate", "pos": [1, 3], "dir": "right"}
+    ]}
+  ]
+}

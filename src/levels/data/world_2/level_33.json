@@ -1,27 +1,31 @@
 {
   "id": "level_33",
   "number": 33,
-  "name": "Cooling Off",
+  "name": "Sift",
   "world": 2,
-  "intro": "Cool the gauge, but not into Basis; end near the bottom edge.",
-  "hint": "The Tide on the middle column cools the first wave. Take it away for the second, or the gauge sinks to Basis. Bring it back for the last wave and end just inside the bottom edge.",
+  "intro": "Keep the Tide off small particles; let it refine the 3s.",
+  "hint": "Wave 1: the Tide turns the dense particles down one at a time. Wave 2: small particles come down that column, so the Kin takes the corner and the Tide moves back along the row, toward the Emitter.",
   "tutorial": [
     {
-      "caption": "The [subtractor:Tide] cools: | too cold is [bad:Basis]",
+      "caption": "The [subtractor:Tide] | [bad:shatters] small particles",
       "demo": {
         "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
-        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
-        "entropy": {"start": 33}
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [2]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}],
+        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}]
       }
     },
     {
-      "caption": "End near its edge: | [good:near-miss bonus]",
-      "point": "gauge"
+      "caption": "Density 3 or 4 | leaves [good:Refined]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 4}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 4}],
+        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}]
+      }
     }
   ],
-  "grid_size": [5, 5],
+  "grid_size": [4, 4],
   "operators_available": {
     "adder": 1,
     "subtractor": 1,
@@ -29,45 +33,36 @@
     "divider": 0
   },
   "sources": [
-    {"position": [2, 0], "type": "red", "direction": "down", "density": 6, "wave": [4, 4, 4]},
-    {"position": [0, 4], "type": "red", "direction": "right", "density": 1, "wave": [6, 0, 5]},
-    {"position": [4, 1], "type": "red", "direction": "down", "density": 1, "wave": [0, 1, 4]}
+    {"position": [0, 1], "type": "red", "direction": "right", "density": 3, "wave": [4, 2]},
+    {"position": [3, 0], "type": "red", "direction": "down", "density": 1, "wave": [0, 3]}
   ],
   "collection_zones": [
-    {"position": [2, 4], "accepts": ["red"], "required": 64}
+    {"position": [3, 3], "accepts": ["red"], "required": 21}
   ],
   "obstacles": [],
-  "entropy": {
-    "equilibrium_min": 40,
-    "equilibrium_max": 60,
-    "overload_threshold": 70,
-    "stagnation_threshold": 34,
-    "start": 64
-  },
-  "turns": 3,
+  "entropy": null,
+  "turns": 2,
   "auto_pulse": {"plan_seconds": 55},
   "stars": {
-    "1_star": 650,
-    "2_star": 1080,
-    "3_star": 1620
+    "1_star": 310,
+    "2_star": 510,
+    "3_star": 770
   },
   "_design": {
-    "shape": "Tide in, out, back in at the bottom edge; the Kin wakes with its stream",
-    "idea": "Practice of 32 Close Call (the Basis end, the near-miss bonus): a Tide that keeps collapsing dense particles cools the gauge into Basis; a level that ends within 5 of an Equilibrium edge earns 200. Here the gauge starts hot and the bonus is at the bottom edge.",
-    "board": "5x5, no Barrier, one Observer [2,4] asking for 64 (all of it). Dense Emitter [2,0] (density 6) sends 4 down column 2 straight in every wave; Emitter [0,4] sends single Amplitude right along row 4 straight in (6, 0, 5); Emitter [4,1] wakes in wave 2 and sends singles down column 4 (1, then 4), off the board unless a Kin at [4,4] facing left turns them in. A Tide on column 2 collapses each dense particle to a refined 3 (-5 chaos each). Zone 40-60, Overlord 70, Basis 34, start 64 (above the zone). Stock 1 Kin + 1 Tide.",
-    "waves": "Wave 1: place the Tide on column 2, because the four dense particles and six singles would carry the gauge to Overlord. Wave 2: remove it (the Tide would sink the gauge to Basis) and place the Kin for the new Emitter. Wave 3: place the Tide again: the empty column ends above the zone; with it the level ends at 44, 4 inside the bottom edge (+200).",
-    "trap": "The Tide kept in wave 2: Basis (31). The Tide not brought back: chaos 68, above the zone. No Kin: the new stream is lost, above the zone.",
-    "trap_trace": "verify_levels --trace-file (2026-12-12): Tide kept: stasis after wave 2, 890. Tide not back for wave 3: incomplete (68), 1200. No Kin: incomplete (64), 1170.",
-    "trace": "Chaos 64 -> 50 -> 55 -> 44.",
-    "score": "Solution 520 + 350 + 750 = 1620 (wave 3 includes the near-miss bonus 200; without it 1420 is 2 stars). Stars 650 / 1080 / 1620 (40% / 67% / 100%).",
-    "slack": "level_slack -- 26 --one-move (2026-12-12): ends 4 above the zone minimum (TOO TIGHT by the F3 rule of 8, which the near-miss bonus needs, as on 25) and 16 below its maximum; 15 from Overlord, 10 from Basis (ok); all 6888 static layouts: 0 win (best 86%); 2388 one-move lines: 0 win."
+    "shape": "Tide steps back, Kin takes its corner: the Tide makes the turn in wave 1, then moves back along the row while a Kin takes the corner",
+    "idea": "Practice of 23 Clean Cut (Tide): a Tide refines density 3 and 4 (three times the points) and shatters small particles, and it turns particles like a Kin. No new rule, no gauge.",
+    "board": "4x4, no Barrier, one Observer [3,3] asking for 21. Emitter A [0,1] sends Amplitude of density 3 right along row 1 (4, then 2); Emitter B [3,0] wakes in wave 2 and sends 3 single Amplitude down column 3. Wave 1: a Tide at [3,1] facing down refines A's four and turns them down column 3 one by one. Wave 2: B's singles come down column 3 through [3,1], where the Tide would shatter them, so the Tide moves back to [1,1] facing right (still refining A) and the Kin takes the corner [3,1] facing down (it merges B's three; A's refined particle arrives two steps later and passes). Stock 1 Kin + 1 Tide, par 2 = stock.",
+    "trap": "The Kin alone at the corner in wave 1 merges A's four 3s into 9 (3 destroyed by the cap): the Observer ends short. The wave-1 board held in wave 2: the Tide shatters B's singles, incomplete. The Tide taken away in wave 2 for the Kin (no refining): it wins, 2 stars.",
+    "trap_trace": "verify_levels --trace-file (2026-12-12): Kin only at [3,1]: incomplete, 250. Wave-1 board held: incomplete, 740. Wave 2 Tide removed, Kin at [3,1]: win, 700 (2 stars).",
+    "score": "Solution 460 + 310 = 770 (wave 1: four refined 3s = 360 + perfect 100; wave 2: two refined 3s merged = 180, B's three merged = 30, perfect 100). Stars 310 / 510 / 770; 3_star = the solution's score.",
+    "slack": "level_slack -- 17 --one-move (2026-12-12): all 2600 static layouts played, 0 win (best 92% of a win); 786 one-move lines: 0 win. Stars 40% / 66% / 100% of best 770."
   },
   "solution": [
-    {"turn": 0, "actions": [{"op": "place", "type": "subtractor", "pos": [2, 2], "dir": "down"}]},
+    {"turn": 0, "actions": [{"op": "place", "type": "subtractor", "pos": [3, 1], "dir": "down"}]},
     {"turn": 1, "actions": [
-      {"op": "remove", "pos": [2, 2]},
-      {"op": "place", "type": "adder", "pos": [4, 4], "dir": "left"}
-    ]},
-    {"turn": 2, "actions": [{"op": "place", "type": "subtractor", "pos": [2, 2], "dir": "down"}]}
+      {"op": "move", "from": [3, 1], "to": [1, 1]},
+      {"op": "rotate", "pos": [1, 1], "dir": "right"},
+      {"op": "place", "type": "adder", "pos": [3, 1], "dir": "down"}
+    ]}
   ]
 }

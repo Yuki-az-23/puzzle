@@ -8,13 +8,19 @@ extends "res://tests/test_base.gd"
 ## GridCell.tagged_kind(), which carries the tag in words where it is not
 ## drawn. ThemePalette.fitted_font_size() itself keeps its 8 px floor for
 ## its other callers (particles, the tutorial stage, the cap label).
+## FORECAST AND READY (first world, Parts D and E): a planned Observer's
+## forecast count keeps the form and size of its count now
+## (count_reserve()), and the ready triangle has its own room.
 
 const GridCell := preload("res://src/grid/grid_cell.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const HudIcons := preload("res://src/ui/hud_icons.gd")
 
 const EXTENTS: Array[float] = [18.0, 20.0, 22.0, 24.0, 26.0, 28.0, 31.0, 36.0, 40.0, 44.0, 48.0, 56.0, 60.0, 64.0, 96.0, 140.0]
 const FACINGS: Array[Vector2] = [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]
+## The cell sizes of a planned board (a phone's 24 px to a desktop's 104 px).
+const FORECAST_EXTENTS: Array[float] = [24.0, 26.0, 28.0, 31.0, 32.0, 36.0, 40.0, 44.0, 48.0, 56.0, 60.0, 64.0, 96.0, 104.0]
 
 
 func test_fitted_font_size_keeps_its_floor_for_other_callers() -> void:
@@ -205,3 +211,109 @@ func test_tagged_kind_carries_the_tag_in_words() -> void:
 	assert_eq(texts[0][&"text"], "x3", "the count")
 	assert_eq(texts[0][&"size"], UiStyle.MIN_TEXT_PX, "at the floor")
 	cell.free()
+
+
+
+## The glyph boxes of a layout's count lines, relative to the centre.
+func _line_boxes(layout: Dictionary) -> Array[Rect2]:
+	var size: int = layout[&"count_size"] as int
+	var glyph: float = float(size) * GridCell.GLYPH_HALF_EM
+	var out: Array[Rect2] = []
+	for line: Dictionary in layout[&"lines"] as Array[Dictionary]:
+		var width: float = ThemePalette.font().get_string_size(line[&"text"] as String, HORIZONTAL_ALIGNMENT_LEFT, -1.0, size).x
+		out.append(Rect2((line[&"at"] as Vector2) - Vector2(width * 0.5, glyph), Vector2(width, glyph * 2.0)))
+	return out
+
+
+## FORECAST (GridCell's header; first world, Part D): a planned Observer's
+## count shows its forecast, every count from "0/1" to "12/9", in the form
+## and at the size the cell had with no forecast. The layout reserves the
+## widest count the forecast can take (count_reserve()), so the count never
+## moves between forms in the middle of an edit, not even from "9/9" to
+## "10/9", and the forecast's text fits that form: inside the rings, or on
+## the plate.
+func test_observer_forecast_keeps_the_form() -> void:
+	for hc: bool in [false, true]:
+		for extent: float in FORECAST_EXTENTS:
+			for accepts: int in [0, 1, 2]:
+				var any: String = "ANY" if accepts == 0 else ""
+				for need: int in range(1, 10):
+					var now_text: String = "0/%d" % need
+					var first: Dictionary = {}
+					for after: int in range(0, 13):
+						var forecast_text: String = "%d/%d" % [after, need]
+						var reserve: String = GridCell.count_reserve(0, need, after, need)
+						var still: Dictionary = GridCell.observer_layout(extent, accepts, 0, now_text, any, hc, reserve)
+						var ahead: Dictionary = GridCell.observer_layout(extent, accepts, 0, forecast_text, any, hc, reserve)
+						var what: String = "%dpx hc=%s accepts=%d %s -> %s (%s)" % [extent, hc, accepts, now_text, forecast_text, still[&"form"]]
+						assert_eq(ahead[&"form"], still[&"form"], "%s: the form does not change between now and forecast" % what)
+						assert_eq(ahead[&"count_size"], still[&"count_size"], "%s: nor the count's size" % what)
+						assert_eq(ahead[&"plate"], still[&"plate"], "%s: nor the plate" % what)
+						if first.is_empty():
+							first = still
+						assert_eq(still[&"form"], first[&"form"], "%s: nor from one forecast to the next" % what)
+						assert_eq(still[&"count_size"], first[&"count_size"], "%s: at one size" % what)
+						var size: int = ahead[&"count_size"] as int
+						assert_true(size >= UiStyle.MIN_TEXT_PX, "%s: the count holds the floor" % what)
+						var plate: Rect2 = ahead[&"plate"] as Rect2
+						for box: Rect2 in _line_boxes(ahead):
+							if ahead[&"form"] == GridCell.FORM_RING:
+								var far: float = Vector2(maxf(absf(box.position.x), absf(box.end.x)), maxf(absf(box.position.y), absf(box.end.y))).length()
+								assert_true(far <= (ahead[&"clear"] as float) + 0.01, "%s: the forecast stays inside the rings (%.1f > %.1f)" % [what, far, ahead[&"clear"]])
+							else:
+								assert_true(plate.grow(0.01).encloses(box), "%s: the forecast stays on its plate (%s in %s)" % [what, box, plate])
+
+
+## count_reserve(): the widest of the count now, the forecast, and two digits
+## over the need (the most a planned wave delivers), so a forecast up to 99
+## never widens it.
+func test_count_reserve_is_the_widest() -> void:
+	var face: Font = ThemePalette.font()
+	for need: int in [1, 4, 9, 18, 99]:
+		var reserve: String = GridCell.count_reserve(0, need, need + 1, need)
+		var width: float = face.get_string_size(reserve, HORIZONTAL_ALIGNMENT_LEFT, -1.0, UiStyle.MIN_TEXT_PX).x
+		for after: int in [0, 9, 10, 12, 55, 99]:
+			var text: String = "%d/%d" % [after, need]
+			assert_true(face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, UiStyle.MIN_TEXT_PX).x <= width + 0.01, "need %d: %s fits the reserve %s" % [need, text, reserve])
+	assert_eq(GridCell.count_reserve(0, 9, 123, 9), "123/9", "a forecast wider than the reserve is its own")
+
+
+## READY (first world, Part E): the play triangle takes the type icons'
+## place: in the rings' middle above the count (FORM_RING), above the plate
+## (FORM_PLATE) or in the column beside it (FORM_STACKED). It never touches
+## the count, the word or the plate, stays inside the rings, on the glass
+## (plate) or on the cell (stacked, as the icon column), and is drawn at
+## PLAY_MIN_SIDE or more; from 28 px up every cell has room for it.
+func test_observer_play_triangle_has_its_own_room() -> void:
+	for hc: bool in [false, true]:
+		for extent: float in FORECAST_EXTENTS:
+			var glass_half: float = extent * (0.5 - GridCell.GLASS_INSET)
+			var glass: Rect2 = Rect2(-glass_half, -glass_half, glass_half * 2.0, glass_half * 2.0)
+			for accepts: int in [0, 1, 2, 3]:
+				var any: String = "ANY" if accepts == 0 else ""
+				for pair: Array in [["0/4", "88/4"], ["4/4", "88/4"], ["0/9", "88/9"], ["0/36", "88/36"], ["12/50", "88/50"], ["100/120", "100/120"]]:
+					var layout: Dictionary = GridCell.observer_layout(extent, accepts, 0, pair[0], any, hc, pair[1])
+					var what: String = "%dpx hc=%s accepts=%d %s (%s)" % [extent, hc, accepts, pair[0], layout[&"form"]]
+					var play: Rect2 = layout[&"play"] as Rect2
+					var ink: Rect2 = layout[&"play_ink"] as Rect2
+					if extent >= 28.0 and (pair[0] as String).length() <= 4:
+						assert_true(play.has_area(), "%s: room for the triangle" % what)
+					if not play.has_area():
+						assert_false(ink.has_area(), "%s: no ink without a box" % what)
+						continue
+					assert_near(play.size.x, play.size.y, "%s: the triangle's box is square" % what, 0.001)
+					assert_true(play.size.x >= GridCell.PLAY_MIN_SIDE - 0.001, "%s: not under PLAY_MIN_SIDE (%.1f)" % [what, play.size.x])
+					var stroke: float = HudIcons.stroke_width(play.size.x)
+					assert_true(ink.grow(0.01).encloses(HudIcons.ink_box(&"play", play).grow(stroke * 0.5)), "%s: the ink box holds the strokes" % what)
+					for box: Rect2 in _line_boxes(layout):
+						assert_false(ink.intersects(box), "%s: the triangle clears the count (%s, %s)" % [what, ink, box])
+					assert_false(ink.intersects(layout[&"plate"] as Rect2), "%s: and the plate" % what)
+					if layout[&"form"] == GridCell.FORM_RING:
+						for corner: Vector2 in [ink.position, Vector2(ink.end.x, ink.position.y), ink.end, Vector2(ink.position.x, ink.end.y)]:
+							assert_true(corner.length() <= (layout[&"clear"] as float) + 0.01, "%s: inside the rings (%s)" % [what, corner])
+					elif layout[&"form"] == GridCell.FORM_PLATE:
+						assert_true(glass.grow(0.01).encloses(ink), "%s: on the glass (%s)" % [what, ink])
+					else:
+						# Stacked: in the type icons' column, on the cell less 1 px.
+						var cell: Rect2 = Rect2(-extent * 0.5, -extent * 0.5, extent, extent).grow(-1.0)
+						assert_true(cell.grow(0.01).encloses(ink), "%s: on its cell (%s)" % [what, ink])

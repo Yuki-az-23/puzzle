@@ -1,0 +1,51 @@
+{
+  "id": "level_56",
+  "number": 56,
+  "name": "Two Notes Away",
+  "world": 4,
+  "intro": "Prism, Kin, Prism: shift a note two steps along.",
+  "hint": "Each Observer takes one note. Frequency pieces come from Amplitude, Resonance pieces from Frequency. On the last wave only the lower Amplitude comes: Prism, then Kin, then Prism makes Resonance.",
+  "tutorial": [
+    {
+      "caption": "[red:Amplitude] pieces | shift to [blue:Frequency]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 4}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red", "blue"], "required": 4}],
+        "operators": [{"type": "divider", "pos": [2, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "[divider:Prism], [adder:Kin], [divider:Prism]: | [green:Resonance]",
+      "cue": "collect",
+      "demo": {
+        "grid_size": [6, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 4, "wave": [2]}],
+        "collection_zones": [{"position": [5, 1], "accepts": ["green"], "required": 2}],
+        "operators": [{"type": "divider", "pos": [1, 1], "dir": "right"}, {"type": "adder", "pos": [2, 1], "dir": "right"}, {"type": "divider", "pos": [3, 1], "dir": "right"}]
+      }
+    }
+  ],
+  "grid_size": [9, 9],
+  "operators_available": {"adder": 2, "subtractor": 0, "multiplier": 0, "divider": 2},
+  "sources": [
+    {"position": [0, 2], "type": "red", "direction": "right", "density": 4, "wave": [2, 0, 0]},
+    {"position": [0, 5], "type": "red", "direction": "right", "density": 4, "wave": [0, 0, 2]},
+    {"position": [6, 8], "type": "blue", "direction": "up", "density": 4, "wave": [0, 2, 0]}
+  ],
+  "collection_zones": [
+    {"position": [3, 0], "accepts": ["blue"], "required": 4},
+    {"position": [8, 5], "accepts": ["green"], "required": 6}
+  ],
+  "obstacles": [],
+  "entropy": {"equilibrium_min": 30, "equilibrium_max": 75, "overload_threshold": 95, "stagnation_threshold": 5, "start": 24},
+  "turns": 3,
+  "auto_pulse": {"plan_seconds": 45},
+  "stars": {"1_star": 60, "2_star": 100, "3_star": 150},
+  "_design": "Practice of 45 (Note Shift), the second after 39 and a bit harder: the same idea (an Observer takes one note, so make the note it wants with the Prism's shift) one step further, a note two steps along the cycle, made with operators already taught (Prism, Kin, Prism). No new rule: the second Prism shifts the gathered pieces exactly as the first did. Board 9x9, no Barrier. Amplitude density 4 from [0,2] right (2, 0, 0) and from [0,5] right (0, 0, 2), Frequency density 4 from [6,8] up (0, 2, 0); the Frequency Observer [3,0] asks 4, the Resonance Observer [8,5] asks 6. Pieces of the wrong note are rejected (lost), so no wave is perfect; the chaos climbs 12 to 18 a wave from a cool start (24, zone 30-75). Stored solution: wave 1 Prism [3,2] up (two Frequency pieces, 4 delivered, 36); wave 2 second Prism [6,5] right (two Resonance pieces from the Frequency, 4 delivered, 48); wave 3 the first Prism moves to [1,5] facing right and a Kin goes on [2,5] facing right: the two Amplitude 4s from [0,5] break into Amplitude and Frequency 2s, the Kin gathers them into an Amplitude 4 and a Frequency 4, and the second Prism (in place on [6,5]) breaks those into Amplitude, Frequency, Frequency and Resonance 2s; the Resonance 2 completes 6 of 6 (66). One Kin stays in the tray (+50): 40 + 40 + 70 = 150. Waves: holding wave 1 in wave 2 loses both Frequency clusters (the [6,8] Emitter wakes, x2); holding wave 2 in wave 3 lets the [0,5] Amplitude reach the second Prism unshifted twice (all rejected) and leaves Resonance at 4 of 6. The wave-3 chain sits on columns 1 and 2, whose turns lead off the board, so a Prism or Kin left facing up there scores nothing at the Frequency Observer (the analysis then names the missing Prism, Kin, Prism with its points). Stars 60 / 100 / 150 = 40 / 67 / 100% of 150: every win delivers exactly 10 density, so the stars count the operators left in the tray, as on 38. level_slack 2026-12-12: ends 36 above the zone minimum and 9 below its maximum, 29 from Overlord and 31 from Basis (ok); no static layout wins (0 of 6000 sampled, 0 of 3000 searched, 0 of 1372 near the stored), no best static layout plus one move wins (0 of 5450). Hint player: 3 stars, 150.",
+  "solution": [
+    {"turn": 0, "actions": [{"op": "place", "type": "divider", "pos": [3, 2], "dir": "up"}]},
+    {"turn": 1, "actions": [{"op": "place", "type": "divider", "pos": [6, 5], "dir": "right"}]},
+    {"turn": 2, "actions": [{"op": "move", "from": [3, 2], "to": [1, 5]}, {"op": "rotate", "pos": [1, 5], "dir": "right"}, {"op": "place", "type": "adder", "pos": [2, 5], "dir": "right"}]}
+  ]
+}

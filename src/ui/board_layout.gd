@@ -23,29 +23,38 @@ extends RefCounted
 ##   &"help_one"    the same cut to one line;
 ##   &"gauge"       the thin gauge (absent on a level without chaos; its
 ##                  height is GAUGE_H, its width the board's);
+##   &"pulse"       Pulse's least size, given only while the level shows
+##                  Pulse (HudReveal's PulseButton, a data row: a level with
+##                  a countdown). The plan reads only that it is there:
+##                  Pulse's rect is PULSE_MAX_W x TRAY_TILE stacked in
+##                  landscape and sideways, from &"pulse_least" upright and
+##                  &"wing_pulse" in the wings. Absent: NO PULSE below;
 ##   &"row"         landscape: the control row without Pulse (tray,
 ##                  separators, Rewind, To wave 1, Hint, Tutorial, Restart,
-##                  Notes); Pulse is PULSE_MAX_W x TRAY_TILE at its end;
+##                  Notes); Pulse is PULSE_MAX_W x TRAY_TILE at its end (NO
+##                  PULSE: the row measured at the whole inner width);
 ##   &"row_alone"   the sideways form only, when the tray alone is wider
 ##                  than the room beside Pulse (font 2.0 on a phone held
 ##                  sideways): the same row at the whole inner width; the
 ##                  plan then puts the row on its own line and Pulse under
 ##                  it, at the row's end (_row_gap() between them). Other
 ##                  forms ignore it (_row_alone(); no landscape window was
-##                  measured to need it);
+##                  measured to need it), and so does a plan with no Pulse;
 ##   &"row_upright" upright: the button group (Rewind, To wave 1, Hint,
 ##                  Tutorial, Restart, Notes);
 ##   &"tray"        upright: the tray tiles in one line with their words;
 ##   &"tray_bare"   upright: the same without the words (icon + count);
 ##   &"tray_beside" upright: the tray in the room beside Pulse (inner width
 ##                  less TRAY_PULSE_GAP and Pulse's least width), its tiles
-##                  down to TRAY_TILE_BESIDE (RESCUE tray_beside_pulse);
+##                  down to TRAY_TILE_BESIDE (RESCUE tray_beside_pulse; only
+##                  with Pulse);
 ##   &"count_line_gain_under" upright: the count line with the score's
 ##                  gain under the score (RESCUE gain_under);
 ##   &"key_line"    the key line (absent or zero on touch);
 ##   &"pulse_least" upright: Pulse's least size (its face, PulseFace, keeps
 ##                  12 px text at every font scale); Pulse is never
-##                  narrower than its width nor than PULSE_MIN_W scaled;
+##                  narrower than its width nor than PULSE_MIN_W scaled
+##                  (only with Pulse);
 ##   &"wing_left" / &"wing_right"  each wing's natural width and height in
 ##                  the wings arrangement (B.2).
 ## and one int, &"tray_types" (the number of tray tiles; 1 when absent),
@@ -59,10 +68,12 @@ extends RefCounted
 ##                  lines (landscape, a title too long for the wing);
 ##   &"wing_row"    the right wing's button block (Hint, Tutorial, Restart,
 ##                  Notes, Rewind + To wave 1), wrapped to the wing's width;
-##   &"wing_pulse"  Pulse, the wing's full width.
-## Without them the wings are measured from &"wing_left" / &"wing_right"
-## alone and &"wing_parts" is empty. A part absent from `parts` or of zero
-## size gets no rect and takes no space.
+##   &"wing_pulse"  Pulse, the wing's full width (read only with &"pulse").
+## The right wing is planned from &"wing_row" (and Pulse) whenever either is
+## given, so a level with no Pulse keeps its measured wing. Without them the
+## wings are measured from &"wing_left" / &"wing_right" alone and
+## &"wing_parts" is empty. A part absent from `parts` or of zero size gets
+## no rect and takes no space.
 ##
 ## OUTPUT. {&"arrangement": STACKED or WINGS, &"cell", &"margin" (the
 ## board's free margin: margin() unless board_margins was taken),
@@ -76,8 +87,11 @@ extends RefCounted
 ## only: wing id -> the height of its content, for each wing that scrolls;
 ## its wing_parts run past the wing's rect down to that height)}. Rect ids: &"levels", &"flag", &"settings", &"level_line",
 ## &"count_line", &"combo_line", &"help", &"gauge", &"board" (the grid
-## itself, without its margin), &"row", &"row_2", &"row_3" (control lines
-## counted from the bottom, Pulse not in them), &"pulse", &"key_line",
+## itself, without its margin), &"row", &"row_2", &"row_3" (the control
+## parts but Pulse, counted from the bottom line; with Pulse a line holds
+## one of them, so they count the lines; with no Pulse the tray and the
+## buttons on one line are &"row" and &"row_2"), &"pulse" (none without
+## Pulse), &"key_line",
 ## &"wing_left", &"wing_right"; a part that is not shown has none. In wings
 ## the wings hold every part but the board, so &"rects" gives only
 ## &"wing_left", &"wing_right" and &"board", and &"wing_parts" places the
@@ -98,7 +112,8 @@ extends RefCounted
 ## cell under the floor takes the wings for any larger cell (1024x768 at
 ## font 1.5, levels 13-17: 41 against 42). Before: stacked was kept whenever
 ## its cell reached the floor, so level 13 at 1024x768 had a 45 px board
-## where the wings give 62. Upright never uses wings; the
+## where the wings give 62. (Measured 2026-12-03 in the 25-level numbering:
+## old 11 is now 45, old 13-17 now 47-49, 51 and 54.) Upright never uses wings; the
 ## sideways phone form always does. Landscape takes no wings plan whose
 ## wings leave the board's column narrower than WINGS_MIDDLE_MIN (the hint chip needs it: a large
 ## font scale on a small window); it stays stacked. A wing that scrolls
@@ -162,7 +177,7 @@ extends RefCounted
 ## line and the level line did not take it), gauge_thin (the gauge is
 ## GAUGE_SLIM_H tall and the edges above the corners and under the rows
 ## RESCUE_EDGE; the edges are part of the step, so it is also taken on a
-## level with no gauge when the edges alone save height), cell_to_least (levels 38 and later, floor FLOOR_LATE: the
+## level with no gauge when the edges alone save height), cell_to_least (levels 47 and later, floor FLOOR_LATE: the
 ## least becomes CELL_MIN). The plan's steps tell the HUD which forms to use.
 ##
 ## UPRIGHT ROWS (UPRIGHT_STEPS, taken first, by width alone): row 1 (the
@@ -172,7 +187,8 @@ extends RefCounted
 ## tray drops its words, &"tray_bare"), then tray_row (the tray takes its
 ## own row above the buttons; Pulse shares row 1 with the buttons when they
 ## fit beside it, else it is alone there). Never more than 3 rows; Pulse
-## stays in the bottom trailing corner.
+## stays in the bottom trailing corner (NO PULSE below: no Pulse, no corner
+## rule).
 ##
 ## WINGS: the board takes the full height (its margin above and below) and
 ## sits centred, in the whole width when it clears both wings, else between
@@ -182,7 +198,8 @@ extends RefCounted
 ## words), the help sentence, the tray (2 tiles a line). The right wing is
 ## the view's height less two edges: Settings in its top trailing corner
 ## with the flag before it, the button block, and Pulse the wing's full
-## width at its bottom, the block a gap above it. When a wing is taller than the view less two edges
+## width at its bottom, the block a gap above it (NO PULSE: the block at
+## the bottom). When a wing is taller than the view less two edges
 ## (WINGS_STEPS, in this order): level_one_line (only when the HUD gave the
 ## level line a two-line natural size with its one-line size as the tight
 ## one, which it does in landscape for a title wider than the wing; a level
@@ -194,6 +211,22 @@ extends RefCounted
 ## inside itself: its parts run on to the height in &"wing_pages", and the
 ## right wing keeps Pulse at the end of its content). The HUD measures each wing as it lays it out; the plan's
 ## steps tell it which forms to use.
+##
+## NO PULSE (first world design Part H, 2026-12-17): a level with no
+## countdown shows no Pulse (the Observer is the pulse control), and the
+## HUD then gives no &"pulse" (nor pulse_least, tray_beside, row_alone or
+## wing_pulse). The plan places no Pulse and keeps no room for it; no rule
+## about Pulse's corner applies. Landscape and sideways stacked: the row is
+## the control line, centred on the view's axis, as tall as the row itself
+## (not TRAY_TILE); row_alone never applies. Upright: the tray and the
+## button group share the bottom line, centred together, while they fit
+## side by side (GAP apart); else tray_words (the bare tray), then tray_row
+## (the tray on its own line above the buttons); each line is centred
+## (_upright_rows_no_pulse(), _place_upright_rows()), and the RESCUE step
+## tray_beside_pulse is never taken. Wings: the right wing keeps its
+## measured parts (_wings() plans it from &"wing_row"): the flag and
+## Settings at its top and the button block across the wing at its bottom,
+## where Pulse would stand (the end of its page when it scrolls).
 
 const UiStyle := preload("res://src/ui/ui_style.gd")
 
@@ -269,14 +302,16 @@ const TABLET_PULSE_MAX: float = 220.0
 ## edge: the board's margin in tall landscape and upright (margin()).
 const LOST_MARK_REACH: float = 0.45
 
-## Cell floors (B.4, spec 15.35): upright 44 on levels 1-37 and 28
+## Cell floors (B.4, spec 15.35): upright 44 on levels 1-46 and 28
 ## after them (the old levels 1-12 and 13-25, renumbered by spec 15.40 and
-## its 2026-12-12 amendment, 55 levels; the practice levels after 37 take
-## the late floor too); 24 (CELL_MIN) on a small phone, a view narrower than
-## SMALL_PHONE_MIN_W or shorter than SMALL_PHONE_MIN_H; landscape 44.
+## its 2026-12-12 amendment, 55 levels, and by the first world's renumber
+## to 64, design Part A: every threshold up by 9; the practice levels after
+## 46 take the late floor too); 24 (CELL_MIN) on a small phone, a view
+## narrower than SMALL_PHONE_MIN_W or shorter than SMALL_PHONE_MIN_H;
+## landscape 44.
 const FLOOR: float = 44.0
 const FLOOR_LATE: float = 28.0
-const FLOOR_LAST_EARLY: int = 37
+const FLOOR_LAST_EARLY: int = 46
 const SMALL_PHONE_MIN_W: float = 360.0
 const SMALL_PHONE_MIN_H: float = 600.0
 
@@ -299,7 +334,7 @@ const UPRIGHT_STEPS: Array[StringName] = [&"tray_words", &"tray_row"]
 
 ## The cell the board keeps before the page scrolls (upright) or the floor
 ## landscape tries to keep (pure): 44 in landscape and sideways; upright 44
-## on levels 1-FLOOR_LAST_EARLY (37), 28 after, CELL_MIN (24) on a small
+## on levels 1-FLOOR_LAST_EARLY (46), 28 after, CELL_MIN (24) on a small
 ## phone.
 static func cell_floor(view: Vector2, window_form: StringName, level_number: int) -> float:
 	if window_form != UiStyle.FORM_UPRIGHT:
@@ -461,13 +496,19 @@ static func _row_gap(opts: Dictionary, font_scale: float) -> float:
 
 
 ## True when the stacked plan puts the control row on its own line with
-## Pulse under it: the sideways form only, and only with a row_alone part.
+## Pulse under it: the sideways form only, and only with Pulse and a
+## row_alone part (NO PULSE: the row then keeps its own line anyway).
 static func _row_alone(parts: Dictionary, window_form: StringName) -> bool:
-	return window_form == UiStyle.FORM_SIDEWAYS and _has(parts, &"row_alone")
+	return window_form == UiStyle.FORM_SIDEWAYS and _has_pulse(parts) and _has(parts, &"row_alone")
 
 
 static func _has(parts: Dictionary, id: StringName) -> bool:
 	return _size(parts, id) != Vector2.ZERO
+
+
+## NO PULSE: true when the level shows Pulse (&"pulse" given; see INPUT).
+static func _has_pulse(parts: Dictionary) -> bool:
+	return _has(parts, &"pulse")
 
 
 ## True where the margin is LOST_MARK_REACH cells (tall landscape, upright).
@@ -600,11 +641,14 @@ static func _rescue(view: Vector2, g: Vector2i, font_scale: float, parts: Dictio
 		if float(cell_for.call(r, o)) >= least_now:
 			break
 		if step == &"cell_to_least":
-			# Levels 38 and later only (their floor is FLOOR_LATE): the cell
+			# Levels 47 and later only (their floor is FLOOR_LATE): the cell
 			# may give way to CELL_MIN, never an early level's 44 px target.
 			if floor_px == FLOOR_LATE and least_now > CELL_MIN:
 				least_now = minf(CELL_MIN, width_cell)
 				taken.append(step)
+			continue
+		if step == &"tray_beside_pulse" and not _has_pulse(parts):
+			# NO PULSE: there is no Pulse to stand beside.
 			continue
 		var trial: Dictionary = o.duplicate()
 		var trial_rows: Dictionary = r
@@ -698,8 +742,11 @@ static func _stack_heights(view: Vector2, window_form: StringName, font_scale: f
 		bottom += _rows_height(rows, gap)
 	elif _row_alone(parts, window_form):
 		bottom += _size(parts, &"row_alone").y + row_gap + _px(TRAY_TILE, font_scale)
-	else:
+	elif _has_pulse(parts):
 		bottom += maxf(_size(parts, &"row").y, _px(TRAY_TILE, font_scale))
+	else:
+		# NO PULSE: the line is the row's own height.
+		bottom += _size(parts, &"row").y
 	if opts[&"key_line"] and _has(parts, &"key_line"):
 		bottom += gap + _size(parts, &"key_line").y
 	return Vector2(top, bottom)
@@ -816,7 +863,15 @@ static func _stacked_rects(view: Vector2, window_form: StringName, g: Vector2i, 
 	if opts[&"key_line"] and _has(parts, &"key_line"):
 		key_space = gap + _size(parts, &"key_line").y
 	if upright:
-		at = _place_upright_rows(view, edge, edge_v + key_space, at, gap, rows, rects, holds)
+		at = _place_upright_rows(view, edge, edge_v + key_space, at, gap, rows, rects, holds, not _has_pulse(parts))
+	elif not _has_pulse(parts):
+		# NO PULSE: the row alone, centred on the view's axis.
+		var bare_row: Vector2 = _size(parts, &"row")
+		if bare_row != Vector2.ZERO:
+			var bare_w: float = minf(bare_row.x, inner)
+			rects[&"row"] = Rect2((view.x - bare_w) / 2.0, at, bare_w, bare_row.y)
+			holds[&"row"] = &"all"
+			at += bare_row.y
 	elif _row_alone(parts, window_form):
 		# The row on its own line, Pulse under it at the row's end.
 		var alone: Vector2 = _size(parts, &"row_alone")
@@ -859,6 +914,8 @@ static func _stacked_rects(view: Vector2, window_form: StringName, g: Vector2i, 
 ## &"tray_beside" part and stands TRAY_PULSE_GAP from Pulse (in the fit and
 ## in Pulse's width alike), so it goes back beside Pulse where it fits.
 static func _upright_rows(view: Vector2, edge: float, font_scale: float, parts: Dictionary, steps: Array[StringName], beside: bool = false) -> Dictionary:
+	if not _has_pulse(parts):
+		return _upright_rows_no_pulse(view.x - 2.0 * edge, _px(GAP, font_scale), parts, steps)
 	var avail: float = view.x - 2.0 * edge
 	var gap: float = _px(TRAY_PULSE_GAP if beside else GAP, font_scale)
 	var pulse_min: float = maxf(_px(PULSE_MIN_W, font_scale), _size(parts, &"pulse_least").x)
@@ -904,6 +961,35 @@ static func _upright_rows(view: Vector2, edge: float, font_scale: float, parts: 
 	return {&"lines": lines}
 
 
+## NO PULSE, upright: the tray and the button group on the bottom line, `gap`
+## apart, while they fit `avail` side by side; else tray_words (the bare
+## tray), then tray_row (the tray on its own line above the buttons). Same
+## line format as _upright_rows(); _place_upright_rows() centres each line.
+static func _upright_rows_no_pulse(avail: float, gap: float, parts: Dictionary, steps: Array[StringName]) -> Dictionary:
+	var tray: Vector2 = _size(parts, &"tray")
+	var buttons: Vector2 = _size(parts, &"row_upright")
+	var together: Callable = func(w: float) -> bool:
+		return w <= 0.0 or buttons.x <= 0.0 or w + gap + buttons.x <= avail + 0.001
+	if not together.call(tray.x):
+		steps.append(&"tray_words")
+		if _has(parts, &"tray_bare"):
+			tray = _size(parts, &"tray_bare")
+	var lines: Array = []
+	if together.call(tray.x):
+		var first: Array = []
+		if tray != Vector2.ZERO:
+			first.append([&"tray", minf(tray.x, avail), tray.y])
+		if buttons != Vector2.ZERO:
+			first.append([&"buttons", minf(buttons.x, avail), buttons.y])
+		if not first.is_empty():
+			lines.append(first)
+	else:
+		steps.append(&"tray_row")
+		lines.append([[&"buttons", minf(buttons.x, avail), buttons.y]])
+		lines.append([[&"tray", minf(tray.x, avail), tray.y]])
+	return {&"lines": lines}
+
+
 static func _rows_height(rows: Dictionary, gap: float) -> float:
 	var lines: Array = rows.get(&"lines", []) as Array
 	var total: float = 0.0
@@ -922,27 +1008,39 @@ static func _line_height(line: Array) -> float:
 ## Places the upright lines from the bottom edge up (the rows are pinned to
 ## the bottom; `top` is where they may start, which only matters when the
 ## page scrolls); `bottom_edge` is the room kept under them (the edge and
-## the key line). Returns the bottom of the last line.
-static func _place_upright_rows(view: Vector2, edge: float, bottom_edge: float, top: float, gap: float, rows: Dictionary, rects: Dictionary, holds: Dictionary) -> float:
+## the key line). Each part but Pulse takes the next id of &"row", &"row_2",
+## &"row_3", bottom line first (with Pulse a line holds one such part, so
+## the ids count the lines). `centred` (NO PULSE): each line's parts, `gap`
+## apart, are centred on the view's axis; otherwise Pulse is at the
+## trailing end and the rest from the leading edge. Returns the bottom of
+## the last line.
+static func _place_upright_rows(view: Vector2, edge: float, bottom_edge: float, top: float, gap: float, rows: Dictionary, rects: Dictionary, holds: Dictionary, centred: bool = false) -> float:
 	var lines: Array = rows.get(&"lines", []) as Array
 	var total: float = _rows_height(rows, gap)
 	var bottom: float = maxf(view.y - bottom_edge, top + total)
 	var y: float = bottom
 	var ids: Array[StringName] = [&"row", &"row_2", &"row_3"]
+	var next_id: int = 0
 	for i: int in lines.size():
 		var line: Array = lines[i]
 		var line_h: float = _line_height(line)
 		y -= line_h
 		var x_end: float = view.x - edge
-		# Pulse at the trailing end; the rest from the leading edge.
 		var x: float = edge
+		if centred:
+			var line_w: float = 0.0
+			for item: Array in line:
+				line_w += float(item[1])
+			line_w += gap * float(maxi(0, line.size() - 1))
+			x = maxf(edge, (view.x - line_w) / 2.0)
 		for item: Array in line:
 			var w: float = float(item[1])
 			var h: float = float(item[2])
 			if item[0] == &"pulse":
 				rects[&"pulse"] = Rect2(x_end - w, y + line_h - h, w, h)
 			else:
-				var id: StringName = ids[mini(i, ids.size() - 1)]
+				var id: StringName = ids[mini(next_id, ids.size() - 1)]
+				next_id += 1
 				rects[id] = Rect2(x, y + (line_h - h) / 2.0, w, h)
 				holds[id] = item[0]
 				x += w + gap
@@ -958,7 +1056,10 @@ static func _wings(view: Vector2, window_form: StringName, g: Vector2i, font_sca
 	var left: Vector2 = _size(parts, &"wing_left")
 	var right: Vector2 = _size(parts, &"wing_right")
 	var items: Array = parts.get(&"wing_left_items", []) as Array
-	var measured_right: bool = _has(parts, &"wing_pulse")
+	# The right wing is measured (Task 14) when the HUD gave its button block
+	# or Pulse. NO PULSE: a level with no Pulse still has the block, so its
+	# wing is planned from it, never from &"wing_right"'s size alone.
+	var measured_right: bool = _has(parts, &"wing_row") or (_has_pulse(parts) and _has(parts, &"wing_pulse"))
 	var avail_h: float = view.y - 2.0 * edge
 	var steps: Array[StringName] = []
 	# Savings of each step (left, right) for wings given as sizes only.
@@ -1074,10 +1175,12 @@ static func _left_height(items: Array, steps: Array[StringName], font_scale: flo
 
 
 ## The right wing's least height after `steps`: the corner row (ROUND), the
-## button row and Pulse, a wing gap apart.
+## button row and Pulse (NO PULSE: none), a wing gap apart.
 static func _right_height(parts: Dictionary, steps: Array[StringName], font_scale: float) -> float:
 	var gap: float = _wing_gap(steps, font_scale)
-	var total: float = round_size(font_scale) + gap + _size(parts, &"wing_pulse").y
+	var total: float = round_size(font_scale)
+	if _has_pulse(parts) and _has(parts, &"wing_pulse"):
+		total += gap + _size(parts, &"wing_pulse").y
 	if _has(parts, &"wing_row"):
 		total += gap + _size(parts, &"wing_row").y
 	return total
@@ -1099,7 +1202,9 @@ static func _place_left_wing(wing: Rect2, items: Array, steps: Array[StringName]
 ## The right wing's parts: Settings in the top corner with the flag beside
 ## it, Pulse at the wing's bottom across the wing, the button row on top of
 ## Pulse. A wing that scrolls (`page` taller than the wing) keeps Pulse at
-## the end of its content, `page` under the wing's top.
+## the end of its content, `page` under the wing's top. NO PULSE: the
+## button row takes Pulse's place, across the wing at its bottom (the end of
+## its content).
 static func _place_right_wing(wing: Rect2, page: float, parts: Dictionary, steps: Array[StringName], font_scale: float, out: Dictionary) -> void:
 	var gap: float = _wing_gap(steps, font_scale)
 	var round_px: float = round_size(font_scale)
@@ -1109,10 +1214,14 @@ static func _place_right_wing(wing: Rect2, page: float, parts: Dictionary, steps
 	if _has(parts, &"corners"):
 		var flag: Vector2 = _size(parts, &"corners")
 		out[&"flag"] = Rect2(settings.position.x - tight - flag.x, settings.position.y + (round_px - minf(flag.y, round_px)) / 2.0, flag.x, minf(flag.y, round_px))
-	var pulse_size: Vector2 = _size(parts, &"wing_pulse")
 	var bottom: float = wing.position.y + maxf(wing.size.y, page)
-	var pulse: Rect2 = Rect2(wing.position.x, bottom - pulse_size.y, wing.size.x, pulse_size.y)
-	out[&"pulse"] = pulse
+	# The row stands on `floor_y`: Pulse's top a gap up, or the wing's bottom.
+	var floor_y: float = bottom
+	if _has_pulse(parts) and _has(parts, &"wing_pulse"):
+		var pulse_size: Vector2 = _size(parts, &"wing_pulse")
+		var pulse: Rect2 = Rect2(wing.position.x, bottom - pulse_size.y, wing.size.x, pulse_size.y)
+		out[&"pulse"] = pulse
+		floor_y = pulse.position.y - gap
 	if _has(parts, &"wing_row"):
 		var row: Vector2 = _size(parts, &"wing_row")
-		out[&"row"] = Rect2(wing.position.x, pulse.position.y - gap - row.y, wing.size.x, row.y)
+		out[&"row"] = Rect2(wing.position.x, floor_y - row.y, wing.size.x, row.y)

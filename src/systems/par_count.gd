@@ -1,21 +1,28 @@
 extends RefCounted
 ## ParCount: the par chip's count (spec 15.38, design
 ## docs/superpowers/specs/2026-11-30-first-run-clean-board-design.md Part E,
-## "Par chip"). Pure: no scene tree, no autoloads. Display only: no rule,
-## score, star, sound, action log or play data field reads it.
+## "Par chip"). Pure: no scene tree, no autoloads. On a score level it is
+## display only: no rule, score, star, sound, action log or play data field
+## reads it. On a level that stars by pieces (levels 1-10, spec 15.41) the
+## same count is the star rule (ScoreManager.stars_for_pieces(), below);
+## still no rule of play, score, sound or action log event reads it.
 ##
 ##     const ParCount := preload("res://src/systems/par_count.gd")
 ##     var best: int = ParCount.of_solution(level)
-##     var used: int = ParCount.used_so_far(history_peaks, wave_peak_now)
+##     var used: int = ParCount.used_so_far(pulse_counts, board_now)
 ##     chip.text = ParCount.chip_text(level, used, best)   # "Kin 2 · best 1"
 ##
-## HOW "USED" IS COUNTED: the most operators on the board at once in any
-## wave of the try (the peak), the same way for the player and for the
-## stored solution. A move or a turn costs nothing; an operator placed and
-## later removed still counts, because it was used. While a wave is planned
-## the count is the peak so far: the finished waves' peaks and the peak of
-## the wave being planned (the board keeps that one; it is at least the
-## number on the board now).
+## HOW "USED" IS COUNTED (Task 5.1, first-world design): the pieces
+## (operators) on the board at each pulse, and "used" is the most of them over
+## the pulses of the try, counted the same way for the player and for
+## of_solution() (the stored line). A piece placed and cleared again before
+## the pulse does not count, and a move or a turn costs nothing. While a wave
+## is planned the count is the pulses so far and the number on the board now
+## (`board_now`), so it never drops below what was sent. Piece stars
+## ("stars_by": "pieces") read the same number (GameSession.pieces_at_pulse /
+## pieces_used(), par_best = of_solution()). On such a level the result
+## screen's Summary shows result_text() beside the stars, and the chip shows
+## only after the level's first win.
 ##
 ## TEXTS (every one through I18n): chip_text() "Kin 2 · best 1" (the display
 ## name of the level's one operator type, or "Operators" on a level that
@@ -31,7 +38,7 @@ const I18n := preload("res://src/systems/i18n.gd")
 
 
 ## The largest number in `per_wave_counts` (0 for none): the most operators
-## on the board in any wave.
+## on the board at any pulse.
 static func peak(per_wave_counts: Array[int]) -> int:
 	var most: int = 0
 	for count: int in per_wave_counts:
@@ -39,9 +46,10 @@ static func peak(per_wave_counts: Array[int]) -> int:
 	return most
 
 
-## The stored solution's peak: its actions played in turn order, a place
+## The stored solution's count: its actions played in turn order, a place
 ## adds one, a remove takes one away, a move or a turn changes nothing
-## (operators stay between waves). 0 without a level or a solution.
+## (operators stay between waves); the board is counted at each turn's pulse,
+## after that turn's actions. 0 without a level or a solution.
 static func of_solution(level: LevelData) -> int:
 	if level == null or not level.has_solution:
 		return 0
@@ -61,15 +69,14 @@ static func of_solution(level: LevelData) -> int:
 					on_board += 1
 				"remove":
 					on_board = maxi(0, on_board - 1)
-			most = maxi(most, on_board)
+		most = maxi(most, on_board)
 	return most
 
 
-## The count the chip shows now: the peak of the finished waves
-## (`history_peaks`) and `board_now` (the wave being planned: the most on
-## the board in it so far).
-static func used_so_far(history_peaks: Array[int], board_now: int) -> int:
-	return maxi(peak(history_peaks), board_now)
+## The count now: the most pieces at any pulse so far (`pulse_counts`) and
+## `board_now`, the pieces on the board in the wave being planned.
+static func used_so_far(pulse_counts: Array[int], board_now: int) -> int:
+	return maxi(peak(pulse_counts), board_now)
 
 
 ## The operator types `level` offers (stock above 0).

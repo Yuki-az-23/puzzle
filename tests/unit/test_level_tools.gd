@@ -67,8 +67,8 @@ func _rng() -> RandomNumberGenerator:
 func test_level_arguments() -> void:
 	var flags: Array[String] = ["--verbose"]
 	var valued: Array[String] = ["--samples"]
-	var parsed: Dictionary = LevelArgs.parse(PackedStringArray(["world_3", "level_07", "3", "--verbose", "--samples", "500"]), flags, valued)
-	assert_eq(parsed["numbers"], [3, 7, 36, 37, 38, 39, 40, 41], "a world, a level_NN and a number, sorted, no repeats")
+	var parsed: Dictionary = LevelArgs.parse(PackedStringArray(["world_3", "level_16", "12", "--verbose", "--samples", "500"]), flags, valued)
+	assert_eq(parsed["numbers"], [12, 16, 45, 46, 47, 48, 49, 50], "a world, a level_NN and a number, sorted, no repeats")
 	assert_true((parsed["errors"] as PackedStringArray).is_empty(), str(parsed["errors"]))
 	assert_true((parsed["flags"] as Dictionary).has("--verbose"))
 	assert_eq(LevelArgs.int_value(parsed, "--samples", 6000, 1), 500)
@@ -76,9 +76,9 @@ func test_level_arguments() -> void:
 	assert_false(parsed["all"])
 	var entries: Array[Dictionary] = LevelArgs.entries(parsed)
 	assert_eq(entries.size(), 8)
-	assert_eq(entries[0]["path"], "res://src/levels/data/world_1/level_03.json")
-	assert_eq(entries[7]["label"], "L41")
-	assert_eq(entries[7]["path"], "res://src/levels/data/world_3/level_41.json")
+	assert_eq(entries[0]["path"], "res://src/levels/data/world_1/level_12.json")
+	assert_eq(entries[7]["label"], "L50")
+	assert_eq(entries[7]["path"], "res://src/levels/data/world_3/level_50.json")
 
 	var everything: Dictionary = LevelArgs.parse(PackedStringArray(), flags, valued)
 	assert_true(everything["all"], "no level argument: all levels")

@@ -1,75 +1,60 @@
 {
   "id": "level_02",
   "number": 2,
-  "name": "Next Column",
+  "name": "Downstream",
   "world": 1,
-  "intro": "Move the Kin [+] after the stream.",
-  "hint": "Put the Kin where the stream falls, level with the Observer; next wave, move it under the new stream.",
+  "intro": "Tap a Kin [+] again and it turns.",
+  "hint": "Put the Kin above the Observer, then tap it once more so it faces down.",
+  "cue": "New: tap a Kin to turn it.",
   "tutorial": [
     {
-      "caption": "A [adder:Kin] | turns them its way",
+      "caption": "A new [adder:Kin] | faces right",
       "demo": {
         "grid_size": [4, 3],
-        "sources": [{"position": [0, 0], "type": "red", "direction": "down"}],
-        "collection_zones": [{"position": [3, 2], "accepts": ["red"]}],
-        "operators": [{"type": "adder", "pos": [0, 2], "dir": "right"}]
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],
+        "collection_zones": [{"position": [2, 2], "accepts": ["red"]}],
+        "turns": [{"actions": [{"op": "place", "type": "adder", "pos": [2, 0], "dir": "right"}]}]
       }
     },
     {
-      "caption": "Next wave | move the [adder:Kin]",
-      "cue": "end",
+      "caption": "Tap it again: | it turns down",
       "demo": {
         "grid_size": [4, 3],
-        "sources": [
-          {"position": [0, 0], "type": "red", "direction": "down", "wave": [1, 0]},
-          {"position": [1, 0], "type": "red", "direction": "down", "wave": [0, 1]}
-        ],
-        "collection_zones": [{"position": [3, 2], "accepts": ["red"], "required": 2}],
-        "operators": [{"type": "adder", "pos": [0, 2], "dir": "right"}],
-        "turns": [
-          {"actions": []},
-          {"actions": [{"op": "move", "from": [0, 2], "to": [1, 2]}]}
-        ]
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],
+        "collection_zones": [{"position": [2, 2], "accepts": ["red"]}],
+        "operators": [{"type": "adder", "pos": [2, 0], "dir": "right"}],
+        "turns": [{"actions": [{"op": "rotate", "pos": [2, 0], "dir": "down"}]}]
       }
     }
   ],
-  "grid_size": [3, 3],
+  "grid_size": [4, 3],
   "operators_available": {
-    "adder": 2,
+    "adder": 1,
     "subtractor": 0,
     "multiplier": 0,
     "divider": 0
   },
   "sources": [
-    {"position": [0, 0], "type": "red", "direction": "down", "density": 1, "wave": [1, 0]},
-    {"position": [1, 0], "type": "red", "direction": "down", "density": 1, "wave": [0, 2]}
+    {"position": [0, 1], "type": "red", "direction": "right", "density": 1, "wave": [3]}
   ],
   "collection_zones": [
     {"position": [2, 2], "accepts": ["red"], "required": 3}
   ],
   "obstacles": [],
   "entropy": null,
-  "turns": 2,
-  "auto_pulse": {"plan_seconds": 60},
-  "stars": {
-    "1_star": 100,
-    "2_star": 185,
-    "3_star": 280
-  },
+  "turns": 1,
+  "auto_pulse": null,
+  "stars_by": "pieces",
   "_design": {
-    "shape": "L, 1 Kin moved one column",
-    "idea": "Practice of 1 First Pulse (practice levels, 2026-12-12): a Kin turns a stream its way. No new rule; the one new thing on the board is that the live stream changes column between waves, so the one Kin moves after it. Before Rotate (level 5): every Kin faces right, the facing a new Kin has; a move keeps it.",
-    "board": "3x3, the size of level 1. Emitter A [0,0] drops 1 Amplitude down column 0 in wave 1; Emitter B [1,0] drops 2 down column 1 in wave 2 (its plate shows x0, then x2). The Observer [2,2] in the bottom right corner asks for 3. Solution: wave 1 a Kin at [0,2] facing right (level 1's cell); wave 2 the Kin moved to [1,2]. Stock 2, par 1: one spare.",
-    "trap": "The wave-1 Kin held into wave 2: B's stream runs down column 1 past it and off the bottom. The easy fix, a second Kin at [1,2], wins for 2 stars.",
-    "waves": [
-      "Wave 1: one Kin at [0,2], as on level 1.",
-      "Wave 2: A is silent, B wakes one column over; move the Kin to [1,2] (or add the spare Kin there for 2 stars)."
-    ],
-    "score": "verify_levels (2026-12-12): 110 + 170 (20 + 100 perfect + 50 unused Kin) = 280. Two Kins on [0,2] and [1,2] all level = 230 = 2 stars. Stars 100 / 185 / 280 (3_star = the solution's score).",
-    "slack": "level_slack (2026-12-12): all 264 static layouts played, 1 win (two Kins, 230, 2 stars); the stored wave-1 board held: incomplete, 110. Stars 36% / 66% / 100% of best 280; sloppiest win 230 = 82%, 2 stars. hint_player and --scramble: WIN 3 stars."
+    "shape": "one Kin over the Observer, tapped once to face down",
+    "idea": "Facing (first world, Part B row 2): a new Kin faces right; one more tap turns it down.",
+    "board": "4x3. The Emitter at [0,1] sends 3 Amplitude right along row 1; the Observer [2,2] sits under that row. The one Kin belongs at [2,1]: placed (facing right) it sends the stream off the right edge, one more tap turns it down into the Observer.",
+    "trap": "A Kin facing right anywhere on row 1 loses the stream off the right edge; at [1,1] facing down it falls past the Observer's column.",
+    "best": "1 Kin, the only winning layout (board lab, every layout of 1 piece played).",
+    "proof": "verify_levels: fewest pieces, best 1 proven in under 1 ms.",
+    "slack": "level_slack (2026-12-17): all 40 layouts played, 1 win (the stored one, 130, 3 stars). hint_player: WIN 3 stars."
   },
   "solution": [
-    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [0, 2], "dir": "right"}]},
-    {"turn": 1, "actions": [{"op": "move", "from": [0, 2], "to": [1, 2]}]}
+    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [2, 1], "dir": "right"}, {"op": "rotate", "pos": [2, 1], "dir": "down"}]}
   ]
 }

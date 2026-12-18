@@ -232,6 +232,20 @@ static func tn(singular: String, plural: String, count: int) -> String:
 	return english
 
 
+## Fills `text`, a form chosen by tn() whose singular form may leave the
+## count out ("one more"): when the form has one slot more than `args`, the
+## count is added as its last value ("%d of %d: %d more", "Send %d less.").
+## "%%" is not a slot. Pure; used wherever a "one ..." singular meets a
+## counted plural (GridCell, AttemptAnalysis, the result screen, the board).
+static func fill_over(text: String, args: Array, count: int) -> String:
+	var bare: String = text.replace("%%", "")
+	var slots: int = bare.count("%d") + bare.count("%s")
+	var values: Array = args.duplicate()
+	if slots > args.size():
+		values.append(count)
+	return text % values
+
+
 ## Which plural form `count` takes in `code` (CLDR cardinal rules, integers):
 ##   en, nl, rm, he   0 = one (1), 1 = other
 ##   ru, uk           0 = one (1, 21, 31 ... not 11), 1 = few (2-4, 22-24 ...

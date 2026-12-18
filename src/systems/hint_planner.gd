@@ -96,7 +96,11 @@ extends RefCounted
 ##    top: Dictionary (the first correction, {} when none),
 ##    region: {kind: &"row" | &"column" | &"area", rect: Rect2i, cell: Vector2i},
 ##    path: {cells: Array[Vector2i], end: StringName (&"collect" or the loss
-##           reason, &"" while it is still moving), type: int, end_cell: Vector2i},
+##           reason, &"" while it is still moving), type: int, end_cell: Vector2i,
+##           over: bool (exact rule, 2026-12-17: the path ends in an Observer
+##           that this wave would take past what it asks; end stays &"collect"),
+##           pieces: bool (the level stars by pieces, 1-10: the broad text of a
+##           path that ends in an Observer names no score)},
 ##    simulations: int (previews run, including the two baselines),
 ##    line_simulations: int (turns played to find the route)}
 ## CORRECTION: {kind: StringName, type: int (OpType to put there, or the
@@ -266,7 +270,7 @@ static func empty_plan() -> Dictionary:
 		"next_changes": false, "turn": 0, "current_score": 0, "target_score": 0,
 		"distance": 0, "corrections": [], "top": {},
 		"region": {"kind": REGION_AREA, "rect": Rect2i(), "cell": Vector2i.ZERO},
-		"path": {"cells": [], "end": &"", "type": 0, "end_cell": Vector2i.ZERO},
+		"path": {"cells": [], "end": &"", "type": 0, "end_cell": Vector2i.ZERO, "over": false, "pieces": false},
 		"simulations": 0, "line_simulations": 0,
 	}
 
@@ -761,7 +765,8 @@ static func _nearest(cells: Array, to: Vector2i) -> Vector2i:
 ## The particle path in `preview` that passes nearest to `cell`, preferring
 ## particles that are lost, then the lowest id. Cells outside the grid are cut.
 static func _wrong_path(preview: TurnResult, cell: Vector2i, session: GameSession) -> Dictionary:
-	var out: Dictionary = {"cells": [], "end": &"", "type": 0, "end_cell": Vector2i.ZERO}
+	var out: Dictionary = {"cells": [], "end": &"", "type": 0, "end_cell": Vector2i.ZERO, "over": false,
+		"pieces": session.level != null and session.level.stars_by_pieces}
 	var ends: Dictionary[int, StringName] = {}
 	var end_cells: Dictionary[int, Vector2i] = {}
 	var types: Dictionary[int, int] = {}
@@ -811,7 +816,21 @@ static func _wrong_path(preview: TurnResult, cell: Vector2i, session: GameSessio
 	out["end"] = ends.get(best_id, &"")
 	out["type"] = types.get(best_id, 0)
 	out["end_cell"] = end_cells.get(best_id, cells[cells.size() - 1] if not cells.is_empty() else Vector2i.ZERO)
+	out["over"] = out["end"] == &"collect" and _takes_over(preview, session, out["end_cell"])
 	return out
+
+
+## True when the Observer on `cell` would hold more than it asks once
+## `preview` (a wave planned on `session`) is delivered.
+static func _takes_over(preview: TurnResult, session: GameSession, cell: Vector2i) -> bool:
+	for zone: Dictionary in session.zone_progress():
+		var pos: Vector2i = zone["pos"]
+		if pos != cell:
+			continue
+		var index: int = int(zone["zone_index"])
+		var added: int = preview.zone_delivered[index] if index < preview.zone_delivered.size() else 0
+		return GameTypes.zone_state(int(zone["delivered"]) + added, int(zone["need"])) == GameTypes.ZONE_OVER
+	return false
 
 
 ## The BROAD region around `cell`: its row or column when the wrong path runs
@@ -858,6 +877,12 @@ static func _broad_text(where: String, path: Dictionary) -> String:
 	var particle: String = GameTypes.particle_phrase(particle_type)
 	match StringName(path.get("end", &"")):
 		&"collect":
+			if bool(path.get("over", false)):
+				# Exact rule (2026-12-17): it would get too many, never "score more".
+				return I18n.t("Hint: %s, where %s particles reach an %s that would get too many.") % [where, particle, Names.OBSERVER]
+			if bool(path.get("pieces", false)):
+				# A level that stars by pieces hides its score (spec 15.41).
+				return I18n.t("Hint: %s, where %s particles could take another way.") % [where, particle]
 			return I18n.t("Hint: %s, where %s particles could score more.") % [where, particle]
 		&"exit":
 			return I18n.t("Hint: %s, where %s particles leave the grid.") % [where, particle]

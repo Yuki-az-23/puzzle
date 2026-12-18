@@ -55,11 +55,13 @@
 //
 // pulses_to_first_win is a within-month sum: for each summable attempt of the
 // month that is a first win, the pulses of the summable attempts of the same
-// tester and level in that month, up to and including it (in the order
+// tester, build and level in that month, up to and including it (in the order
 // created_at, attempt_no, finished_at; a batch is stored with one created_at),
 // added to the row the winning attempt is counted in. Pulses of an earlier
 // month are not in it, so it can be lower than the three-month value of
-// measureRows().
+// measureRows(). The build is part of the key because a level number means
+// the board of the build that played it (0.42.0 renumbered the levels: old
+// 2-55 are 11-64), so pulses of one build never add to another's first win.
 //
 // Months and the cutoff are worked out here, not in SQL (pg-mem, the test
 // database, has no AT TIME ZONE), and every query takes plain time ranges.
@@ -124,7 +126,7 @@ const COUNTER_NOTES = {
 export const TOTALS_COLUMNS = (() => {
   const columns = [
     ["month", "the UTC calendar month the attempts were stored in, YYYY-MM"],
-    ["level", "the level, 1 to 55"],
+    ["level", "the level, 1 to 64, numbered as the row's build numbers them (from build 0.42.0 a level n of 2 or more of builds 0.41.x is level n + 9; earlier builds had 48 or 25 levels)"],
     ["build", `the game build that sent the attempts, a version number such as 0.26.0; "${OTHER}" for attempts whose build was not a version number`],
     ["lang", `the game's language when the attempt ended; "${UNKNOWN}" when not sent, "${OTHER}" for languages folded together because fewer than ${MIN_GROUP} testers shared one`],
     ["via", `the input kind most of the attempt's actions used: touch, mouse or key (keyboard and gamepad); "${UNKNOWN}" or "${OTHER}" as for lang`],
@@ -145,7 +147,7 @@ export const TOTALS_COLUMNS = (() => {
   }
   columns.push([
     "pulses_to_first_win",
-    "for each first win in this row: pulses by the same tester on that level in the same month, up to and including the first win; earlier months are not included. Divide by first_wins for an average.",
+    "for each first win in this row: pulses by the same tester on that level of the same build in the same month, up to and including the first win; earlier months are not included. Divide by first_wins for an average.",
   ]);
   return columns;
 })();
@@ -313,7 +315,7 @@ async function sumMonth(pool, month, start) {
     // that is in no row; the sum goes to the row of the winning attempt.
     const perTesterLevel = new Map();
     for (const item of items) {
-      const pair = `${item.tester} ${item.a.level}`;
+      const pair = `${item.tester} ${item.a.build} ${item.a.level}`;
       if (!perTesterLevel.has(pair)) perTesterLevel.set(pair, []);
       perTesterLevel.get(pair).push(item);
     }

@@ -30,6 +30,9 @@ extends RefCounted
 ##            an icon may be dots only (levels).
 ## draw_icon() draws both: each polyline with round ends and round joints
 ##            (round_points()), each dot filled.
+## ink_box()  the box round both (centre lines and dot discs), placed the
+##            same way; a caller adds half the stroke. The Observer's ready
+##            triangle (GridCell READY) is the play strokes, fitted by it.
 ## THE BOX (tests/unit/test_hud_icons.gd holds it for every id but the one
 ##            in its BOX_EXCEPTIONS, hint: the owner keeps the bulb as it
 ##            is, 2026-12-03): a stroke is STROKE_SHARE (9%) of the side. No detail is
@@ -182,6 +185,23 @@ static func dots(id: StringName, rect: Rect2) -> Array[Vector3]:
 	for dot: Vector3 in _unit_dots(id):
 		out.append(Vector3(origin.x + dot.x * side, origin.y + dot.y * side, dot.z * side))
 	return out
+
+
+## The box round the centre lines and dots of icon `id` placed in `rect`
+## (strokes(), dots(); a dot counts as its disc). Half the stroke is the
+## caller's to add. Rect2() for an unknown id. Pure.
+static func ink_box(id: StringName, rect: Rect2) -> Rect2:
+	var box: Rect2 = Rect2()
+	var started: bool = false
+	for line: PackedVector2Array in strokes(id, rect):
+		for point: Vector2 in line:
+			box = box.expand(point) if started else Rect2(point, Vector2.ZERO)
+			started = true
+	for dot: Vector3 in dots(id, rect):
+		var disc: Rect2 = Rect2(dot.x - dot.z, dot.y - dot.z, dot.z * 2.0, dot.z * 2.0)
+		box = box.merge(disc) if started else disc
+		started = true
+	return box
 
 
 ## Draws icon `id` in `rect` on `canvas` with lines `width` px wide.

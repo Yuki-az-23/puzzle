@@ -1,0 +1,96 @@
+{
+  "id": "level_60",
+  "number": 60,
+  "name": "Knife Edge",
+  "world": 5,
+  "intro": "Equilibrium is narrow here: too much order ends the try too.",
+  "hint": "Equilibrium is narrow: too much order ends the try too. Refine heavy Amplitude before merging; merge light Frequency first. When Frequency grows, add an Echo before its Tide; when a new Emitter heats the last wave, take the Echo away.",
+  "_design": {
+    "exact_rule": "2026-12-17 exact rule: required set to the stored line's delivery (was 12, 10); redesign in project 2.",
+    "board": "Teaches the narrow band (20 points, 40-60, start 50). Amplitude Emitter [0,2] (density 3) sends 0, 3, 2 right along row 2 (silent in wave 1 since 2026-12-02, see trap); Frequency Emitter [0,7] (singles) sends 4, 6, 6 right along row 7; a second Amplitude Emitter [9,9] wakes in wave 3 with 8 singles straight up column 9 into the Amplitude Observer [9,5]. Stored line (3 stars, not the highest score, see score): red Tide [3,2] down then Kin [3,5] right (placed in wave 1 by the stored solution, needed from wave 2), blue Divider [2,7], Kin [5,7] up, Tide [5,4] right (Fragment-Gather-Resolve) in wave 1; an Echo [5,6] up between the blue Kin and Tide in wave 2 (Full Spectrum); the Echo taken away in wave 3. Required: Amplitude 12 (the solution delivers 0 + 9 + 14 = 23), Frequency 10 (raised from 8 on 2026-12-02 so the Frequency of wave 1 cannot be thrown away: the solution delivers 4 + 6 + 3 = 13). Chaos: each particle sent +3 (the gauge stops at 100), each one delivered -2, each absorbed by a Kin -2, each refined -2, each collapse by a Tide -6, each extra copy +4.",
+    "waves": [
+      "Wave 1 (Amplitude 0, Frequency 4; the row-2 plate shows x0): fragment, merge and refine the Frequency (Fragment-Gather-Resolve, x3): +610, gauge 50 -> 52. The Echo does not belong yet: the four merged singles make density 4, its copies are two density 2, and the Tide shatters both (not counted as lost: while planning, the path preview shows the stream ending at the Tide and no collect ring on the Frequency Observer), so the Frequency Observer stays at 0 of 10 and the wave scores 400 (Full Spectrum's bonus alone, no perfect turn), less than the right wave.",
+      "Wave 2 (Amplitude 3, Frequency 6): the red Tide refines the three density-3 particles and the red Kin merges them to 9. The plate shows 6, and the six merged singles make a density-6 particle that the Tide would collapse to 3 (x3), so place the Echo between the blue Kin and Tide: two density-3 copies refined (Full Spectrum, x5); the wave-1 board scores 1330 instead of 2750. Now the copies are density 3 and the Tide refines them, which is why the Echo waits for this wave.",
+      "Wave 3 (Amplitude 2, Frequency 6, the new Emitter's 8 singles): the 8 singles heat the gauge and the Echo's copy adds 4 more, so the wave-2 board ends at 62, above the zone (not won); take the Echo away and the Tide collapses the six instead, ending at 58, 2 inside the top edge (+200 near-miss bonus)."
+    ],
+    "trap": "Placing the Echo already in wave 1 ([5,6] up): both copies shatter, Frequency 0 of 10 after wave 1 (the Observer reads 0 of 10 while planning wave 2, where the stored line reads 4 of 10; that loss is the visible sign) and the wave scores 400 instead of 610. Holding that board through wave 2 (Pulse only) gives Frequency 6 (chaos 55); then removing the Echo ends at 9 of 10, not won (4450, chaos 58), and the best wave 3 found by a search of every one- and two-action change is 4530 = 2 stars (Echo moved to [1,7] facing right, 11 of 10). Removing the Echo in wave 2 instead looks fine (chaos 51) but leaves Frequency 3 of 10 with only 6 singles to come: of every one- and two-action wave-3 change exactly one way wins, an Echo on the Emitter's row at [3,7] facing right plus the red Tide moved to [2,2], 1 star (2730). The 3 of 10 shows only after the wave-2 pulse, while planning wave 3; nothing on screen predicts delivered counts while planning wave 2 (the gauge predicts 51, the preview draws streams and collect rings only). This near-dead state is accepted, not hidden behind a trick: it follows from a mistake already visible while planning wave 2 (0 of 10, not 4), and the way back is Rewind to wave 1 (cost 2; stamina starts at 3, and each wave first reached in a launch gives 1 back, never above 3) or Restart, both on screen from level 5. A level change that makes it winnable in place was not found that keeps the wave-1 Echo below 3 stars. Way back from the wave-1 Echo (2026-12-02 search, up to two actions per wave: in wave 2 nothing, every one-action change and every two-action change that first moves, turns or removes the Echo; in wave 3 every one-action change after each, and every two-action change after Pulse only, after removing the Echo and after moving it to [1,7] or [3,7] facing right): the best is 4530 = 2 stars, so the line never reaches 3 stars. Held wave 2 in general (2026-12-02 search: the solution's wave-1 board, with the Echo added on every free cell and facing, with each operator moved to every free cell or turned, and the Frequency operators alone with or without an Echo; wave 3 every one-action change, and every two-action change on the main boards): the best is 4840 = 2 stars (the solution's wave-1 board held, the Echo placed at [5,6] up in wave 3). Keeping the Echo for the last wave: chaos 53 -> 62, outcome incomplete (goal not met), 0 stars, although it scores more points (5960). The prediction diamond on the gauge shows 62 while planning. The wave-1 board held all level wins with 1 star (3490).",
+    "trace": "verify_levels --trace 21 (2026-12-02): wave 1 +610 (chaos 50 -> 52), wave 2 +2750 (52 -> 53), wave 3 +1550 with near-miss 200 and one unused operator 50 (53 -> 58, the gauge at 100 during the pulse). Total 4910.",
+    "score": "Solution 4910. It is not the best line: from the solution's wave-2 board, moving the Echo to [9,7] or [9,8] facing up in wave 3 (it copies the new Emitter's singles) instead of removing it scores 5100, the best a search of every one- and two-action wave-3 change found (also 3 stars). Moving the Echo to an idle empty cell instead of removing it ends at 58 too but loses the unused-operator bonus: 4860 = 2 stars. Stars 2100 / 3550 / 4910 (3_star = the stored solution's score rounded down to 10, spec 15.38).",
+    "slack": "level_slack -- 21 --seconds 30 (2026-12-02, after Amplitude 0, 3, 2; the sampled and searched counts change from run to run, so only the conclusions are kept): ends 18 above the zone minimum and 2 below its maximum (TOO TIGHT by the F3 rule of 8: the near-miss end is the knife edge, as on level 9); 12 from Overlord, 22 from Basis (ok). No static layout reaches 3 stars; the best static win is 3680 = 2 stars, and static wins near the stored arrangement stay at 1 or 2 stars. Stars 43% / 72% / 100% of the stored 4910 (2_star above its 65-70% aim, kept so the held wave-1 board stays at 1 star); no sloppy or static win reaches 3 stars.",
+    "timer": "World 5 countdown (spec 15.36): 90 s per wave at the Standard timer, the longest in World 5 and longer than level 20's 45 s, because its levels are the hardest to plan and wave 1 asks for five placements. A careful first plan takes about a minute; the countdown is shown and announced, the player may pulse early, and the timer setting doubles, quadruples or turns it off."
+  },
+  "tutorial": [
+    {
+      "caption": "The [good:Equilibrium zone] | is narrow now",
+      "point": "gauge"
+    },
+    {
+      "caption": "Too much [chaos:chaos] | [bad:ends it]",
+      "cue": "end",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [4]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 8}],
+        "operators": [{"type": "multiplier", "pos": [2, 1], "dir": "right"}],
+        "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 70, "stagnation_threshold": 30, "start": 50}
+      }
+    },
+    {
+      "caption": "Too much [order:order] | [bad:ends it] too",
+      "cue": "end",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6, "wave": [2]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 6}],
+        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
+        "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 70, "stagnation_threshold": 30, "start": 48}
+      }
+    },
+    {
+      "caption": "The last wave | is bigger",
+      "point": "wave"
+    },
+    {
+      "caption": "Weigh each operator | against the others",
+      "cue": "end",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "density": 6}, {"position": [0, 2], "type": "blue", "direction": "right"}],
+        "collection_zones": [{"position": [4, 0], "accepts": ["red"], "required": 3}, {"position": [4, 2], "accepts": ["blue"], "required": 2}],
+        "operators": [{"type": "subtractor", "pos": [2, 0], "dir": "right"}, {"type": "multiplier", "pos": [2, 2], "dir": "right"}],
+        "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 70, "stagnation_threshold": 30, "start": 50}
+      }
+    }
+  ],
+  "grid_size": [10, 10],
+  "operators_available": {"adder": 2, "subtractor": 2, "multiplier": 1, "divider": 1},
+  "sources": [
+    {"position": [0, 2], "type": "red", "direction": "right", "density": 3, "wave": [0, 3, 2]},
+    {"position": [0, 7], "type": "blue", "direction": "right", "density": 1, "wave": [4, 6, 6]},
+    {"position": [9, 9], "type": "red", "direction": "up", "density": 1, "wave": [0, 0, 8]}
+  ],
+  "collection_zones": [
+    {"position": [9, 5], "accepts": ["red"], "required": 23},
+    {"position": [9, 4], "accepts": ["blue"], "required": 13}
+  ],
+  "obstacles": [],
+  "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 70, "stagnation_threshold": 30, "start": 50},
+  "turns": 3,
+  "auto_pulse": {"plan_seconds": 90},
+  "stars": {"1_star": 2100, "2_star": 3550, "3_star": 4910},
+  "solution": [
+    {"turn": 0, "actions": [
+      {"op": "place", "type": "subtractor", "pos": [3, 2], "dir": "down"},
+      {"op": "place", "type": "adder", "pos": [3, 5], "dir": "right"},
+      {"op": "place", "type": "divider", "pos": [2, 7], "dir": "right"},
+      {"op": "place", "type": "adder", "pos": [5, 7], "dir": "up"},
+      {"op": "place", "type": "subtractor", "pos": [5, 4], "dir": "right"}
+    ]},
+    {"turn": 1, "actions": [
+      {"op": "place", "type": "multiplier", "pos": [5, 6], "dir": "up"}
+    ]},
+    {"turn": 2, "actions": [
+      {"op": "remove", "pos": [5, 6]}
+    ]}
+  ]
+}

@@ -264,9 +264,8 @@ func test_sample_turn_follows_the_operator_tables() -> void:
 func test_all_stored_solutions_build() -> void:
 	var seen: Dictionary = {}
 	var entries: int = 0
-	for number: int in range(1, GameTypes.LEVEL_COUNT + 1):
-		var path: String = "res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(number), number]
-		var level: LevelData = LevelData.load_from_file(path)
+	for number: int in shipped_levels():
+		var level: LevelData = LevelData.load_from_file(level_path(number))
 		assert_true(level.is_valid(), "level %d loads" % number)
 		if not level.is_valid():
 			continue

@@ -47,7 +47,7 @@ extends RefCounted
 ##   guide_glow          breath    breath    steady    edge (focus.ring on the
 ##                                                          cell's glass)
 ##
-## The follow-me demo on levels 1-19 (follow design 4.4; the board's FOLLOW
+## The follow-me demo on levels 1-28 (follow design 4.4; the board's FOLLOW
 ## block and its painter):
 ##                       FULL      LIGHT     REDUCED   CONTRAST
 ##   follow_motion       play      play      still     play (still when
@@ -66,6 +66,25 @@ extends RefCounted
 ##                                                     line.control outline)
 ##     step: the line moves in whole seconds. The face takes the step from
 ##     the reduced motion setting itself, so it steps in high contrast too.
+##
+## The Observer's forecast and ready look (first world, Parts D and E;
+## GridCell FORECAST AND READY):
+##                       FULL      LIGHT     REDUCED   CONTRAST
+##   observer_breath     yes       yes       no        no   (the ready
+##                                                     Observer's own
+##                                                     light.solus halo, a
+##                                                     6 s breath; the
+##                                                     triangle stays)
+##   observer_ghost      glass     glass     glass     outline (the forecast's
+##                                                     ghost arc: a faint
+##                                                     band, or its two edges)
+##   observer_spill      glow      glow      plain     outline (too many: an
+##                                                     arc outside the track
+##                                                     with softer arcs round
+##                                                     it, alone, or its two
+##                                                     edges)
+##     The ghost and the spill jump under reduced motion; the cell takes that
+##     from the reduced motion setting itself (as its fill).
 ##
 ## The title screen (entry menu plan 1.2, owner's answer 2):
 ##                       FULL      LIGHT     REDUCED   CONTRAST
@@ -117,6 +136,13 @@ const FOLLOW_MOTIONS: Array[StringName] = [FOLLOW_PLAY, FOLLOW_STILL]
 const GHOST_GLASS: StringName = &"glass"
 const GHOST_OUTLINE: StringName = &"outline"
 const FOLLOW_GHOSTS: Array[StringName] = [GHOST_GLASS, GHOST_OUTLINE]
+
+## How the spill of an Observer's too-many forecast is drawn
+## (observer_spill()); its ghost arc uses GHOST_GLASS / GHOST_OUTLINE.
+const SPILL_GLOW: StringName = &"glow"
+const SPILL_PLAIN: StringName = &"plain"
+const SPILL_OUTLINE: StringName = &"outline"
+const OBSERVER_SPILLS: Array[StringName] = [SPILL_GLOW, SPILL_PLAIN, SPILL_OUTLINE]
 
 ## Rings round a lead particle (spec 15.33): the most a level draws.
 const RINGS_FULL: int = 3
@@ -267,6 +293,36 @@ static func follow_ghost(level: StringName) -> StringName:
 	if level == CONTRAST:
 		return GHOST_OUTLINE
 	return GHOST_GLASS
+
+
+## The ready Observer breathes in its own light.solus halo (first world,
+## Part E): at Full and Light only; it is light, so none under reduced
+## motion or in high contrast, where the triangle alone says ready. An
+## unknown level does not breathe.
+static func observer_breath(level: StringName) -> bool:
+	return level == FULL or level == LIGHT
+
+
+## How an Observer's forecast ghost arc is drawn (first world, Part D;
+## GHOST_GLASS / GHOST_OUTLINE): a faint glass band, and in high contrast an
+## outline, its two edges. An unknown level reads as Full.
+static func observer_ghost(level: StringName) -> StringName:
+	if level == CONTRAST:
+		return GHOST_OUTLINE
+	return GHOST_GLASS
+
+
+## How the spill of an Observer's too-many forecast is drawn (first world,
+## Part D; OBSERVER_SPILLS): a glow at Full and Light, a plain arc under
+## reduced motion, an outline (its two edges) in high contrast. Never red or
+## the good colour: the cell draws it in light.solus. An unknown level reads
+## as Full.
+static func observer_spill(level: StringName) -> StringName:
+	if level == CONTRAST:
+		return SPILL_OUTLINE
+	if level == REDUCED:
+		return SPILL_PLAIN
+	return SPILL_GLOW
 
 
 ## How the countdown line on Pulse is drawn (PULSE_LINES): it drains at Full

@@ -25,14 +25,14 @@ func _make(script: GDScript) -> Node:
 
 func test_level_count_and_worlds() -> void:
 	var levels: Node = _make(LevelManagerScript)
-	assert_eq(levels.get_level_count(), 55)
+	assert_eq(levels.get_level_count(), 64)
 	assert_eq(levels.get_world_count(), 5)
 	assert_eq(levels.world_of(1), 1)
-	assert_eq(levels.world_of(22), 1)
-	assert_eq(levels.world_of(23), 2)
-	assert_eq(levels.world_of(36), 3)
-	assert_eq(levels.world_of(42), 4)
-	assert_eq(levels.world_of(55), 5)
+	assert_eq(levels.world_of(31), 1)
+	assert_eq(levels.world_of(32), 2)
+	assert_eq(levels.world_of(45), 3)
+	assert_eq(levels.world_of(51), 4)
+	assert_eq(levels.world_of(64), 5)
 	assert_eq(levels.world_name(1), "Hum")
 	assert_eq(levels.world_name(2), "Surge")
 	assert_eq(levels.world_name(3), "Feedback")
@@ -40,33 +40,33 @@ func test_level_count_and_worlds() -> void:
 	assert_eq(levels.world_name(5), "Stillness")
 	assert_eq(levels.world_name(0), "")
 	assert_eq(levels.world_name(6), "")
-	assert_eq(levels.levels_in_world(2), [23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35])
+	assert_eq(levels.levels_in_world(2), [32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44])
 	assert_eq(levels.levels_in_world(9), [])
 	assert_eq(levels.next_level(1), 2)
-	assert_eq(levels.next_level(54), 55)
-	assert_eq(levels.next_level(55), 0)
+	assert_eq(levels.next_level(63), 64)
+	assert_eq(levels.next_level(64), 0)
 
 
 func test_level_paths() -> void:
 	var levels: Node = _make(LevelManagerScript)
 	assert_eq(levels.get_level_path(1), "res://src/levels/data/world_1/level_01.json")
-	assert_eq(levels.get_level_path(7), "res://src/levels/data/world_1/level_07.json")
-	assert_eq(levels.get_level_path(23), "res://src/levels/data/world_2/level_23.json")
-	assert_eq(levels.get_level_path(41), "res://src/levels/data/world_3/level_41.json")
-	assert_eq(levels.get_level_path(55), "res://src/levels/data/world_5/level_55.json")
+	assert_eq(levels.get_level_path(16), "res://src/levels/data/world_1/level_16.json")
+	assert_eq(levels.get_level_path(32), "res://src/levels/data/world_2/level_32.json")
+	assert_eq(levels.get_level_path(50), "res://src/levels/data/world_3/level_50.json")
+	assert_eq(levels.get_level_path(64), "res://src/levels/data/world_5/level_64.json")
 
 
 func test_has_and_load_level() -> void:
 	var levels: Node = _make(LevelManagerScript)
 	assert_true(levels.has_level(1), "the sample level exists")
 	assert_false(levels.has_level(0))
-	assert_false(levels.has_level(56))
+	assert_false(levels.has_level(65))
 	var level: LevelData = levels.load_level(1)
 	assert_not_null(level)
 	assert_true(level.is_valid())
 	assert_eq(level.number, 1)
 	assert_null(levels.load_level(0))
-	assert_null(levels.load_level(56))
+	assert_null(levels.load_level(65))
 
 
 func test_level_meta() -> void:
@@ -78,9 +78,9 @@ func test_level_meta() -> void:
 	assert_true(String(meta["name"]).length() > 0)
 	assert_eq(levels.get_level_meta(1), meta, "cached copy is equal")
 	# Meta is available even when the level number has no file at all.
-	var missing: Dictionary = levels.get_level_meta(56)
-	assert_eq(missing["name"], "Level 56")
-	assert_eq(missing["number"], 56)
+	var missing: Dictionary = levels.get_level_meta(65)
+	assert_eq(missing["name"], "Level 65")
+	assert_eq(missing["number"], 65)
 
 
 # --- GameEvents --------------------------------------------------------------

@@ -68,7 +68,7 @@ function isRealDate(value) {
 }
 
 export const MAX_BODY_BYTES = 256 * 1024;
-export const LEVEL_COUNT = 55;
+export const LEVEL_COUNT = 64;
 /** The most attempts GET /admin/testers/:id/attempts returns (newest first). */
 export const ADMIN_ATTEMPTS_MAX = 1000;
 const OUTCOMES = ["win", "overload", "stasis", "incomplete"];

@@ -8,7 +8,9 @@ extends SceneTree
 ## through every screen with GameEvents.navigate, keyboard actions and the
 ## screens' own buttons, and checks that the expected screen node is there
 ## each time. Any engine or script error logged on the way fails the run.
-## The game board is opened only when its scene AND script exist.
+## The game board is opened only when its scene AND script exist. The result
+## screen's first pass is level 1's real result, opened by the board itself
+## (stars by pieces: the stars and the par line, no score or best score).
 ##
 ## Exit code = number of failed checks (capped at 100; 99 = the run hung).
 ##
@@ -502,7 +504,7 @@ func _test_title() -> void:
 func _test_level_select() -> void:
 	_section("level select")
 	var count: int = _levels.call(&"get_level_count")
-	_check(count == 55, "55 levels")
+	_check(count == 64, "64 levels")
 	var world_titles: int = 0
 	for world: int in range(1, 6):
 		var section: Node = _find("World_%d" % world)
@@ -530,7 +532,7 @@ func _test_level_select() -> void:
 			print("        level %d: '%s' should contain '%s'" % [n, card.accessibility_name, expected])
 	_check(cards == count, "one card per level (%d)" % cards)
 	_check(states_ok, "every card states open / locked / coming soon correctly")
-	_check(_label_text("TotalStars") == "0 of 165 stars", "total stars on a fresh save (got '%s')" % _label_text("TotalStars"))
+	_check(_label_text("TotalStars") == "0 of 192 stars", "total stars on a fresh save (got '%s')" % _label_text("TotalStars"))
 	_check(_focus_name() == "Level_01", "initial focus is on the highest open level (got %s)" % _focus_name())
 
 	# A level that cannot be opened stays on the level select.
@@ -552,10 +554,14 @@ func _test_level_select() -> void:
 	# Level 1's best play scores 230 (3 stars from 210).
 	_save.call(&"record_result", 1, 230, 3)
 	await _frames(2)
-	_check(_label_text("TotalStars") == "3 of 165 stars", "total stars follow SaveManager (got '%s')" % _label_text("TotalStars"))
+	_check(_label_text("TotalStars") == "3 of 192 stars", "total stars follow SaveManager (got '%s')" % _label_text("TotalStars"))
 	var first: Button = _find("Level_01") as Button
 	_check(first != null and first.accessibility_name.contains("3 stars"), "level 1 shows 3 stars")
-	_check(first != null and first.accessibility_description.contains("230"), "level 1 shows its best score")
+	# Level 1 counts pieces (Task 5.3): its card shows stars only, no score.
+	var first_best: Label = first.find_child("Best", true, false) as Label if first != null else null
+	_check(first != null and not first.accessibility_description.contains("230") and first.accessibility_description == "Press to play.",
+		"level 1 (stars by pieces) does not say its best score ('%s')" % (first.accessibility_description if first != null else ""))
+	_check(first_best != null and first_best.text == "", "level 1's card has no Best line")
 
 	# Large text: the cards stack their lines and grow instead of clipping.
 	var height_before: float = first.custom_minimum_size.y
@@ -1071,12 +1077,12 @@ func _test_key_hints() -> void:
 		var overlay: Control = board.call(&"get_hint_overlay") as Control
 		_check(overlay != null and overlay.accessibility_description == "Press Y, or X, Delete or Backspace.", "the hint overlay describes it the same way (%s)" % (overlay.accessibility_description if overlay != null else "missing"))
 		board.call(&"hide_hint")
-		if bool(_levels.call(&"has_level", 20)):
-			await _navigate(&"game", {"level_number": 20})
+		if bool(_levels.call(&"has_level", 29)):
+			await _navigate(&"game", {"level_number": 29})
 			var hud_five: Control = _find("HUD") as Control
 			var line_five: String = Keycap.plain_text(str(hud_five.call(&"key_line_text"))) if hud_five != null else ""
 			_check(line_five.contains("Y turn") and line_five.contains("B rewind") and line_five.contains("remove"),
-				"level 20's key line names turn and rewind with the bound keys (%s)" % line_five)
+				"level 29's key line names turn and rewind with the bound keys (%s)" % line_five)
 			var old_size: Vector2i = root.size
 			root.size = Vector2i(1280, 720)
 			await _frames(4)
@@ -1084,7 +1090,7 @@ func _test_key_hints() -> void:
 			_check(kl != null and kl.is_visible_in_tree(), "the key line is visible on a landscape keyboard board")
 			# The key line is the first part to give way (BoardLayout's
 			# key_line step, spec 15.34) and the wings have none (design B.2):
-			# at 960x540 (wings for level 20 in some forms),
+			# at 960x540 (wings for level 29 in some forms),
 			# 390x664 and 390x844 it shows exactly when the plan places it
 			# (a &"key_line" rect), as the last row under the control row and
 			# Pulse.
@@ -1098,7 +1104,7 @@ func _test_key_hints() -> void:
 				_check(kl_small != null and kl_small.is_visible_in_tree() == kept
 					and (not kept or (pulse_small != null and kl_small.get_global_rect().position.y >= pulse_small.get_global_rect().end.y - 0.5
 						and kl_small.get_global_rect().end.y <= hud_small.get_global_rect().end.y + 0.5)),
-					"level 20 at %dx%d: the key line shows as the last row exactly when the plan places it (placed: %s, %s)" % [small.x, small.y, str(kept), str((hud_small.call(&"layout_plan") as Dictionary).get(&"arrangement", &"")) if hud_small != null else ""])
+					"level 29 at %dx%d: the key line shows as the last row exactly when the plan places it (placed: %s, %s)" % [small.x, small.y, str(kept), str((hud_small.call(&"layout_plan") as Dictionary).get(&"arrangement", &"")) if hud_small != null else ""])
 			root.size = old_size
 			await _frames(2)
 	else:
@@ -1182,6 +1188,27 @@ func _level_one_required() -> int:
 	return level.collectors[0].required
 
 
+## Plays level 1's stored line on the real board (a scratch save, the
+## tutorial closed) and lets the board open its result screen itself; returns
+## the board's params for it ({} when the board is not there).
+func _real_level_one_result() -> Dictionary:
+	_save.call(&"mark_all_tutorials_seen")
+	await _navigate(&"game", {"level_number": 1})
+	var board: Node = _screen()
+	if board == null or not board.has_method(&"level_complete_params"):
+		return {}
+	board.call(&"close_dialog")
+	board.call(&"play_solution_step")
+	board.call(&"start_pulse")
+	board.call(&"skip_replay")
+	await _frames(1)
+	var params: Dictionary = board.call(&"level_complete_params")
+	# The end banner's time, cut short: the board's own navigation.
+	board.call(&"_go_level_complete")
+	await _frames(3)
+	return params
+
+
 func _complete_params(level_number: int, summary: Dictionary) -> Dictionary:
 	return {
 		"level_number": level_number,
@@ -1194,6 +1221,20 @@ func _complete_params(level_number: int, summary: Dictionary) -> Dictionary:
 
 
 func _test_level_complete() -> void:
+	_section("level complete: level 1's real result (stars by pieces)")
+	# The board's own path (final review F2): level 1 stars by pieces, so its
+	# result shows the stars and the par line, and no score or best score.
+	var real: Dictionary = await _real_level_one_result()
+	_check(not real.is_empty() and bool(real.get("by_pieces", false)), "the board's params say the stars count pieces (%s)" % str(real.get("by_pieces", "")))
+	_check_screen(&"level_complete", "LevelComplete")
+	_check(_label_text("Heading") == "Level complete", "level 1: the heading reads 'Level complete'")
+	var real_stars: Control = _find("Stars") as Control
+	_check(real_stars != null and int(real_stars.get(&"earned")) == 3, "level 1: the stored best line earns 3 stars")
+	_check(_find("Score") == null and _find("Best") == null, "level 1: no score and no best score")
+	_check(_label_text("Par") == "You used 1; best is 1.", "level 1: the par line ('%s')" % _label_text("Par"))
+	var real_tabs: Control = _find("Tabs") as Control
+	_check((real_tabs == null or not real_tabs.is_visible_in_tree()) and _find("WhatWentWrong") == null, "level 1: Summary only, no What happened")
+
 	_section("level complete: win")
 	var win: Dictionary = _play_level_one(true)
 	_check(win.get("outcome", &"") == &"win", "level 1 is won with its solution (score %s)" % str(win.get("score", 0)))
@@ -1202,11 +1243,14 @@ func _test_level_complete() -> void:
 	_check_screen(&"level_complete", "LevelComplete")
 	_check(_label_text("Heading") == "Level complete", "the heading reads 'Level complete'")
 	_check(_label_text("LevelLine").contains("Level 1"), "the level is named (%s)" % _label_text("LevelLine"))
+	# These hand-built params leave "by_pieces" out, so the screen is laid out
+	# as for a score level; level 1's real result is checked above.
 	_check(_label_text("Best").contains(str(win.get("score", 0))), "the best score is shown (%s)" % _label_text("Best"))
 	_check(_find("Breakdown") != null, "the summary breakdown is shown")
 	_check(_find("RetryButton") != null and _find("LevelSelectButton") != null, "Retry and Level select exist")
-	var has_next: bool = _levels.call(&"has_level", 2)
-	_check((_find("NextButton") != null) == has_next, "Next level is offered only when level 2 exists (%s)" % str(has_next))
+	var next_n: int = 2
+	var has_next: bool = _levels.call(&"has_level", next_n)
+	_check((_find("NextButton") != null) == has_next, "Next level is offered only when level %d exists (%s)" % [next_n, str(has_next)])
 	# The main action is in the middle (the player asked for Next level there).
 	_check(_focus_name() == ("NextButton" if has_next else "RetryButton"), "initial focus is the main button (got %s)" % _focus_name())
 	_check_main_button("NextButton" if has_next else "RetryButton", "a win")
@@ -1268,12 +1312,12 @@ func _test_level_complete() -> void:
 	start_button.grab_focus()
 
 	_section("level complete: the last level")
-	await _navigate(&"level_complete", {"level_number": 55, "outcome": &"win", "score": 5000, "stars": 2, "best_score": 5000, "summary": {}})
+	await _navigate(&"level_complete", {"level_number": 64, "outcome": &"win", "score": 5000, "stars": 2, "best_score": 5000, "summary": {}})
 	_check_screen(&"level_complete", "LevelComplete")
-	_check(_find("Ending") != null, "the ending message is shown after level 55")
-	_check(_find("NextButton") == null, "there is no Next level after level 55")
-	_check(_focus_name() == "RetryButton", "after level 55 Retry has the first focus (got %s)" % _focus_name())
-	_check_main_button("RetryButton", "level 55")
+	_check(_find("Ending") != null, "the ending message is shown after level 64")
+	_check(_find("NextButton") == null, "there is no Next level after level 64")
+	_check(_focus_name() == "RetryButton", "after level 64 Retry has the first focus (got %s)" % _focus_name())
+	_check_main_button("RetryButton", "level 64")
 	_check(_find("Breakdown") == null, "no breakdown without a summary")
 
 	_section("level complete: incomplete")
@@ -1307,11 +1351,11 @@ func _test_level_complete() -> void:
 
 	_section("level complete: overload")
 	var overload: Dictionary = {
-		"level_number": 12, "level_name": "Test Overlord", "outcome": &"overload", "won": false, "score": 120, "stars": 0,
+		"level_number": 21, "level_name": "Test Overlord", "outcome": &"overload", "won": false, "score": 120, "stars": 0,
 		"turns_played": 2, "turns_total": 5, "chaos": 97.0, "entropy_enabled": true, "lost_total": 4,
 		"collected_total": 1, "turn_scores": [120, 0], "zones": [], "combos": [], "missing_required_combos": [],
 	}
-	await _navigate(&"level_complete", _complete_params(12, overload))
+	await _navigate(&"level_complete", _complete_params(21, overload))
 	_check_screen(&"level_complete", "LevelComplete")
 	_check(_label_text("Heading") == "Overlord", "the heading reads 'Overlord'")
 	_check(_label_text("Reason1").contains("97%") and _label_text("Reason1").contains("turn 2 of 5"), "it gives the chaos value and the turn (%s)" % _label_text("Reason1"))
@@ -1322,7 +1366,7 @@ func _test_level_complete() -> void:
 	stasis["outcome"] = &"stasis"
 	stasis["chaos"] = 3.0
 	stasis["lost_total"] = 0
-	await _navigate(&"level_complete", _complete_params(12, stasis))
+	await _navigate(&"level_complete", _complete_params(21, stasis))
 	_check_screen(&"level_complete", "LevelComplete")
 	_check(_label_text("Heading") == "Basis", "the heading reads 'Basis'")
 	_check(_label_text("Reason1").contains("3%"), "it gives the chaos value (%s)" % _label_text("Reason1"))
@@ -1401,8 +1445,12 @@ func _analysed_params(session: GameSession) -> Dictionary:
 	return params
 
 
-## A shipped level won with 1 or 2 stars by leaving one turn of its solution
-## out (the combo levels first). null when there is none.
+## A shipped level won with 1 or 2 stars whose analysis lists a mistake and
+## a missed pattern (the result screen's "What happened" section), found by
+## leaving one turn of its solution out (the combo levels first) or dropping
+## its last action, else by adding one spare operator from stock to wave 1
+## of the stored solution (as screens/shots.gd's _win_below_three() does).
+## null when there is none.
 func _two_star_session() -> GameSession:
 	var order: Array[int] = [31, 39, 32]
 	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
@@ -1414,7 +1462,50 @@ func _two_star_session() -> GameSession:
 		for skip: int in range(0, 4):
 			for drop: bool in [false, true]:
 				var session: GameSession = _play_session(n, skip, drop)
-				if session != null and session.outcome == GameTypes.OUTCOME_WIN and session.stars < 3:
+				if _noted_win_below_three(session):
+					return session
+	for n: int in order:
+		if _levels.call(&"has_level", n):
+			var spare: GameSession = _spare_operator_session(n)
+			if spare != null:
+				return spare
+	return null
+
+
+## A win below 3 stars whose analysis has a mistake and a pattern.
+func _noted_win_below_three(session: GameSession) -> bool:
+	if session == null or session.outcome != GameTypes.OUTCOME_WIN or session.stars >= 3:
+		return false
+	var analysis: Dictionary = AttemptAnalysis.analyse_session(session)
+	var pattern: Dictionary = analysis.get("pattern", {})
+	return not (analysis["mistakes"] as Array).is_empty() and not str(pattern.get("name", "")).is_empty() and not (pattern.get("sequence", []) as Array).is_empty()
+
+
+## The stored solution of level `n` with one more operator placed on wave 1
+## and kept, played to its end; null when no placement gives a noted win
+## below 3 stars.
+func _spare_operator_session(n: int) -> GameSession:
+	var level: LevelData = _levels.call(&"load_level", n) as LevelData
+	if level == null:
+		return null
+	var stock: GameSession = GameSession.create(level)
+	stock.apply_actions(stock.solution_actions_for_current_turn())
+	for op_type: int in GameTypes.OpType.values():
+		if stock.stock_remaining(op_type) <= 0:
+			continue
+		for y: int in level.grid_size.y:
+			for x: int in level.grid_size.x:
+				var session: GameSession = GameSession.create(level)
+				session.apply_actions(session.solution_actions_for_current_turn())
+				if not session.place_operator(op_type, Vector2i(x, y), GameTypes.DIR_RIGHT):
+					continue
+				var turns: int = 0
+				while not session.is_finished and turns < 200:
+					if turns > 0:
+						session.apply_actions(session.solution_actions_for_current_turn())
+					session.resolve_pulse()
+					turns += 1
+				if _noted_win_below_three(session):
 					return session
 	return null
 

@@ -1,6 +1,7 @@
 extends Control
-## Level select: 55 levels in five worlds of uneven size (GameTypes.
-## WORLD_SIZES, 22, 13, 6, 9 and 5; spec 15.40), in the Synth Console look
+## Level select: 64 levels in five worlds of uneven size (GameTypes.
+## WORLD_SIZES, 31, 13, 6, 9 and 5; spec 15.40, first world design Part A),
+## in the Synth Console look
 ## (visual style spec, section 4.2; spec 15.15). The screen reads every
 ## world's levels from LevelManager and assumes no world size and no level
 ## count.
@@ -22,7 +23,9 @@ extends Control
 ## The words ("locked", "coming soon", the stars) are always in the card's
 ## accessibility_name, so nothing rests on the pictures or on colour.
 ##
-## Only open levels start the game (navigate &"game" {level_number}). Locked
+## Only open levels start the game (navigate &"game" {level_number}); such a
+## pick clears the first stretch lead (SaveManager.clear_first_stretch_lead(),
+## first world design Part L). Locked
 ## and coming-soon cards stay focusable so keyboard and screen-reader players
 ## can find out why they cannot be played; pressing one explains it in the
 ## readout at the bottom ("DetailLabel") and through the announcer.
@@ -30,7 +33,7 @@ extends Control
 ## Layout: each world is its heading over a grid of at most ROW_COLUMNS (5)
 ## cards a row in every form, so a world of 15 is three rows (1-5, 6-10,
 ## 11-15) and the list still reads world by world, in rows of five that line
-## up from one world to the next. 55 cards do not fit one screen at any
+## up from one world to the next. 64 cards do not fit one screen at any
 ## size (they did when there were 25): the world list scrolls in every form
 ## and follows the focus, and on entry the focused card (the level the
 ## screen was opened for, else the highest open level) is scrolled into view
@@ -115,7 +118,7 @@ extends Control
 ## stays) when not even its first word fits (_fit_lock_captions(),
 ## fitted_caption()): a caption cut inside a word ("Earn a") says nothing.
 ##
-## FILL (a window taller than the list; with 55 levels the list scrolls in
+## FILL (a window taller than the list; with 64 levels the list scrolls in
 ## every window the game supports, 1280x960 included, so FILL shares
 ## nothing today: it stays for a list that fits, e.g. while files are
 ## missing in a test, and fill_spare() keeps its unit test). The spare
@@ -882,6 +885,7 @@ func _refresh() -> void:
 		var stars: int = save_node.get_stars(n) if save_node != null else 0
 		var best: int = save_node.get_best_score(n) if save_node != null else 0
 		var level_name: String = _level_name(n)
+		var by_pieces: bool = _by_pieces(n)
 		var world: int = level_node.world_of(n)
 		total += stars
 		world_totals[world] = int(world_totals.get(world, 0)) + stars
@@ -889,7 +893,7 @@ func _refresh() -> void:
 		var card: Button = _cards[n - 1]
 		_name_labels[n - 1].text = level_name
 		_star_rows[n - 1].earned = stars
-		_best_labels[n - 1].text = (I18n.t("Best %s") % Shell.format_score(best)) if (state == CardState.OPEN and best > 0) else ""
+		_best_labels[n - 1].text = (I18n.t("Best %s") % Shell.format_score(best)) if (state == CardState.OPEN and best > 0 and not by_pieces) else ""
 		var pip: StatusPip = _pips[n - 1]
 		var lock_caption: Label = card.find_child("LockCaption", true, false) as Label
 		lock_caption.text = ""
@@ -899,7 +903,10 @@ func _refresh() -> void:
 				pip.mode = StatusPip.Mode.LED_ON if stars > 0 else StatusPip.Mode.LED_OFF
 				card.theme_type_variation = UiStyle.BUTTON_CARD
 				card.accessibility_name = I18n.t("Level %d, %s, %s") % [n, level_name, _stars_text(stars)]
-				card.accessibility_description = (I18n.t("Best score %s. Press to play.") % Shell.format_score(best)) if best > 0 else I18n.t("Not played yet. Press to play.")
+				if by_pieces:
+					card.accessibility_description = I18n.t("Press to play.") if stars > 0 else I18n.t("Not played yet. Press to play.")
+				else:
+					card.accessibility_description = (I18n.t("Best score %s. Press to play.") % Shell.format_score(best)) if best > 0 else I18n.t("Not played yet. Press to play.")
 			CardState.LOCKED:
 				# The lock pictogram replaces the word on the card; the
 				# accessible name still says "locked".
@@ -1244,6 +1251,12 @@ func _level_name(n: int) -> String:
 	return I18n.t_data(level_name)
 
 
+## True when level `n`'s stars count pieces: the card shows no best score.
+func _by_pieces(n: int) -> bool:
+	var level_node: Shell.LevelsScript = Shell.levels()
+	return level_node != null and bool(level_node.get_level_meta(n).get("by_pieces", false))
+
+
 static func _stars_text(stars: int) -> String:
 	return I18n.tn("%d star", "%d stars", stars) % stars
 
@@ -1255,7 +1268,10 @@ func _detail_text(n: int) -> String:
 			var stars: int = save_node.get_stars(n)
 			var best: int = save_node.get_best_score(n)
 			var text: String = I18n.t("Level %d: %s. %d of %d stars.") % [n, _level_name(n), stars, MAX_STARS]
-			if best > 0:
+			if _by_pieces(n):
+				if stars <= 0:
+					text += " " + I18n.t("Not played yet.")
+			elif best > 0:
 				text += " " + I18n.t("Best score %s.") % Shell.format_score(best)
 			else:
 				text += " " + I18n.t("Not played yet.")
@@ -1327,6 +1343,10 @@ func _reveal_focus() -> void:
 
 func _on_card_pressed(n: int) -> void:
 	if state_of(n) == CardState.OPEN:
+		# A pick ends the first stretch lead (first world design Part L).
+		var save_node: Shell.SaveScript = Shell.saves()
+		if save_node != null:
+			save_node.clear_first_stretch_lead()
 		Shell.go_to(Shell.SCREEN_GAME, {"level_number": n})
 		return
 	var text: String = _detail_text(n)

@@ -346,8 +346,10 @@ const CONTRAST_PAIRS: Array = [
 	[&"status.good", &"board.bg", 4.5],
 	# The board's glass cells (look port T4 review): the counts, tags and
 	# focus ring on a cell, the Observer's fill arc and the waiting marks'
-	# wedge. A translucent token is measured as drawn (over_board()).
-	[&"text.primary", &"cell.glass", 4.5], [&"focus.ring", &"cell.glass", 3.0],
+	# wedge, and the Observer's forecast count (first world, Part D: the
+	# ghost style). A translucent token is measured as drawn (over_board()).
+	[&"text.primary", &"cell.glass", 4.5], [&"stage.muted", &"cell.glass", 4.5],
+	[&"focus.ring", &"cell.glass", 3.0],
 	[&"collector.fill", &"cell.glass", 3.0], [&"light.solus", &"cell.glass", 3.0],
 	# The refused-move edge (look port T5) on the board and on a glass cell.
 	[&"board.refused", &"board.bg", 3.0], [&"board.refused", &"cell.glass", 3.0],
@@ -490,7 +492,7 @@ const TALL_LANDSCAPE_RATIO: float = 0.6
 ## 960 x 540.
 const COMPACT_RAIL_MIN: float = 400.0
 ## Board margin in the compact layout (16 otherwise): small enough that the
-## 12-row grid of level 25 keeps 44 px cells in a 540 px tall window.
+## 12-row grid of level 64 (old 25) keeps 44 px cells in a 540 px tall window.
 const COMPACT_BOARD_MARGIN: float = 6.0
 ## Primary buttons (Pulse) in the compact layout: the touch target, not 56.
 const COMPACT_BUTTON_PRIMARY: float = SIZE_TARGET

@@ -9,6 +9,7 @@ extends RefCounted
 ## before_each() / after_each() run around every test. A test fails when an
 ## assert fails, when it makes no assertion at all, or when the engine logs
 ## more errors (script errors, push_error) than `expected_errors`.
+## A test that walks every shipped level file iterates `shipped_levels()`.
 ##
 ## Run:  godot --headless --path . --script res://tests/run_tests.gd [-- filter]
 
@@ -157,6 +158,25 @@ func _is_array_like(type: int) -> bool:
 	return type == TYPE_ARRAY or type == TYPE_PACKED_INT32_ARRAY or type == TYPE_PACKED_INT64_ARRAY \
 			or type == TYPE_PACKED_STRING_ARRAY or type == TYPE_PACKED_FLOAT32_ARRAY \
 			or type == TYPE_PACKED_FLOAT64_ARRAY or type == TYPE_PACKED_VECTOR2_ARRAY
+
+
+# ----------------------------------------------------------------------------
+# Shipped levels
+# ----------------------------------------------------------------------------
+
+## Every level number 1..GameTypes.LEVEL_COUNT that a test walks over the
+## shipped level files (every one has a file; a test that walks a missing
+## one fails).
+static func shipped_levels() -> Array[int]:
+	var result: Array[int] = []
+	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
+		result.append(n)
+	return result
+
+
+## The file of level `n` (the LevelManager rule: world_W/level_NN.json).
+static func level_path(n: int) -> String:
+	return "res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(n), n]
 
 
 # ----------------------------------------------------------------------------

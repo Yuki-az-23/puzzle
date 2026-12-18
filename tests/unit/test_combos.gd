@@ -229,7 +229,7 @@ func test_detect_combo_none() -> void:
 func test_combos_accumulate_across_turns() -> void:
 	var session: GameSession = make_session({
 		"sources": [source([0, 3], "red", "right", [3, 3])],
-		"collection_zones": [collector([6, 3], [])],
+		"collection_zones": [collector([6, 3], [], 100)],
 		"operators_available": {"adder": 1, "subtractor": 1},
 	})
 	_place_row(session, [[ADDER, 2], [SUBTRACTOR, 4]])

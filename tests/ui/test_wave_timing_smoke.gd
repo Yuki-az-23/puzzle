@@ -7,16 +7,18 @@ extends SceneTree
 ## Part 1, every level: the HUD has a WaveIndicator ("NEXT WAVE 1 of M", one
 ## pip per wave, "THIS WAVE" during the replay) which also speaks the
 ## per-source wave, and the countdown on Pulse (PulseFace, shown on every
-## level, since every level is timed, spec 15.36); playing the
+## level from the countdown step, GameTypes.FIRST_COUNTDOWN_LEVEL (14),
+## spec 15.36 as moved by the first world Part A; levels 1-13 have no
+## countdown); playing the
 ## stored solution moves the indicator wave by wave, the turn banner and its
 ## announcement carry the wave's time, and the &"level_complete" navigation
 ## carries a "timing" summary with one record per wave.
-## Part 2, the timing metric on level 1: planning and replay time, held while
+## Part 2, the timing metric on level 60: planning and replay time, held while
 ## the hint, the tutorial or a test hold is up, the resume state, and the
 ## free of the pacer with the board.
-## Part 1 also checks that every level counts down to an auto-pulse (spec
-## 15.36, Task 28).
-## Part 3, auto-pulse, injected into level 1's loaded LevelData with a short
+## Part 1 also checks that every level from 14 on counts down to an
+## auto-pulse and 1-13 do not (spec 15.36, Task 28; first world Part A).
+## Part 3, auto-pulse, injected into level 60's loaded LevelData with a short
 ## time (AUTO_SECONDS) so every mark is reached quickly: the Pulse face
 ## (spec 15.34 / 15.36, Part D) keeps Pulse's width and accessible
 ## name, shows the full time in the break, the time, "0:10!" and its
@@ -25,21 +27,24 @@ extends SceneTree
 ## ticks, the pulse at zero exactly once, a pulse at the last moment, an early
 ## pulse, the holds (hint, tutorial, the HUD language popup, debug console
 ## inside Main), every timer setting including Off (no time on Pulse), and
-## reduced motion (the line steps in whole seconds). Then level 51 (90 s)
+## reduced motion (the line steps in whole seconds). Then level 60 (90 s)
 ## at 1280x720 and 960x540, plain, with reduced motion, with high contrast
 ## and with both: the seconds are drawn on Pulse (PulseFace's draw_log test
 ## hook), the line under them inside Pulse, its look from
 ## LookLevel.pulse_line(), and in high contrast a 2 px line.control outline
 ## round the track; at font scale 2.0 everything drawn stays inside Pulse.
-## Part 3 also plays level 1 as shipped (60 s, spec 15.36, Task 29): the
-## countdown on Pulse, the pulse at 0:00, the Settings sentence in the wave
-## start announcement on the first countdown of a save only (SaveManager
-## "timer/explained"), and Off (Pulse shows its word only, HudReveal hides
-## the countdown, nothing fires). Then level 20 with the countdown reaching
+## Part 3 also plays the countdown step, level 14, as shipped (60 s, spec
+## 15.36, Task 29; first world Part A): the countdown on Pulse, the pulse at
+## 0:00, the Settings sentence in the wave start announcement on the first
+## countdown of a save only (SaveManager "timer/explained"), and Off (Pulse
+## shows its word only, HudReveal hides the countdown, nothing fires); its
+## wave 1 clock waits for the first placement (the guide hold,
+## _test_guide_hold(), also after a Settings visit that turns the timer from
+## Off to Standard). Then level 29 with the countdown reaching
 ## 0:00 mid-drag, mid-hold and with a context button focused: one pulse,
 ## the operator on its old cell or its drop cell, no refusal in the log.
 ## Follow me (spec 15.30 / 15.36 as amended 2026-12-11, _test_follow_hold()):
-## on level 5 after one try that was not won the clock is held
+## on level 16 after one try that was not won the clock is held
 ## (WavePacer.HOLD_FOLLOW) exactly while the board's demo animation plays,
 ## however long the pacer is stepped meanwhile; after it the usual 60 s run
 ## and the pulse fires once. Under reduced motion there is no animation and
@@ -55,6 +60,7 @@ extends SceneTree
 ## failed checks (max 100). Progress and settings go to scratch files; the
 ## player's files are never written.
 
+const GameTypes := preload("res://src/systems/game_types.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const WaveClock := preload("res://src/systems/wave_clock.gd")
@@ -78,8 +84,8 @@ const SCRATCH_SETTINGS: String = "user://test_wave_timing_settings.cfg"
 const AUTO_SECONDS: int = 20
 ## REVEAL (simpler start, HudReveal): the wave timer is shown on a level
 ## with an auto-pulse (every level since spec 15.36); the timer's own cases
-## run on level 51 (the old 21); its stopwatch with the player's timer setting Off.
-const TIMED_LEVEL: int = 51
+## run on level 60 (the old 21); its stopwatch with the player's timer setting Off.
+const TIMED_LEVEL: int = 60
 
 
 ## Counts engine errors (not warnings) logged while the test runs.
@@ -215,7 +221,7 @@ func _run() -> void:
 	await _test_holds()
 	await _test_away()
 	await _test_timer_settings()
-	await _test_level_one_countdown()
+	await _test_countdown_step()
 	await _test_guide_hold()
 	await _test_follow_hold()
 	await _test_auto_pulse_mid_drag()
@@ -354,6 +360,7 @@ func _test_every_level() -> void:
 	var played: int = 0
 	for n: int in range(1, count + 1):
 		if not bool(_levels.call("has_level", n)):
+			_check(false, "level %d has a file" % n)
 			continue
 		played += 1
 		var board: Control = await _make_board({"level_number": n})
@@ -367,7 +374,10 @@ func _test_every_level() -> void:
 			await _free(board)
 			continue
 		var total: int = session.turns_total
-		var ok_start: bool = indicator.is_visible_in_tree() and indicator.total == total and indicator.current == 0 \
+		# Task 4.1: the readout is a data row, shown only with more than one
+		# wave; its texts are computed either way.
+		var shown_ok: bool = indicator.is_visible_in_tree() if total > 1 else not indicator.is_visible_in_tree()
+		var ok_start: bool = shown_ok and indicator.total == total and indicator.current == 0 \
 			and indicator.title_text() == "Wave 1 of %d" % total and indicator.pip_state(0) == WaveIndicator.STATE_CURRENT \
 			and (total < 2 or indicator.pip_state(1) == WaveIndicator.STATE_UPCOMING)
 		_check(ok_start, "%s: '%s', current pip first (%d waves)" % [label, indicator.title_text(), total])
@@ -378,11 +388,14 @@ func _test_every_level() -> void:
 			and indicator.caption_text() == "Next wave" and indicator.accessibility_name.contains("Wave 1 of %d" % total),
 			"%s: heading '%s', the wave '%s' and the accessible text '%s'" % [label, indicator.caption_text(),
 				indicator.accessibility_description.left(50), indicator.accessibility_name.left(60)])
-		# Spec 15.36 (Task 28): every level is timed; the countdown shows on
-		# Pulse because the level has an auto-pulse (REVEAL), so every level
-		# counts down.
-		var timed: bool = true
-		_check(_level_of(board).has_auto_pulse(), "%s has a wave countdown (%d s)" % [label, _level_of(board).auto_pulse_seconds])
+		# Spec 15.36 (Task 28) as moved by the first world (Part A): every
+		# level from the countdown step (FIRST_COUNTDOWN_LEVEL, 14) is timed;
+		# 1-13 have "auto_pulse": null, no countdown and no Pulse button; the
+		# countdown shows on Pulse because the level has an auto-pulse
+		# (REVEAL).
+		var timed: bool = n >= GameTypes.FIRST_COUNTDOWN_LEVEL
+		_check(_level_of(board).has_auto_pulse() == timed, "%s %s (%d s)" % [label,
+			"has a wave countdown" if timed else "has no countdown (before the countdown step)", _level_of(board).auto_pulse_seconds])
 		face.refresh()
 		_check(indicator.focus_mode == Control.FOCUS_ALL and face.revealed == timed and face.time_line_text().is_empty() != timed,
 			"%s: the indicator is focusable, the countdown on Pulse %s ('%s')" % [label, "shown" if timed else "not drawn", face.time_line_text()])
@@ -507,7 +520,7 @@ func _test_auto_pulse_fires() -> void:
 	var pulse_width: float = pulse.size.x
 	var pulse_name: String = pulse.accessibility_name
 	var pacer: WavePacer = _inject_auto(board, AUTO_SECONDS)
-	# Level 51 ends in chaos on an empty wave: the auto-pulse plays wave 1's
+	# Level 60 ends in chaos on an empty wave: the auto-pulse plays wave 1's
 	# stored solution (placing it holds nothing).
 	board.call("play_solution_step")
 	face.refresh()
@@ -611,10 +624,10 @@ func _test_last_moment_and_early_pulse() -> void:
 ## clock runs at once.
 func _test_cue_holds_nothing() -> void:
 	_section("the level cue holds nothing")
-	var board: Control = await _make_board({"level_number": 26})
+	var board: Control = await _make_board({"level_number": 35})
 	var pacer: WavePacer = _pacer_of(board)
 	pacer.set_process(false)
-	_check(bool(board.call("is_cue_shown")) and not bool(board.call("is_dialog_open")), "level 26 opens on the board with its cue")
+	_check(bool(board.call("is_cue_shown")) and not bool(board.call("is_dialog_open")), "level 35 opens on the board with its cue")
 	pacer.step(2.0)
 	_check(is_equal_approx(pacer.clock.plan_elapsed, 2.0) and pacer.hold_reason() == &"", "the planning clock runs under the cue (%.1f s, hold '%s')" % [pacer.clock.plan_elapsed, pacer.hold_reason()])
 	await _free(board)
@@ -771,23 +784,29 @@ func _test_timer_settings() -> void:
 	_check_no_errors("in the timer setting tests")
 
 
-## Level 1 as shipped (spec 15.36, Task 29): every level counts down, the
-## first countdown of a save says Settings can help, Off takes it away.
-func _test_level_one_countdown() -> void:
-	_section("level 1 counts down on Pulse; the first countdown names Settings")
+## The countdown step as shipped (spec 15.36, Task 29; first world Part A:
+## level 14, GameTypes.FIRST_COUNTDOWN_LEVEL, is the first level with a
+## countdown): the first countdown of a save says Settings can help, Off
+## takes it away. Its wave 1 clock waits for the first placement
+## (_test_guide_hold()), so each pass places the stored solution first.
+## Level 1 has no countdown at all.
+func _test_countdown_step() -> void:
+	const STEP: int = GameTypes.FIRST_COUNTDOWN_LEVEL
+	_section("level %d counts down on Pulse; the first countdown names Settings" % STEP)
 	const SETTINGS_LINE: String = "Settings can give more time."
 	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_STANDARD)
 	_reset_saves()
 	_check(not bool(_saves.call("timer_explained")), "a fresh save has not heard about the timer")
-	var board: Control = await _make_board({"level_number": 1})
+	var board: Control = await _make_board({"level_number": STEP})
 	var pacer: WavePacer = _ready_to_plan(board)
 	var face: PulseFace = _face_of(board)
 	var level: LevelData = _level_of(board)
 	_check(level.auto_pulse_seconds == 60 and pacer.clock.is_auto() and is_equal_approx(pacer.clock.limit, 60.0),
-		"level 1 has a 60 s countdown (%d s, limit %.0f)" % [level.auto_pulse_seconds, pacer.clock.limit])
+		"level %d has a 60 s countdown (%d s, limit %.0f)" % [STEP, level.auto_pulse_seconds, pacer.clock.limit])
 	face.refresh()
-	_check(face.revealed and face.has_time() and face.time_line_text() == "1:00", "Pulse shows the countdown on level 1 ('%s')" % face.time_line_text())
-	# Place the stored solution first, so the pulse at 0:00 is a real one.
+	_check(face.revealed and face.has_time() and face.time_line_text() == "1:00", "Pulse shows the countdown on level %d ('%s')" % [STEP, face.time_line_text()])
+	# Place the stored solution first, so the pulse at 0:00 is a real one
+	# (and the guide hold lets the clock go).
 	board.call("play_solution_step")
 	_announced.clear()
 	pacer.step(0.5)
@@ -809,9 +828,8 @@ func _test_level_one_countdown() -> void:
 	board.call("skip_replay")
 	await _free(board)
 	# The second countdown says no more than before.
-	board = await _make_board({"level_number": 1})
+	board = await _make_board({"level_number": STEP})
 	pacer = _ready_to_plan(board)
-	# Level 1's countdown starts at the first placement (_test_guide_hold).
 	board.call("play_solution_step")
 	_announced.clear()
 	pacer.step(0.5)
@@ -822,15 +840,30 @@ func _test_level_one_countdown() -> void:
 	_check(not second.is_empty() and not second.contains(SETTINGS_LINE),
 		"the second countdown has no Settings sentence ('%s')" % second)
 	await _free(board)
-	# Off: Pulse shows its word only, and nothing ever fires.
-	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_OFF)
+	# Level 1 has no countdown (first world Part A): no Pulse button and no
+	# countdown, so nothing fires and no Settings sentence is said.
 	_reset_saves()
 	board = await _make_board({"level_number": 1})
 	pacer = _ready_to_plan(board)
 	face = _face_of(board)
 	face.refresh()
+	_announced.clear()
+	pacer.step(1000.0)
+	_check(not pacer.clock.is_auto() and not face.revealed and pacer.fired_count == 0 and not bool(board.call("is_replaying"))
+		and not face.button.is_visible_in_tree(), "level 1: no countdown and no Pulse button; nothing fires")
+	_check(not "".join(_announced).contains(SETTINGS_LINE) and not bool(_saves.call("timer_explained")),
+		"level 1: no countdown, so no Settings sentence, and the save still waits for the first one")
+	await _free(board)
+	# Off: Pulse shows its word only, and nothing ever fires.
+	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_OFF)
+	_reset_saves()
+	board = await _make_board({"level_number": STEP})
+	pacer = _ready_to_plan(board)
+	face = _face_of(board)
+	face.refresh()
 	_check(not face.revealed and not face.has_time() and face.time_line_text().is_empty() and HudIcons.word_of(face.button) == "Pulse",
 		"Off: no countdown on Pulse, its word only ('%s' / '%s')" % [HudIcons.word_of(face.button), face.time_line_text()])
+	board.call("play_solution_step")
 	_announced.clear()
 	pacer.step(1000.0)
 	_check(pacer.fired_count == 0 and not bool(board.call("is_replaying")), "Off: nothing fires")
@@ -842,23 +875,27 @@ func _test_level_one_countdown() -> void:
 	face.refresh()
 	_check(face.revealed and face.has_time(), "a live change back to Standard shows the countdown again")
 	await _free(board)
-	_check_no_errors("in the level 1 countdown tests")
+	_check_no_errors("in the level %d countdown tests" % STEP)
 
 
-## Spec 15.36: on level 1 only, wave 1's countdown starts at the first
-## placement; until then the clock is held (WavePacer.HOLD_GUIDE) and Pulse
-## shows "‖" with the full time. The hold does not come back in that visit
-## (a removal does not hold again); a restart holds again; the hold travels
-## in the resume state ("guide_hold", Settings round trip). Level 5 is not
-## guided: its countdown fires with no placement.
+## Spec 15.36 as moved by the first world (Part A): on the countdown step
+## (GameTypes.FIRST_COUNTDOWN_LEVEL, 14) wave 1's countdown starts at the
+## first placement; until then the clock is held (WavePacer.HOLD_GUIDE) and
+## Pulse shows "‖" with the full time. The hold does not come back in that
+## visit (a removal does not hold again); a restart holds again; the hold
+## travels in the resume state ("guide_hold", Settings round trip). Level 1
+## keeps its glow but has no countdown, so no hold; level 15 has a
+## countdown but is not the countdown step: it fires with no placement.
 func _test_guide_hold() -> void:
-	_section("level 1's countdown waits for the first placement")
+	const STEP: int = GameTypes.FIRST_COUNTDOWN_LEVEL
+	_section("level %d's countdown waits for the first placement" % STEP)
 	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_STANDARD)
 	_reset_saves(true)
-	var board: Control = await _make_board({"level_number": 1})
+	var board: Control = await _make_board({"level_number": STEP})
 	var pacer: WavePacer = _ready_to_plan(board)
 	var face: PulseFace = _face_of(board)
-	_check(bool(board.call("guide_hold")), "level 1 loads with the guide hold")
+	_check(bool(board.call("guide_hold")), "level %d loads with the guide hold" % STEP)
+	_check(board.call("guide_cell") == Vector2i(-1, -1), "level %d is not guided: no glow" % STEP)
 	pacer.step(120.0)
 	face.refresh()
 	var face_state: Dictionary = face.current_state()
@@ -870,15 +907,18 @@ func _test_guide_hold() -> void:
 	var state: Dictionary = board.call("get_resume_state")
 	_check(state.get("guide_hold", false) == true, "the resume state carries guide_hold = true")
 	await _free(board)
-	board = await _make_board({"level_number": 1, "resume": state})
+	board = await _make_board({"level_number": STEP, "resume": state})
 	pacer = _ready_to_plan(board)
 	face = _face_of(board)
 	pacer.step(30.0)
 	_check(pacer.hold_reason() == WavePacer.HOLD_GUIDE and pacer.fired_count == 0 and is_equal_approx(pacer.clock.time_left(), 60.0),
 		"after Settings the clock is still held ('%s', %.1f s left)" % [pacer.hold_reason(), pacer.clock.time_left()])
-	# The first placement starts the countdown.
-	var target: Vector2i = board.call("guide_cell")
-	_check(bool(board.call("place_operator_at", target)), "one placement on level 1")
+	# The first placement starts the countdown: the stored solution's first
+	# cell (the Kin is armed by itself: the level offers one type).
+	var level: LevelData = _level_of(board)
+	var first_pos: Array = level.solution[0]["actions"][0]["pos"] if not level.solution.is_empty() else [-1, -1]
+	var target: Vector2i = Vector2i(int(first_pos[0]), int(first_pos[1]))
+	_check(bool(board.call("place_operator_at", target)), "one placement on level %d (%s)" % [STEP, target])
 	_check(pacer.hold_reason() != WavePacer.HOLD_GUIDE and not bool(board.call("guide_hold")), "the placement releases the hold ('%s')" % pacer.hold_reason())
 	pacer.step(10.0)
 	_check(is_equal_approx(pacer.clock.time_left(), 50.0), "10 s later 50 s are left (%.1f)" % pacer.clock.time_left())
@@ -891,7 +931,7 @@ func _test_guide_hold() -> void:
 	state = board.call("get_resume_state")
 	_check(state.get("guide_hold", true) == false, "the resume state carries guide_hold = false after the placement")
 	await _free(board)
-	board = await _make_board({"level_number": 1, "resume": state})
+	board = await _make_board({"level_number": STEP, "resume": state})
 	pacer = _ready_to_plan(board)
 	_check(pacer.hold_reason() != WavePacer.HOLD_GUIDE and not bool(board.call("guide_hold")), "after Settings the clock is not held again")
 	# A restart (F5) holds again at 60 s.
@@ -902,13 +942,43 @@ func _test_guide_hold() -> void:
 	face.refresh()
 	_check(pacer.hold_reason() == WavePacer.HOLD_GUIDE and is_equal_approx(pacer.clock.time_left(), 60.0) and face.time_line_text() == "‖ 1:00",
 		"a restart holds again at 60 s ('%s', '%s')" % [pacer.hold_reason(), face.time_line_text()])
+	# Wave 2 is not held: the hold is wave 1's only.
+	board.call("play_solution_step")
+	board.call("start_pulse")
+	board.call("skip_replay")
+	_check(_session_of(board).turn_index == 1 and not bool(board.call("guide_hold")) and pacer.hold_reason() != WavePacer.HOLD_GUIDE,
+		"wave 2 has no guide hold ('%s')" % pacer.hold_reason())
 	await _free(board)
-	# Level 5 is not guided: no hold, the pulse fires with no placement.
-	board = await _make_board({"level_number": 5})
+	# At the timer setting Off there is no countdown to hold; a Settings visit
+	# that turns the timer on before the first placement finds wave 1 held
+	# (final review F1: the resume state keeps the raw hold).
+	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_OFF)
+	board = await _make_board({"level_number": STEP})
 	pacer = _ready_to_plan(board)
-	_check(not bool(board.call("guide_hold")) and pacer.hold_reason() != WavePacer.HOLD_GUIDE, "level 5 has no guide hold")
+	_check(not bool(board.call("guide_hold")), "at Off level %d has no guide hold to show" % STEP)
+	state = board.call("get_resume_state")
+	_check(state.get("guide_hold", false) == true, "at Off the resume state still carries the hold")
+	await _free(board)
+	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_STANDARD)
+	board = await _make_board({"level_number": STEP, "resume": state})
+	pacer = _ready_to_plan(board)
+	pacer.step(30.0)
+	_check(bool(board.call("guide_hold")) and pacer.hold_reason() == WavePacer.HOLD_GUIDE and pacer.fired_count == 0 and is_equal_approx(pacer.clock.time_left(), 60.0),
+		"Off -> Standard in Settings: wave 1's countdown is held at 60 s ('%s', %.1f s left)" % [pacer.hold_reason(), pacer.clock.time_left()])
+	await _free(board)
+	# Level 1 is guided (the glow) but has no countdown: no hold.
+	board = await _make_board({"level_number": 1})
+	pacer = _ready_to_plan(board)
+	_check(board.call("guide_cell") != Vector2i(-1, -1) and not bool(board.call("guide_hold")) and pacer.hold_reason() != WavePacer.HOLD_GUIDE
+		and not pacer.clock.is_auto(), "level 1: the glow, no countdown and no guide hold ('%s')" % pacer.hold_reason())
+	await _free(board)
+	# Level 15 has a countdown but is not the countdown step: no hold, the
+	# pulse fires with no placement.
+	board = await _make_board({"level_number": STEP + 1})
+	pacer = _ready_to_plan(board)
+	_check(not bool(board.call("guide_hold")) and pacer.hold_reason() != WavePacer.HOLD_GUIDE, "level %d has no guide hold" % (STEP + 1))
 	pacer.step(61.0)
-	_check(pacer.fired_count == 1, "level 5: the pulse fires once with no placement (%d)" % pacer.fired_count)
+	_check(pacer.fired_count == 1, "level %d: the pulse fires once with no placement (%d)" % [STEP + 1, pacer.fired_count])
 	board.call("skip_replay")
 	await _free(board)
 	_check_no_errors("in the guide hold tests")
@@ -948,7 +1018,7 @@ func _follow_said(from: int) -> int:
 	return count
 
 
-## Spec 15.36 as amended 2026-12-11: the follow-me demo (levels 1-19 after a
+## Spec 15.36 as amended 2026-12-11: the follow-me demo (levels 1-28 after a
 ## try that was not won) holds the clock only while its animation plays
 ## (WavePacer.HOLD_FOLLOW). Nothing fires in that time however long the
 ## pacer is stepped; once it is over the wave's usual time runs and the
@@ -957,16 +1027,20 @@ func _follow_said(from: int) -> int:
 func _test_follow_hold() -> void:
 	_section("follow me: the clock waits for the demo animation only")
 	const FRAME: float = 1.0 / 60.0
+	# Level 16 (two Kins in wave 1): a timed level of 1-28 that is not the
+	# countdown step, whose guide hold would be asked first (first world
+	# Part A moved it to level 14).
+	const LEVEL: int = 16
 	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_STANDARD)
 	_settings.call("set_reduced_motion", false)
 	_reset_saves()
-	_saves.call("note_fail", 5)
+	_saves.call("note_fail", LEVEL)
 	var from: int = _announced.size()
-	var board: Control = await _follow_board(5)
+	var board: Control = await _follow_board(LEVEL)
 	var pacer: WavePacer = _pacer_of(board)
 	var face: PulseFace = _face_of(board)
 	_check(bool(board.call("follow_active")) and not bool(board.call("follow_hold")) and pacer.hold_reason() != WavePacer.HOLD_FOLLOW,
-		"level 5 after one fail: the demo is due, nothing is held before the board's first frame ('%s')" % pacer.hold_reason())
+		"level %d after one fail: the demo is due, nothing is held before the board's first frame ('%s')" % [LEVEL, pacer.hold_reason()])
 	# The demo waits for the quiet time after the level's entry line and
 	# cue; nothing is held meanwhile, so the clock would run.
 	board.call("_process", FRAME)
@@ -1011,9 +1085,9 @@ func _test_follow_hold() -> void:
 	# Reduced motion: no animation, so the clock is never held.
 	_settings.call("set_reduced_motion", true)
 	_reset_saves()
-	_saves.call("note_fail", 5)
+	_saves.call("note_fail", LEVEL)
 	from = _announced.size()
-	board = await _follow_board(5)
+	board = await _follow_board(LEVEL)
 	pacer = _pacer_of(board)
 	_follow_start(board)
 	_check(bool(board.call("follow_active")) and not bool(board.call("follow_hold")) and pacer.hold_reason() != WavePacer.HOLD_FOLLOW,
@@ -1048,9 +1122,9 @@ func _refusals(board: Control) -> int:
 ## fires once, the operator ends on its old cell or its drop cell, and the
 ## action log records no refusal.
 func _test_auto_pulse_mid_drag() -> void:
-	_section("the auto-pulse while the hand is on the board (level 20)")
+	_section("the auto-pulse while the hand is on the board (level 29)")
 	for case_name: String in ["drag", "hold", "context"]:
-		var board: Control = await _make_board({"level_number": 20})
+		var board: Control = await _make_board({"level_number": 29})
 		var pacer: WavePacer = _inject_auto(board, AUTO_SECONDS)
 		board.set_process(false)
 		var session: GameSession = _session_of(board)
@@ -1140,7 +1214,7 @@ func _test_reduced_motion() -> void:
 	_check_no_errors("in the reduced motion tests")
 
 
-## Level 51 (a real timed level, 90 s) on a 1280x720 and a 960x540 frame,
+## Level 60 (a real timed level, 90 s) on a 1280x720 and a 960x540 frame,
 ## plain, with reduced motion, with high contrast, and with both: the
 ## seconds left are drawn on Pulse (PulseFace.draw_log), the line under them
 ## stays inside Pulse, its look comes from LookLevel.pulse_line() (a drain,
@@ -1148,7 +1222,7 @@ func _test_reduced_motion() -> void:
 ## a 2 px line.control outline (>= 3:1 on Pulse's fill), and nothing the
 ## face draws leaves Pulse or the window; at font scale 2.0 too.
 func _test_timed_level_looks() -> void:
-	_section("level 51: the countdown on Pulse with reduced motion and high contrast")
+	_section("level 60: the countdown on Pulse with reduced motion and high contrast")
 	var modes: Array[Dictionary] = [
 		{"name": "plain", "motion": false, "hc": false},
 		{"name": "reduced motion", "motion": true, "hc": false},
@@ -1176,7 +1250,7 @@ func _test_timed_level_looks() -> void:
 	await _check_face_drawn(big, "font scale 2.0", false, false)
 	await _free(big_frame)
 	_settings.call("set_font_scale", 1.0)
-	_check_no_errors("in the level 51 look tests")
+	_check_no_errors("in the level 60 look tests")
 
 
 ## One timed board's Pulse face as drawn, a little into wave 1's plan.
@@ -1351,11 +1425,13 @@ func _test_result_rows() -> void:
 ## finish -> result screen with time rows.
 func _test_through_main() -> void:
 	_section("through Main")
+	# Level 15: timed and not the countdown step (whose wave 1 clock waits
+	# for the first placement, _test_guide_hold()).
 	var packed: PackedScene = load(MAIN_SCENE) as PackedScene
 	var main: Control = packed.instantiate() as Control
 	root.add_child(main)
 	await _frames(3)
-	_events.emit_signal(&"navigate", &"game", {"level_number": 5})
+	_events.emit_signal(&"navigate", &"game", {"level_number": 15})
 	await _frames(3)
 	var board: Control = main.get(&"current_screen") as Control
 	if board == null or _pacer_of(board) == null:
@@ -1375,7 +1451,7 @@ func _test_through_main() -> void:
 		overlay.call("toggle_console")
 		await _frames(1)
 	var state: Dictionary = board.call("get_resume_state")
-	_events.emit_signal(&"navigate", &"settings", {"return_to": &"game", "return_params": {"level_number": 5, "resume": state}})
+	_events.emit_signal(&"navigate", &"settings", {"return_to": &"game", "return_params": {"level_number": 15, "resume": state}})
 	await _frames(3)
 	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_OFF)
 	var settings_screen: Node = main.get(&"current_screen") as Node

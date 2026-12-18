@@ -34,16 +34,18 @@ extends Node
 ##   &"console"  the debug console is open (Main's debug_overlay)
 ##   &"language" the HUD's language popup is open (spec 15.22; the HUD's
 ##               `language_popup_open()`)
-##   &"guide"    a guided level (level 1) before its first placement: the
-##               host's guide_hold() is true (spec 15.36: on level 1 only,
-##               wave 1's countdown starts at the first placement; until
-##               then the clock is held and Pulse shows "‖" with the full
-##               time)
-##   &"follow"   the follow-me demo's animation is playing (levels 1-19 after
+##   &"guide"    the countdown step (GameTypes.FIRST_COUNTDOWN_LEVEL, 14)
+##               before its first placement: the host's guide_hold() is
+##               true (spec 15.36, moved from level 1 by the first world
+##               design Part A: on that level only, wave 1's countdown
+##               starts at the first placement; until then the clock is
+##               held and Pulse shows "‖" with the full time; never while
+##               the player's timer setting is Off, which has no countdown)
+##   &"follow"   the follow-me demo's animation is playing (levels 1-28 after
 ##               a try that was not won, spec 15.36 as amended 2026-12-11):
 ##               the host's follow_hold() is true. Asked after the guide,
-##               so level 1 keeps reporting &"guide" until its first
-##               placement. Only the animation holds: while the player
+##               so the countdown step keeps reporting &"guide" until its
+##               first placement. Only the animation holds: while the player
 ##               repeats the moves the clock runs, and under reduced motion
 ##               there is no animation and so no hold. A host without
 ##               follow_hold() is never held by it.

@@ -12,7 +12,7 @@ func _zone(index: int, required: int, marks: int, waits: bool, delivered: int = 
 	return {
 		"zone_index": index, "pos": Vector2i(index, 1), "accepts": accepts, "delivered": delivered,
 		"required": required, "waiting": marks, "need": required + marks,
-		"met": delivered >= required + marks, "waits": waits,
+		"state": GameTypes.zone_state(delivered, required + marks), "met": delivered == required + marks, "waits": waits,
 	}
 
 
@@ -30,6 +30,20 @@ func test_text_for() -> void:
 func test_satisfied_counts_met_zones() -> void:
 	var zones: Array[Dictionary] = [_zone(0, 4, 0, false, 4), _zone(1, 4, 2, true, 4)]
 	assert_eq(ObserversReadout.satisfied(zones), 1, "the second needs 6 (4 + 2 marks), so it is not met")
+
+
+func test_too_many_is_not_satisfied() -> void:
+	var zones: Array[Dictionary] = [_zone(0, 4, 0, false, 4), _zone(1, 4, 0, false, 6)]
+	assert_eq(ObserversReadout.satisfied(zones), 1, "9 of 4 is too many, not done")
+
+
+func test_too_many_is_spoken_in_words() -> void:
+	var over: Dictionary = _zone(1, 7, 0, false, 9)
+	assert_eq(ObserversReadout.progress_text(over), "Observer 2 got 9 of 7: 2 more than it asks")
+	assert_eq(ObserversReadout.progress_text(_zone(1, 7, 0, false, 8)), "Observer 2 got 8 of 7: one more than it asks")
+	assert_true(ObserversReadout.progress_text(_zone(1, 7, 0, false, 7)).ends_with("7 of 7 delivered"), "exact keeps its text")
+	var zones: Array[Dictionary] = [_zone(0, 4, 0, false, 1), over]
+	assert_true(ObserversReadout.spoken_for(zones).contains("1 of 4 delivered; Observer 2 got 9 of 7: 2 more than it asks"), ObserversReadout.spoken_for(zones))
 
 
 func test_spoken_for_reads_each_observer_and_its_need() -> void:

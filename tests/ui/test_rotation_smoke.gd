@@ -13,7 +13,7 @@ extends SceneTree
 ## hand; nothing waits on real time.
 ##
 ## Covers:
-##   - level 35 mid wave 2 (one wave played, wave 2's operators placed, the
+##   - level 44 mid wave 2 (one wave played, wave 2's operators placed, the
 ##     planning timer at 12.5 s, mistake markers from "Retry and show my
 ##     mistakes"): landscape -> portrait -> landscape keeps the wave, the
 ##     played waves, the placed operators, the timer and the markers;
@@ -22,6 +22,10 @@ extends SceneTree
 ##     own steps, then the board reopens upright on the next wave;
 ##   - a flip during the end banner waits, the banner runs out, the result
 ##     screen opens and then flips;
+##   - a miss on level 1 (stars by pieces, RETRY): a flip during its end
+##     banner waits; the banner runs out, the board plans again with the
+##     Kin kept and then flips: the reopened board has the Kin and the miss
+##     line (never the result screen), both ways;
 ##   - a pointer press held on an operator (real mouse events): no flip and
 ##     no removal while it is down; after the release the board flips with
 ##     the operator still there;
@@ -31,7 +35,7 @@ extends SceneTree
 ##     release is a tap (one wave back, as for any player), then the board
 ##     flips;
 ##   - the result screen with "What happened" open, Settings on its fourth
-##     tab (Screen reader), level 20's tutorial at step 3, level 26's cue
+##     tab (Screen reader), level 29's tutorial at step 3, level 35's cue
 ##     (spec 15.30), the title with the
 ##     play data question open: each comes back with that tab, step or
 ##     question, both ways; so do the age card, the choices card waiting at
@@ -40,7 +44,7 @@ extends SceneTree
 ##   - a guided level 1 (simpler start; its file sets "guide"): landscape -> portrait -> landscape keeps the
 ##     guide glow's cell, the silently armed Kin, the cursor on the glow and
 ##     the facing (right, as after a fresh load);
-##   - follow me (spec 15.30 as amended 2026-12-11): level 5 after one try
+##   - follow me (spec 15.30 as amended 2026-12-11): level 14 after one try
 ##     that was not won, flipped while the demo's animation plays and again
 ##     with one Kin placed: the reopened board has the still marks and the
 ##     cells' notes at once, plays no animation again, holds no clock for
@@ -84,7 +88,7 @@ const UPRIGHT_TALL: Vector2i = Vector2i(390, 750)
 const SIDEWAYS: Vector2i = Vector2i(750, 340)
 const SIDEWAYS_TALL: Vector2i = Vector2i(750, 370)
 ## A board level with several waves (the language and rewind smokes use it).
-const LEVEL: int = 35
+const LEVEL: int = 44
 ## The board's own frame for the replay and the end banner.
 const STEP_SEC: float = 0.05
 const STEP_GUARD: int = 2000
@@ -291,6 +295,7 @@ func _run() -> void:
 	await _test_tutorial_step()
 	await _test_cue_flip()
 	await _test_guided_flip()
+	await _test_miss_flip()
 	await _test_consent()
 	await _test_sideways()
 	await _test_follow_flip()
@@ -729,6 +734,63 @@ func _test_end_banner() -> void:
 	_check(int(params.get("level_number", 0)) == LEVEL and int(params.get("stars", -1)) == stars, "it shows that attempt (%s stars)" % params.get("stars"))
 
 
+## RETRY (first world, Task 5.4): on level 1 (stars by pieces) a miss keeps
+## the board. A flip during its end banner waits; when the banner ends the
+## board plans again with the Kin kept, and then it flips: the reopened
+## board has the Kin and the miss line, never the result screen; and back.
+func _test_miss_flip() -> void:
+	_section("a miss on level 1: the flip waits, then the board comes back with the pieces")
+	await _turn(UPRIGHT)
+	await _navigate(&"game", {"level_number": 1})
+	var board: Control = _screen()
+	if not _check(_screen_id() == &"game" and board != null and UiStyle.portrait_form(), "level 1 is open upright"):
+		return
+	board.call(&"close_dialog")
+	_hold_time(board)
+	await _frames(2)
+	var cell: Vector2i = Vector2i(0, 2)
+	board.call(&"place_operator_at", cell, GameTypes.OpType.ADDER, GameTypes.DIR_DOWN)
+	board.call(&"start_pulse")
+	_step_replay(board)
+	_check(bool(board.call(&"is_ending")), "the miss's end banner is showing")
+	await _turn(LANDSCAPE)
+	_check(_screen() == board and UiStyle.portrait_form(), "no flip during the banner (%s)" % _form())
+	var steps: int = 0
+	while _screen() == board and steps < STEP_GUARD:
+		board.call(&"_process", STEP_SEC)
+		steps += 1
+		await _frames(1)
+	await _frames(6)
+	var now: Control = _screen()
+	_check(_screen_id() == &"game" and now != board and not UiStyle.portrait_form(),
+		"the banner ran out, then the board was reopened in the landscape form, not the result screen (%s, %s)" % [_screen_id(), _form()])
+	if _screen_id() != &"game" or now == null:
+		return
+	_hold_time(now)
+	_check_miss_board(now, "landscape", cell)
+	for form: String in ["portrait", "landscape"]:
+		var went: String = await _flip()
+		var next: Control = _screen()
+		if not _check(went == form and _screen_id() == &"game" and next != now, "-> %s: the board was reopened" % form):
+			return
+		_hold_time(next)
+		_check_miss_board(next, "-> %s" % form, cell)
+		now = next
+	await _turn(LANDSCAPE)
+
+
+## RETRY: the board after level 1's miss: the Kin on `cell` facing down,
+## planning, and the miss line on the status line.
+func _check_miss_board(board: Control, where: String, cell: Vector2i) -> void:
+	var session: RefCounted = _session_of(board)
+	var kin: Object = session.call(&"get_operator", cell) if session != null else null
+	var line: String = str(board.get_node("HUD").call(&"status_text"))
+	_check(kin != null and kin.get(&"dir") == GameTypes.DIR_DOWN and StringName(session.get(&"phase")) == &"plan",
+		"%s: the Kin is on %s facing down and the board plans" % [where, cell])
+	_check(line.begins_with("0 of 2: 2 short.") and int(board.call(&"misses_this_visit")) == 1,
+		"%s: the miss line is on the status line ('%s')" % [where, line])
+
+
 # ----------------------------------------------------------------------------
 # Result screen, Settings, tutorial, play data question
 # ----------------------------------------------------------------------------
@@ -780,12 +842,12 @@ func _test_settings_tab() -> void:
 		screen = now
 
 
-## Spec 15.30: a flip while level 26's cue is on the status line keeps it.
+## Spec 15.30: a flip while level 35's cue is on the status line keeps it.
 func _test_cue_flip() -> void:
-	_section("level 26's cue across a flip")
-	await _navigate(&"game", {"level_number": 26})
+	_section("level 35's cue across a flip")
+	await _navigate(&"game", {"level_number": 35})
 	var board: Control = _screen()
-	if not _check(_screen_id() == &"game" and board != null and bool(board.call(&"is_cue_shown")), "level 26 shows its cue"):
+	if not _check(_screen_id() == &"game" and board != null and bool(board.call(&"is_cue_shown")), "level 35 shows its cue"):
 		return
 	_hold_time(board)
 	for form: String in ["portrait", "landscape"]:
@@ -823,23 +885,23 @@ func _test_guided_flip() -> void:
 		_check(now.call(&"guide_cell") == glow, "-> %s: the glow is on the same cell (%s)" % [form, now.call(&"guide_cell")])
 		_check(int(now.call(&"get_armed_operator")) == armed, "-> %s: the Kin is still armed (%d)" % [form, int(now.call(&"get_armed_operator"))])
 		_check(now.get(&"_cursor") == glow, "-> %s: the cursor is on the glow (%s)" % [form, now.get(&"_cursor")])
-		_check(now.get(&"_place_dir") == GameTypes.DIR_RIGHT, "-> %s: the Kin is placed facing right (%s)" % [form, now.get(&"_place_dir")])
+		_check(now.call(&"place_facing") == GameTypes.DIR_RIGHT, "-> %s: the Kin is placed facing right (%s)" % [form, now.call(&"place_facing")])
 		_check_board_focus(now, "-> %s" % form)
 		board = now
 
 
 func _test_tutorial_step() -> void:
-	_section("level 20's tutorial at step 3")
+	_section("level 29's tutorial at step 3")
 	# Spec 15.30 (simpler start): no level opens its tutorial by itself; the
-	# Tutorial key opens it. Level 20's has three steps. Every tutorial is
+	# Tutorial key opens it. Level 29's has three steps. Every tutorial is
 	# marked seen, so the first visit (spec 15.40) does not open it first.
 	_save.call(&"reset_tutorials")
 	_save.call(&"mark_all_tutorials_seen")
-	await _navigate(&"game", {"level_number": 20})
+	await _navigate(&"game", {"level_number": 29})
 	var board: Control = _screen()
 	if board != null:
 		board.call(&"request_tutorial", &"key")
-	if not _check(_screen_id() == &"game" and board != null and bool(board.call(&"is_tutorial_open")), "level 20's tutorial opens on request"):
+	if not _check(_screen_id() == &"game" and board != null and bool(board.call(&"is_tutorial_open")), "level 29's tutorial opens on request"):
 		return
 	_hold_time(board)
 	var tutorial: Object = board.call(&"get_tutorial")
@@ -910,23 +972,23 @@ func _test_consent() -> void:
 ## cells' notes are there at once and the demo neither plays nor is
 ## announced a second time. A flip is not held back by the animation.
 func _test_follow_flip() -> void:
-	_section("follow me on level 5 across a flip")
+	_section("follow me on level 14 across a flip")
 	const FIRST: Vector2i = Vector2i(2, 2)
 	const SECOND: Vector2i = Vector2i(2, 0)
 	await _turn(LANDSCAPE)
 	_save.call(&"reset_tutorials")
 	_save.call(&"mark_all_tutorials_seen")
-	_save.call(&"note_fail", 5)
-	if not _check(int(_save.call(&"get_stars", 5)) == 0 and int(_save.call(&"get_fails", 5)) == 1, "level 5 has one try that was not won and no star"):
+	_save.call(&"note_fail", 14)
+	if not _check(int(_save.call(&"get_stars", 14)) == 0 and int(_save.call(&"get_fails", 14)) == 1, "level 14 has one try that was not won and no star"):
 		return
 	var said: Array[String] = []
 	var listen: Callable = func(text: String) -> void:
 		if text.begins_with("Follow me."):
 			said.append(text)
 	_events.connect(&"announce", listen)
-	await _navigate(&"game", {"level_number": 5})
+	await _navigate(&"game", {"level_number": 14})
 	var board: Control = _screen()
-	if not _check(_screen_id() == &"game" and board != null and not UiStyle.portrait_form(), "level 5 opens in landscape"):
+	if not _check(_screen_id() == &"game" and board != null and not UiStyle.portrait_form(), "level 14 opens in landscape"):
 		_events.disconnect(&"announce", listen)
 		return
 	_hold_time(board)

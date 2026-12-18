@@ -35,7 +35,9 @@ extends Node
 signal navigate(screen: StringName, params: Dictionary)
 
 ## A level has been loaded and its GameSession created (`session` is a
-## GameSession; current_session is already set).
+## GameSession; current_session is already set). Also when the board plans
+## again on a new GameSession after a miss on a pieces level (GameBoard
+## RETRY): a new try of the same level.
 signal level_started(session: RefCounted)
 
 ## The player placed an operator. `op_type` is GameTypes.OpType.

@@ -238,12 +238,15 @@ func test_allow_static_that_is_not_needed_warns() -> void:
 
 
 func test_static_win_below_three_stars_and_a_later_arrangement_warn() -> void:
-	# Round 2 adds a row-1 source. Kept, the round-1 Adder still delivers the
-	# required 2 but loses the row-1 particle: 110 + 10 + 50 unused = 170.
-	# Holding the round-2 arrangement (both Adders) from round 1 scores 230.
+	# Round 2 adds a row-1 source and the Observer needs exactly 3. Kept, the
+	# round-1 Adder loses the row-1 particle and falls short (incomplete, 120),
+	# so the first warning does not apply (an exact Observer cannot be won by
+	# surplus). Holding the round-2 arrangement (both Adders) from round 1
+	# delivers exactly 3 and scores 230.
 	var report: Dictionary = _verify(_replan_level({
 		"operators_available": {"adder": 2},
 		"sources": [source([0, 3], "red", "right", [1, 1]), source([0, 1], "red", "right", [0, 1])],
+		"collection_zones": [collector([3, 6], ["red"], 3)],
 		"stars": {"1_star": 0, "2_star": 150, "3_star": 230},
 		"solution": [
 			{"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [3, 3], "dir": "down"}]},
@@ -252,13 +255,37 @@ func test_static_win_below_three_stars_and_a_later_arrangement_warn() -> void:
 	}))
 	assert_eq(report["problems"], PackedStringArray())
 	assert_eq(report["score"], 230)
-	assert_eq(report["static_outcome"], &"win")
-	assert_eq(report["static_score"], 170)
-	assert_eq(report["static_stars"], 2)
+	assert_eq(report["static_outcome"], &"incomplete")
+	assert_eq(report["static_score"], 120)
+	assert_eq(report["static_stars"], 0)
 	assert_eq(report["warnings"], PackedStringArray([
-		"the round-1 arrangement left in place still wins (2 stars, score 170); a later round should defeat it (spec 15.12)",
 		"the round-2 arrangement of the solution, held from round 1 for every round, also reaches 3 stars (score 230); later rounds should defeat any single arrangement",
 	]))
+
+
+func test_static_exact_win_below_three_stars_warns() -> void:
+	# Under the exact rule the kept round-1 layout still wins when it delivers
+	# exactly the required 2 (two waves of 1). The solution drops a spare Kin in
+	# round 2, so it keeps one more operator unused (+50): 270 against the
+	# static 220 (2 stars), and the static win warns.
+	var report: Dictionary = _verify(_static_level({
+		"operators_available": {"adder": 2},
+		"stars": {"1_star": 0, "2_star": 150, "3_star": 270},
+		"solution": [
+			{"turn": 0, "actions": [
+				{"op": "place", "type": "adder", "pos": [3, 3], "dir": "down"},
+				{"op": "place", "type": "adder", "pos": [5, 5], "dir": "down"},
+			]},
+			{"turn": 1, "actions": [{"op": "remove", "pos": [5, 5]}]},
+		],
+	}))
+	assert_eq(report["problems"], PackedStringArray())
+	assert_eq(report["outcome"], &"win")
+	assert_eq(report["score"], 270)
+	assert_eq(report["static_outcome"], &"win")
+	assert_eq(report["static_score"], 220)
+	assert_eq(report["static_stars"], 2)
+	assert_any_contains(report["warnings"], "the round-1 arrangement left in place still wins (2 stars, score 220); a later round should defeat it (spec 15.12)")
 
 
 func test_play_static_reports_an_impossible_arrangement() -> void:

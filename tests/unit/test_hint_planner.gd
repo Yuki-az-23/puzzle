@@ -550,6 +550,49 @@ func test_following_the_hints_wins_from_a_spoilt_board_too() -> void:
 			assert_true(report["won"], "level %d, seed %d: %s" % [level.number, seed_value, HintFollower.summary_line(report)])
 
 
+## Exact rule (2026-12-17): two waves down row 3 (two particles, then one) to a
+## collector that asks for exactly two. The stored solution sends the second
+## wave away with an Adder (it leaves the grid). The empty board on wave 2 would
+## bring the collector to three of two, too many and not a win, so it is not
+## "ready", the hint shows the missing Adder, and its path says where it would
+## get too many.
+func test_hint_ready_means_exact_win() -> void:
+	var level: LevelData = make_level({
+		"sources": [source([0, 3], "red", "right", [2, 1])],
+		"collection_zones": [collector([6, 3], ["red"], 2)],
+		"solution": [{"turn": 1, "actions": [{"op": "place", "type": "adder", "pos": [3, 3], "dir": "down"}]}],
+	})
+	assert_true(level.is_valid() and level.has_solution, "the level loads")
+	var session: GameSession = GameSession.create(level)
+	session.resolve_pulse()
+	session.begin_plan()
+	var plan: Dictionary = HintPlanner.plan(session)
+	assert_true(plan["ok"], "a plan")
+	assert_false(plan["solved"], "the empty board would deliver three of two: not ready")
+	assert_eq(plan["route"], HintPlanner.ROUTE_SOLUTION)
+	var top: Dictionary = plan["top"]
+	assert_eq(top["kind"], HintPlanner.KIND_PLACE, "the hint shows the missing operator")
+	var path: Dictionary = plan["path"]
+	assert_true(bool(path["over"]), "the path ends in an Observer that would get too many")
+	var text: String = HintPlanner._broad_text("row 4", path)
+	assert_true(text.contains("would get too many") and not text.contains("score more"), text)
+	assert_false(bool(path["pieces"]), "a score level")
+	var collect: Dictionary = {"cells": [Vector2i(3, 3)], "end": &"collect", "type": 0, "over": false, "pieces": false}
+	assert_true(HintPlanner._broad_text("row 4", collect).contains("could score more"))
+	collect["pieces"] = true
+	var pieces_text: String = HintPlanner._broad_text("row 4", collect)
+	assert_eq(pieces_text, "Hint: row 4, where Amplitude circle particles could take another way.",
+		"a level that stars by pieces names no score")
+	assert_eq(HintFollower.perform(session, top), "", "the player can do it")
+	assert_true(HintPlanner.plan(session)["solved"], "then it is ready")
+	var with_adder: Array[Dictionary] = HintPlanner.arrangement_of(session)
+	var empty: Array[Dictionary] = []
+	assert_true(HintPlanner.line_wins(session, [with_adder] as Array), "the line with the Adder wins")
+	assert_false(HintPlanner.line_wins(session, [empty] as Array), "the empty line delivers too many and does not")
+	session.resolve_pulse()
+	assert_eq(session.outcome, GameTypes.OUTCOME_WIN, "ready means a win")
+
+
 func test_the_hints_never_promise_a_win_they_cannot_keep() -> void:
 	# A player who spoils the first waves (random boards, no hints) and then
 	# follows the hints either wins or is told that no way to win is known.

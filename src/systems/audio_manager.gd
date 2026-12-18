@@ -59,7 +59,7 @@ extends Node
 ##   A cascade_event marked "skipped": true (the burst the board emits in one
 ##   frame when the player skips a replay) plays nothing: its chaos still
 ##   moves the mood and the warning state, quietly.
-##   turn_finished -> perfect_turn when result.perfect
+##   turn_finished -> perfect_turn when result.perfect and the turn does not end the try without a win
 ##   level_finished, by summary.outcome:
 ##     win -> near_miss first when near_miss_bonus > 0, then the level-complete
 ##            phrase of the level's world (level_complete_sound(summary)):
@@ -720,7 +720,9 @@ func _on_turn_finished(result: RefCounted) -> void:
 	var chaos_after: Variant = result.get(&"chaos_after")
 	if typeof(chaos_after) == TYPE_FLOAT or typeof(chaos_after) == TYPE_INT:
 		_mood_chaos = chaos_after
-	if _as_bool(result.get(&"perfect")):
+	# No chord for a turn that ends the try without a win (overload, stasis,
+	# incomplete): the perfect flag ignores a missed need.
+	if GameTypes.celebrates(_as_bool(result.get(&"perfect")), _as_name(result.get(&"outcome"))):
 		if play_pitched(&"perfect_turn", chord_pitch(&"perfect_turn")):
 			_last_perfect_msec = _now()
 

@@ -8,8 +8,10 @@ extends Control
 ## and guilt (spec 15.27 A.11).
 ##
 ## CONTINUING
-##   One press continues (to level 1 on a save with no star, else to the title;
-##   route_target()): the Continue button (click, tap,
+##   One press continues (to level 1 on a save with no star, to the level
+##   the first stretch lead names while a returning tester's save has one
+##   (SaveManager.first_stretch_lead(), first world design Part L), else to
+##   the title; route_target()): the Continue button (click, tap,
 ##   or Confirm on it; it has the focus from the start), Confirm (ui_accept)
 ##   anywhere, Escape (ui_cancel), or a system / browser back request
 ##   (handle_back()). Nothing advances on a timer: a screen-reader user gets
@@ -369,8 +371,12 @@ func _on_continue_input(event: InputEvent) -> void:
 
 
 ## Where Continue leads (spec 15.37, first run): the board on level 1
-## when the save has no star and level 1 has a file, else the title.
-static func route_target(total_stars: int, has_level_one: bool) -> StringName:
+## when the save has no star and level 1 has a file, the board on the
+## first stretch lead's level when `lead` (SaveManager.first_stretch_lead(),
+## a level with a file, or 0) is above 0, else the title.
+static func route_target(total_stars: int, has_level_one: bool, lead: int = 0) -> StringName:
+	if lead > 0:
+		return Shell.SCREEN_GAME
 	if total_stars == 0 and has_level_one:
 		return Shell.SCREEN_GAME
 	return Shell.SCREEN_TITLE
@@ -386,10 +392,12 @@ func continue_on() -> void:
 	var saves: Shell.SaveScript = Shell.saves()
 	var levels: Shell.LevelsScript = Shell.levels()
 	var target: StringName = Shell.SCREEN_TITLE
+	var lead: int = 0
 	if saves != null and levels != null:
-		target = route_target(saves.total_stars(), levels.has_level(1))
+		lead = saves.first_stretch_lead(levels.has_level)
+		target = route_target(saves.total_stars(), levels.has_level(1), lead)
 	if target == Shell.SCREEN_GAME:
-		Shell.go_to(target, {"level_number": 1})
+		Shell.go_to(target, {"level_number": lead if lead > 0 else 1})
 	else:
 		Shell.go_to(target, {})
 

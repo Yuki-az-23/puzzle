@@ -38,7 +38,7 @@ extends RefCounted
 ##     place           op, cell, dir (0-3, as in turns[].layout)
 ##     move            op, from, cell
 ##     rotate          cell, dir
-##     remove          cell, how (optional): button / key / secondary / hold
+##     remove          cell, how (optional): button / key / secondary / hold / cycle (a tap that clears a piece after "up")
 ##     refuse          what: place / move / rotate / remove / select; why (WHYS);
 ##                     on (optional, ONS); cell (optional)
 ##     press           on (ONS), cell, how: tap / hold
@@ -135,7 +135,7 @@ const ONS: Array[String] = [ON_EMPTY, ON_EMITTER, ON_OBSERVER, ON_BARRIER, ON_OP
 const FORMS: Array[String] = ["portrait", "landscape"]
 const WHATS: Array[String] = ["place", "move", "rotate", "remove", "select"]
 const CLEAR_HOWS: Array[String] = ["tray", "back", "secondary"]
-const REMOVE_HOWS: Array[String] = ["button", "key", "secondary", "hold"]
+const REMOVE_HOWS: Array[String] = ["button", "key", "secondary", "hold", "cycle"]
 const PRESS_HOWS: Array[String] = ["tap", "hold"]
 const CLOSE_BYS: Array[String] = ["player", "auto"]
 const LEAVE_TOS: Array[String] = ["settings", "menu"]

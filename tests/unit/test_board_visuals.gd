@@ -15,7 +15,10 @@ extends "res://tests/test_base.gd"
 ## the glass cells (GridCell: the Observer's light eases and jumps under
 ## reduced motion, collected() never flashes, no flash() at all, halos off
 ## in high contrast, reduced motion and wireframe, the Emitter's breath, the
-## rounded glass square, refused() shows a rose-red edge on it), and
+## rounded glass square, refused() shows a rose-red edge on it; first world
+## Parts D and E: the board's Observer forecast, its ghost count and arc
+## held as a light, a calm spill in light.solus per look level, the ready
+## triangle from HudIcons and the breath at Full and Light only), and
 ## the softened effects (Dark Stage Task 7: every effect's light eases in
 ## over LIGHT_EASE_MIN on real seconds, the board has no shake), and the
 ## board's stage (EntropyBackdrop, look port T3: the pills it keeps, bottom
@@ -48,6 +51,7 @@ const BeadTextures := preload("res://src/ui/look/bead_textures.gd")
 const AccessibilitySettings := preload("res://src/ui/accessibility_settings.gd")
 const OperatorEffectPlan := preload("res://src/systems/operator_effect_plan.gd")
 const ReplayLooks := preload("res://src/particles/replay_looks.gd")
+const HudIcons := preload("res://src/ui/hud_icons.gd")
 
 const SETTINGS_PATH: String = "user://test_board_visuals_settings.cfg"
 
@@ -553,8 +557,13 @@ func test_cell_roles() -> void:
 	assert_true(collector_text.contains("Collects Amplitude particles"), collector_text)
 	assert_true(collector_text.contains("3 delivered, 4 to go"), collector_text)
 	assert_true(collector_text.contains("another type is lost"), collector_text)
+	cell.set_delivered(7)
+	assert_true(cell.describe_role().contains("Done: 7 of 7"), cell.describe_role())
 	cell.set_delivered(9)
-	assert_true(cell.describe_role().contains("Done: 9 of 7"), cell.describe_role())
+	assert_true(cell.describe_role().contains("9 of 7: 2 more than it asks"), cell.describe_role())
+	assert_false(cell.describe_role().contains("Done"), "too many is not done")
+	cell.set_delivered(8)
+	assert_true(cell.describe_role().contains("8 of 7: one more than it asks"), cell.describe_role())
 	var any: Array[int] = [0, 1, 2, 3]
 	cell.set_collector(1, any, 2)
 	assert_false(cell.describe_role().contains("another type"), "any type: nothing is rejected")
@@ -1028,6 +1037,18 @@ func _observer_cell(required_density: int) -> GridCell:
 	return cell
 
 
+func test_only_an_exact_observer_gets_the_full_halo() -> void:
+	var cell: GridCell = _observer_cell(4)
+	cell.set_delivered(4)
+	cell._process(2.0)
+	assert_eq(cell._glow_level, 1.0, "exactly 4 of 4: the full halo")
+	cell.set_delivered(5)
+	cell._process(2.0)
+	assert_near(cell.observer_light(), 1.0, "too many keeps the ring full")
+	assert_eq(cell._glow_level, 0.0, "but the halo goes: calm, not done")
+	cell.free()
+
+
 func test_observer_light_eases_and_jumps_under_reduced_motion() -> void:
 	var entry: Array = _theme_settings()
 	var settings: Node = entry[0]
@@ -1115,6 +1136,231 @@ func test_collected_only_nudges_the_fill() -> void:
 	cell._process(0.2)
 	assert_true(cell.observer_light() > 0.0, "the ring rises")
 	cell.free()
+	_drop_theme_settings(entry, contrast, reduced)
+
+
+## The forecast's ops (GridCell.forecast_ops()) of `part`.
+func _ops_of(cell: GridCell, part: StringName) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for op: Dictionary in cell.forecast_ops():
+		if op[&"part"] == part:
+			out.append(op)
+	return out
+
+
+## Sets high contrast and reduced motion on the SettingsManager of `entry`.
+func _look(entry: Array, contrast: bool, reduced: bool) -> void:
+	var settings: Node = entry[0]
+	settings.set(&"high_contrast_mode", contrast)
+	settings.set(&"reduced_motion", reduced)
+
+
+## FORECAST (first world, Part D): a planned Observer's count shows what it
+## will hold after the pulse, at once, in the ghost's stage.muted while it
+## differs from now; the ghost arc is a held light that rises over 0.5 s and
+## falls over 0.8 s, and jumps under reduced motion. Off on a cell that does
+## not show forecasts (the tutorial's and the title's).
+func test_forecast_ghost_eases_as_a_light() -> void:
+	var entry: Array = _theme_settings()
+	var settings: Node = entry[0]
+	var contrast: bool = settings.get(&"high_contrast_mode")
+	var reduced: bool = settings.get(&"reduced_motion")
+	_look(entry, false, false)
+	var quiet: GridCell = _observer_cell(4)
+	quiet.set_forecast(3, 4, GameTypes.ZONE_SHORT)
+	assert_eq(quiet.shown_count_text(), "0/4", "a cell that shows no forecast keeps its count")
+	assert_true(quiet.forecast_ops().is_empty(), "and adds nothing")
+	quiet.free()
+	var cell: GridCell = _observer_cell(4)
+	cell.forecast_shown = true
+	cell.set_delivered(1)
+	cell._process(2.0)
+	cell.set_forecast(3, 4, GameTypes.ZONE_SHORT)
+	assert_true(cell.forecast_differs(), "3 of 4 after the pulse, 1 now")
+	assert_eq(cell.shown_count_text(), "3/4", "the count changes at once")
+	assert_eq(cell.count_token(), &"stage.muted", "in the ghost's style")
+	assert_near(cell.ghost_level(), 0.0, "the ghost arc does not jump on")
+	cell._process(0.25)
+	assert_near(cell.ghost_level(), 0.5, "half lit after 0.25 s", 0.01)
+	cell._process(0.25)
+	assert_near(cell.ghost_level(), 1.0, "lit after 0.5 s", 0.01)
+	var arcs: Array[Dictionary] = _ops_of(cell, &"ghost")
+	assert_false(arcs.is_empty(), "the ghost arc is drawn")
+	for op: Dictionary in arcs:
+		assert_true((op[&"from"] as float) >= -PI * 0.5 + TAU * 0.25 - 0.01, "it starts where the fill is now (%.3f)" % op[&"from"])
+		assert_true((op[&"to"] as float) <= -PI * 0.5 + TAU * 0.75 + 0.01, "and ends at 3 of 4 (%.3f)" % op[&"to"])
+		assert_eq(op[&"token"], &"collector.fill", "in the fill's own colour")
+	cell.set_forecast(1, 4, GameTypes.ZONE_SHORT)
+	assert_false(cell.forecast_differs(), "nothing more arrives: no forecast to show")
+	assert_eq(cell.shown_count_text(), "1/4", "the count is now's at once")
+	assert_eq(cell.count_token(), &"text.primary")
+	cell._process(0.4)
+	assert_near(cell.ghost_level(), 0.5, "the ghost falls over 0.8 s", 0.01)
+	cell.set_forecast(3, 4, GameTypes.ZONE_SHORT)
+	cell._process(1.0)
+	cell.set_forecast(-1, 0, &"")
+	assert_eq(cell.shown_count_text(), "1/4", "cleared")
+	cell._process(2.0)
+	assert_near(cell.ghost_level(), 0.0, "and gone")
+	cell.free()
+	_look(entry, false, true)
+	var still: GridCell = _observer_cell(4)
+	still.forecast_shown = true
+	still.set_forecast(2, 4, GameTypes.ZONE_SHORT)
+	assert_near(still.ghost_level(), 1.0, "reduced motion: the ghost is there at once")
+	still.set_forecast(-1, 0, &"")
+	assert_near(still.ghost_level(), 0.0, "and gone at once")
+	still.free()
+	_drop_theme_settings(entry, contrast, reduced)
+
+
+## FORECAST (first world, Part D): too many is calm. An over forecast's
+## count is the ghost's stage.muted and nothing the forecast draws is
+## status.good or a red token; the spill sits outside the track in
+## light.solus, on the cell, as a glow at Full and Light, plain under
+## reduced motion and an outline in high contrast. Exact now still gets the
+## good colour (it is not a forecast).
+func test_over_forecast_is_calm() -> void:
+	var entry: Array = _theme_settings()
+	var settings: Node = entry[0]
+	var contrast: bool = settings.get(&"high_contrast_mode")
+	var reduced: bool = settings.get(&"reduced_motion")
+	var never: Array[StringName] = [&"status.good", &"board.refused", &"status.danger", &"status.warn", &"stage.chaos"]
+	for mode: Array in [[false, false, &"glow"], [false, true, &"plain"], [true, false, &"outline"], [true, true, &"outline"]]:
+		_look(entry, mode[0], mode[1])
+		var cell: GridCell = _observer_cell(4)
+		cell.forecast_shown = true
+		cell.set_forecast(5, 4, GameTypes.ZONE_OVER)
+		cell._process(2.0)
+		var what: String = "hc=%s reduced=%s" % [mode[0], mode[1]]
+		assert_eq(cell.shown_count_text(), "5/4", what)
+		assert_eq(cell.count_token(), &"stage.muted", "%s: the over count is the ghost's, not good" % what)
+		var spills: Array[Dictionary] = _ops_of(cell, &"spill")
+		assert_false(spills.is_empty(), "%s: the spill is drawn" % what)
+		assert_eq(cell.spill_style(), mode[2], "%s: the spill's style" % what)
+		var outer: float = 64.0 * GridCell.OBSERVER_TRACK + maxf(3.0, 64.0 * GridCell.OBSERVER_FILL_WIDTH) * 0.5
+		for op: Dictionary in spills:
+			assert_eq(op[&"token"], &"light.solus", "%s: the spill is light.solus" % what)
+			if op[&"op"] != &"arc":
+				continue
+			var inner_edge: float = (op[&"radius"] as float) - (op[&"width"] as float) * 0.5
+			var outer_edge: float = (op[&"radius"] as float) + (op[&"width"] as float) * 0.5
+			assert_true(inner_edge >= outer - 0.01, "%s: outside the track (%.2f < %.2f)" % [what, inner_edge, outer])
+			assert_true(outer_edge <= 32.0 + 0.01, "%s: on the cell (%.2f)" % [what, outer_edge])
+		if mode[2] == &"outline":
+			assert_true(spills.size() >= 2, "%s: an outline is two edges" % what)
+		elif mode[2] == &"plain":
+			assert_eq(spills.size(), 1, "%s: plain is one arc, no glow" % what)
+		else:
+			assert_true(spills.size() > 1, "%s: the glow adds softer arcs" % what)
+		for op: Dictionary in cell.forecast_ops():
+			assert_false(op[&"token"] in never, "%s: the forecast never draws %s" % [what, op[&"token"]])
+		cell.free()
+	_look(entry, false, false)
+	var exact: GridCell = _observer_cell(4)
+	exact.forecast_shown = true
+	exact.set_delivered(4)
+	exact.set_forecast(4, 4, GameTypes.ZONE_EXACT)
+	assert_false(exact.forecast_differs(), "exact now, nothing more")
+	assert_eq(exact.count_token(), &"status.good", "exact now keeps the good colour")
+	assert_true(_ops_of(exact, &"spill").is_empty(), "and spills nothing")
+	exact.free()
+	_drop_theme_settings(entry, contrast, reduced)
+
+
+## READY (first world, Part E): a ready Observer draws HudIcons' play
+## strokes where its type icons were, in light.solus, in every mode (the
+## meaning is the shape); it comes and goes over the light's ease, at once
+## under reduced motion. Not ready: no triangle.
+func test_ready_cell_draws_the_triangle() -> void:
+	var entry: Array = _theme_settings()
+	var settings: Node = entry[0]
+	var contrast: bool = settings.get(&"high_contrast_mode")
+	var reduced: bool = settings.get(&"reduced_motion")
+	for mode: Array in [[false, false], [false, true], [true, false]]:
+		_look(entry, mode[0], mode[1])
+		var what: String = "hc=%s reduced=%s" % [mode[0], mode[1]]
+		var cell: GridCell = _observer_cell(4)
+		cell.forecast_shown = true
+		cell.set_forecast(4, 4, GameTypes.ZONE_EXACT)
+		assert_true(_ops_of(cell, &"play").is_empty(), "%s: not ready, no triangle" % what)
+		cell.set_ready(true)
+		assert_true(cell.is_ready(), what)
+		cell._process(0.6)
+		var plays: Array[Dictionary] = _ops_of(cell, &"play")
+		assert_eq(plays.size(), 1, "%s: one triangle" % what)
+		if plays.size() == 1:
+			var op: Dictionary = plays[0]
+			var rect: Rect2 = op[&"rect"] as Rect2
+			assert_eq(op[&"id"], &"play", "%s: the play icon" % what)
+			assert_eq(op[&"token"], &"light.solus", "%s: in light.solus" % what)
+			assert_near(op[&"alpha"] as float, 1.0, "%s: whole" % what)
+			var strokes: Array[PackedVector2Array] = HudIcons.strokes(&"play", rect)
+			assert_eq(op[&"strokes"], strokes, "%s: HudIcons' play strokes" % what)
+			assert_near(op[&"width"] as float, HudIcons.stroke_width(rect.size.x), "%s: at the icons' stroke" % what)
+		cell.set_ready(false)
+		cell._process(2.0)
+		assert_true(_ops_of(cell, &"play").is_empty(), "%s: not ready again, gone" % what)
+		cell.free()
+	_look(entry, false, false)
+	var easing: GridCell = _observer_cell(4)
+	easing.forecast_shown = true
+	easing.set_ready(true)
+	easing._process(0.25)
+	assert_near(easing.ready_level(), 0.5, "the triangle comes in over 0.5 s", 0.01)
+	easing.free()
+	_look(entry, false, true)
+	var at_once: GridCell = _observer_cell(4)
+	at_once.forecast_shown = true
+	at_once.set_ready(true)
+	assert_near(at_once.ready_level(), 1.0, "reduced motion: at once")
+	at_once.free()
+	_drop_theme_settings(entry, contrast, reduced)
+
+
+## READY (first world, Part E): the ready Observer breathes in its own
+## light.solus halo over StageLight.BREATH_PERIOD at Full and Light
+## (LookLevel.observer_breath()); under reduced motion and in high contrast
+## there is no breath and the triangle stays.
+func test_ready_breath_follows_the_look_level() -> void:
+	var entry: Array = _theme_settings()
+	var settings: Node = entry[0]
+	var contrast: bool = settings.get(&"high_contrast_mode")
+	var reduced: bool = settings.get(&"reduced_motion")
+	var graphics: Variant = settings.get(&"graphics")
+	for graphics_level: StringName in [LookLevel.FULL, LookLevel.LIGHT]:
+		_look(entry, false, false)
+		settings.set(&"graphics", graphics_level)
+		var cell: GridCell = _observer_cell(4)
+		cell.forecast_shown = true
+		cell.set_ready(true)
+		cell._process(0.5)
+		assert_true(cell.glow_shown(), "%s: the ready Observer's halo shows" % graphics_level)
+		var glow: Node2D = cell.get_node(^"Glow") as Node2D
+		var solus: Color = ThemePalette.solus()
+		assert_true(Color(glow.modulate, 1.0).is_equal_approx(Color(solus, 1.0)), "%s: in light.solus" % graphics_level)
+		var low: float = glow.modulate.a
+		cell._process(StageLight.BREATH_PERIOD * 0.5 - 0.5)
+		var high: float = glow.modulate.a
+		assert_true(high > low + 0.05, "%s: it breathes (%.3f -> %.3f)" % [graphics_level, low, high])
+		assert_true(high <= GridCell.OBSERVER_GLOW_ALPHA + 0.001, "%s: never above a full Observer's halo" % graphics_level)
+		cell._process(StageLight.BREATH_PERIOD * 0.5 + 0.5)
+		assert_near(glow.modulate.a, low, "%s: one breath is the period" % graphics_level, 0.001)
+		assert_false(_ops_of(cell, &"play").is_empty(), "%s: with the triangle" % graphics_level)
+		cell.set_ready(false)
+		cell._process(2.0)
+		assert_false(cell.glow_shown(), "%s: not ready, no halo" % graphics_level)
+		cell.free()
+	settings.set(&"graphics", graphics)
+	for mode: Array in [[true, false], [false, true]]:
+		_look(entry, mode[0], mode[1])
+		var calm: GridCell = _observer_cell(4)
+		calm.forecast_shown = true
+		calm.set_ready(true)
+		calm._process(1.0)
+		assert_false(calm.glow_shown(), "hc=%s reduced=%s: no breath" % [mode[0], mode[1]])
+		assert_false(_ops_of(calm, &"play").is_empty(), "hc=%s reduced=%s: the triangle stays" % [mode[0], mode[1]])
+		calm.free()
 	_drop_theme_settings(entry, contrast, reduced)
 
 

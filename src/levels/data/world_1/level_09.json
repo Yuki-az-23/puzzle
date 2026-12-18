@@ -1,264 +1,65 @@
 {
   "id": "level_09",
   "number": 9,
-  "name": "Side Door",
+  "name": "Open Field",
   "world": 1,
-  "intro": "A Barrier blocks the Observer's open side.",
-  "hint": "Turn a Kin down above the Observer; next wave, move it below, turn it up, add a Kin turned left.",
+  "intro": "A bigger board, with everything you have learned.",
+  "hint": "Send the 3 straight down to its Observer. The 2 goes round the Barrier. Leave the 1 alone.",
+  "cue": "New: a bigger board.",
   "tutorial": [
     {
-      "caption": "Turn the [adder:Kin] | before the [wall:Barrier]",
-      "cue": "end",
+      "caption": "Route only | what is asked",
       "demo": {
-        "grid_size": [
-          3,
-          3
-        ],
+        "grid_size": [4, 3],
         "sources": [
-          {
-            "position": [
-              1,
-              2
-            ],
-            "type": "red",
-            "direction": "up"
-          }
+          {"position": [0, 0], "type": "red", "direction": "right", "wave": [1]},
+          {"position": [3, 0], "type": "red", "direction": "down", "wave": [1]}
         ],
-        "collection_zones": [
-          {
-            "position": [
-              0,
-              0
-            ],
-            "accepts": [
-              "red"
-            ]
-          }
-        ],
-        "obstacles": [
-          {
-            "position": [
-              1,
-              0
-            ],
-            "type": "wall"
-          }
-        ],
-        "operators": [
-          {
-            "type": "adder",
-            "pos": [
-              1,
-              1
-            ],
-            "dir": "right"
-          }
-        ],
+        "collection_zones": [{"position": [2, 2], "accepts": ["red"], "required": 1}],
         "turns": [
           {
             "actions": [
-              {
-                "op": "rotate",
-                "pos": [
-                  1,
-                  1
-                ],
-                "dir": "left"
-              }
+              {"op": "place", "type": "adder", "pos": [2, 0], "dir": "right"},
+              {"op": "rotate", "pos": [2, 0], "dir": "down"}
             ]
-          }
-        ],
-        "pulse": false
-      }
-    },
-    {
-      "caption": "Two [adder:Kins] | go round the [wall:Barrier]",
-      "demo": {
-        "grid_size": [
-          3,
-          3
-        ],
-        "sources": [
-          {
-            "position": [
-              1,
-              2
-            ],
-            "type": "red",
-            "direction": "up"
-          }
-        ],
-        "collection_zones": [
-          {
-            "position": [
-              0,
-              0
-            ],
-            "accepts": [
-              "red"
-            ]
-          }
-        ],
-        "obstacles": [
-          {
-            "position": [
-              1,
-              0
-            ],
-            "type": "wall"
-          }
-        ],
-        "operators": [
-          {
-            "type": "adder",
-            "pos": [
-              1,
-              1
-            ],
-            "dir": "left"
-          },
-          {
-            "type": "adder",
-            "pos": [
-              0,
-              1
-            ],
-            "dir": "up"
           }
         ]
       }
     }
   ],
-  "grid_size": [
-    4,
-    4
-  ],
+  "grid_size": [6, 6],
   "operators_available": {
-    "adder": 2,
+    "adder": 4,
     "subtractor": 0,
     "multiplier": 0,
     "divider": 0
   },
   "sources": [
-    {
-      "position": [
-        3,
-        0
-      ],
-      "type": "red",
-      "direction": "left",
-      "density": 1,
-      "wave": [
-        1,
-        0
-      ]
-    },
-    {
-      "position": [
-        1,
-        3
-      ],
-      "type": "red",
-      "direction": "up",
-      "density": 1,
-      "wave": [
-        0,
-        2
-      ]
-    }
+    {"position": [0, 0], "type": "red", "direction": "right", "density": 1, "wave": [2]},
+    {"position": [5, 2], "type": "red", "direction": "left", "density": 1, "wave": [3]},
+    {"position": [0, 4], "type": "red", "direction": "right", "density": 1, "wave": [1]}
   ],
   "collection_zones": [
-    {
-      "position": [
-        0,
-        1
-      ],
-      "accepts": [
-        "red"
-      ],
-      "required": 3
-    }
+    {"position": [1, 5], "accepts": ["red"], "required": 2},
+    {"position": [4, 5], "accepts": ["red"], "required": 3}
   ],
   "obstacles": [
-    {
-      "position": [
-        1,
-        1
-      ],
-      "type": "wall"
-    }
+    {"position": [1, 3], "type": "wall"}
   ],
   "entropy": null,
-  "turns": 2,
-  "auto_pulse": {
-    "plan_seconds": 60
-  },
-  "stars": {
-    "1_star": 80,
-    "2_star": 150,
-    "3_star": 230
-  },
+  "turns": 1,
+  "auto_pulse": null,
+  "stars_by": "pieces",
   "_design": {
-    "idea": "Practice of 5 Turn (spec 15.40): a Kin can face any way and a Barrier may stand; Kin only, no merging, one Emitter a wave, no new rule. Same size as level 5: 4x4, two waves, need 3, par 2.",
-    "shape": "a side door: the Observer [0,1] sits on the LEFT edge and the Barrier [1,1] closes its open side, so a stream can only come in along the edge column, from above (wave 1) or from below (wave 2). Wave 1 is one Kin turned down in the top corner; wave 2 a step round the Barrier, a rising stream turned left and then up the edge.",
-    "board": "4x4. Wave 1: Emitter A [3,0] on the right edge sends 1 Amplitude LEFT along row 0. Wave 2: Emitter B [1,3] on the bottom edge sends 2 UP column 1, straight at the Barrier. Stock 2 = par 2.",
-    "solution": "Wave 1: a Kin at [0,0] turned down (row 0 left, then down into the Observer; [1,0] down would run into the Barrier). Wave 2: that Kin moved to [0,2] and turned up, a second Kin at [1,2] turned left (up, left, up round the Barrier).",
-    "differs": "Levels 5-7 send every stream right from the left edge and turn it down or up toward an Observer on the right edge; 8 Upstream turns rising streams sideways into an inner Observer with one Kin. Here the Emitters stand on the right and bottom edges (left and up), the Observer is on the left edge behind a Barrier, and the two waves enter it from opposite ends of its column. No Emitter cell, direction and wave pattern of levels 5-8; wave-1 Kin cell [0,0] is none of theirs.",
-    "trap": "The short turns run into the Barrier: [1,0] down in wave 1, the rising stream left alone in wave 2. Stock 2 leaves no spare, so wave 2 must reuse the wave-1 Kin: move it below the Observer and turn it the other way (down to up).",
-    "waves": [
-      "Wave 1: A along row 0; one Kin at [0,0] turned down.",
-      "Wave 2: A is silent, B rises in column 1; move the Kin to [0,2] and turn it up, place a Kin at [1,2] and turn it left."
-    ],
-    "score": "verify_file (2026-12-12): 110 + 120 = 230, 3 stars. Static play impossible (it needs 3 Kins, stock 2); the wave-1 board held: incomplete, 110, 0 stars. Exhaustive search (every arrangement of 0-2 Kins, any facing, in each wave; 1105 a wave): exactly one winning line, 230, so 3_star 230 is the best reachable score. Stars 80 / 150 / 230 as an unused rule-1 draft (a 230 best).",
-    "checks": "verify_file: valid, no warnings, win 3 stars, doing nothing incomplete (0), static incomplete 110 (0 stars), every wave asks for a move: yes (re-planned 1 of 1). hint_player plain and --scramble seeds 1, 7, 13: WIN 3 stars, 230. Follow me: wave 1 one step 2.35 s, wave 2 two steps 4.85 s (limit MAX_SEC - 0.5 = 5.50), both reach the stored arrangement. Both tutorial demos play; step 2 wins."
+    "shape": "two Observers on the bottom row: one Kin drops the 3, two Kins carry the 2 round a Barrier, a third stream left alone",
+    "idea": "Bigger board (Part B row 9): facing, a Barrier, the exact number and two Observers together on 6x6.",
+    "board": "6x6. Emitter 1 [0,0] sends 2 right along the top row, Emitter 2 [5,2] sends 3 left along row 2, Emitter 3 [0,4] sends 1 right along row 4, over both Observers. Observer 1 [1,5] asks 2, Observer 2 [4,5] asks 3; the Barrier [1,3] closes column 1 above Observer 1. Best: [4,2] facing down (the 3), [2,0] facing down and [2,5] facing left (the 2 round the Barrier); Emitter 3's 1 flies off the right edge.",
+    "trap": "The 1 passes right over both Observers: turned into either it spoils that number. The straight drop of the 2 at [1,0] meets the Barrier.",
+    "best": "3 Kins (board lab: 2 winning layouts of 3, the other turns the 2 down column 3; no layout of 2 wins).",
+    "proof": "verify_levels: fewest pieces, best 3 proven in about 0.4 s (1881 layouts of fewer pieces played).",
+    "slack": "level_slack (2026-12-17): 142 winners found (sampled 0 of 6000, search 88 of 3000, near the stored 54 of 875), 2 at 3 stars (3 Kins), 140 at 2 stars (4 Kins). hint_player: WIN 3 stars."
   },
   "solution": [
-    {
-      "turn": 0,
-      "actions": [
-        {
-          "op": "place",
-          "type": "adder",
-          "pos": [
-            0,
-            0
-          ],
-          "dir": "down"
-        }
-      ]
-    },
-    {
-      "turn": 1,
-      "actions": [
-        {
-          "op": "move",
-          "from": [
-            0,
-            0
-          ],
-          "to": [
-            0,
-            2
-          ]
-        },
-        {
-          "op": "rotate",
-          "pos": [
-            0,
-            2
-          ],
-          "dir": "up"
-        },
-        {
-          "op": "place",
-          "type": "adder",
-          "pos": [
-            1,
-            2
-          ],
-          "dir": "left"
-        }
-      ]
-    }
+    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [4, 2], "dir": "right"}, {"op": "rotate", "pos": [4, 2], "dir": "down"}, {"op": "place", "type": "adder", "pos": [2, 0], "dir": "right"}, {"op": "rotate", "pos": [2, 0], "dir": "down"}, {"op": "place", "type": "adder", "pos": [2, 5], "dir": "right"}, {"op": "rotate", "pos": [2, 5], "dir": "left"}]}
   ]
 }

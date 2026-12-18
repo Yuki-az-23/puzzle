@@ -2,16 +2,23 @@ extends "res://tests/test_base.gd"
 ## GameSession: turn flow, scoring (15.5), entropy checks (15.6), winning
 ## (15.7), stock, previews, actions, debug helpers, waiting Observers (15.29).
 
+const ScoreManager := preload("res://src/systems/score_manager.gd")
 const OperatorBase := preload("res://src/operators/operator_base.gd")
 const CascadeResolver := preload("res://src/systems/cascade_resolver.gd")
 const SAMPLE_PATH: String = "res://src/levels/data/world_1/level_01.json"
 
 
 ## One red source at [0, 3] going right, collector at [6, 3] accepting anything.
+## One Emitter, one Observer taking everything. Observers are judged exactly,
+## so the Observer's `required` is what the waves deliver (sum of the waves
+## times density) unless `extra` gives its own "collection_zones".
 func _simple(waves: Array, extra: Dictionary = {}, density: int = 1) -> GameSession:
+	var delivers: int = 0
+	for count: int in waves:
+		delivers += count * density
 	var overrides: Dictionary = {
 		"sources": [source([0, 3], "red", "right", waves, density)],
-		"collection_zones": [collector([6, 3], [])],
+		"collection_zones": [collector([6, 3], [], maxi(delivers, 1))],
 		"operators_available": {},
 	}
 	for key: Variant in extra:
@@ -225,6 +232,7 @@ func test_turn_resolved_and_ended_signals() -> void:
 func test_wave_preview() -> void:
 	var session: GameSession = make_session({
 		"sources": [source([0, 3], "red", "right", [2, 0], 4), source([3, 0], "blue", "down", [1, 5])],
+		"collection_zones": [collector([6, 3], ["red"], 8)],
 	})
 	var preview: Array[Dictionary] = session.get_wave_preview()
 	assert_eq(preview.size(), 2)
@@ -397,6 +405,100 @@ func test_stars() -> void:
 	failed.resolve_pulse()
 	assert_eq(failed.outcome, &"incomplete")
 	assert_eq(failed.stars, 0, "no stars without a win")
+
+
+# --- Piece stars (Task 5.1) --------------------------------------------------
+## One Emitter, one Observer, two Kin; the stored solution places one piece
+## (off the line, so the pieces never change the delivery), so best is 1. `stars` is left out on purpose.
+func _pieces_session(extra: Dictionary = {}) -> GameSession:
+	var overrides: Dictionary = {
+		"stars_by": "pieces",
+		"sources": [source([0, 3], "red", "right", [1])],
+		"collection_zones": [collector([6, 3], [], 1)],
+		"operators_available": {"adder": 3},
+		"solution": [{"turn": 0, "actions": [
+			{"op": "place", "type": "adder", "pos": [3, 1], "dir": "right"}]}],
+	}
+	for key: Variant in extra:
+		overrides[key] = extra[key]
+	var dict: Dictionary = level_dict(overrides)
+	dict.erase("stars")
+	return GameSession.create(LevelData.from_dict(dict))
+
+
+func test_pieces_level_needs_no_score_thresholds() -> void:
+	var dict: Dictionary = level_dict({"stars_by": "pieces"})
+	dict.erase("stars")
+	var level: LevelData = LevelData.from_dict(dict)
+	assert_true(level.is_valid(), "valid without stars: %s" % str(level.errors))
+	assert_true(level.stars_by_pieces)
+	var score_dict: Dictionary = level_dict({})
+	score_dict.erase("stars")
+	assert_false(LevelData.from_dict(score_dict).is_valid(), "a score level still needs stars")
+
+
+func test_piece_stars() -> void:
+	assert_eq(ScoreManager.stars_for_pieces(false, 1, 1), 0)
+	assert_eq(ScoreManager.stars_for_pieces(true, 1, 1), 3)
+	assert_eq(ScoreManager.stars_for_pieces(true, 0, 1), 3, "fewer than best is still 3")
+	assert_eq(ScoreManager.stars_for_pieces(true, 2, 1), 2)
+	assert_eq(ScoreManager.stars_for_pieces(true, 3, 1), 1)
+	assert_eq(ScoreManager.stars_for_pieces(true, 9, 1), 1)
+	var session: GameSession = _pieces_session()
+	assert_eq(session.par_best, 1)
+	assert_true(session.place_operator(GameTypes.OpType.ADDER, Vector2i(3, 1), Vector2i.RIGHT))
+	var result: TurnResult = session.resolve_pulse()
+	assert_eq(session.outcome, &"win")
+	assert_eq(result.stars, 3)
+	assert_eq(session.stars, 3)
+	var two: GameSession = _pieces_session()
+	two.place_operator(GameTypes.OpType.ADDER, Vector2i(3, 1), Vector2i.RIGHT)
+	two.place_operator(GameTypes.OpType.ADDER, Vector2i(4, 1), Vector2i.RIGHT)
+	two.resolve_pulse()
+	assert_eq(two.stars, 2)
+	var three: GameSession = _pieces_session()
+	for x: int in [2, 3, 4]:
+		three.place_operator(GameTypes.OpType.ADDER, Vector2i(x, 1), Vector2i.RIGHT)
+	three.resolve_pulse()
+	assert_eq(three.stars, 1)
+	var miss: GameSession = _pieces_session({"collection_zones": [collector([6, 3], ["blue"])]})
+	miss.place_operator(GameTypes.OpType.ADDER, Vector2i(3, 1), Vector2i.RIGHT)
+	miss.resolve_pulse()
+	assert_eq(miss.stars, 0, "a miss gives no stars")
+
+
+func test_cleared_pieces_do_not_count() -> void:
+	var session: GameSession = _pieces_session()
+	for x: int in [2, 3, 4]:
+		session.place_operator(GameTypes.OpType.ADDER, Vector2i(x, 1), Vector2i.RIGHT)
+	assert_eq(session.pieces_used(), 3, "nothing committed: the board now")
+	session.remove_operator(Vector2i(2, 1))
+	session.remove_operator(Vector2i(4, 1))
+	session.resolve_pulse()
+	assert_eq(session.pieces_at_pulse, [1] as Array[int])
+	assert_eq(session.pieces_used(), 1)
+	assert_eq(session.stars, 3)
+
+
+func test_rebuilt_session_has_the_pieces_of_its_waves() -> void:
+	# A rewind builds a NEW session and resolves the recorded layouts again.
+	var waves: Array = [1, 1, 1]
+	var original: GameSession = _simple(waves, {"stars_by": "pieces", "operators_available": {"adder": 3}, "turns": 3,
+		"collection_zones": [collector([6, 3], [], 3)]})
+	original.place_operator(GameTypes.OpType.ADDER, Vector2i(3, 1), Vector2i.RIGHT)
+	original.resolve_pulse()
+	original.begin_plan()
+	original.place_operator(GameTypes.OpType.ADDER, Vector2i(4, 1), Vector2i.RIGHT)
+	original.resolve_pulse()
+	assert_eq(original.pieces_at_pulse, [1, 2] as Array[int])
+	var rebuilt: GameSession = GameSession.create(original.level)
+	rebuilt.place_operator(GameTypes.OpType.ADDER, Vector2i(3, 1), Vector2i.RIGHT)
+	rebuilt.resolve_pulse()
+	rebuilt.begin_plan()
+	assert_eq(rebuilt.pieces_at_pulse, [1] as Array[int])
+	assert_eq(rebuilt.pieces_used(), 1)
+	rebuilt.place_operator(GameTypes.OpType.ADDER, Vector2i(4, 1), Vector2i.RIGHT)
+	assert_eq(rebuilt.pieces_used(), 2, "the board now counts while planning")
 
 
 # --- Entropy in the session (15.6) -------------------------------------------
@@ -593,7 +695,7 @@ func test_required_counts_density_units_so_merging_never_hurts() -> void:
 	var progress: Array[Dictionary] = session.zone_progress()
 	assert_eq(progress[0], {
 		"zone_index": 0, "pos": Vector2i(6, 3), "accepts": [RED, BLUE, GREEN, YELLOW],
-		"delivered": 4, "required": 4, "waiting": 0, "need": 4, "met": true,
+		"delivered": 4, "required": 4, "waiting": 0, "need": 4, "state": &"exact", "met": true,
 	})
 
 
@@ -719,7 +821,7 @@ func test_preview_follows_operator_changes() -> void:
 func test_two_sessions_with_the_same_actions_match() -> void:
 	var overrides: Dictionary = {
 		"sources": [source([0, 3], "red", "right", [3, 4, 2], 5), source([3, 0], "yellow", "down", [1, 0, 6], 2)],
-		"collection_zones": [collector([6, 3], []), collector([3, 6], [])],
+		"collection_zones": [collector([6, 3], [], 100), collector([3, 6], [], 100)],
 		"entropy": entropy_dict(),
 	}
 	var plan: Array = [
@@ -929,6 +1031,7 @@ func test_debug_queue_spawn() -> void:
 
 func test_summary() -> void:
 	var session: GameSession = _simple([3, 1], {
+		"collection_zones": [collector([6, 3], [], 3)],
 		"operators_available": {"adder": 1, "subtractor": 2},
 		"entropy": entropy_dict(),
 		"stars": {"1_star": 0, "2_star": 100, "3_star": 300},
@@ -966,7 +1069,8 @@ func test_summary() -> void:
 # --- Waiting Observers (spec 15.29) ------------------------------------------
 
 ## Two Observers. O1 (index 0) at [6, 3] takes `main_accepts` (required 1)
-## from a red Emitter at [0, 3] that emits every wave. O2 (index 1) at [6, 5]
+## (required = one per wave, so it ends exact) from a red Emitter at [0, 3]
+## that emits every wave. O2 (index 1) at [6, 5]
 ## is waiting, takes `accepts` (required `required`) and is fed by an Emitter
 ## of `feed_type` at [0, 5] on the waves `feed` lists. Turns = feed.size().
 func _waiting(feed: Array, required: int = 2, accepts: Array = ["red"], feed_type: String = "red", main_accepts: Array = ["red"]) -> GameSession:
@@ -977,7 +1081,7 @@ func _waiting(feed: Array, required: int = 2, accepts: Array = ["red"], feed_typ
 	waiting_zone["waiting"] = true
 	return make_session({
 		"sources": [source([0, 3], "red", "right", main_wave), source([0, 5], feed_type, "right", feed)],
-		"collection_zones": [collector([6, 3], main_accepts, 1), waiting_zone],
+		"collection_zones": [collector([6, 3], main_accepts, feed.size()), waiting_zone],
 		"operators_available": {},
 	})
 
@@ -991,7 +1095,7 @@ func test_waiting_unfed_gains_mark() -> void:
 	assert_eq(session.zone_need(1), 3, "required + marks")
 	assert_eq(session.last_result.care_points, -GameTypes.CARE_POINTS)
 	assert_eq(session.zone_waiting(0), 0, "a zone without the key never waits")
-	assert_eq(session.zone_need(0), 1)
+	assert_eq(session.zone_need(0), 4, "one per wave, exact at the end")
 	assert_eq(Array(session.last_result.waiting_after), [0, 1])
 
 
@@ -1117,9 +1221,9 @@ func test_waiting_final_score_is_floored_at_zero() -> void:
 
 
 func test_waiting_no_mark_on_a_wave_that_ends_the_level() -> void:
-	# Level 48 (the old 19) with nothing placed overloads on wave 1: that wave is judged,
+	# Level 57 (the old 19) with nothing placed overloads on wave 1: that wave is judged,
 	# so its waiting Observer gains no mark and costs nothing (spec 4.2).
-	var level: LevelData = LevelData.load_from_file("res://src/levels/data/world_4/level_48.json")
+	var level: LevelData = LevelData.load_from_file("res://src/levels/data/world_4/level_57.json")
 	assert_true(level.is_valid())
 	var session: GameSession = GameSession.create(level)
 	var result: TurnResult = session.resolve_pulse()
@@ -1186,3 +1290,136 @@ func test_non_waiting_level_unchanged() -> void:
 			assert_eq(zone["waiting"], 0)
 			assert_eq(zone["need"], zone["required"])
 	assert_eq(session.outcome, &"win")
+
+
+# --- Exact judging (first world) ---------------------------------------------
+
+func test_exact_wins() -> void:
+	var session: GameSession = _simple([1])
+	assert_eq(session.resolve_pulse().outcome, &"win")
+
+
+func test_too_many_is_incomplete() -> void:
+	var session: GameSession = _simple([2], {"collection_zones": [collector([6, 3], [], 1)]})
+	var result: TurnResult = session.resolve_pulse()
+	assert_eq(result.outcome, &"incomplete")
+	var zone: Dictionary = session.zone_progress()[0]
+	assert_eq(zone["state"], &"over")
+	assert_false(zone["met"])
+
+
+func test_over_before_last_wave_ends_the_try() -> void:
+	var session: GameSession = _simple([2, 1], {"collection_zones": [collector([6, 3], [], 1)]})
+	session.resolve_pulse()
+	assert_true(session.is_finished)
+	assert_eq(session.turn_index, 1)
+	assert_eq(session.outcome, &"incomplete")
+
+
+func test_short_then_exact_wins() -> void:
+	var session: GameSession = _simple([1, 1], {"collection_zones": [collector([6, 3], [], 2)]})
+	session.resolve_pulse()
+	assert_eq(session.zone_progress()[0]["state"], &"short")
+	assert_false(session.is_finished)
+	assert_eq(session.resolve_pulse().outcome, &"win")
+
+
+func test_zone_state_rules() -> void:
+	assert_eq(GameTypes.zone_state(1, 2), GameTypes.ZONE_SHORT)
+	assert_eq(GameTypes.zone_state(2, 2), GameTypes.ZONE_EXACT)
+	assert_eq(GameTypes.zone_state(3, 2), GameTypes.ZONE_OVER)
+
+
+func test_waiting_exact_uses_need_after_the_wave() -> void:
+	# Wave 1 unfed (mark 1, need 3), wave 2 fed 1 (mark falls to 0, need 2),
+	# wave 3 fed 1: delivered 2 == need 2.
+	var session: GameSession = _waiting([0, 1, 1], 2)
+	session.resolve_pulse()
+	assert_eq(session.zone_waiting(1), 1)
+	session.resolve_pulse()
+	assert_eq(session.zone_waiting(1), 0)
+	assert_eq(session.zone_need(1), 2)
+	assert_eq(session.resolve_pulse().outcome, &"win")
+
+
+func test_fed_mark_never_drops_need_below_held() -> void:
+	# required 3, wave 1 unfed (mark 1, need 4); wave 2 delivers 4: the mark
+	# stays, so need 4 == held and the try goes on.
+	var session: GameSession = _waiting([0, 4, 0], 3)
+	session.resolve_pulse()
+	assert_eq(session.zone_waiting(1), 1)
+	session.resolve_pulse()
+	assert_eq(session.zone_waiting(1), 1, "the mark stays: need is never below what it holds")
+	assert_eq(session.zone_need(1), 4)
+	assert_false(session.is_finished)
+
+
+func test_fed_waiting_observer_never_gains_a_mark() -> void:
+	# required 2, no marks; wave 1 delivers 3: a fed Observer gains no mark,
+	# so it stays over and over ends the try (spec 15.29, R1).
+	var session: GameSession = _waiting([3, 0, 0], 2)
+	var result: TurnResult = session.resolve_pulse()
+	assert_eq(session.zone_waiting(1), 0, "a fed Observer never gains a mark")
+	assert_eq(result.care_points, 0, "no mark gained, no care cost")
+	assert_true(session.is_finished, "over ends the try")
+	assert_eq(session.outcome, &"incomplete")
+	assert_eq(session.turn_index, 1, "ended in wave 1")
+
+
+func test_fed_mark_catch_up_keeps_its_mark() -> void:
+	# The catch-up case of the floor: marks 1, required 3, delivered 4 keeps 1.
+	var session: GameSession = _waiting([0, 1, 1])
+	var spawns: Array[Dictionary] = [CascadeResolver.make_spawn(RED, 1, Vector2i(0, 3), RIGHT, 0, 1)]
+	var level: LevelData = session.level
+	level.collectors[1].required = 3
+	var kept: PackedInt32Array = GameSession.next_waiting(level, PackedInt32Array([0, 1]),
+		PackedInt32Array([1, 4]), PackedInt32Array([1, 4]), spawns)
+	assert_eq(Array(kept), [0, 1], "fed, held 4 of required 3: the mark stays")
+	var over: PackedInt32Array = GameSession.next_waiting(level, PackedInt32Array([0, 1]),
+		PackedInt32Array([1, 6]), PackedInt32Array([1, 6]), spawns)
+	assert_eq(Array(over), [0, 1], "fed past its need: no mark gained")
+
+
+# --- Forecast (first world, 2.1) ---------------------------------------------
+
+func test_fill_after_short_exact_over() -> void:
+	var wanted: Dictionary = {&"short": 3, &"exact": 2, &"over": 1}
+	for want: StringName in wanted:
+		var session: GameSession = _simple([2], {"collection_zones": [collector([6, 3], [], wanted[want])]})
+		var forecast: Array[Dictionary] = session.fill_after(session.preview_pulse())
+		assert_eq(forecast.size(), 1)
+		assert_eq(forecast[0]["state"], want)
+		assert_eq(forecast[0]["zone_index"], 0)
+		assert_eq(forecast[0]["delivered_now"], 0)
+		assert_eq(forecast[0]["delivered_after"], 2)
+		assert_eq(forecast[0]["need_after"], wanted[want])
+	var s2: GameSession = _simple([1])
+	assert_eq(s2.fill_after(null).size(), 0, "null preview gives no forecast")
+
+
+func test_fill_after_changes_nothing() -> void:
+	var session: GameSession = _simple([1, 2], {"collection_zones": [collector([6, 3], [], 3)]})
+	session.resolve_pulse()
+	var before: String = _state_fingerprint(session)
+	var progress_before: Array[Dictionary] = session.zone_progress()
+	var forecast: Array[Dictionary] = session.fill_after(session.preview_pulse())
+	assert_eq(forecast[0]["delivered_now"], 1)
+	assert_eq(forecast[0]["delivered_after"], 3)
+	assert_eq(session.zone_progress(), progress_before)
+	assert_eq(_state_fingerprint(session), before)
+
+
+func test_would_win_matches_resolve() -> void:
+	var fixtures: Array[GameSession] = [
+		_simple([2]),
+		_simple([2], {"collection_zones": [collector([6, 3], [], 3)]}),
+		_simple([2], {"collection_zones": [collector([6, 3], [], 1)]}),
+		_simple([1, 2], {"collection_zones": [collector([6, 3], [], 3)]}),
+		_simple([1, 2], {"collection_zones": [collector([6, 3], [], 2)]}),
+	]
+	for session: GameSession in fixtures:
+		while not session.is_finished:
+			var predicted: bool = session.would_win(session.preview_pulse())
+			var result: TurnResult = session.resolve_pulse()
+			assert_eq(predicted, result.outcome == &"win")
+	assert_false(fixtures[0].would_win(null))

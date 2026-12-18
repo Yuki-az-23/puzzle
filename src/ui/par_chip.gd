@@ -1,11 +1,12 @@
 extends Control
 ## The par chip of the HUD's count line (spec 15.38, design
 ## docs/superpowers/specs/2026-11-30-first-run-clean-board-design.md Part E,
-## "Par chip"; node "ParChip", HudReveal shows it from level 5):
+## "Par chip"; node "ParChip", HudReveal shows it from level 14; on a level whose stars count
+## pieces, only once the level has been won, Task 4.1 / 5.3):
 ##
 ##     Kin 2 · best 1        operators used / the stored solution's count
 ##
-## Display only: stars stay score-based. The counts come from the board
+## Display only: on score levels stars stay score-based. The counts come from the board
 ## (GameBoard: ParCount.used_so_far() over its wave peaks, and
 ## ParCount.of_solution()); the texts from ParCount.
 ##

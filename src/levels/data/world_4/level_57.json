@@ -1,0 +1,146 @@
+{
+  "id": "level_57",
+  "number": 57,
+  "name": "Hot and Cold",
+  "world": 4,
+  "intro": "An Observer you leave waiting asks for one more.",
+  "hint": "Both gauge ends are close: Echo heats, Tide cools, a Prism turns particles too small to break. Feed the waiting Amplitude Observer. When many Amplitude come, move the Echo onto Frequency; when few come, move it back.",
+  "cue": "New: Observers that wait.",
+  "tutorial": [
+    {
+      "caption": "Two limits: | [chaos:too hot], [order:too cold]",
+      "point": "gauge"
+    },
+    {
+      "caption": "The [subtractor:Tide] cools: | too cold is [bad:Basis]",
+      "cue": "end",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "density": 6, "wave": [3]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["blue"], "required": 9}],
+        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
+        "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 70, "stagnation_threshold": 30, "start": 44}
+      }
+    },
+    {
+      "caption": "The [multiplier:Echo] heats: | too hot is [bad:Overlord]",
+      "cue": "end",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [6]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 12}],
+        "operators": [{"type": "multiplier", "pos": [2, 1], "dir": "right"}],
+        "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 70, "stagnation_threshold": 30, "start": 56}
+      }
+    },
+    {
+      "caption": "Too small? | A [divider:Prism] just turns it",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "wave": [3]}],
+        "collection_zones": [{"position": [2, 2], "accepts": ["red"], "required": 3}],
+        "operators": [{"type": "divider", "pos": [2, 0], "dir": "down"}],
+        "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 70, "stagnation_threshold": 30, "start": 50}
+      }
+    },
+    {
+      "caption": "Unfed: one more. | Fed: one back.",
+      "cue": "place",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [1, 1, 1]}],
+        "collection_zones": [
+          {"position": [4, 1], "accepts": ["red"], "required": 1},
+          {"position": [2, 0], "accepts": ["red"], "required": 2, "waiting": true}
+        ],
+        "turns": [
+          {"actions": []},
+          {"actions": [{"op": "place", "type": "adder", "pos": [2, 1], "dir": "up"}]},
+          {"actions": []}
+        ]
+      }
+    },
+    {
+      "caption": "Swap the Echo | when the wave changes",
+      "point": "tray"
+    }
+  ],
+  "grid_size": [10, 10],
+  "operators_available": {
+    "adder": 0,
+    "subtractor": 1,
+    "multiplier": 1,
+    "divider": 1
+  },
+  "sources": [
+    {"position": [0, 1], "type": "blue", "direction": "right", "density": 6, "wave": [3, 1, 3, 1]},
+    {"position": [0, 7], "type": "red", "direction": "right", "density": 1, "wave": [4, 7, 2, 6]}
+  ],
+  "collection_zones": [
+    {"position": [1, 0], "accepts": ["blue"], "required": 30},
+    {"position": [4, 4], "accepts": ["red"], "required": 19, "waiting": true}
+  ],
+  "obstacles": [
+    {"position": [0, 0], "type": "wall"},
+    {"position": [2, 0], "type": "wall"},
+    {"position": [2, 1], "type": "wall"}
+  ],
+  "entropy": {
+    "equilibrium_min": 38,
+    "equilibrium_max": 60,
+    "overload_threshold": 70,
+    "stagnation_threshold": 30,
+    "start": 50
+  },
+  "turns": 4,
+  "auto_pulse": {"plan_seconds": 45},
+  "stars": {
+    "1_star": 480,
+    "2_star": 860,
+    "3_star": 1300
+  },
+  "_design": {
+    "exact_rule": "2026-12-17 exact rule: required set to the stored line's delivery (was 17); redesign in project 2.",
+    "board": "Dual entropy, no Kin. Frequency density 6 from [0,1] must turn up at [1,1] (Barrier at [2,1]) to its Observer [1,0] (30); Amplitude density 1 from [0,7] must turn up at [4,7] to the waiting Observer [4,4] (17). Per particle: Frequency through the Tide -5 chaos and 3 delivered, through the Echo +3 and 6 (a Prism there loses a piece, +7); Amplitude through the Echo +3 and 2, through a Prism +1 and 1, into a Tide 0 and 0 (absorbed, not lost). Fix round 2026-12-02 (review: hidden dead states, too hard, a 3-star line with a held wave, chaos slack): Frequency 3 1 3 1 (as before the first redesign), Amplitude 4 7 2 6 (were 1 6 1 6, then 3 6 1 6), Frequency asks 30 (was 27), Amplitude 17 (was 16), start 50 (was 52). Seven Frequency through the Tide give 24 of 30: the Echo must take Frequency in both one-Frequency waves (+3 each) or in one three-Frequency wave (+9), so a player who misses the Echo in wave 2 can still make it up in wave 3. Zone 38-60, Basis 30, Overlord 70.",
+    "solution": "A = Tide [1,1] + Echo [4,7], B = Echo [1,1] + Prism [4,7], C = Echo [1,1] + Tide [4,7]. A B A C: chaos 50 -> 47 -> 57 -> 48 -> 51, 450 + 230 + 410 + 210 = 1300. Each change is one swap: the Echo moves between the two streams and another operator takes the cell it leaves. A B A B (the last pulse with the Prism, 57, near-miss bonus) scores 1560; the stored line ends further inside the zone (F3).",
+    "waves": "Wave 1 (3 Frequency, 4 Amplitude): place the Tide on Frequency and the Echo on Amplitude, the cool board (47). Wave 2 (1 Frequency, 7 Amplitude): the Echo on seven Amplitude would carry the gauge to 63, out of Equilibrium, so the Echo moves onto Frequency and a Prism turns the Amplitude (57). Wave 3 (3 Frequency, 2 Amplitude): the Echo on three Frequency would reach 68, two from Overlord, so the Tide goes back on Frequency and the Echo back on Amplitude (48). Wave 4 (1 Frequency, 6 Amplitude): the cool board would end at 61, out of Equilibrium, with Frequency 27 of 30, so the Echo moves onto Frequency once more, here with the Tide absorbing the Amplitude (51).",
+    "trap_trace": "Model checked against GameSession (2026-12-02). Stored A B A C win 1300. Wave 2 held (A A A C): 47 63 54 57, Frequency 27/30, incomplete. Wave 3 held (A B B C): 68 after wave 3, overload after wave 4 (71). Wave 4 held (A B A A): ends 61, Frequency 27/30, incomplete. Round-1 board kept all level: 47 63 54 67, incomplete, 0 stars.",
+    "recovery": "Every board of the 13 on the two turning cells (Tide, Echo, Prism or nothing on each), every wave: 28,561 lines, 12 wins (the first redesign: 12, the level before it: 30). After board A in wave 1, every wave-2 board that keeps an operator on both streams and the gauge in Equilibrium still wins: B (57), Tide + Prism (49, then the Echo must take the three Frequency of wave 3: A, Tide + Prism, C, Tide + Prism wins with 3 stars) and C (50). The wave-2 boards that cannot win any more leave Frequency without an operator, and its particles are lost on screen. Holding A is out of Equilibrium on the gauge.",
+    "waiting": "Spec 15.29 (owner's ruling 2026-11-22): the Amplitude Observer [4,4] waits. Every wave brings Amplitude and the Echo and the Prism both deliver it, so a mark is always avoidable; the stored line feeds it in waves 1-3 (19 of 17 delivered) and the Tide absorbs the last wave's Amplitude, after which no mark changes (the verifier notes it never holds a mark). Tutorial step 5 teaches the rule.",
+    "stars": "480 / 860 / 1300 = 37 / 66 / 100% of the stored 1300 (owner's rule: the solution's score rounded down to 10). The five 3-star lines: A B A B 1560, A (Tide + Prism) C (Tide + Prism) 1440, A B (Tide + Prism) B 1340, (Tide + Prism) B A B 1320, A B A C 1300; none holds a board for a wave. Every other win (1070-1290) earns 2 stars; the two 2-star lines that hold a board are (Tide + Prism) twice then B, Tide + Prism, and B (Tide + Prism) x3.",
+    "slack": "level_slack 2026-12-02 (30 s): solution ends 13 above the zone minimum and 9 below its maximum (F3 ok), closest to Overlord 13 and to Basis 17 (ok); no static layout wins (0 of 9947 tried, best 87% of a win), no best static layout plus one move wins (0 of 6000); sloppiest win in the full enumeration 1070 = 2 stars, so a sloppy win earns at most 2 stars."
+  },
+  "solution": [
+    {
+      "turn": 0,
+      "actions": [
+        {"op": "place", "type": "subtractor", "pos": [1, 1], "dir": "up"},
+        {"op": "place", "type": "multiplier", "pos": [4, 7], "dir": "up"}
+      ]
+    },
+    {
+      "turn": 1,
+      "actions": [
+        {"op": "remove", "pos": [1, 1]},
+        {"op": "move", "from": [4, 7], "to": [1, 1]},
+        {"op": "place", "type": "divider", "pos": [4, 7], "dir": "up"}
+      ]
+    },
+    {
+      "turn": 2,
+      "actions": [
+        {"op": "remove", "pos": [4, 7]},
+        {"op": "move", "from": [1, 1], "to": [4, 7]},
+        {"op": "place", "type": "subtractor", "pos": [1, 1], "dir": "up"}
+      ]
+    },
+    {
+      "turn": 3,
+      "actions": [
+        {"op": "remove", "pos": [1, 1]},
+        {"op": "move", "from": [4, 7], "to": [1, 1]},
+        {"op": "place", "type": "subtractor", "pos": [4, 7], "dir": "up"}
+      ]
+    }
+  ]
+}

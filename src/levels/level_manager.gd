@@ -1,10 +1,12 @@
 extends Node
 ## Finds and loads level files (autoload "LevelManager").
 ##
-## 55 levels in 5 worlds of uneven size (GameTypes.WORLD_SIZES, spec 15.40).
-## Level n lives at res://src/levels/data/world_W/level_NN.json with
-## W = world_of(n) and NN the zero-padded level number, e.g. level 26 ->
-## world_2/level_26.json.
+## 64 levels in 5 worlds of uneven size (GameTypes.WORLD_SIZES, spec 15.40,
+## first world design Part A). Level n lives at
+## res://src/levels/data/world_W/level_NN.json with W = world_of(n) and NN
+## the zero-padded level number, e.g. level 35 -> world_2/level_35.json.
+## A level whose file does not exist yet is "coming soon" (has_level() is
+## false).
 ## The file format is documented at the top of res://src/levels/level_data.gd.
 ##
 ## Note for export presets: level files are plain JSON, so the preset's
@@ -35,7 +37,7 @@ var rewind_stamina: RewindStamina = RewindStamina.new()
 var _meta_cache: Dictionary = {}
 
 
-## Number of levels in the game (55), whether or not their files exist yet.
+## Number of levels in the game (64), whether or not their files exist yet.
 func get_level_count() -> int:
 	return LEVEL_COUNT
 
@@ -45,7 +47,7 @@ func get_world_count() -> int:
 	return WORLD_NAMES.size()
 
 
-## World (1-5) of level `n` (1-55).
+## World (1-5) of level `n` (1-64).
 func world_of(n: int) -> int:
 	return GameTypes.world_of(n)
 
@@ -59,7 +61,7 @@ func world_name(w: int) -> String:
 	return I18n.t(Names.WORLDS[w - 1])
 
 
-## Level numbers that belong to world `w`, in order (e.g. world 2 -> 16..28).
+## Level numbers that belong to world `w`, in order (e.g. world 2 -> 32..44).
 func levels_in_world(w: int) -> Array[int]:
 	return GameTypes.levels_of_world(w)
 
@@ -69,7 +71,7 @@ func get_level_path(n: int) -> String:
 	return "%s/world_%d/level_%02d.json" % [DATA_DIR, world_of(n), n]
 
 
-## True when `n` is 1-55 and its file exists.
+## True when `n` is 1-64 and its file exists.
 func has_level(n: int) -> bool:
 	if n < 1 or n > LEVEL_COUNT:
 		return false
@@ -94,7 +96,7 @@ func load_level(n: int) -> LevelData:
 
 
 ## Light description of level `n` for menus: {number: int, name: String,
-## world: int, id: String}. Works for levels whose file is missing or invalid
+## world: int, id: String, by_pieces: bool (stars count pieces)}. Works for levels whose file is missing or invalid
 ## (name falls back to "Level n"). Cached after the first call.
 func get_level_meta(n: int) -> Dictionary:
 	if _meta_cache.has(n):
@@ -105,6 +107,7 @@ func get_level_meta(n: int) -> Dictionary:
 		"name": "Level %d" % n,
 		"world": world_of(n),
 		"id": "level_%02d" % n,
+		"by_pieces": false,
 	}
 	if has_level(n):
 		# JSON.new().parse() instead of JSON.parse_string(): a broken file must
@@ -119,6 +122,7 @@ func get_level_meta(n: int) -> Dictionary:
 				meta["name"] = data["name"]
 			if typeof(data.get("id")) == TYPE_STRING:
 				meta["id"] = data["id"]
+			meta["by_pieces"] = str(data.get("stars_by", "score")) == "pieces"
 		_meta_cache[n] = meta
 	return meta.duplicate()
 
@@ -136,4 +140,4 @@ func clear_cache() -> void:
 
 
 func _meta_from_level(n: int, level: LevelData) -> Dictionary:
-	return {"number": n, "name": level.name, "world": world_of(n), "id": level.id}
+	return {"number": n, "name": level.name, "world": world_of(n), "id": level.id, "by_pieces": level.stars_by_pieces}

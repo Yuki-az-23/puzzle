@@ -1,92 +1,70 @@
 {
   "id": "level_32",
   "number": 32,
-  "name": "Close Call",
+  "name": "Clean Cut",
   "world": 2,
-  "intro": "End near an Equilibrium edge for a 200 bonus.",
-  "hint": "The Tide cools the first burst. Take it away before the gauge sinks to Basis, then bring it back for the big last wave. End just inside the top edge for the near-miss bonus.",
-  "cue": "New: too much order ends the try too.",
+  "intro": "Tide [-] shatters small particles and refines 3s and 4s.",
+  "hint": "Wave 1 needs only the Kin. In wave 2, add the Tide where the dense particle must turn toward the Kin.",
+  "cue": "New: a Tide shatters small particles.",
   "tutorial": [
     {
-      "caption": "The [subtractor:Tide] cools: | too cold is [bad:Basis]",
+      "caption": "The [subtractor:Tide] | [bad:shatters] small particles",
       "demo": {
         "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
-        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
-        "entropy": {"start": 33}
-      }
-    },
-    {
-      "caption": "Remove the [subtractor:Tide]: | hold it, or {key:remove_operator}",
-      "caption_touch": "Remove the [subtractor:Tide]: | hold it",
-      "cue": "place",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6, "wave": [1, 1]}],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [2]}],
         "collection_zones": [{"position": [4, 1], "accepts": ["red"]}],
-        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
-        "turns": [{"actions": []}, {"actions": [{"op": "remove", "pos": [2, 1]}]}]
+        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}]
       }
     },
     {
-      "caption": "Every particle in | pushes [chaos:chaos] up",
+      "caption": "Density 3 or 4 | leaves [good:Refined]",
       "demo": {
         "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
-        "entropy": {"start": 33}
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 4}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 4}],
+        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}]
       }
     },
     {
-      "caption": "End near its edge: | [good:near-miss bonus]",
-      "point": "gauge"
+      "caption": "[good:Refined] scores | three times as much",
+      "point": "score"
     }
   ],
-  "grid_size": [5, 5],
+  "grid_size": [4, 3],
   "operators_available": {
-    "adder": 0,
+    "adder": 1,
     "subtractor": 1,
     "multiplier": 0,
     "divider": 0
   },
   "sources": [
-    {"position": [0, 2], "type": "red", "direction": "right", "density": 6, "wave": [5, 3, 1]},
-    {"position": [4, 4], "type": "red", "direction": "up", "density": 1, "wave": [9, 1, 4]},
-    {"position": [4, 0], "type": "red", "direction": "down", "density": 1, "wave": [0, 1, 12]}
+    {"position": [0, 0], "type": "red", "direction": "right", "density": 1, "wave": [2, 0]},
+    {"position": [2, 2], "type": "red", "direction": "up", "density": 4, "wave": [0, 1]}
   ],
   "collection_zones": [
-    {"position": [4, 2], "accepts": ["red"], "required": 36}
+    {"position": [3, 2], "accepts": ["red"], "required": 6}
   ],
   "obstacles": [],
-  "entropy": {
-    "equilibrium_min": 40,
-    "equilibrium_max": 60,
-    "overload_threshold": 70,
-    "stagnation_threshold": 30,
-    "start": 60
-  },
-  "turns": 3,
+  "entropy": null,
+  "turns": 2,
   "auto_pulse": {"plan_seconds": 55},
   "stars": {
-    "1_star": 590,
-    "2_star": 1040,
-    "3_star": 1490
+    "1_star": 140,
+    "2_star": 230,
+    "3_star": 300
   },
   "_design": {
-    "shape": "Tide in, out, back in: placed in wave 1, removed in wave 2, placed again in wave 3",
-    "idea": "The Basis end and the near-miss bonus (spec 15.38, Part E row 9): a Tide that keeps refining cools the gauge too far, and too much order ends the try. A level that ends within 5 of an Equilibrium edge earns 200.",
-    "board": "5x5, no Barrier, one Observer [4,2] asking for 36. Emitter D [0,2] sends dense Amplitude (density 6) right along row 2 (5, 3, 1). Emitter H [4,4] sends single Amplitude up column 4 (9, 1, 4); Emitter V [4,0] wakes in wave 2 and sends singles down column 4 (1, 12). Wave 3 leans on V, not H, so a Tide kept on H's column [4,3] all level (it shatters H's singles) ends wave 3 at 62, above the zone: no static layout wins. All three reach the Observer with no operator. Chaos: each particle sent +3 (the gauge stops at 100), each one delivered -2, each collapse by the Tide -6. The gauge starts at 60, the top edge: wave 1 with no Tide ends at 72, Overlord; a Tide on row 2 collapses the five density 6 to refined 3 and wave 1 ends at 42. Wave 2 is small (3 dense + 2 singles): with the Tide kept it ends at 29, Basis, so the Tide must go, and it ends at 47. Wave 3 is the big one (1 dense + 16 singles): with no operator it ends at 64, above the zone (goal not met); the Tide back on row 2 collapses D's one dense particle and the level ends at 58, 2 inside the top edge (+200). Stock: one Tide, no Kin: par 1 with no spare operator (a spare Kin opened a Perfect Loop line in an earlier draft). Zone 40-60, Overlord 70, Basis 30.",
-    "trap": "The L7 habit: the Tide that saved wave 1 is kept. It collapses wave 2's three dense particles and the try ends in Basis (29) after wave 2. The second trap: the empty board that was right for wave 2 is kept for wave 3, and the big last wave carries the gauge to 64, above the zone, so the goal is not met.",
-    "trap_trace": "verify_levels --trace 9 (2026-12-02): stored line chaos 60 -> 42 -> 47 -> 58, win 1490. Static (Tide [2,2] all level): stasis after wave 2, 930. Static Tide [4,3] all level: 63 -> 67 -> 62, not won. Round-2 board held for wave 3 (no operator): 47 -> 64, not won.",
-    "waves": "Wave 1: place a Tide on row 2, because five dense particles from D push the gauge to Overlord. Wave 2: remove the Tide, because D's three dense particles would be collapsed and the gauge would sink to Basis (29). Wave 3: place the Tide on row 2 again, because the 16 singles from H (4) and V (12) and D's one dense particle would carry the empty board to 64, above the zone; the plates show the big wave and D's one dense particle the Tide can collapse.",
-    "trace": "Wave 1: the Tide collapses 5 x density 6 to 5 x 3, all 14 delivered: 640 (chaos 60 -> 42). Wave 2, no operator: 5 delivered, 300 (47). Wave 3: the Tide back on row 2 collapses D's one dense particle, 17 delivered, 350 + 200 near-miss bonus (58, 2 below the top edge): 550. Total 1490.",
-    "score": "Solution 1490. Best one-move line found by level_slack: 1410 (Tide on row 2, moved to H's column [4,3] in wave 2 instead of removed, never brought back) = 2 stars; an empty last wave does not win. Stars 590 / 1040 / 1490; 3_star 1490 = the solution's score rounded down to 10, > 1490 - 50.",
-    "slack": "level_slack -- 9 (2026-12-02, fix round): ends 18 above the zone minimum and 2 below its maximum (TOO TIGHT by the F3 rule of 8, which the near-miss bonus needs: the bonus is the level's lesson); 12 from Overlord and from Basis (ok). All 84 static layouts: 0 win (best reached 97% of a win); the stored wave-1 layout held: stasis, 930. 538 one-move lines: 47 win, best 1410, median 1020, stars 35 x 1, 12 x 2, 0 x 3. Stars 40% / 70% / 100% of best 1490; sloppiest win 480 = 1 star."
+    "shape": "chain added later: Tide before the Kin",
+    "idea": "Tide (spec 15.38, Part E row 6): a Tide shatters small particles and refines 3s and 4s, and it turns particles like a Kin.",
+    "board": "4x3, one Observer [3,2] asking for 6. Emitter 1 [0,0] sends 2 Amplitude right along row 0 in wave 1; a Kin at [3,0] facing down merges them and turns them into column 3. Emitter 2 [2,2] wakes in wave 2 with one Amplitude of density 4 going up column 2; a Tide at [2,0] facing right refines it and turns it into the Kin, which turns it down. The Kin stays where it is: the chain grows by one link. Stock 1 Kin + 1 Tide, par 2 = stock: no spare by design.",
+    "why_two": "Emitter 2's particle needs two turns (up -> right -> down), so neither the Kin alone nor the Tide alone (with the Kin removed for the stock bonus) brings it in. A Kin moved to [3,1] facing down with the Tide at [2,1] facing right is the same chain one row lower (same score).",
+    "trap": "The Tide placed in wave 1 on row 0 meets Emitter 1's single particles before the Kin merges them.",
+    "trap_trace": "verify_levels --trace-file, Kin and Tide both placed in wave 1: 'operate [-]@[2,0] shatter in: #1,#2 out: nothing'; the Observer gets 4 of 6, outcome incomplete, 220 points (2026-12-01).",
+    "score": "Solution 120 + 220 = 340 (the density-4 particle refined: 4 x 10 x 3 = 120, plus the perfect turn). Stars 140 / 230 / 300; 3_star 300 > 340 - 50.",
+    "slack": "level_slack --file (2026-12-01): all 1224 static layouts played, 0 win (best 83% of a win). One move before wave 2: 552 lines, 7 win, all 340 (the chain at [2,0]+[3,0], or one row lower at [2,1]+[3,1]). Stars 41% / 68% / 88% of best 340."
   },
   "solution": [
-    {"turn": 0, "actions": [{"op": "place", "type": "subtractor", "pos": [2, 2], "dir": "right"}]},
-    {"turn": 1, "actions": [{"op": "remove", "pos": [2, 2]}]},
-    {"turn": 2, "actions": [{"op": "place", "type": "subtractor", "pos": [2, 2], "dir": "right"}]}
+    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [3, 0], "dir": "down"}]},
+    {"turn": 1, "actions": [{"op": "place", "type": "subtractor", "pos": [2, 0], "dir": "right"}]}
   ]
 }

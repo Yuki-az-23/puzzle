@@ -53,6 +53,17 @@ func test_translation_and_fallback() -> void:
 	assert_eq(TranslationServer.translate("Pulse"), "Pulse", "English again after switching back")
 
 
+## fill_over() (final review: one shared copy): the count joins the values
+## only when the chosen form has one slot more than them; "%%" is no slot.
+func test_fill_over_adds_the_count_only_where_the_form_has_its_slot() -> void:
+	assert_eq(I18n.fill_over("%d of %d: one too many.", [5, 4], 1), "5 of 4: one too many.")
+	assert_eq(I18n.fill_over("%d of %d: %d too many.", [5, 3], 2), "5 of 3: 2 too many.")
+	assert_eq(I18n.fill_over("Send %d less.", [], 2), "Send 2 less.")
+	assert_eq(I18n.fill_over("%s: %d of %d after the pulse: %d too many.", ["O1", 5, 3], 2), "O1: 5 of 3 after the pulse: 2 too many.")
+	assert_eq(I18n.fill_over("%d%% of %d: one short.", [50, 4], 1), "50% of 4: one short.")
+	assert_eq(I18n.fill_over("%d%% of %d: %d short.", [50, 4], 3), "50% of 4: 3 short.")
+
+
 func test_unknown_language_is_refused() -> void:
 	assert_false(I18n.apply(&"de"))
 	assert_eq(I18n.language(), I18n.ENGLISH)

@@ -38,6 +38,17 @@ extends RefCounted
 ## Screen readers keep the caption with its key (plain_caption()). The
 ## tutorial tests check what caption_touch names against the demo too.
 ##
+## TIMER MODES (first world, fix round 1 of Task 6.3): a step with "timer":
+## "on" shows only while the player's Auto-pulse timer setting has a
+## countdown (Standard, Long, Very long), one with "off" only while it is
+## Off; a step without the key always shows (Step.timer &""). `steps` keeps
+## every valid step; what a player shows is steps_for(timer_off), picked
+## when it opens, and step_in(wanted, count) clamps a resumed step into it.
+## An unknown value is a warning (the step then always shows), and so is a
+## tutorial that leaves either mode with no step (the intro panel is shown
+## there instead). Step.index stays the position in `steps`; a player counts
+## its own list.
+##
 ## LANGUAGES (spec 15.22): `caption` and `words` are the English source, which
 ## is what validation checks (word count, markup). What the player reads and
 ## hears is Step.shown_words() / plain_caption(): the caption translated with
@@ -106,7 +117,12 @@ const CUES: Array[StringName] = [
 	&"auto", &"start", &"place", &"spawn", &"turn", &"operate", &"collect", &"lost", &"combo", &"end",
 ]
 
-const STEP_KEYS: Array[String] = ["caption", "caption_touch", "demo", "point", "cue", "alt"]
+const STEP_KEYS: Array[String] = ["caption", "caption_touch", "demo", "point", "cue", "alt", "timer"]
+
+## TIMER MODES: the values of a step's "timer".
+const TIMER_ON: StringName = &"on"
+const TIMER_OFF: StringName = &"off"
+const TIMER_MODES: Array[StringName] = [&"on", &"off"]
 const DEMO_KEYS: Array[String] = [
 	"grid_size", "sources", "collection_zones", "obstacles", "entropy", "operators", "turns", "pulse",
 ]
@@ -186,6 +202,8 @@ class Step:
 	var cue: StringName = &"auto"
 	## Optional full sentence for screen readers describing the picture.
 	var alt: String = ""
+	## TIMER MODES: TIMER_ON, TIMER_OFF, or &"" (shown in both modes).
+	var timer: StringName = &""
 	## The key-free caption for touch phones ("" = none) and its words, the
 	## English source (TOUCH CAPTION in the header).
 	var caption_touch: String = ""
@@ -196,6 +214,13 @@ class Step:
 	var _shown_words: Array[Word] = []
 	var _touch_source: String = ""
 	var _touch_shown: Array[Word] = []
+
+	## TIMER MODES: true when the step shows while the player's Auto-pulse
+	## timer setting is Off (`timer_off`) or has a countdown (false).
+	func shows_at(timer_off: bool) -> bool:
+		if timer == &"":
+			return true
+		return timer == (TIMER_OFF if timer_off else TIMER_ON)
 
 	## KIND_DEMO, KIND_POINT or KIND_TEXT.
 	func kind() -> StringName:
@@ -301,6 +326,25 @@ func has_steps() -> bool:
 	return not steps.is_empty()
 
 
+## TIMER MODES: the steps a player shows while the Auto-pulse timer setting
+## is Off (`timer_off`) or has a countdown, in order (may be empty).
+func steps_for(timer_off: bool) -> Array[Step]:
+	var shown: Array[Step] = []
+	for step: Step in steps:
+		if step.shows_at(timer_off):
+			shown.append(step)
+	return shown
+
+
+## TIMER MODES: the step to open at when `wanted` is asked for (a resumed
+## or requested step) and the shown list has `count` steps: clamped into
+## 0 .. count - 1, -1 when there is none.
+static func step_in(wanted: int, count: int) -> int:
+	if count <= 0:
+		return -1
+	return clampi(wanted, 0, count - 1)
+
+
 ## Parses the value of a level's "tutorial" key. Always returns an object;
 ## `errors` and `warnings` say what is wrong, each starting with the place
 ## ("tutorial[2].caption: ..."). `level_number` is given to the miniature
@@ -331,6 +375,10 @@ static func parse(value: Variant, level_number: int = 1, entropy_enabled: bool =
 		if tutorial.errors.size() == before:
 			step.index = tutorial.steps.size()
 			tutorial.steps.append(step)
+	if tutorial.has_steps():
+		for timer_off: bool in [false, true]:
+			if tutorial.steps_for(timer_off).is_empty():
+				tutorial.warnings.append("tutorial: no step shows while the Auto-pulse timer is %s; the intro text is shown instead" % ("off" if timer_off else "on"))
 	return tutorial
 
 
@@ -379,6 +427,13 @@ func _parse_step(entry: Dictionary, label: String, level_number: int, entropy_en
 		else:
 			var demo_entry: Dictionary = entry["demo"]
 			step.demo = _parse_demo(demo_entry, "%s.demo" % label, level_number)
+
+	if entry.has("timer"):
+		var mode: String = str(entry["timer"]).strip_edges().to_lower()
+		if typeof(entry["timer"]) != TYPE_STRING or not TIMER_MODES.has(StringName(mode)):
+			warnings.append("%s.timer: unknown mode '%s' (use %s); the step always shows" % [label, str(entry["timer"]), _list(TIMER_MODES)])
+		else:
+			step.timer = StringName(mode)
 
 	if entry.has("cue"):
 		var cue_text: String = str(entry["cue"]).strip_edges().to_lower()

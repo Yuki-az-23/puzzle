@@ -10,9 +10,9 @@ extends RefCounted
 ##     # the cursor ring (cells map as _cell_rect(): pos * cell size):
 ##     var form: StringName = LookLevel.follow_ghost(level_now)
 ##     if playing:
-##         FollowMarks.draw_pose(layer, FollowPlan.pose_at(steps, time), steps, _cell_size, form, ghost_cell, _place_dir)
+##         FollowMarks.draw_pose(layer, FollowPlan.pose_at(steps, time), steps, _cell_size, form, ghost_cell, place_facing())
 ##     else:
-##         FollowMarks.draw_still(layer, marks, _cell_size, form, ghost_cell, _place_dir)
+##         FollowMarks.draw_still(layer, marks, _cell_size, form, ghost_cell, place_facing())
 ##
 ## `cell` is the cell size in pixels and `origin` the pixel of cell (0, 0)
 ## (cell_rect(), the board's own mapping). `form` is LookLevel.follow_ghost():
@@ -77,14 +77,18 @@ extends RefCounted
 ##     arrow ease in with the ghost and the arrow stays through the taps),
 ##     then the ghost pill at pose.ghost.at (fractional while it slides)
 ##     facing pose.ghost.dir, then the tap ring of pose.tap
-##     (BoardMarks.tap_ring()). pose.arrow is not read: the step's kind
-##     says the same and lasts longer.
+##     (BoardMarks.tap_ring()), one per tap of THE TAP CYCLE
+##     (FollowPlan's header). pose.arrow is not read: the step's kind says
+##     the same and lasts longer. A turn through up fades its ghost (and its
+##     mark with it) after the tap on up, shows the next tap's ring on the
+##     empty cell (pose.ghost empty, so nothing else of the step is drawn)
+##     and eases the ghost in again facing right.
 ##   - A REMOVE being played: its extra mark (the dim edge) and the ghost
-##     pill over the real operator at the ghost's strength, then the board's
-##     own hold ring round it (pose.hold, BoardMarks.hold_ring(): the
-##     gesture the player makes, hold to remove), which fills and then
-##     fades out with the ghost. Under reduced motion there is no pose: the
-##     still picture's extra mark says it.
+##     pill over the real operator at the ghost's strength, and a tap ring
+##     for each tap until the cell is empty (the gesture the player makes:
+##     turns, then the tap on up); after the last one the ghost fades out
+##     with its mark. Under reduced motion there is no pose: the still
+##     picture's extra mark says it.
 ##   - A pose that is `done` draws every step as its still mark; the board
 ##     then usually switches to draw_still() with the live marks, which is
 ##     the same picture.
@@ -130,10 +134,9 @@ extends RefCounted
 ## PLAY_ALPHA, the end of its appear (a still picture is whole from
 ## STILL_ALPHA up, so the settle does not dim an outline). The unit test
 ## measures the rise of both forms over the real timeline. The one stated
-## exceptions are the tap ring (BoardMarks.tap_ring()) and a removal's hold
-## ring (BoardMarks.hold_ring()): pointer marks, not lights, as the cursor
-## ring is; the hold ring leaves with the ghost's fade, never faster. No red:
-## a removal is the dim edge and the ring, never a cross or a warning.
+## exception is the tap ring (BoardMarks.tap_ring()): a pointer mark, not a
+## light, as the cursor ring is. No red: a removal is the dim edge and the
+## tap rings, never a cross or a warning.
 
 const BoardMarks := preload("res://src/ui/board_marks.gd")
 const FollowPlan := preload("res://src/systems/follow_plan.gd")
@@ -480,11 +483,6 @@ static func draw_pose(
 	if not tap.is_empty():
 		var tap_cell: Vector2i = tap.get("pos", NO_CELL)
 		BoardMarks.tap_ring(canvas, cell_rect(Vector2(tap_cell), cell, origin).get_center(), cell, float(tap.get("t", 0.0)))
-
-	var hold: Dictionary = pose.get("hold", {})
-	if not hold.is_empty():
-		var hold_cell: Vector2i = hold.get("pos", NO_CELL)
-		BoardMarks.hold_ring(canvas, cell_rect(Vector2(hold_cell), cell, origin).get_center(), cell, float(hold.get("t", 0.0)), float(hold.get("alpha", 1.0)))
 
 
 ## THE HAND-OVER (pure): {fade_out: Array[int], the indices of finished

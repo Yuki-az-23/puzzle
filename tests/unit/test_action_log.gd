@@ -393,7 +393,7 @@ func test_every_kind_has_a_shape_and_tables_match_the_spec() -> void:
 	assert_eq(ActionLog.FORMS, ["portrait", "landscape"])
 	assert_eq(ActionLog.WHATS, ["place", "move", "rotate", "remove", "select"])
 	assert_eq(ActionLog.CLEAR_HOWS, ["tray", "back", "secondary"])
-	assert_eq(ActionLog.REMOVE_HOWS, ["button", "key", "secondary", "hold"])
+	assert_eq(ActionLog.REMOVE_HOWS, ["button", "key", "secondary", "hold", "cycle"])
 	assert_eq(ActionLog.PRESS_HOWS, ["tap", "hold"])
 	assert_eq(ActionLog.CLOSE_BYS, ["player", "auto"])
 	assert_eq(ActionLog.LEAVE_TOS, ["settings", "menu"])

@@ -50,7 +50,8 @@ extends Node
 ##     queued it ("build", PlayReport.build_id() then), and a batch carries
 ##     that build, never the build that sends it: a level number means the
 ##     numbering of the build that played it (spec 15.40: 48 levels before
-##     0.41.0, 55 since), and the server reads it by the batch's build. An
+##     0.41.0, 55 from it, 64 from 0.42.0, first world design Part A), and
+##     the server reads it by the batch's build. An
 ##     entry with no build (queued before 0.41.0) is dropped at load.
 ##   - Sending: one request at a time, POST /api/events/attempt with
 ##     PlayReport.envelope(): up to PlayReport.BATCH_MAX attempts of one tester

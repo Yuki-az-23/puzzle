@@ -9,12 +9,15 @@ extends SceneTree
 ##      select" -> the level's card -> game board (on a save with no star the
 ##      title has no Levels button, so level 1 opens through Play). What the board shows at
 ##      the start follows the tutorial policy (spec 15.30, 15.40: every
-##      tutorial opens on the level's first visit; TutorialPolicy with
+##      tutorial opens on the level's first visit, but the first stretch 2-10
+##      opens onto the board with its cue, first world Task 6.4;
+##      TutorialPolicy with
 ##      the scratch save's facts): an opened tutorial is closed with Escape
 ##      or its Skip button, a cue level shows its cue. Only level 1 is first
 ##      visited from its card: every later level's first visit is the "Next
 ##      level" press of the level before (its tutorial opens there and is
-##      seen), so its card start shows the cue or nothing; each turn
+##      seen; on the first stretch its cue shows), so its card start shows
+##      the cue or nothing; each turn
 ##      applies the stored solution (play_solution_step) and starts the pulse
 ##      with the key bound to "start_pulse"; the replay is skipped. The level
 ##      must be won, the result screen must show the right stars, the progress
@@ -27,10 +30,11 @@ extends SceneTree
 ##      + a colour-blind mode (the shell and the board share one palette;
 ##      the title is the Dark Stage: Play the filled pill with a focus ring
 ##      apart from its fill, the other menu buttons glass pills).
-##   2. A deliberate failure (no operators placed): the result screen shows
-##      "What happened", and "Retry with notes on the board" opens the board
-##      with the markers.
-##   2b. Two fails (spec 15.30): level 2 (its tutorial already seen on its
+##   2. A deliberate failure (no operators placed) on FAILURE_LEVEL, a score
+##      level (a miss on a pieces level keeps the board, RETRY): the result
+##      screen shows "What happened", and "Retry with notes on the board"
+##      opens the board with the markers.
+##   2b. Two fails (spec 15.30): level 11 (its tutorial already seen on its
 ##      first visit in pass 1) played from the title twice with nothing
 ##      placed; the third fresh start opens its tutorial again, once, and its
 ##      Skip button closes it.
@@ -68,8 +72,11 @@ const SCRATCH_SAVE: String = "user://test_full_game_save.cfg"
 const SCRATCH_SETTINGS: String = "user://test_full_game_settings.cfg"
 const WATCHDOG_SEC: float = 170.0
 ## Level played with reduced motion / with high contrast (when they exist).
-const REDUCED_MOTION_LEVEL: int = 2
-const HIGH_CONTRAST_LEVEL: int = 3
+const REDUCED_MOTION_LEVEL: int = 11
+const HIGH_CONTRAST_LEVEL: int = 12
+## The deliberate failure's level (pass 2): the first score level with "What
+## happened" whose fails the two-fails pass (level 11) does not count.
+const FAILURE_LEVEL: int = 12
 
 
 ## Counts engine errors (not warnings) logged during the run.
@@ -542,11 +549,17 @@ func _test_all_levels() -> void:
 			# "Next level" opens the next board; Escape leaves it again.
 			await _press(_find_button("NextButton"), "level %d: Next level" % n)
 			var next_board: Control = _board()
-			_check(next_board != null and int(next_board.get(&"level_number")) == n + 1, "level %d: Next level opens level %d" % [n, n + 1])
-			# Spec 15.40: that is level n + 1's first visit, so its tutorial
-			# (or intro) opens.
-			if next_board != null and bool(next_board.call(&"has_tutorial_content")):
-				_check(bool(next_board.call(&"is_dialog_open")), "level %d: its first visit opens its tutorial" % (n + 1))
+			var next_n: int = n + 1
+			_check(next_board != null and int(next_board.get(&"level_number")) == next_n, "level %d: Next level opens level %d" % [n, next_n])
+			# Spec 15.40: that is the next level's first visit, so its
+			# tutorial (or intro) opens; on the first stretch (2 to
+			# GameTypes.FIRST_STRETCH_LAST, first world Task 6.4) it opens
+			# onto the board with its cue instead.
+			if next_board != null and TutorialPolicy.is_first_stretch(next_n):
+				_check(not bool(next_board.call(&"is_dialog_open")) and bool(next_board.call(&"is_cue_shown")),
+					"level %d: its first visit (first stretch) opens no tutorial and shows its cue" % next_n)
+			elif next_board != null and bool(next_board.call(&"has_tutorial_content")):
+				_check(bool(next_board.call(&"is_dialog_open")), "level %d: its first visit opens its tutorial" % next_n)
 		await _back_to_title()
 		if reduced:
 			_set_setting(&"reduced_motion", &"reduced_motion", false)
@@ -628,7 +641,10 @@ func _collect_primaries(node: Node, into: Array[Button]) -> void:
 
 func _test_failure_and_mistakes() -> void:
 	_section("deliberate failure: nothing placed")
-	var n: int = 1
+	# A score level: a miss on a pieces level (level 1) keeps the board and
+	# never opens the result screen (RETRY in game_board.gd), and level 11 is
+	# the two-fails pass's, which needs it with no fail yet.
+	var n: int = FAILURE_LEVEL
 	var board: Control = await _open_level_from_title(n)
 	if board == null:
 		return
@@ -743,7 +759,7 @@ func _test_settings_round_trip(board: Control) -> void:
 
 func _test_two_fails() -> void:
 	_section("two fails open the tutorial (spec 15.30)")
-	var n: int = 2
+	var n: int = 11
 	await _back_to_title()
 	var fails_before: int = int(_save.call(&"get_fails", n))
 	_check(fails_before == 0 and not bool(_save.call(&"tutorial_popped", n)), "level %d: no fail yet (%d)" % [n, fails_before])
@@ -816,7 +832,7 @@ func _test_aria_simulated() -> void:
 	root.add_child(support)
 	await _frames(1)
 
-	var board: Control = await _open_level_from_title(2)
+	var board: Control = await _open_level_from_title(11)
 	if board != null:
 		await _close_start_panel(board, 2, true)
 		var session: GameSession = _session_of(board)

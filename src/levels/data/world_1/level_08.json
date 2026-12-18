@@ -1,221 +1,59 @@
 {
   "id": "level_08",
   "number": 8,
-  "name": "Upstream",
+  "name": "Two Homes",
   "world": 1,
-  "intro": "The streams rise from the bottom; the Observer waits in the middle.",
-  "hint": "Turn the Kin left over the rising stream; next wave, move it across and turn it right.",
+  "intro": "Each Observer asks for its own number.",
+  "hint": "Send the 3 to the Observer that asks 3, and the 2 to the one that asks 2.",
+  "cue": "New: two Observers, two numbers.",
   "tutorial": [
     {
-      "caption": "Tap again, or {key:rotate_operator}: | it turns",
-      "caption_touch": "Tap again: | it turns",
-      "cue": "end",
+      "caption": "Each Observer | has [good:its own number]",
+      "alt": "The Observer on the left asks for 1 and gets 1; the one on the right asks for 2 and gets 2.",
       "demo": {
-        "grid_size": [
-          4,
-          3
-        ],
+        "grid_size": [4, 3],
         "sources": [
-          {
-            "position": [
-              3,
-              2
-            ],
-            "type": "red",
-            "direction": "up"
-          }
+          {"position": [0, 0], "type": "red", "direction": "down", "wave": [1]},
+          {"position": [1, 0], "type": "red", "direction": "down", "wave": [2]}
         ],
         "collection_zones": [
-          {
-            "position": [
-              1,
-              0
-            ],
-            "accepts": [
-              "red"
-            ]
-          }
+          {"position": [0, 2], "accepts": ["red"], "required": 1},
+          {"position": [3, 2], "accepts": ["red"], "required": 2}
         ],
-        "operators": [
-          {
-            "type": "adder",
-            "pos": [
-              3,
-              0
-            ],
-            "dir": "right"
-          }
-        ],
-        "turns": [
-          {
-            "actions": [
-              {
-                "op": "rotate",
-                "pos": [
-                  3,
-                  0
-                ],
-                "dir": "left"
-              }
-            ]
-          }
-        ],
-        "pulse": false
-      }
-    },
-    {
-      "caption": "A [adder:Kin] | turns them its way",
-      "demo": {
-        "grid_size": [
-          4,
-          3
-        ],
-        "sources": [
-          {
-            "position": [
-              3,
-              2
-            ],
-            "type": "red",
-            "direction": "up"
-          }
-        ],
-        "collection_zones": [
-          {
-            "position": [
-              1,
-              0
-            ],
-            "accepts": [
-              "red"
-            ]
-          }
-        ],
-        "operators": [
-          {
-            "type": "adder",
-            "pos": [
-              3,
-              0
-            ],
-            "dir": "left"
-          }
-        ]
+        "turns": [{"actions": [{"op": "place", "type": "adder", "pos": [1, 2], "dir": "right"}]}]
       }
     }
   ],
-  "grid_size": [
-    4,
-    4
-  ],
+  "grid_size": [4, 4],
   "operators_available": {
-    "adder": 2,
+    "adder": 3,
     "subtractor": 0,
     "multiplier": 0,
     "divider": 0
   },
   "sources": [
-    {
-      "position": [
-        3,
-        3
-      ],
-      "type": "red",
-      "direction": "up",
-      "density": 1,
-      "wave": [
-        1,
-        0
-      ]
-    },
-    {
-      "position": [
-        0,
-        3
-      ],
-      "type": "red",
-      "direction": "up",
-      "density": 1,
-      "wave": [
-        0,
-        2
-      ]
-    }
+    {"position": [1, 0], "type": "red", "direction": "down", "density": 1, "wave": [3]},
+    {"position": [2, 0], "type": "red", "direction": "down", "density": 1, "wave": [2]}
   ],
   "collection_zones": [
-    {
-      "position": [
-        1,
-        1
-      ],
-      "accepts": [
-        "red"
-      ],
-      "required": 3
-    }
+    {"position": [0, 3], "accepts": ["red"], "required": 2},
+    {"position": [3, 2], "accepts": ["red"], "required": 3}
   ],
+  "obstacles": [],
   "entropy": null,
-  "turns": 2,
-  "auto_pulse": {
-    "plan_seconds": 60
-  },
-  "stars": {
-    "1_star": 100,
-    "2_star": 185,
-    "3_star": 280
-  },
+  "turns": 1,
+  "auto_pulse": null,
+  "stars_by": "pieces",
   "_design": {
-    "shape": "one Kin turned left over a rising stream, then moved across and turned right",
-    "idea": "Fourth level of rule 2 Turn (spec 15.40): a Kin can face any way. One Kin, moved and turned each wave, as in 6 Down, Then Right; no merging (one Emitter a wave), no Barrier.",
-    "board": "4x4. Both Emitters sit on the bottom row and send UP; the Observer [1,1] is inside the board, not on an edge. Wave 1: Emitter A [3,3] sends 1 Amplitude up column 3. Wave 2: Emitter B [0,3] sends 2 up column 0. The Observer asks for 3. Solution: wave 1 a Kin at [3,1] turned left (row 1 runs [2,1] to the Observer); wave 2 that Kin moved to [0,1] and turned right. Stock 2, par 1.",
-    "differs": "Levels 5-7 send their streams right or down to an Observer on an edge; here the streams rise and the Kin turns them left, then right, into an Observer in the middle, approached from both sides.",
-    "trap": "A new Kin faces right: at [3,1] it sends the particle off the right edge, so it must be turned left. In wave 2 a second Kin at [0,1] facing right needs no turn but spends the spare (2 stars).",
-    "waves": [
-      "Wave 1: a Kin at [3,1], turned left toward the Observer.",
-      "Wave 2: A is quiet and B rises up column 0; move the Kin to [0,1] and turn it right."
-    ],
-    "score": "verify_levels check (2026-12-12): 110 + 170 (120 + 50 for the Kin left in stock) = 280. The two-Kin static layout = 230 = 2 stars. Stars 100 / 185 / 280.",
-    "slack": "level_slack (2026-12-12): all 1300 static layouts played, 1 wins (Kins [0,1] right and [3,1] left), 230 = 2 stars; the stored wave-1 board held: incomplete, 110, 0 stars. Stars 36% / 66% / 100% of best 280; sloppiest win 230 = 82%.",
-    "checks": "verify_file: valid, win 3 stars, doing nothing incomplete (0), static play incomplete 110, every wave asks for a move: yes. hint_player plain and --scramble seeds 1, 7: WIN 3 stars. Follow me: wave 1 one step 2.80 s, wave 2 one step 3.50 s, both reach the stored arrangement. Both tutorial demos play (step 2 wins)."
+    "shape": "two streams crossing: the left one turned right, the right one turned left",
+    "idea": "Two Observers (Part B row 8): each has its own number; one route feeds one, the other the other.",
+    "board": "4x4. Emitter 1 [1,0] drops 3, Emitter 2 [2,0] drops 2, side by side; Observer 1 [0,3] asks 2 (bottom left), Observer 2 [3,2] asks 3 (right edge). Best: [1,2] facing right (the 3 to Observer 2) and [2,3] facing left (the 2 to Observer 1); the streams cross at [2,2], an empty cell.",
+    "trap": "The near pairing (left stream to the left Observer) gives 3 of 2 and 2 of 3.",
+    "best": "2 Kins, the only winning layout of 2 pieces. Every layout of up to 3 Kins played (2026-12-17): 1 of 2 and 29 of 3; in 5 of the 29 every Kin meets a particle. No Kin takes both streams in any of them.",
+    "proof": "verify_levels: fewest pieces, best 2 proven in under 1 ms.",
+    "slack": "level_slack (2026-12-17): all 15184 layouts played, 30 win, 1 at 3 stars (2 Kins), 29 at 2 stars (3 Kins). hint_player: WIN 3 stars."
   },
   "solution": [
-    {
-      "turn": 0,
-      "actions": [
-        {
-          "op": "place",
-          "type": "adder",
-          "pos": [
-            3,
-            1
-          ],
-          "dir": "left"
-        }
-      ]
-    },
-    {
-      "turn": 1,
-      "actions": [
-        {
-          "op": "move",
-          "from": [
-            3,
-            1
-          ],
-          "to": [
-            0,
-            1
-          ]
-        },
-        {
-          "op": "rotate",
-          "pos": [
-            0,
-            1
-          ],
-          "dir": "right"
-        }
-      ]
-    }
+    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [1, 2], "dir": "right"}, {"op": "place", "type": "adder", "pos": [2, 3], "dir": "right"}, {"op": "rotate", "pos": [2, 3], "dir": "left"}]}
   ]
 }

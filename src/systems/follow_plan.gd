@@ -31,34 +31,47 @@ extends RefCounted
 ## A "spare" is an operator on a cell the target does not use, or of another
 ## type than the target wants there. Spares no move took are not wanted at
 ## all (the target has fewer of their type than the board): each is a REMOVE
-## (spec 15.30 as amended 2026-12-12, the teaching levels from 13 on) and an
+## (spec 15.30 as amended 2026-12-12: then the teaching levels from 13 on in
+## the 48-level numbering, from 29 now) and an
 ## EXTRA mark. A move is always preferred to a removal and a place, so a
 ## removal never frees stock a place of its own type needs, only a cell.
+##
+## THE TAP CYCLE (the board's INPUT, first world Part C; what the demo's
+## taps are). A tap on an operator turns it one step clockwise, right ->
+## down -> left -> up, and the tap on up clears its cell (the operator goes
+## back to stock); a tap on an empty cell places the armed type, always
+## facing PLACE_DIR (GameBoard.place_facing(): right, no remembered
+## direction). cycle_tap() is one tap, cycle_taps() the taps from one facing
+## to another, crosses_up() whether that way clears the cell on up, and
+## clear_taps() the taps that empty a cell. A drag keeps the facing.
 ##
 ## STEPS: steps() -> [{kind, type, pos, from, dir_from, dir, taps}].
 ##   kind      KIND_PLACE / KIND_MOVE / KIND_TURN / KIND_REMOVE
 ##   pos       the target cell (a removal: the cell it empties); `from` the
 ##             source of a move, else == pos
-##   dir_from  the facing the operator has before any tap: the place
-##             direction for a place, the source's facing for a move, the
-##             facing on the board for a turn and a removal
+##   dir_from  the facing the operator has before any tap: PLACE_DIR for a
+##             place, the source's facing for a move, the facing on the
+##             board for a turn and a removal
 ##   dir       the target facing (a removal: its facing, == dir_from)
-##   taps      cw_taps(dir_from, dir): one tap turns one step clockwise; 0
-##             for a removal
+##   taps      a place, a move, a turn: cycle_taps(dir_from, dir), the taps
+##             once the operator is on its cell (the tap that places is not
+##             counted), 0-4. A turn whose way clockwise crosses up is 2 or
+##             more: the taps to up, the clear, a fresh place facing
+##             PLACE_DIR, then the turns from there (up -> right 2, left ->
+##             right 3, down -> right 4). A removal: clear_taps(dir), the
+##             taps until its cell is empty, 1-4 (the hold to remove still
+##             works, but it is an untaught shortcut: the demo taps).
 ## THE ORDER. Steps can depend on each other: a place or a move onto a cell
 ## comes after the move or removal that empties it, and no place may take
 ## more of a type than the stock holds at that point (a removal gives one
-## back). Among the orders that keep both, the one with the fewest taps,
-## played by the player's rules: a place appears facing the place direction
-## (GameBoard._place_dir, given as `place_dir`), a move keeps its facing, and
-## a step WITH taps leaves the place direction on its target facing (a step
-## with none, a removal too, leaves it alone). Up to PERMUTE_MAX steps every
-## order is tried and ties keep the stored order (the targets in stored
-## order, then the removals row-major: a removal that empties nothing a
-## later step needs comes last); more steps keep the stored order as far as
-## the dependencies allow. Two moves that would each wait for the other (two
-## types trading cells) are untied by playing the first of them as a removal
-## and a place (THE TRADE), and marks() shows that removal and place too.
+## back). Every order that keeps both costs the same taps (a place always
+## appears facing PLACE_DIR, whatever came before), so the steps keep the
+## stored order as far as the dependencies allow: each time the first item
+## that can be played, the targets in stored order, then the removals
+## row-major (a removal that empties nothing a later step needs comes
+## last). Two moves that would each wait for the other (two types trading
+## cells) are untied by playing the first of them as a removal and a place
+## (THE TRADE), and marks() shows that removal and place too.
 ##
 ## MARKS: marks() -> [{state, type, pos, dir, have_dir, from, waits}], the
 ## still picture: what is left to do, first the unmatched targets in stored
@@ -83,7 +96,7 @@ extends RefCounted
 ##                steps do: the first stuck move becomes a place on its
 ##                target and an EXTRA on its source), so the marks, the
 ##                steps, the guide line and the cells' notes all say
-##                "remove, move, place" (level 48 wave 4).
+##                "remove, move, place" (level 57 wave 4).
 ##   STATE_TURN   the operator on `pos` faces have_dir and should face `dir`
 ##                (waits -1)
 ##   STATE_EXTRA  the operator on `pos` (facing have_dir == dir) is not needed:
@@ -95,19 +108,27 @@ extends RefCounted
 ## THE TIMELINE: duration(steps) and pose_at(steps, t), t in seconds from the
 ## start. LEAD_SEC of nothing; then per step: the ghost appears on `from`
 ## facing dir_from (APPEAR_SEC), slides to `pos` (SLIDE_SEC, a move only; the
-## arrow shows while it appears and slides), one beat of TAP_SEC per tap (the
-## facing snaps one step clockwise in the middle of the beat), and rests
-## (REST_SEC). A removal: the ghost appears over the operator (APPEAR_SEC),
-## the hold ring fills round it (REMOVE_HOLD_SEC, the player's own hold to
-## remove), the ghost and the ring fade out together (REMOVE_FADE_SEC) and it
-## rests. Then SETTLE_SEC during which the whole picture eases from
+## arrow shows while it appears and slides), then one beat of TAP_SEC per
+## tap, each with a tap ring on the cell (THE TAP CYCLE, _phases()):
+##   - a turning tap: the facing snaps one step clockwise in the middle of
+##     the beat;
+##   - the tap on up (a removal's last tap, a crossing turn's clear): the
+##     ghost stays whole facing up through the beat, then fades out
+##     (REMOVE_FADE_SEC), as the operator leaves the cell;
+##   - the tap that places again after a clear: a beat on the empty cell
+##     (no ghost), then the ghost appears again facing PLACE_DIR
+##     (APPEAR_SEC);
+## and then the step rests (REST_SEC; after a removal the rest shows
+## nothing). Then SETTLE_SEC during which the whole picture eases from
 ## PLAY_ALPHA to STILL_ALPHA, the strength of the still marks. No steps: no
 ## time (duration 0, the pose is done at once).
 ## THE FIT: a wave whose demo would last longer than FIT_SEC plays its lead,
 ## slides, taps and rests faster, all by one factor (tempo(), never under
-## MIN_TEMPO), so that it lasts FIT_SEC; the appears, the hold, the fade and
-## the settle never change (the light rule, and the real gesture). Every
-## shipped wave of levels 1-19 is shorter than FIT_SEC and plays at tempo 1.
+## MIN_TEMPO), so that it lasts FIT_SEC; the appears, the fades and the
+## settle never change (the light rule). A wave that MIN_TEMPO stops short
+## of FIT_SEC lasts longer, under MAX_SEC: on the shipped levels only level
+## 45 wave 3 (6.31 s). The waves that THE FIT plays faster are pinned in
+## tests/unit/test_follow_plan.gd.
 ## pose_at() -> {
 ##   done_steps: int   steps whose time has ended (draw them as still ghosts
 ##                     on their target cells at `alpha`; a finished removal
@@ -115,28 +136,25 @@ extends RefCounted
 ##   alpha: float      the strength of those finished ghosts: PLAY_ALPHA
 ##                     while playing, easing to STILL_ALPHA during the settle
 ##   ghost: {type, at: Vector2 (in cells, fractional while it slides), dir,
-##           alpha} the step being played, {} during the lead, the settle
-##           and a removal's rest
+##           alpha} the step being played, {} during the lead, the settle,
+##           a removal's rest and the beat of a tap that places again
 ##   arrow: {from: Vector2i, to: Vector2i} of a move while its ghost appears
 ##           and slides, else {}
 ##   tap:   {pos: Vector2i, t: float 0..1} during a tap beat, else {}
-##   hold:  {pos: Vector2i, t: float 0..1 (the ring's fill), alpha: float
-##           0..1} during a removal's hold (alpha 1) and fade (t 1, alpha
-##           falling with the ghost), else {}
 ##   done:  bool       t has reached duration(): show the still marks
 ## }
-## Appear, settle and a removal's fade are at least UiStyle.LIGHT_EASE_MIN
-## (the unit test holds it, on the constants and over the timeline of every
+## Appears, fades and the settle are at least UiStyle.LIGHT_EASE_MIN (the
+## unit test holds it, on the constants and over the timeline of every
 ## shipped wave; this script does not load the UI's style). The stated
-## exceptions to the light rule are the tap ring and the hold ring (spec
-## 15.30 as amended: pointer marks, not lights): `tap` is there for one beat
-## per tap, only over a ghost that is whole and on its target cell, never in
-## the lead, an appear, a slide, a rest or the settle, and a turn is at most
-## three taps; `hold` only over a removal's ghost once it is whole, and it
-## leaves with the ghost's fade, never faster.
+## exception to the light rule is the tap ring (spec 15.30 as amended: a
+## pointer mark, not a light): `tap` is there for one beat per tap, on the
+## step's target cell, over a ghost that is whole there or, for the tap that
+## places again after a clear, over no ghost at all; never over a ghost that
+## rises or fades, nor in the lead, an appear, a slide, a rest or the
+## settle; and a step is at most four taps.
 ##
-## Tests: tests/unit/test_follow_plan.gd (the real level files 1-12 and the
-## teaching levels).
+## Tests: tests/unit/test_follow_plan.gd (the real level files 1-28 and the
+## teaching levels after them).
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
@@ -159,17 +177,19 @@ const STATE_EXTRA: StringName = &"extra"
 # is held for exactly duration(steps) (WavePacer.HOLD_FOLLOW), so longer
 # values cost the player nothing. Limits the unit test holds: APPEAR_SEC,
 # SETTLE_SEC and REMOVE_FADE_SEC stay at or above 0.5 s (UiStyle.
-# LIGHT_EASE_MIN: no light rises or falls faster; TAP_SEC and
-# REMOVE_HOLD_SEC are free of it, the tap ring and the hold ring being
-# pointer marks and the stated exceptions), FIT_SEC stays under MAX_SEC, and
-# every shipped wave of levels 1-4 and of the teaching levels stays under
-# MAX_SEC. With the values below the waves of levels 1-19 take 1.9 s to
-# 5.5 s, at tempo 1 (the tables in tests/unit/test_follow_plan.gd pin each;
-# change them with these).
+# LIGHT_EASE_MIN: no light rises or falls faster; TAP_SEC is free of it,
+# the tap ring being a pointer mark and the stated exception), FIT_SEC
+# stays under MAX_SEC, and every shipped wave of levels 1-28 and of the
+# teaching levels stays under MAX_SEC. With the values below and THE TAP
+# CYCLE (2026-12-17) the waves of levels 1-28 take 1.9 s to 5.8 s, the
+# longest played faster by THE FIT, and the teaching levels' up to 5.8 s
+# but level 45 wave 3, 6.31 s at MIN_TEMPO (the tables in
+# tests/unit/test_follow_plan.gd pin each; change them with these).
 # ----------------------------------------------------------------------------
 ## Dark pause before the first ghost: the player's eye arrives on the board.
 const LEAD_SEC: float = 0.4
-## A ghost eases in on its cell (>= 0.5).
+## A ghost eases in on its cell (>= 0.5); also after a clear, when the next
+## tap places it again.
 const APPEAR_SEC: float = 0.6
 ## One tap beat: a ring on the cell, the facing snaps mid-beat.
 const TAP_SEC: float = 0.45
@@ -179,40 +199,97 @@ const SLIDE_SEC: float = 0.7
 const REST_SEC: float = 0.3
 ## The whole picture eases down to the still marks (>= 0.5).
 const SETTLE_SEC: float = 0.6
-## A removal: the hold ring fills round the ghost, as long as the player's
-## own hold to remove (GameBoard.LONG_PRESS_SECONDS).
-const REMOVE_HOLD_SEC: float = 0.5
-## A removal: the ghost and the ring fade out (>= 0.5).
+## The tap on up (a removal's last tap, a crossing turn's clear): the ghost
+## fades out after the beat (>= 0.5).
 const REMOVE_FADE_SEC: float = 0.5
-## No shipped wave's demo may be as long as this.
-const MAX_SEC: float = 6.0
+## No shipped wave's demo may be as long as this. 6.0 until THE TAP CYCLE;
+## raised to 6.5 by the controller's ruling of 2026-12-17 (task 3.3 review)
+## rather than lower MIN_TEMPO: level 45 wave 3 (a removal of three taps and
+## a move whose turn crosses up, four taps, with two fades and three appears
+## THE FIT never changes) lasts 6.31 s at MIN_TEMPO, and the wave's
+## countdown is held while the demo plays, so the longer demo costs the
+## player nothing. Owner: confirm or retune.
+const MAX_SEC: float = 6.5
 ## A wave longer than this plays its lead, slides, taps and rests faster
 ## (THE FIT): it then lasts this long. Under MAX_SEC.
 const FIT_SEC: float = 5.8
-## The fastest THE FIT plays those beats: this share of their time.
+## The fastest THE FIT plays those beats: this share of their time. Kept
+## at the owner's 0.6 by the ruling of 2026-12-17 (task 3.3 review: a tap
+## beat of about 0.22 s, as 0.45 gave level 45 wave 3, is too fast for a
+## first-time player to follow); that wave plays at 0.6 and lasts longer
+## than FIT_SEC instead, under MAX_SEC.
 const MIN_TEMPO: float = 0.6
 ## Ghost strength while the demo plays, and of the still marks after it.
 const PLAY_ALPHA: float = 0.62
 const STILL_ALPHA: float = 0.36
 # ---------------------------------------------------------------- end TEMPO
 
-## Up to this many steps every order is tried (4! = 24 orders).
-const PERMUTE_MAX: int = 4
+## THE TAP CYCLE: the facing of every placement (GameBoard.place_facing():
+## right; first world Part C, no remembered direction).
+const PLACE_DIR: Vector2i = GameTypes.DIR_RIGHT
 
 ## Stock when the session is unknown: a place is always allowed.
 const _NO_LIMIT: int = 1 << 20
 ## "No cell" for _frees() / _fills().
 const _NO_CELL: Vector2i = Vector2i(-1000000, -1000000)
 
+## The phases of a step on THE TIMELINE (_phases()).
+const _PHASE_APPEAR: StringName = &"appear"
+const _PHASE_SLIDE: StringName = &"slide"
+const _PHASE_TAP: StringName = &"tap"
+const _PHASE_FADE: StringName = &"fade"
+const _PHASE_REST: StringName = &"rest"
 
-## Taps that turn an operator facing `from` to face `to`, one step clockwise
-## per tap: 0-3. 0 when either is not a unit direction.
+
+## Clockwise steps from a facing `from` to `to` (what R does, which wraps
+## from up to right and never clears): 0-3. 0 when either is not a unit
+## direction.
 static func cw_taps(from: Vector2i, to: Vector2i) -> int:
 	var a: int = GameTypes.DIRECTIONS.find(from)
 	var b: int = GameTypes.DIRECTIONS.find(to)
 	if a < 0 or b < 0:
 		return 0
 	return (b - a + 4) % 4
+
+
+## THE TAP CYCLE, one tap: what a cell whose operator faces `facing` holds
+## after a tap: the next facing clockwise; up -> Vector2i.ZERO (the cell is
+## cleared); Vector2i.ZERO (an empty cell) -> PLACE_DIR (placed again).
+static func cycle_tap(facing: Vector2i) -> Vector2i:
+	if facing == Vector2i.ZERO:
+		return PLACE_DIR
+	if facing == GameTypes.DIR_UP:
+		return Vector2i.ZERO
+	return GameTypes.rotate_cw(facing)
+
+
+## THE TAP CYCLE: whether the way clockwise from `from` to `to` taps the
+## operator while it faces up, which clears its cell (from up to anything
+## else, from left to right or down, from down to right). False when either
+## is not a unit direction.
+static func crosses_up(from: Vector2i, to: Vector2i) -> bool:
+	return cw_taps(from, GameTypes.DIR_UP) < cw_taps(from, to)
+
+
+## THE TAP CYCLE: taps on an operator facing `from` until it faces `to`
+## (cycle_tap() each), 0-4: cw_taps() unless the way crosses up; then the
+## taps to up, the clear, the fresh place facing PLACE_DIR and the turns
+## from there. 0 when either is not a unit direction.
+static func cycle_taps(from: Vector2i, to: Vector2i) -> int:
+	if not GameTypes.is_valid_dir(from) or not GameTypes.is_valid_dir(to):
+		return 0
+	if not crosses_up(from, to):
+		return cw_taps(from, to)
+	return cw_taps(from, GameTypes.DIR_UP) + 2 + cw_taps(PLACE_DIR, to)
+
+
+## THE TAP CYCLE: taps on an operator facing `facing` until its cell is
+## empty: the turns to up and the tap on up, 1-4. 0 when `facing` is not a
+## unit direction.
+static func clear_taps(facing: Vector2i) -> int:
+	if not GameTypes.is_valid_dir(facing):
+		return 0
+	return cw_taps(facing, GameTypes.DIR_UP) + 1
 
 
 ## True when `current` is `target` exactly: the same operators on the same
@@ -247,32 +324,14 @@ static func marks(current: Array, target: Array, session: GameSession) -> Array[
 	return out
 
 
-## The moves that turn `current` into `target`, in the order that costs the
-## fewest taps for a player whose placements face `place_dir` and that keeps
-## the steps' dependencies (STEPS and THE ORDER in the header). Empty when
-## they match or nothing can be done.
-static func steps(current: Array, target: Array, session: GameSession, place_dir: Vector2i) -> Array[Dictionary]:
+## The moves that turn `current` into `target`, played by THE TAP CYCLE, in
+## the stored order as far as the steps' dependencies allow (STEPS and THE
+## ORDER in the header). Empty when they match or nothing can be done.
+static func steps(current: Array, target: Array, session: GameSession) -> Array[Dictionary]:
 	var found: Dictionary = _diff(current, target, session)
 	var items: Array = found["items"]
 	var stock: Dictionary = found["stock"]
-	var order: Array[int] = _first_order(items, stock)
-	if items.size() > 1 and items.size() <= PERMUTE_MAX:
-		# Orders come in lexicographic order of the stored positions, and
-		# only a strictly cheaper one replaces the best: ties keep the
-		# earliest order that keeps the dependencies (the stored one when
-		# it does).
-		var best: Array[int] = []
-		var best_taps: int = _NO_LIMIT
-		for candidate: Array[int] in _permutations(items.size()):
-			if not _order_ok(items, candidate, stock):
-				continue
-			var cost: int = _taps_of(items, candidate, place_dir)
-			if cost < best_taps:
-				best_taps = cost
-				best = candidate
-		if not best.is_empty():
-			order = best
-	return _play(items, order, place_dir)
+	return _play(items, _first_order(items, stock))
 
 
 ## The share of their plain time at which the lead, slides, taps and rests
@@ -312,7 +371,6 @@ static func pose_at(p_steps: Array, t: float) -> Dictionary:
 		"ghost": {},
 		"arrow": {},
 		"tap": {},
-		"hold": {},
 		"done": false,
 	}
 	var total: float = duration(p_steps)
@@ -566,19 +624,6 @@ static func _fills(item: Dictionary) -> Vector2i:
 	return _NO_CELL
 
 
-## True when `order` plays `items` with every cell emptied before it is
-## filled and never more places of a type than `stock` holds at that point.
-static func _order_ok(items: Array, order: Array[int], stock: Dictionary) -> bool:
-	var done: Dictionary[int, bool] = {}
-	var left: Dictionary = stock.duplicate()
-	for index: int in order:
-		if not _ready(items, index, done, left):
-			return false
-		_take(items[index], left)
-		done[index] = true
-	return true
-
-
 ## Whether item `index` can be played once the items in `done` are, with
 ## `left` the stock at that point.
 static func _ready(items: Array, index: int, done: Dictionary[int, bool], left: Dictionary) -> bool:
@@ -606,8 +651,11 @@ static func _take(item: Dictionary, left: Dictionary) -> void:
 
 
 ## The stored order as far as the dependencies allow: each time the first
-## item that can be played. Items that can never be played (only while
-## _untie() has not run) are left out.
+## item that can be played (THE ORDER). Items that can never be played (only
+## while _untie() has not run) are left out. Once _untie() has run nothing
+## is left out, and no choice made here can strand a later item: a removal
+## is always ready, and no type has more places than its stock and its
+## removals give.
 static func _first_order(items: Array, stock: Dictionary) -> Array[int]:
 	var order: Array[int] = []
 	var done: Dictionary[int, bool] = {}
@@ -656,21 +704,19 @@ static func _untie(items: Array, stock: Dictionary, session: GameSession) -> Arr
 	return untied
 
 
-## `items` in `order` as steps, played by the player's rules from `place_dir`.
-static func _play(items: Array, order: Array[int], place_dir: Vector2i) -> Array[Dictionary]:
+## `items` in `order` as steps, played by THE TAP CYCLE (STEPS in the
+## header): a place appears facing PLACE_DIR, a move keeps its source's
+## facing, a removal taps until its cell is empty.
+static func _play(items: Array, order: Array[int]) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	var facing: Vector2i = place_dir
 	for index: int in order:
 		var item: Dictionary = items[index]
+		var kind: StringName = item["kind"]
 		var dir: Vector2i = item["dir"]
-		var dir_from: Vector2i = item["have_dir"]
-		if StringName(item["kind"]) == KIND_PLACE:
-			dir_from = facing
-		var taps: int = cw_taps(dir_from, dir)
-		if taps > 0:
-			facing = dir
+		var dir_from: Vector2i = PLACE_DIR if kind == KIND_PLACE else item["have_dir"]
+		var taps: int = clear_taps(dir_from) if kind == KIND_REMOVE else cycle_taps(dir_from, dir)
 		out.append({
-			"kind": item["kind"],
+			"kind": kind,
 			"type": item["type"],
 			"pos": item["pos"],
 			"from": item["from"],
@@ -681,51 +727,51 @@ static func _play(items: Array, order: Array[int], place_dir: Vector2i) -> Array
 	return out
 
 
-static func _taps_of(items: Array, order: Array[int], place_dir: Vector2i) -> int:
-	var total: int = 0
-	for step: Dictionary in _play(items, order, place_dir):
-		total += int(step["taps"])
-	return total
-
-
-## Every order of 0 .. count - 1, in lexicographic order.
-static func _permutations(count: int) -> Array:
-	var out: Array = []
-	var prefix: Array[int] = []
-	_permute(count, prefix, out)
-	return out
-
-
-static func _permute(count: int, prefix: Array[int], out: Array) -> void:
-	if prefix.size() == count:
-		out.append(prefix.duplicate())
-		return
-	for i: int in count:
-		if prefix.has(i):
-			continue
-		prefix.append(i)
-		_permute(count, prefix, out)
-		prefix.pop_back()
-
-
 # ----------------------------------------------------------------------------
 # The timeline
 # ----------------------------------------------------------------------------
 
-## The seconds of `step` that THE FIT never changes: its appear, and a
-## removal's hold and fade.
+## THE TIMELINE of `step` before THE FIT, in order: [{what, sec, free, dir,
+## next}]. `what` is _PHASE_APPEAR (the ghost rises on `from`; again on
+## `pos` after a clear and the tap that places it again), _PHASE_SLIDE (a
+## move), _PHASE_TAP (one beat per tap), _PHASE_FADE (after the tap on up,
+## the ghost falls) or _PHASE_REST; `sec` its plain seconds; `free` true for
+## the beats THE FIT plays faster (slide, taps, rest); `dir` the ghost's
+## facing at its start (Vector2i.ZERO: the cell is empty, no ghost); `next`,
+## a tap's only, the facing after it (cycle_tap()).
+static func _phases(step: Dictionary) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var facing: Vector2i = step.get("dir_from", PLACE_DIR)
+	out.append({"what": _PHASE_APPEAR, "sec": APPEAR_SEC, "free": false, "dir": facing})
+	if StringName(step.get("kind", KIND_PLACE)) == KIND_MOVE:
+		out.append({"what": _PHASE_SLIDE, "sec": SLIDE_SEC, "free": true, "dir": facing})
+	for i: int in int(step.get("taps", 0)):
+		var after: Vector2i = cycle_tap(facing)
+		out.append({"what": _PHASE_TAP, "sec": TAP_SEC, "free": true, "dir": facing, "next": after})
+		if after == Vector2i.ZERO:
+			out.append({"what": _PHASE_FADE, "sec": REMOVE_FADE_SEC, "free": false, "dir": facing})
+		elif facing == Vector2i.ZERO:
+			out.append({"what": _PHASE_APPEAR, "sec": APPEAR_SEC, "free": false, "dir": after})
+		facing = after
+	out.append({"what": _PHASE_REST, "sec": REST_SEC, "free": true, "dir": facing})
+	return out
+
+
+## The seconds of `step` that THE FIT never changes: its appears and fades.
 static func _step_fixed(step: Dictionary) -> float:
-	var seconds: float = APPEAR_SEC
-	if StringName(step.get("kind", KIND_PLACE)) == KIND_REMOVE:
-		seconds += REMOVE_HOLD_SEC + REMOVE_FADE_SEC
+	var seconds: float = 0.0
+	for phase: Dictionary in _phases(step):
+		if not bool(phase["free"]):
+			seconds += float(phase["sec"])
 	return seconds
 
 
 ## The seconds of `step` that THE FIT plays faster: its slide, taps and rest.
 static func _step_free(step: Dictionary) -> float:
-	var seconds: float = float(int(step.get("taps", 0))) * TAP_SEC + REST_SEC
-	if StringName(step.get("kind", KIND_PLACE)) == KIND_MOVE:
-		seconds += SLIDE_SEC
+	var seconds: float = 0.0
+	for phase: Dictionary in _phases(step):
+		if bool(phase["free"]):
+			seconds += float(phase["sec"])
 	return seconds
 
 
@@ -733,53 +779,48 @@ static func _step_seconds(step: Dictionary, scale: float = 1.0) -> float:
 	return _step_fixed(step) + _step_free(step) * scale
 
 
-## Fills ghost, arrow, tap and hold of `pose` for `step`, `local` seconds
-## into it, its free beats at `scale` of their time (THE FIT).
+## Fills ghost, arrow and tap of `pose` for `step`, `local` seconds into it,
+## its free beats at `scale` of their time (THE FIT), from _phases().
 static func _fill_step_pose(pose: Dictionary, step: Dictionary, local: float, scale: float = 1.0) -> void:
 	var pos: Vector2i = step["pos"]
 	var from: Vector2i = step["from"]
-	var kind: StringName = step["kind"]
-	var is_move: bool = kind == KIND_MOVE
-	var taps: int = step["taps"]
-	var tap_sec: float = TAP_SEC * scale
-	var at: Vector2 = Vector2(from)
-	var dir: Vector2i = step["dir_from"]
-	var alpha: float = PLAY_ALPHA
+	var is_move: bool = StringName(step["kind"]) == KIND_MOVE
+	var phases: Array[Dictionary] = _phases(step)
 	var left: float = local
-	if left < APPEAR_SEC:
-		alpha = PLAY_ALPHA * _ease(left / APPEAR_SEC)
-		if is_move:
+	for index: int in phases.size():
+		var phase: Dictionary = phases[index]
+		var seconds: float = float(phase["sec"]) * (scale if bool(phase["free"]) else 1.0)
+		if left >= seconds and index < phases.size() - 1:
+			left -= seconds
+			continue
+		var share: float = clampf(left / seconds, 0.0, 1.0) if seconds > 0.0 else 1.0
+		var what: StringName = phase["what"]
+		var dir: Vector2i = phase["dir"]
+		var at: Vector2 = Vector2(pos)
+		var alpha: float = PLAY_ALPHA
+		if what == _PHASE_APPEAR:
+			alpha = PLAY_ALPHA * _ease(share)
+			if index == 0:
+				# The first appear is on the source: a move lifts from there.
+				at = Vector2(from)
+				if is_move:
+					pose["arrow"] = {"from": from, "to": pos}
+		elif what == _PHASE_SLIDE:
+			at = Vector2(from).lerp(Vector2(pos), _ease(share))
 			pose["arrow"] = {"from": from, "to": pos}
-	elif kind == KIND_REMOVE:
-		left -= APPEAR_SEC
-		at = Vector2(pos)
-		if left < REMOVE_HOLD_SEC:
-			pose["hold"] = {"pos": pos, "t": clampf(left / REMOVE_HOLD_SEC, 0.0, 1.0), "alpha": 1.0}
-		elif left < REMOVE_HOLD_SEC + REMOVE_FADE_SEC:
-			var fade: float = 1.0 - _ease((left - REMOVE_HOLD_SEC) / REMOVE_FADE_SEC)
-			alpha = PLAY_ALPHA * fade
-			pose["hold"] = {"pos": pos, "t": 1.0, "alpha": fade}
-		else:
-			# Gone: the rest after a removal shows nothing.
-			return
-	else:
-		left -= APPEAR_SEC
-		var slide: float = SLIDE_SEC * scale if is_move else 0.0
-		if left < slide:
-			at = Vector2(from).lerp(Vector2(pos), _ease(left / slide))
-			pose["arrow"] = {"from": from, "to": pos}
-		else:
-			left -= slide
-			at = Vector2(pos)
-			var beat: int = int(floor(left / tap_sec)) if tap_sec > 0.0 else taps
-			if beat < taps:
-				var beat_t: float = clampf(left / tap_sec - float(beat), 0.0, 1.0)
-				pose["tap"] = {"pos": pos, "t": beat_t}
-				for i: int in beat + (1 if beat_t >= 0.5 else 0):
-					dir = GameTypes.rotate_cw(dir)
-			else:
-				dir = step["dir"]
-	pose["ghost"] = {"type": step["type"], "at": at, "dir": dir, "alpha": alpha}
+		elif what == _PHASE_TAP:
+			pose["tap"] = {"pos": pos, "t": share}
+			if dir == Vector2i.ZERO:
+				return  # the tap that places again: its ring on the empty cell
+			var next: Vector2i = phase["next"]
+			if share >= 0.5 and next != Vector2i.ZERO:
+				dir = next  # a turn snaps mid-beat; the tap on up stays whole
+		elif what == _PHASE_FADE:
+			alpha = PLAY_ALPHA * (1.0 - _ease(share))
+		elif dir == Vector2i.ZERO:
+			return  # gone: the rest after a removal shows nothing
+		pose["ghost"] = {"type": step["type"], "at": at, "dir": dir, "alpha": alpha}
+		return
 
 
 ## Smooth ease in and out, 0..1.

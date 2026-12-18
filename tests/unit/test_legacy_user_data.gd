@@ -42,12 +42,12 @@ func test_the_old_save_and_settings_load_under_the_new_name() -> void:
 	saves.save_path = NEW_DIR.path_join("save.cfg")
 	saves.load_from_disk()
 	assert_eq(saves.get_stars(1), 3)
-	# A save of that age has 25 levels: the version 3 and 4 migrations move
-	# old level 2 to 4, then 5, and keep old level 3 open as 7, then 10
-	# (spec 15.40).
-	assert_eq(saves.get_stars(5), 2)
+	# A save of that age has 25 levels: the version 3, 4 and 5 migrations
+	# move old level 2 to 4, then 5, then 14, and keep old level 3 open as 7,
+	# then 10, then 19 (spec 15.40, first world Task 6.1).
+	assert_eq(saves.get_stars(14), 2)
 	assert_eq(saves.get_best_score(1), 1900)
-	assert_true(saves.is_unlocked(10))
+	assert_true(saves.is_unlocked(19))
 	saves.free()
 
 	var settings: SettingsScript = SettingsScript.new()

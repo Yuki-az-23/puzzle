@@ -14,7 +14,9 @@
 //   4. `press` and `refuse` together, by `on`              on
 //   5. `skip` events per attempt                           skips, attempts
 //   6. pulses up to and including the first win            pulses, first_wins
-// and `place_remove`: an operator placed and removed again within one wave.
+// and `place_remove`: an operator placed and removed again within one wave,
+// whatever the remove's `how` (button, key, secondary, hold or cycle, the tap
+// that clears a piece after "up").
 //
 // A wave of measure 2 is a `plan` event: one planning of a wave, the time in
 // which a refusal can happen. The log keeps the tries before a restart, the
@@ -200,11 +202,13 @@ const time = (value) => new Date(value).getTime() || 0;
  * refuses_per_wave (measure 2): the group's `refuse` events over its `plan`
  * events (see the header); empty when the group has no `plan` event.
  *
- * pulses_to_first_win_avg (measure 6): per tester and level, the pulses of
- * that tester's attempts at that level (in the order attempt_no, finished_at)
- * up to and including the first with first_win true, whatever group the
- * earlier ones are in; it is counted in the group of that winning attempt and
- * averaged over the tester-and-level pairs that have one.
+ * pulses_to_first_win_avg (measure 6): per tester, build and level, the
+ * pulses of that tester's attempts at that level of that build (in the order
+ * attempt_no, finished_at) up to and including the first with first_win
+ * true, whatever group the earlier ones are in; it is counted in the group of
+ * that winning attempt and averaged over the tester, build and level keys
+ * that have one. The build is in the key because a level number means the
+ * board of the build that played it (0.42.0 renumbered the levels).
  *
  * Two queries; the grouping is done here (pg-mem, the test database, has
  * little jsonb support). Every stored event is read once, so this is a script's
@@ -239,7 +243,7 @@ export async function measureRows(pool, { minTesters = 5 } = {}) {
     group.testers.add(String(a.tester_id));
     addCounters(group.n, counters);
 
-    const pair = `${a.tester_id} ${a.level}`;
+    const pair = `${a.tester_id} ${a.build} ${a.level}`;
     if (!perTesterLevel.has(pair)) perTesterLevel.set(pair, []);
     perTesterLevel.get(pair).push({ a, group, pulses: counters.pulses, won: counters.first_wins === 1 });
   }

@@ -21,6 +21,10 @@ extends Control
 ##   rewinds_used: int     rewinds of this attempt (spec 15.19); optional.
 ##                         Above 0 the Breakdown gets the row "Rewinds used"
 ##                         with the number. It never changes score or stars.
+##   by_pieces: bool      true when the level's stars count pieces
+##                         ("stars_by": "pieces"): the score is hidden (no
+##                         "Score", "Best" or score breakdown rows), the
+##                         stars and the par line say it (Task 5.3).
 ##   par: Dictionary       {"used": int, "best": int} (spec 15.38); optional,
 ##                         given only where the board shows the par chip.
 ##                         With it, Summary opens with "You used 3; best is
@@ -77,7 +81,7 @@ extends Control
 ##   - Bottom, the buttons ("Buttons"), always on screen: the main action is
 ##     larger, primary-styled, exactly centred and has the first focus: Next
 ##     level on a win with an unlocked next level, Retry otherwise (failure,
-##     no next level, level 25). When it fits, the first two other buttons
+##     no next level, level 64). When it fits, the first two other buttons
 ##     sit left and right of it in two equal slots (Retry | Next level |
 ##     Level select); the rest, or all of them when that does not fit (narrow
 ##     window, large font), sit on a centred row below. "Retry and show my
@@ -481,6 +485,8 @@ var rewinds_used: int = 0
 var attempt_record: Dictionary = {}
 ## The "par" param (spec 15.38): {"used", "best"}, {} without one.
 var par: Dictionary = {}
+## The "by_pieces" param: the stars count pieces and the score is hidden.
+var by_pieces: bool = false
 
 var _next_level: int = 0
 ## The params setup() was given, without "tab" (reload_params()).
@@ -626,6 +632,7 @@ func setup(params: Dictionary) -> void:
 	rewinds_used = maxi(0, int(_number(params, "rewinds_used", 0.0)))
 	var record: Variant = params.get("attempt_record", {})
 	attempt_record = (record as Dictionary).duplicate(true) if record is Dictionary else {}
+	by_pieces = bool(params.get("by_pieces", false))
 	par = {}
 	var given_par: Variant = params.get("par", {})
 	if given_par is Dictionary and (given_par as Dictionary).has("used") and (given_par as Dictionary).has("best"):
@@ -928,7 +935,15 @@ static func explain_failure(p_outcome: StringName, p_summary: Dictionary, limits
 			tips.append(I18n.t("Collecting particles, merging them with %s and resolving them with %s all lower chaos.") % [kin, tide])
 			tips.append(I18n.t("Keep some energy in the grid: use fewer %s and %s, or add %s or %s, which raise chaos.") % [fewer_kin, fewer_tides, echo, prism])
 		_:
-			if turns_total == 1:
+			# EARLY END (first world, the exact rule): an Observer got too many
+			# before the last turn, which ends the try at once. Then only that
+			# Observer is a reason: the waves that never came leave no short
+			# Observer, no required combo and no chaos to judge, and their
+			# particles were never lost (final review 2026-12-18, spec 15.11).
+			var early: bool = turns_total > 1 and turns_played > 0 and turns_played < turns_total
+			if early:
+				lead = I18n.t("The try ended on turn %d of %d: an %s got too many.") % [turns_played, turns_total, Names.OBSERVER]
+			elif turns_total == 1:
 				# A level of one turn (level 1): its own sentence.
 				lead = I18n.t("The one turn was played, but not every goal was met.")
 			elif turns_total > 0:
@@ -943,7 +958,17 @@ static func explain_failure(p_outcome: StringName, p_summary: Dictionary, limits
 					if not (entry is Dictionary):
 						continue
 					var zone: Dictionary = entry
-					if bool(zone.get("met", false)):
+					var delivered: int = int(_number(zone, "delivered", 0.0))
+					var state: StringName = StringName(zone.get("state", GameTypes.zone_state(delivered, _zone_need(zone))))
+					if state == GameTypes.ZONE_EXACT:
+						continue
+					if state == GameTypes.ZONE_OVER:
+						# Too many: calm, and no "check that particles reach it" tip.
+						reasons.append(I18n.fill_over(
+							I18n.tn("The %s in %s received %d of %d density: one more than it asks.", "The %s in %s received %d of %d density: %d more than it asks.", delivered - _zone_need(zone)),
+							[Names.OBSERVER, _describe_zone(zone), delivered, _zone_need(zone)], delivered - _zone_need(zone)))
+						continue
+					if early:
 						continue
 					zone_missed = true
 					reasons.append(I18n.t("The %s in %s received %d of %d density.") % [
@@ -951,7 +976,7 @@ static func explain_failure(p_outcome: StringName, p_summary: Dictionary, limits
 					])
 			if zone_missed:
 				tips.append(I18n.t("Check that particles reach each %s and that it accepts their type. An %s counts density, so merging particles with %s before they arrive loses nothing while the sum is %d or less; density over %d is destroyed.") % [Names.OBSERVER, Names.OBSERVER, kin, GameTypes.MAX_DENSITY, GameTypes.MAX_DENSITY])
-			var missing: Variant = p_summary.get("missing_required_combos", [])
+			var missing: Variant = [] if early else p_summary.get("missing_required_combos", [])
 			if missing is Array:
 				var missing_list: Array = missing
 				for combo_id: Variant in missing_list:
@@ -964,7 +989,10 @@ static func explain_failure(p_outcome: StringName, p_summary: Dictionary, limits
 					tips.append(I18n.t("For %s, one particle has to pass these operators in this order: %s.") % [
 						GameTypes.combo_name(StringName(str(combo_id))), _sequence_text(sequence),
 					])
-			if has_chaos and chaos > zone_max:
+			# Chaos decides only after the last turn, never after an early end.
+			if early:
+				pass
+			elif has_chaos and chaos > zone_max:
 				reasons.append(I18n.t("Chaos ended at %s, above the %s zone of %s to %s.") % [_percent(chaos), Names.EQUILIBRIUM, _percent(zone_min), _percent(zone_max)])
 				tips.append(I18n.t("Lower chaos before the last turn ends: collect more particles, merge with %s or resolve with %s.") % [kin, tide])
 			elif has_chaos and chaos < zone_min:
@@ -972,7 +1000,7 @@ static func explain_failure(p_outcome: StringName, p_summary: Dictionary, limits
 				tips.append(I18n.t("Raise chaos before the last turn ends: use fewer %s and %s, or add %s or %s.") % [fewer_kin, fewer_tides, echo, prism])
 			if lost > 0 and zone_missed:
 				reasons.append(I18n.tn("%d particle was lost instead of collected.", "%d particles were lost instead of collected.", lost) % lost)
-			if reasons.is_empty():
+			if reasons.is_empty() and not early:
 				reasons.append(I18n.t("At least one goal of the level was still open when the last turn ended."))
 				tips.append(I18n.t("Open the hint during the level to see how the goals can be reached."))
 	return {"heading": heading, "lead": lead, "reasons": reasons, "tips": tips}
@@ -1233,16 +1261,17 @@ func _build_win(summary_body: VBoxContainer, mistakes_body: VBoxContainer) -> vo
 	_star_row.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_outcome_box.add_child(_star_row)
 
-	_score_label = _label(_score_text(score), UiStyle.LABEL_NUMERIC_LARGE)
-	_score_label.name = "Score"
-	_outcome_box.add_child(_score_label)
+	if not by_pieces:
+		_score_label = _label(_score_text(score), UiStyle.LABEL_NUMERIC_LARGE)
+		_score_label.name = "Score"
+		_outcome_box.add_child(_score_label)
 
-	var best_text: String = I18n.t("Best score %s") % Shell.format_score(best_score)
-	if score >= best_score and score > 0:
-		best_text = I18n.t("Best score %s. This is your best run.") % Shell.format_score(best_score)
-	var best_label: Label = _wrapped(best_text, UiStyle.LABEL_MUTED)
-	best_label.name = "Best"
-	_outcome_box.add_child(best_label)
+		var best_text: String = I18n.t("Best score %s") % Shell.format_score(best_score)
+		if score >= best_score and score > 0:
+			best_text = I18n.t("Best score %s. This is your best run.") % Shell.format_score(best_score)
+		var best_label: Label = _wrapped(best_text, UiStyle.LABEL_MUTED)
+		best_label.name = "Best"
+		_outcome_box.add_child(best_label)
 
 	var star_hint: String = _next_star_text()
 	if _has_mistakes() and stars < 3:
@@ -1282,9 +1311,10 @@ func _build_failure(mistakes_body: VBoxContainer, failure: Dictionary) -> void:
 	lead.name = "Lead"
 	_outcome_box.add_child(lead)
 
-	_score_label = _wrapped(I18n.t("%s. Best score %s.") % [_score_text(score), Shell.format_score(best_score)], UiStyle.LABEL_NUMERIC)
-	_score_label.name = "Score"
-	_outcome_box.add_child(_score_label)
+	if not by_pieces:
+		_score_label = _wrapped(I18n.t("%s. Best score %s.") % [_score_text(score), Shell.format_score(best_score)], UiStyle.LABEL_NUMERIC)
+		_score_label.name = "Score"
+		_outcome_box.add_child(_score_label)
 
 	if _has_mistakes():
 		# The specific mistakes of this attempt replace the generic lists.
@@ -2140,7 +2170,7 @@ func _build_par(body: VBoxContainer) -> void:
 ## Numbers from the summary, as two columns (labels, mono values). Skipped
 ## without a summary.
 func _build_breakdown(body: VBoxContainer) -> void:
-	var rows: Array[PackedStringArray] = breakdown_rows(summary, rewinds_used)
+	var rows: Array[PackedStringArray] = breakdown_rows(summary, rewinds_used, by_pieces)
 	if rows.is_empty():
 		return
 	body.add_child(_section_title(I18n.t("Breakdown"), "BreakdownTitle"))
@@ -2282,14 +2312,14 @@ func _add_value_row(grid: GridContainer, row: PackedStringArray, strong: bool) -
 ## [label, value] pairs describing a GameSession summary (empty when the
 ## summary is empty), and last the row "Rewinds used" when `p_rewinds_used`
 ## is above 0 (spec 15.19; shown with or without a summary).
-static func breakdown_rows(p_summary: Dictionary, p_rewinds_used: int = 0) -> Array[PackedStringArray]:
-	var rows: Array[PackedStringArray] = _summary_rows(p_summary)
+static func breakdown_rows(p_summary: Dictionary, p_rewinds_used: int = 0, p_by_pieces: bool = false) -> Array[PackedStringArray]:
+	var rows: Array[PackedStringArray] = _summary_rows(p_summary, p_by_pieces)
 	if p_rewinds_used > 0:
 		rows.append(PackedStringArray([I18n.t("Rewinds used"), str(p_rewinds_used)]))
 	return rows
 
 
-static func _summary_rows(p_summary: Dictionary) -> Array[PackedStringArray]:
+static func _summary_rows(p_summary: Dictionary, p_by_pieces: bool = false) -> Array[PackedStringArray]:
 	var rows: Array[PackedStringArray] = []
 	if p_summary.is_empty():
 		return rows
@@ -2297,7 +2327,7 @@ static func _summary_rows(p_summary: Dictionary) -> Array[PackedStringArray]:
 	if turns_total > 0:
 		rows.append(PackedStringArray([I18n.t("Turns played"), I18n.t("%d of %d") % [int(_number(p_summary, "turns_played", 0.0)), turns_total]]))
 	var turn_scores: Variant = p_summary.get("turn_scores", [])
-	if turn_scores is Array:
+	if turn_scores is Array and not p_by_pieces:
 		var score_list: Array = turn_scores
 		if not score_list.is_empty():
 			var parts: PackedStringArray = PackedStringArray()
@@ -2309,7 +2339,7 @@ static func _summary_rows(p_summary: Dictionary) -> Array[PackedStringArray]:
 	if p_summary.has("lost_total"):
 		rows.append(PackedStringArray([I18n.t("Particles lost"), str(int(_number(p_summary, "lost_total", 0.0)))]))
 	var perfect: int = int(_number(p_summary, "perfect_turns", 0.0))
-	if perfect > 0:
+	if perfect > 0 and not p_by_pieces:
 		rows.append(PackedStringArray([I18n.t("Perfect turns"), I18n.t("%d (+%d each)") % [perfect, GameTypes.PERFECT_TURN_BONUS]]))
 	var combos: Variant = p_summary.get("combos", [])
 	if combos is Array:
@@ -2325,10 +2355,10 @@ static func _summary_rows(p_summary: Dictionary) -> Array[PackedStringArray]:
 		if not combo_parts.is_empty():
 			rows.append(PackedStringArray([I18n.t("Combos"), ", ".join(combo_parts)]))
 	var efficiency: int = int(_number(p_summary, "efficiency_bonus", 0.0))
-	if efficiency > 0:
+	if efficiency > 0 and not p_by_pieces:
 		rows.append(PackedStringArray([I18n.t("Unused operators"), "+%s" % Shell.format_score(efficiency)]))
 	var near_miss: int = int(_number(p_summary, "near_miss_bonus", 0.0))
-	if near_miss > 0:
+	if near_miss > 0 and not p_by_pieces:
 		rows.append(PackedStringArray([I18n.t("Near-miss bonus"), "+%s" % Shell.format_score(near_miss)]))
 	if p_summary.has("chaos") and bool(p_summary.get("entropy_enabled", false)):
 		var chaos: float = _number(p_summary, "chaos", 0.0)
@@ -3344,18 +3374,23 @@ func _play_intro() -> void:
 	if not is_win():
 		return
 	_star_row.reveal = 3.0
-	_score_label.text = _shown_score(score)
+	if _score_label != null:
+		_score_label.text = _shown_score(score)
 	if Shell.is_reduced_motion() or stars <= 0:
 		return
 	_star_row.reveal = 0.0
-	_score_label.text = _shown_score(0)
+	if _score_label != null:
+		_score_label.text = _shown_score(0)
 	_tween = create_tween()
 	_tween.set_parallel(true)
 	_tween.tween_property(_star_row, ^"reveal", float(stars), STAR_SEC * float(stars)).set_delay(0.15)
-	_tween.tween_method(_set_counted_score, 0.0, float(score), COUNT_SEC).set_delay(0.15)
+	if _score_label != null:
+		_tween.tween_method(_set_counted_score, 0.0, float(score), COUNT_SEC).set_delay(0.15)
 
 
 func _set_counted_score(value: float) -> void:
+	if _score_label == null:
+		return
 	_score_label.text = _shown_score(roundi(value))
 
 
@@ -3365,7 +3400,8 @@ func _finish_intro() -> void:
 	_tween = null
 	if is_win():
 		_star_row.reveal = 3.0
-		_score_label.text = _shown_score(score)
+		if _score_label != null:
+			_score_label.text = _shown_score(score)
 
 
 func _find_next_level() -> int:
@@ -3389,6 +3425,9 @@ func _no_next_text() -> String:
 
 
 func _next_star_text() -> String:
+	# The next star is a score threshold: none where stars count pieces.
+	if by_pieces:
+		return ""
 	if stars >= 3:
 		return I18n.t("Top rating: 3 of 3 stars.")
 	var key: String = "star_3" if stars == 2 else "star_2"
@@ -3434,6 +3473,8 @@ func _limits() -> Dictionary:
 func _announcement() -> String:
 	if is_win():
 		var text: String = I18n.t("Level complete. %s. %s. %d of 3 stars.") % [_level_title(), _score_text(score), stars]
+		if by_pieces:
+			text = I18n.t("Level complete. %s. %d of 3 stars.") % [_level_title(), stars]
 		if _next_button == null and level_number >= GameTypes.LEVEL_COUNT:
 			text += " " + I18n.t("You have completed the final level.")
 		if stars >= 3 and bool(analysis.get("full_score", false)):
@@ -3500,6 +3541,10 @@ func _label(text: String, variation: StringName) -> Label:
 	var label: Label = Label.new()
 	label.text = text
 	label.theme_type_variation = variation
+	# The language's paragraph direction, never AUTO (which follows the
+	# first strong letter: a Hebrew note that opens with "O1" or a Latin name
+	# was laid out left to right). The screen is rebuilt on a language change.
+	label.text_direction = Control.TEXT_DIRECTION_RTL if I18n.is_rtl() else Control.TEXT_DIRECTION_LTR
 	return label
 
 

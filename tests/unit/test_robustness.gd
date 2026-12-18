@@ -25,8 +25,8 @@ func after_each() -> void:
 ## A valid level that uses every key of the file format.
 func _full_level() -> Dictionary:
 	return {
-		"id": "level_26",
-		"number": 26,
+		"id": "level_35",
+		"number": 35,
 		"name": "Everything",
 		"world": 2,
 		"intro": "Intro",
@@ -230,14 +230,14 @@ func test_broken_files_report_errors() -> void:
 
 func test_level_manager_survives_missing_and_out_of_range_levels() -> void:
 	var manager: Node = LevelManagerScript.new()
-	for n: int in [-5, 0, 56, 1000]:
+	for n: int in [-5, 0, 65, 1000]:
 		assert_false(manager.has_level(n))
 		assert_null(manager.load_level(n))
 		var meta: Dictionary = manager.get_level_meta(n)
 		assert_eq(meta["number"], n)
 		assert_true(meta.has("name") and meta.has("world") and meta.has("id"))
 	assert_eq(manager.world_name(0), "")
-	assert_eq(manager.next_level(55), 0)
+	assert_eq(manager.next_level(64), 0)
 	manager.free()
 
 

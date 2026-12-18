@@ -63,14 +63,25 @@ const MAX_CASCADE_STEPS: int = 200
 const MAX_LIVE_PARTICLES: int = 256
 const GRID_MIN_SIZE: int = 3
 const GRID_MAX_SIZE: int = 16
-## 55 levels in 5 worlds of uneven size (spec 15.40, owner 2026-12-12:
-## practice levels after every level that teaches something new; the first
-## rule has 4 levels, rules 2-4 have 5 and every later rule 3). A world keeps
-## its theme, so the sizes follow the ideas: Hum 1-22, Surge 23-35, Feedback
-## 36-41, Undertow 42-50, Stillness 51-55.
-const WORLD_SIZES: Array[int] = [22, 13, 6, 9, 5]
-const LEVEL_COUNT: int = 55
+## 64 levels in 5 worlds of uneven size (spec 15.40, owner 2026-12-12:
+## practice levels after every level that teaches something new; first world
+## design Part A, 2026-12-17: the first stretch, nine new one-wave boards 2-10,
+## before the old levels 2-55, which became 11-64). A world keeps its theme,
+## so the sizes follow the ideas: Hum 1-31, Surge 32-44, Feedback 45-50,
+## Undertow 51-59, Stillness 60-64.
+const WORLD_SIZES: Array[int] = [31, 13, 6, 9, 5]
+const LEVEL_COUNT: int = 64
 const WORLD_COUNT: int = 5
+## The first stretch (first world design Part B) is levels 2 to this one.
+const FIRST_STRETCH_LAST: int = 10
+## The countdown step (first world design Part A): the first level with a
+## wave countdown ("auto_pulse"; levels 1-13 have none). Its wave 1 clock
+## starts at the first placement (GameBoard.guide_hold(), WavePacer.HOLD_GUIDE).
+const FIRST_COUNTDOWN_LEVEL: int = 14
+## Documentation only: what the save version 5 renumbering (first world
+## design Part L, SaveManager.RENUMBER_V5) added to every level number from
+## 2 on (old 2-55 became 11-64). Code asks FIRST_STRETCH_LAST, never this.
+const LEVEL_OFFSET_V5: int = 9
 ## Largest stack a source may emit in one turn (level validation).
 const MAX_WAVE_COUNT: int = 20
 ## Most turns a level may have (level validation; keeps a typo such as
@@ -93,6 +104,27 @@ const UNUSED_OPERATOR_BONUS: int = 50
 ## End-of-level bonus when chaos ends within NEAR_MISS_MARGIN of an equilibrium edge.
 const NEAR_MISS_BONUS: int = 200
 const NEAR_MISS_MARGIN: float = 5.0
+
+# ----------------------------------------------------------------------------
+# Observer state (first world: judged exactly)
+# ----------------------------------------------------------------------------
+
+## An Observer has received less than it needs.
+const ZONE_SHORT: StringName = &"short"
+## An Observer has received exactly what it needs.
+const ZONE_EXACT: StringName = &"exact"
+## An Observer has received more than it needs; the try cannot be won.
+const ZONE_OVER: StringName = &"over"
+
+
+## The state of an Observer that has `delivered` density units against `need`.
+static func zone_state(delivered: int, need: int) -> StringName:
+	if delivered < need:
+		return ZONE_SHORT
+	if delivered == need:
+		return ZONE_EXACT
+	return ZONE_OVER
+
 
 # ----------------------------------------------------------------------------
 # Waiting Observers (15.29)
@@ -163,6 +195,13 @@ const OUTCOME_WIN: StringName = &"win"
 const OUTCOME_OVERLOAD: StringName = &"overload"
 const OUTCOME_STASIS: StringName = &"stasis"
 const OUTCOME_INCOMPLETE: StringName = &"incomplete"
+
+
+## True when a turn is celebrated (PERFECT WAVE words, flood, chord): it is
+## perfect and does not end the try without a win. The one rule the board and
+## the AudioManager both ask.
+static func celebrates(perfect: bool, outcome: StringName) -> bool:
+	return perfect and (outcome == OUTCOME_NONE or outcome == OUTCOME_WIN)
 
 # ----------------------------------------------------------------------------
 # Name / symbol / colour tables (spec 8.1, 14.3). Arrays are indexed by enum.
@@ -647,7 +686,7 @@ static func chain_to_string(chain: PackedInt32Array) -> String:
 # Misc
 # ----------------------------------------------------------------------------
 
-## World (1-5) that level number `n` (1-55) belongs to (WORLD_SIZES).
+## World (1-5) that level number `n` (1-64) belongs to (WORLD_SIZES).
 ## Numbers below 1 give world 1, numbers past the last level the last world.
 static func world_of(level_number: int) -> int:
 	var last: int = 0
@@ -658,7 +697,7 @@ static func world_of(level_number: int) -> int:
 	return WORLD_COUNT
 
 
-## First level number of world `w` (1-5): 1, 23, 36, 42, 51; 0 for other w.
+## First level number of world `w` (1-5): 1, 32, 45, 51, 60; 0 for other w.
 static func first_of_world(w: int) -> int:
 	if w < 1 or w > WORLD_SIZES.size():
 		return 0

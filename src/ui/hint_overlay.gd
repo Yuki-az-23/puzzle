@@ -28,6 +28,8 @@ extends Control
 ##   SOLVED  nothing to change this turn: a check mark badge and a dashed
 ##           ring around the grid; the chip says "Ready to pulse", or "Pulse,
 ##           then ask again" when the next wave needs a new arrangement
+##           ("Tap the Observer, then ask again" on a board with no Pulse
+##           button, 1-13: show_plan()'s `no_pulse`)
 ##   LOST    no known way to win from here: a cross badge and a dashed ring
 ##           around the grid; the chip says "No way to win now" and shows a
 ##           Restart button (node "HintRestartButton")
@@ -89,6 +91,7 @@ const HintPlanner := preload("res://src/systems/hint_planner.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
 const I18n := preload("res://src/systems/i18n.gd")
+const Names := preload("res://src/systems/names.gd")
 const BoardMarks := preload("res://src/ui/board_marks.gd")
 
 ## Seconds for one slow breath of the glow (without reduced motion).
@@ -161,8 +164,11 @@ func _notification(what: int) -> void:
 
 
 ## Shows `p_plan` (HintPlanner.plan()) at `p_tier` on a grid of `p_grid_size`
-## cells. `has_tutorial` shows the Tutorial button.
-func show_plan(p_plan: Dictionary, p_tier: int, p_grid_size: Vector2i, has_tutorial: bool) -> void:
+## cells. `has_tutorial` shows the Tutorial button. `no_pulse`: the board
+## shows no Pulse button (the Observer fires), so the chip names the
+## Observer instead; `observers` how many the board has.
+func show_plan(p_plan: Dictionary, p_tier: int, p_grid_size: Vector2i, has_tutorial: bool,
+		no_pulse: bool = false, observers: int = 1) -> void:
 	plan = p_plan
 	tier = p_tier
 	grid_size = Vector2i(maxi(1, p_grid_size.x), maxi(1, p_grid_size.y))
@@ -170,7 +176,7 @@ func show_plan(p_plan: Dictionary, p_tier: int, p_grid_size: Vector2i, has_tutor
 	tutorial_button.visible = has_tutorial
 	restart_button.visible = tier == HintPlanner.TIER_LOST
 	_pips.visible = tier != HintPlanner.TIER_SOLVED and tier != HintPlanner.TIER_LOST
-	_chip_label.text = chip_text(plan, tier)
+	_chip_label.text = chip_text(plan, tier, no_pulse, observers)
 	accessibility_name = _chip_label.text
 	_refresh_keys()
 	_pips.queue_redraw()
@@ -217,10 +223,13 @@ func clear() -> void:
 
 
 ## The few words on the chip for `p_tier` of `p_plan`.
-static func chip_text(p_plan: Dictionary, p_tier: int) -> String:
+static func chip_text(p_plan: Dictionary, p_tier: int, no_pulse: bool = false, observers: int = 1) -> String:
 	match p_tier:
 		HintPlanner.TIER_SOLVED:
 			if bool(p_plan.get("next_changes", false)):
+				if no_pulse:
+					return (I18n.t("Tap an %s, then ask again") if observers > 1 \
+						else I18n.t("Tap the %s, then ask again")) % Names.OBSERVER
 				return I18n.t("Pulse, then ask again")
 			return I18n.t("Ready to pulse")
 		HintPlanner.TIER_LOST:

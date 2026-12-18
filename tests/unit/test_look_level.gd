@@ -155,3 +155,25 @@ func test_title_stage_row() -> void:
 	assert_eq(LookLevel.title_stage(C), LookLevel.TITLE_STILL)
 	assert_eq(LookLevel.title_stage(&"ultra"), LookLevel.TITLE_LIVING, "unknown reads as Full")
 	assert_eq(LookLevel.TITLE_STAGES, [LookLevel.TITLE_LIVING, LookLevel.TITLE_NONE, LookLevel.TITLE_STILL] as Array[StringName])
+
+
+## The Observer's forecast and ready look (first world, Parts D and E;
+## GridCell FORECAST AND READY): the ready Observer's breath at Full and
+## Light only (a light: off under reduced motion and in high contrast, where
+## the triangle carries the meaning); the forecast's ghost arc glass, an
+## outline in high contrast; the spill of too many a glow, plain under
+## reduced motion, an outline in high contrast.
+func test_observer_rows() -> void:
+	_row(LookLevel.observer_breath, [true, true, false, false], "ready Observer's breath")
+	var ghosts: Array[StringName] = [&"glass", &"glass", &"glass", &"outline"]
+	var spills: Array[StringName] = [&"glow", &"glow", &"plain", &"outline"]
+	for i: int in LookLevel.LEVELS.size():
+		var level: StringName = LookLevel.LEVELS[i]
+		assert_eq(LookLevel.observer_ghost(level), ghosts[i], "Observer ghost at %s" % level)
+		assert_eq(LookLevel.observer_spill(level), spills[i], "Observer spill at %s" % level)
+		if LookLevel.observer_breath(level):
+			assert_true(LookLevel.halos_shown(level), "the breath is light: only where halos are, at %s" % level)
+	assert_false(LookLevel.observer_breath(&"unknown"), "an unknown level does not breathe")
+	assert_eq(LookLevel.observer_ghost(&"unknown"), LookLevel.GHOST_GLASS, "an unknown level reads as Full")
+	assert_eq(LookLevel.observer_spill(&"unknown"), LookLevel.SPILL_GLOW, "an unknown level reads as Full")
+	assert_eq(LookLevel.OBSERVER_SPILLS, [&"glow", &"plain", &"outline"] as Array[StringName])

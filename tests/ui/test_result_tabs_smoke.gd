@@ -11,7 +11,10 @@ extends SceneTree
 ## Ctrl+Tab / Ctrl+Shift+Tab from anywhere; Left/Right on the tab bar and
 ## Down into the page; every button on screen, the panel inside the window
 ## and the page no wider than it (no page scroll) at font scale 1.0, at 2.0
-## (failure on both tabs and a 2-star win, normal and high contrast).
+## (failure on both tabs and a 2-star win, normal and high contrast). A
+## 2-star win on level 5, which stars by pieces (the stored Kin plus one idle
+## Kin), opens on Summary only: no What happened, no Retry with notes, the
+## par line, no "point" on the screen or in its announcement (final review R2).
 ## Then all of it again on a 960x540 window (the compact layout, spec
 ## 15.16), where the buttons must also stay at least 44 px tall. A 2-star
 ## win whose missed pattern has no operators (a perfect turn, spec 15.17)
@@ -21,7 +24,7 @@ extends SceneTree
 ## fits at both sizes and at font scale 2.0. Every other kind without
 ## operators is rendered once too (denser particles and fewer operators from
 ## the old Close Call board's spoilt plays (level 9 before spec 15.38), a near miss from a made-up analysis), and a
-## failure whose pattern has no points (level 52 with its Tide moved early) shows no
+## failure whose pattern has no points (level 61 with its Tide moved early) shows no
 ## points line. No mistake row ever shares the pattern's pictogram, and no
 ## mistake row's advice is repeated in the pattern's accessible name.
 ## The cards (spec 15.11): every mistake card and the pattern block are closed
@@ -244,6 +247,7 @@ func _run() -> void:
 	await _test_failure_without_analysis()
 	await _test_three_star_win()
 	await _test_par_line()
+	await _test_pieces_level()
 	await _test_pattern_without_operators()
 	await _test_other_pattern_kinds()
 	await _test_large_font_and_contrast()
@@ -264,6 +268,7 @@ func _run() -> void:
 	await _test_failure_without_analysis()
 	await _test_three_star_win()
 	await _test_par_line()
+	await _test_pieces_level()
 	await _test_pattern_without_operators()
 	await _test_other_pattern_kinds()
 	await _test_large_font_and_contrast()
@@ -1239,9 +1244,9 @@ func _failed_session(level_number: int) -> GameSession:
 	return session
 
 
-## A win below 3 stars whose missed pattern is a perfect turn (no
-## operators): the old Close Call board's solution with the second action of
-## its third turn dropped. No shipped level has a spoilt win with a pattern
+## A try whose missed pattern is a perfect turn (no operators; since the
+## exact rule of 2026-12-17 it ends incomplete, not a win): the old Close
+## Call board's solution with the second action of its third turn dropped. No shipped level has a spoilt win with a pattern
 ## that has no operators since spec 15.38 rebuilt levels 1-10 (the levels
 ## with one are listed by test_missed_pattern, which keeps the same board).
 func _perfect_turn_session() -> GameSession:
@@ -1251,7 +1256,10 @@ func _perfect_turn_session() -> GameSession:
 ## The board of level 9 before spec 15.38 ("Close Call", 8 x 8; the same
 ## board as test_missed_pattern's _close_call_board()): its spoilt third
 ## turns give the perfect-turn, denser particles and fewer operators
-## patterns. It keeps its old number 9, so the result screen names level 9.
+## patterns. It keeps its old number 9. Level 9's file is now another board
+## (the first stretch's Open Field, Task 6.2) with no gauge, so the result
+## screen reads the game's default limits, which are this board's own; its
+## title comes from the session's summary ("Close Call (old board)").
 func _close_call_board() -> LevelData:
 	var level: LevelData = LevelData.from_dict({
 		"number": 9,
@@ -1259,7 +1267,7 @@ func _close_call_board() -> LevelData:
 		"grid_size": [8, 8],
 		"operators_available": {"adder": 2, "subtractor": 1, "multiplier": 0, "divider": 0},
 		"sources": [{"position": [3, 0], "type": "red", "direction": "down", "density": 6, "wave": [1, 1, 1, 1]}, {"position": [0, 5], "type": "red", "direction": "right", "density": 1, "wave": [3, 3, 3, 4]}],
-		"collection_zones": [{"position": [6, 7], "accepts": ["red"], "required": 20}],
+		"collection_zones": [{"position": [6, 7], "accepts": ["red"], "required": 31}],
 		"entropy": {"equilibrium_min": 30, "equilibrium_max": 70, "overload_threshold": 95, "stagnation_threshold": 5, "start": 44},
 		"turns": 4,
 		"stars": {"1_star": 900, "2_star": 1500, "3_star": 2000},
@@ -1267,6 +1275,20 @@ func _close_call_board() -> LevelData:
 	})
 	_check(level.is_valid(), "the old Close Call board is a valid level %s" % str(level.errors))
 	return level
+
+
+## The old Close Call board played without its third-turn re-plan, with its
+## Observer's delivered count set short (20 of 31), as test_missed_pattern's
+## _short_value_attempt() does: the real play delivers too many (exact rule,
+## 2026-12-17), and "Denser particles" is offered only to a short try.
+func _short_value_params() -> Dictionary:
+	var session: GameSession = _spoilt_session(_close_call_board(), 2, -1)
+	var record: Dictionary = session.get_attempt_record()
+	for zone: Dictionary in record["zones"]:
+		zone["delivered"] = 20
+	var params: Dictionary = _params(session, false)
+	params["analysis"] = AttemptAnalysis.analyse(session.level, record)
+	return params
 
 
 ## `level`'s stored solution with action `index` of `turn` dropped
@@ -1288,7 +1310,7 @@ func _spoilt_session(level: LevelData, turn: int, index: int) -> GameSession:
 	return session
 
 
-## Level 52 ("High Water") with its Tide moved early: the stored solution's
+## Level 61 ("High Water") with its Tide moved early: the stored solution's
 ## second-wave board (the Tide in front of the red Emitter at [2, 4]) placed
 ## in wave 1 and kept for wave 2, the Tide removed for wave 3 as the solution
 ## does. It scores more than the best known play (6650 against 6450) but ends
@@ -1296,7 +1318,7 @@ func _spoilt_session(level: LevelData, turn: int, index: int) -> GameSession:
 ## Echo, Tide sequence it completes less often than the best known play (in
 ## wave 1) is a pattern without points.
 func _tide_moved_early_session() -> GameSession:
-	var level: Variant = _levels.call(&"load_level", 52)
+	var level: Variant = _levels.call(&"load_level", 61)
 	var session: GameSession = GameSession.create(level)
 	session.apply_actions([{"op": "place", "type": "subtractor", "pos": [2, 4], "dir": "down"},
 		{"op": "place", "type": "divider", "pos": [5, 4], "dir": "right"},
@@ -1577,6 +1599,36 @@ func _test_failure_without_analysis() -> void:
 	_check(reason != null and reason.is_visible_in_tree(), "the reasons are shown")
 	_check(_find("RetryMistakesButton") == null, "no 'Retry with notes on the board' without markers")
 	_check_fits("without an analysis")
+	await _test_early_over()
+
+
+## A try that ended in wave 1 of 3 because the Observer got 4 of 3 (the
+## exact rule ends it at once): the lead says so and says nothing of "All 3
+## turns", with and without an analysis, and so does the announcement
+## (final review, sim F5).
+func _test_early_over() -> void:
+	_section("an early end: too many on turn 1 of 3")
+	var level: LevelData = LevelData.from_dict({
+		"number": 12, "name": "Early Over", "grid_size": [7, 7],
+		"operators_available": {"adder": 2, "subtractor": 0, "multiplier": 0, "divider": 0},
+		"sources": [{"position": [0, 3], "type": "red", "direction": "right", "wave": [4, 0, 0]}],
+		"collection_zones": [{"position": [6, 3], "accepts": ["red"], "required": 3}],
+		"entropy": null, "turns": 3,
+		"stars": {"1_star": 0, "2_star": 100, "3_star": 200}})
+	_check(level.is_valid(), "the early-over level is valid (%s)" % str(level.errors))
+	var session: GameSession = GameSession.create(level)
+	session.resolve_pulse()
+	_check(session.is_finished and session.outcome == &"incomplete" and session.turn_index == 1,
+		"4 of 3 in wave 1 ends the try")
+	var want: String = "The try ended on turn 1 of 3: an Observer got too many."
+	for with_analysis: bool in [false, true]:
+		_announcements.clear()
+		await _navigate(&"level_complete", _params(session, with_analysis))
+		var lead: Label = _find("Lead") as Label
+		_check(lead != null and lead.text == want, "the lead names the early end, analysis %s (%s)" % [
+			str(with_analysis), lead.text if lead != null else "<none>"])
+		var spoken: String = " ".join(_announcements)
+		_check(spoken.contains(want) and not spoken.contains("All 3 turns"), "the announcement says it too ('%s')" % spoken)
 
 
 func _test_three_star_win() -> void:
@@ -1601,15 +1653,15 @@ func _test_three_star_win() -> void:
 	_check_fits("on a 3-star win")
 
 
-## The par line (spec 15.38): level 5 played on the real board with its
+## The par line (spec 15.38): level 14 played on the real board with its
 ## stored solution, a 3-star win, opened with the board's own result params.
 ## Summary says "You used 2; best is 2." and nothing of the solution's cells.
 func _test_par_line() -> void:
-	_section("par line on level 5")
-	await _navigate(&"game", {"level_number": 5})
+	_section("par line on level 14")
+	await _navigate(&"game", {"level_number": 14})
 	var board: Control = _screen()
 	if board == null or not board.has_method(&"play_solution_step"):
-		_check(false, "the board of level 5 is shown")
+		_check(false, "the board of level 14 is shown")
 		return
 	var session: GameSession = _events.get("current_session") as GameSession
 	var guard: int = 0
@@ -1619,7 +1671,7 @@ func _test_par_line() -> void:
 		board.call("skip_replay")
 		session = _events.get("current_session") as GameSession
 		guard += 1
-	_check(session != null and session.is_finished and session.stars == 3, "level 5's stored solution is a 3-star win")
+	_check(session != null and session.is_finished and session.stars == 3, "level 14's stored solution is a 3-star win")
 	var params: Dictionary = board.call("level_complete_params")
 	_check(params.get("par", {}) == {"used": 2, "best": 2}, "the board sends par {used: 2, best: 2} (%s)" % str(params.get("par", {})))
 	await _navigate(&"level_complete", params)
@@ -1629,6 +1681,112 @@ func _test_par_line() -> void:
 	var summary: Node = _find("SummaryBody")
 	_check(summary != null and line != null and summary.is_ancestor_of(line), "the par line is on the Summary page")
 	_check_fits("with the par line")
+
+
+## Level 1 stars by pieces (Task 5.3, first-world design): its stored
+## solution played on the real board, a 3-star win. The result screen has no
+## "Score" and no "Best" line, the Summary says "You used 1; best is 1.", the
+## fewest pieces are saved, and no breakdown row speaks of points.
+func _test_pieces_level() -> void:
+	_section("level 1 stars by pieces")
+	_saves.call("reset_progress")
+	await _navigate(&"game", {"level_number": 1})
+	var board: Control = _screen()
+	if board == null or not board.has_method(&"play_solution_step"):
+		_check(false, "the board of level 1 is shown")
+		return
+	var session: GameSession = _events.get("current_session") as GameSession
+	var guard: int = 0
+	while session != null and not session.is_finished and guard < 20:
+		board.call("play_solution_step")
+		board.call("start_pulse")
+		board.call("skip_replay")
+		session = _events.get("current_session") as GameSession
+		guard += 1
+	_check(session != null and session.is_finished and session.stars == 3, "level 1's stored solution is a 3-star win")
+	_check(int(_saves.call("get_fewest_pieces", 1)) == 1, "the fewest pieces (1) are saved with the win")
+	var params: Dictionary = board.call("level_complete_params")
+	_check(bool(params.get("by_pieces", false)), "the board marks the result as stars by pieces")
+	await _navigate(&"level_complete", params)
+	_check(_find("Score") == null, "no Score label on a pieces level")
+	_check(_find("Best") == null, "no Best label on a pieces level")
+	_check(_find("Stars") != null, "the stars are shown")
+	var line: Label = _find("Par") as Label
+	_check(line != null and line.is_visible_in_tree() and line.text == "You used 1; best is 1.",
+		"Summary says 'You used 1; best is 1.' (%s)" % (line.text if line != null else "<none>"))
+	for row: PackedStringArray in LevelComplete.breakdown_rows({"turn_scores": [20], "perfect_turns": 1, "efficiency_bonus": 5, "turns_total": 1, "turns_played": 1}, 0, true):
+		_check(not row[0].contains("Score") and not row[0].contains("Perfect") and not row[0].contains("Unused") and not row[0].contains("Near"),
+			"breakdown row '%s' names no points" % row[0])
+	_check_fits("on a pieces level")
+	_saves.call("reset_progress")
+	await _test_pieces_two_star_win()
+
+
+## Level 5 stars by pieces: its stored Kin plus one idle Kin at [2, 0], a
+## 2-star win played on the real board (final review R2). The result screen
+## opens on Summary with no tab bar and no "What happened" tab, has no
+## "Retry with notes", shows the par line, and neither the screen nor its
+## announcement says "point".
+func _test_pieces_two_star_win() -> void:
+	_section("level 5, a 2-star win by pieces")
+	_saves.call("reset_progress")
+	_saves.call("mark_all_tutorials_seen")
+	await _navigate(&"game", {"level_number": 5})
+	var board: Control = _screen()
+	if board == null or not board.has_method(&"play_solution_step"):
+		_check(false, "the board of level 5 is shown")
+		return
+	board.call("play_solution_step")
+	_check(bool(board.call("place_operator_at", Vector2i(2, 0), GameTypes.OpType.ADDER, Vector2i.RIGHT)),
+		"an idle Kin is placed at [2, 0]")
+	board.call("start_pulse")
+	board.call("skip_replay")
+	var session: GameSession = _events.get("current_session") as GameSession
+	_check(session != null and session.is_finished and session.outcome == &"win" and session.stars == 2,
+		"the stored Kin plus one idle Kin is a 2-star win (%s)" % (str(session.stars) if session != null else "?"))
+	var params: Dictionary = board.call("level_complete_params")
+	_announcements.clear()
+	await _navigate(&"level_complete", params)
+	var screen: Control = _screen()
+	if screen == null:
+		_check(false, "the result screen is shown")
+		return
+	var ids: Array = screen.call(&"tab_ids")
+	_check(ids == [&"summary"], "only the Summary tab (%s)" % str(ids))
+	_check(screen.call(&"current_tab") == &"summary", "it opens on Summary")
+	_check(not (_find("Tabs") as Control).is_visible_in_tree(), "one tab: no tab bar")
+	_check(_find("WhatWentWrong") == null, "no What happened page")
+	var retry_notes: Node = _find("RetryMistakesButton")
+	_check(retry_notes == null or not (retry_notes as Control).is_visible_in_tree(), "no Retry with notes")
+	var line: Label = _find("Par") as Label
+	_check(line != null and line.is_visible_in_tree() and line.text == "You used 2; best is 1.",
+		"Summary says 'You used 2; best is 1.' (%s)" % (line.text if line != null else "<none>"))
+	var texts: Array[String] = []
+	_visible_texts(screen, texts)
+	for text: String in texts:
+		_check(not text.to_lower().contains("point"), "no point text on the screen ('%s')" % text)
+	for text: String in _announcements:
+		_check(not text.to_lower().contains("point"), "no point text in the announcement ('%s')" % text)
+	_check_fits("on a 2-star pieces win")
+	_saves.call("reset_progress")
+	_saves.call("mark_all_tutorials_seen")
+
+
+## Every visible Label's and Button's text under `node`, and its accessible
+## name and description.
+func _visible_texts(node: Node, out: Array[String]) -> void:
+	var control: Control = node as Control
+	if control != null and control.is_visible_in_tree():
+		if control is Label:
+			out.append((control as Label).text)
+		elif control is Button:
+			out.append((control as Button).text)
+		if not control.accessibility_name.is_empty():
+			out.append(control.accessibility_name)
+		if not control.accessibility_description.is_empty():
+			out.append(control.accessibility_description)
+	for child: Node in node.get_children():
+		_visible_texts(child, out)
 
 
 ## The pattern block of a pattern without operators: no PatternStrip, the
@@ -1689,7 +1847,10 @@ func _check_pattern_block(where: String, pattern: Dictionary, with_points: bool 
 func _test_pattern_without_operators() -> void:
 	_section("a pattern without operators")
 	var session: GameSession = _perfect_turn_session()
-	_check(session.outcome == &"win" and session.stars > 0 and session.stars < 3, "a win below 3 stars (%s, %d stars)" % [session.outcome, session.stars])
+	# Exact rule (2026-12-17): the spoilt play delivers more than the Observer
+	# asks, which ends the try as incomplete, so it is no win; its pattern is
+	# still the perfect turn (as in test_missed_pattern).
+	_check(session.outcome != &"win" and session.stars == 0, "a try that did not win (%s, %d stars)" % [session.outcome, session.stars])
 	var params: Dictionary = _params(session, true)
 	var pattern: Dictionary = (params["analysis"] as Dictionary).get("pattern", {})
 	_check(str(pattern.get("kind", "")) == MissedPattern.KIND_PERFECT and (pattern.get("sequence", [0]) as Array).is_empty(),
@@ -1701,7 +1862,7 @@ func _test_pattern_without_operators() -> void:
 	if screen == null:
 		_check(false, "the result screen is shown")
 		return
-	_check(screen.call(&"current_tab") == &"mistakes", "a win below 3 stars opens on What happened")
+	_check(screen.call(&"current_tab") == &"mistakes", "a try that did not win opens on What happened")
 	await _check_pattern_block("at font scale 1.0", pattern)
 	_check_fits("with a pattern without operators")
 	var announcement: String = str(screen.call(&"_announcement"))
@@ -1728,12 +1889,12 @@ func _test_pattern_without_operators() -> void:
 
 ## The other kinds without operators, once each: denser particles and fewer
 ## operators (the old Close Call board spoilt), near miss (made up: no shipped solution earns
-## it), and a failure's pattern without points (level 52 with its Tide moved
+## it), and a failure's pattern without points (level 61 with its Tide moved
 ## early).
 func _test_other_pattern_kinds() -> void:
 	_section("the other patterns without operators")
 	var cases: Array = [
-		[MissedPattern.KIND_VALUE, _params(_spoilt_session(_close_call_board(), 2, -1), true), true],
+		[MissedPattern.KIND_VALUE, _short_value_params(), true],
 		[MissedPattern.KIND_EFFICIENCY, _params(_spoilt_session(_close_call_board(), 2, 0), true), true],
 	]
 	var near: Dictionary = _params(_spoilt_session(_close_call_board(), 2, 0), true)
@@ -1744,7 +1905,7 @@ func _test_other_pattern_kinds() -> void:
 	(near["analysis"] as Dictionary)["pattern"] = near_pattern
 	cases.append([MissedPattern.KIND_NEAR_MISS, near, true])
 	var early: GameSession = _tide_moved_early_session()
-	_check(early.outcome != &"win", "level 52 with its Tide moved early loses (%s)" % early.outcome)
+	_check(early.outcome != &"win", "level 61 with its Tide moved early loses (%s)" % early.outcome)
 	cases.append([MissedPattern.KIND_SEQUENCE, _params(early, true), false])
 	for case: Array in cases:
 		var params: Dictionary = case[1]
@@ -1755,6 +1916,10 @@ func _test_other_pattern_kinds() -> void:
 			_check(false, "the result screen is shown")
 			continue
 		await _frames(2)
+		if str(case[0]) == MissedPattern.KIND_EFFICIENCY:
+			var stars: int = int(params["stars"])
+			_check(params["outcome"] == &"win" and stars > 0 and stars < 3, "the efficiency try is a win below 3 stars (%s, %d stars)" % [params["outcome"], stars])
+			_check(_screen().call(&"current_tab") == &"mistakes", "a win below 3 stars opens on What happened")
 		var where: String = "for '%s'" % str(case[0])
 		if (pattern.get("sequence", []) as Array).is_empty():
 			await _check_pattern_block(where, pattern, bool(case[2]))

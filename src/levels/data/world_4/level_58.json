@@ -1,0 +1,120 @@
+{
+  "id": "level_58",
+  "number": 58,
+  "name": "All Four",
+  "world": 4,
+  "intro": "Prism, Kin, Echo, Tide in order: Full Spectrum, x5.",
+  "hint": "One of each operator. Decay needs the Echo too, and the Frequency Observer waits. Break Amplitude where Frequency meets it; on the wave with no Decay, move the Echo between Kin and Tide.",
+  "tutorial": [
+    {
+      "caption": "Three streams, | one of each operator",
+      "point": "tray"
+    },
+    {
+      "caption": "[divider:Prism], [adder:Kin], [multiplier:Echo], [subtractor:Tide]: | [combo:Full Spectrum x5]",
+      "demo": {
+        "grid_size": [7, 3],
+        "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "density": 5, "wave": [2]}],
+        "collection_zones": [{"position": [6, 1], "accepts": ["blue"], "required": 6}],
+        "operators": [{"type": "divider", "pos": [1, 1], "dir": "right"}, {"type": "adder", "pos": [2, 1], "dir": "right"}, {"type": "multiplier", "pos": [3, 1], "dir": "right"}, {"type": "subtractor", "pos": [4, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "Another type? | [divider:Break] it, then [adder:gather]",
+      "cue": "collect",
+      "demo": {
+        "grid_size": [5, 4],
+        "sources": [{"position": [0, 2], "type": "blue", "direction": "right", "wave": [4]}, {"position": [2, 0], "type": "red", "direction": "down", "density": 4}],
+        "collection_zones": [{"position": [2, 3], "accepts": ["blue"], "required": 6}],
+        "operators": [{"type": "divider", "pos": [2, 1], "dir": "down"}, {"type": "adder", "pos": [2, 2], "dir": "down"}]
+      }
+    },
+    {
+      "caption": "[blue:Frequency] Observer unfed: | asks for one more",
+      "cue": "place",
+      "demo": {"grid_size": [5, 3], "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "wave": [1, 1, 1]}], "collection_zones": [{"position": [4, 1], "accepts": ["blue"], "required": 1}, {"position": [2, 0], "accepts": ["blue"], "required": 2, "waiting": true}], "turns": [{"actions": []}, {"actions": [{"op": "place", "type": "adder", "pos": [2, 1], "dir": "up"}]}, {"actions": []}]}
+    },
+    {
+      "caption": "Each wave: | who needs the [multiplier:Echo]?",
+      "point": "wave"
+    }
+  ],
+  "grid_size": [10, 10],
+  "operators_available": {
+    "adder": 1,
+    "subtractor": 1,
+    "multiplier": 1,
+    "divider": 1
+  },
+  "sources": [
+    {"position": [0, 6], "type": "blue", "direction": "right", "density": 1, "wave": [4, 7, 2]},
+    {"position": [4, 2], "type": "red", "direction": "down", "density": 4, "wave": [1, 1, 1]},
+    {"position": [9, 1], "type": "yellow", "direction": "left", "density": 6, "wave": [3, 0, 2]}
+  ],
+  "collection_zones": [
+    {"position": [4, 9], "accepts": ["blue"], "required": 16, "waiting": true},
+    {"position": [8, 0], "accepts": ["yellow"], "required": 30}
+  ],
+  "obstacles": [
+    {"position": [4, 1], "type": "wall"},
+    {"position": [3, 3], "type": "wall"},
+    {"position": [5, 3], "type": "wall"},
+    {"position": [3, 4], "type": "wall"},
+    {"position": [5, 4], "type": "wall"},
+    {"position": [1, 5], "type": "wall"},
+    {"position": [2, 5], "type": "wall"},
+    {"position": [3, 5], "type": "wall"},
+    {"position": [5, 5], "type": "wall"},
+    {"position": [5, 6], "type": "wall"},
+    {"position": [1, 7], "type": "wall"},
+    {"position": [2, 7], "type": "wall"},
+    {"position": [3, 7], "type": "wall"},
+    {"position": [5, 7], "type": "wall"},
+    {"position": [3, 8], "type": "wall"},
+    {"position": [5, 8], "type": "wall"},
+    {"position": [7, 0], "type": "wall"},
+    {"position": [9, 0], "type": "wall"},
+    {"position": [7, 1], "type": "wall"},
+    {"position": [8, 2], "type": "wall"}
+  ],
+  "entropy": {
+    "equilibrium_min": 40,
+    "equilibrium_max": 66,
+    "overload_threshold": 70,
+    "stagnation_threshold": 30,
+    "start": 35
+  },
+  "turns": 3,
+  "auto_pulse": {"plan_seconds": 45},
+  "stars": {
+    "1_star": 1550,
+    "2_star": 2600,
+    "3_star": 3880
+  },
+  "_design": "2026-12-17 exact rule: required set to the stored line's delivery (was 10, 27); redesign in project 2. Boss, all four operators. Blue d1 runs along row 6 and must turn down column 4 at [4,6] (wall at [5,6]); red d4 falls down column 4 from [4,2] and meets the blue at [4,6] in step 4; yellow d6 must turn up at [8,1] (wall at [7,1]). Yellow needs 27 and only the Multiplier keeps its full density (6 per particle, 30 in all), so it sits on [8,1] for the yellow pulses 1 and 3. The obvious layout, Divider on the red above or at the meeting cell, Adder at or below it, Subtractor below that, Multiplier on the yellow, wins held all level: FGR x3 every pulse, blue 12 of 10, chaos 43 45 52, 2730 points, 2 stars (Divider [4,4]/[4,5]/[4,6] all work). The stored solution moves the Multiplier onto [4,7] for pulse 2 (no yellow), between Adder and Subtractor, for the Full Spectrum x5, and back for pulse 3: 1060 + 1850 + 970 = 3880, chaos 43 50 57. Without the Subtractor the gauge overloads; without the Divider blue falls short. Zone 40-66 (was 40-60, which left the stored line 3 from the edge), start 35, stasis 30, overload 70: the stored line ends 17 and 9 inside the zone and stays 13 from both thresholds. Blue required 10 (was 14) so the static layout has room. Stars 1550/2600/3880 = 40/67/100% of 3880. Waiting (spec 15.29, owner's ruling 2026-11-22): the Frequency Observer [4,9] waits; every wave brings Frequency, so a mark is always avoidable. The stored line feeds it every wave (the verifier notes that it never holds a mark); a player who keeps the Kin off [4,6] for pulse 1 loses the 4 Frequency particles, it asks for 11 (Waiting -50), and pulse 2 with the Kin back takes the mark back (Care +50): 130 + 1900 + 1170 = 3200, 2 stars. The Decay Observer is not waiting: pulse 2 brings no Decay and pulse 3 is the last, so a pulse-1 mark there could never be won back. Stars amended 2026-12-01 (owner): 3_star raised from 3500 to 3880, the stored solution's score (3880) rounded down to 10, so par and the stars agree (spec 15.38); 1_star and 2_star unchanged, and a line above that says 3 stars with a lower score now gives 2.",
+  "solution": [
+    {
+      "turn": 0,
+      "actions": [
+        {"op": "place", "type": "multiplier", "pos": [8, 1], "dir": "up"},
+        {"op": "place", "type": "divider", "pos": [4, 4], "dir": "down"},
+        {"op": "place", "type": "adder", "pos": [4, 6], "dir": "down"},
+        {"op": "place", "type": "subtractor", "pos": [4, 8], "dir": "down"}
+      ]
+    },
+    {
+      "turn": 1,
+      "actions": [
+        {"op": "move", "from": [8, 1], "to": [4, 7]},
+        {"op": "rotate", "pos": [4, 7], "dir": "down"}
+      ]
+    },
+    {
+      "turn": 2,
+      "actions": [
+        {"op": "move", "from": [4, 7], "to": [8, 1]},
+        {"op": "rotate", "pos": [8, 1], "dir": "up"}
+      ]
+    }
+  ]
+}

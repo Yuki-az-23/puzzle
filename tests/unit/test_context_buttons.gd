@@ -166,7 +166,7 @@ func test_below_is_clamped_into_the_view() -> void:
 	assert_true(view.encloses(rect) and not rect.intersects(bottom), "inside the view and off the operator %s" % rect)
 
 
-## KEEP OFF THE HUD (level 19 on an upright phone): an operator on the top
+## KEEP OFF THE HUD (level 35, then 19 of 48, on an upright phone): an operator on the top
 ## row with no side free on the board used to take "above" clamped into the
 ## view, over the help sentence. With the HUD's parts kept off, the pair
 ## stays in the view, off the operators, and touches no part.

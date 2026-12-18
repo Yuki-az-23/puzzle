@@ -49,9 +49,9 @@ extends RefCounted
 ## also when a fallback exists; it is only shown when nothing else is (then
 ## points is 0 and points_text ""). This happens only on a FAILURE: a failing
 ## attempt can outscore the best known play on the turns it played (level 22
-## with its Tide moved in front of the red Emitter already in wave 1 keeps
-## all the Frequency, scores 6650 against the best known 6450, and ends past
-## the Equilibrium zone) and still lose.
+## of 2026-12-02, now 61, with its Tide moved in front of the red Emitter
+## already in wave 1 keeps all the Frequency, scores 6650 against the best
+## known 6450, and ends past the Equilibrium zone) and still lose.
 ##
 ## FALLBACKS, only when no combo or sequence with points is missed (the
 ## attempt found every pattern but scored less with them), first match wins:
@@ -61,13 +61,16 @@ extends RefCounted
 ##      the cap above).
 ##   2. "value" (Denser particles): on a turn the attempt played, the best
 ##      known play collected more value (collected_points x multiplier).
-##      Points: the summed value gap.
+##      Points: the summed value gap. Never offered while an Observer of the
+##      attempt already has what it asks or more (zones_full(), exact rule
+##      2026-12-17): more density would push it over.
 ##   3. the end-of-level bonuses of a win, the larger first: "efficiency"
 ##      (Fewer operators: the best known play ends with more operators left
 ##      in stock, +UNUSED_OPERATOR_BONUS each) and "near_miss" (Near miss:
 ##      the best known play earns the near-miss bonus, the attempt did not).
-##      Level 7's stored line earns it, so a 2-star win there reaches
-##      "near_miss" (tests/unit/test_missed_pattern.gd plays one).
+##      The old level 7 board's stored line earns it (Pressure, 7 x 7,
+##      rebuilt by spec 15.38; tests/unit/test_missed_pattern.gd plays it as
+##      _pressure_board()), so a 2-star win there reaches "near_miss".
 ## Within the first two the turns are every turn where it applies. These
 ## kinds have no operators: `sequence` is [] and `wave` is -1.
 ##
@@ -89,11 +92,12 @@ extends RefCounted
 ## the best known play and the best known play completes none on the turns
 ## after them. Such a failure played every turn (its turns match the best
 ## known play's patterns and scores), so it lost on a collector, a required
-## combo or the final chaos: "balance" covers the chaos (level 7, a later
-## turn that keeps the turn-0 layout, ties every turn and ends chaos outside
-## the zone). {} is left only when it lost on something no pattern of the
-## best known play shows (the mistake rows say why); no shipped level's
-## generated failures reach it (tests/unit/test_missed_pattern.gd).
+## combo or the final chaos: "balance" covers the chaos (old level 7 of
+## 2026-11-17, a board since rebuilt: a later turn that keeps the turn-0
+## layout, ties every turn and ends chaos outside the zone). {} is left only when it lost on something no pattern of the
+## best known play shows (the mistake rows say why), such as an Observer that
+## got too many (exact rule, 2026-12-17: two level 57 failures end so,
+## tests/unit/test_missed_pattern.gd lists them).
 ##
 ## REPEATS: refer_to_mistake() rewrites a fallback whose advice is already a
 ## mistake row of the same result (AttemptAnalysis does this for "perfect",
@@ -352,7 +356,7 @@ static func fallback_pattern(reference: Dictionary, attempt: Dictionary) -> Dict
 		var pattern: Dictionary = _fallback(KIND_PERFECT, I18n.t(NAME_PERFECT), perfect_points, perfect_turns, reference_perfect, attempt_perfect)
 		pattern["change"] = perfect_text(perfect_turns, reasons, bool(attempt.get("entropy_enabled", true)))
 		return pattern
-	if not value_turns.is_empty():
+	if not value_turns.is_empty() and not zones_full(attempt):
 		var pattern: Dictionary = _fallback(KIND_VALUE, I18n.t(NAME_VALUE), value_points, value_turns, reference_density, attempt_density)
 		pattern["change"] = value_text(value_turns, reference_density, attempt_density, _value_advice(reference_turns, attempt_turns, value_turns))
 		return pattern
@@ -375,6 +379,21 @@ static func fallback_pattern(reference: Dictionary, attempt: Dictionary) -> Dict
 	if end_bonuses.size() > 1 and int(end_bonuses[1]["points"]) > int(end_bonuses[0]["points"]):
 		return end_bonuses[1]
 	return end_bonuses[0]
+
+
+## True when an Observer of `attempt` already has what it asks or more (exact
+## rule, 2026-12-17: delivered >= need, from the record's "zones"; a record with
+## no zones is false). "Denser particles" would push such an Observer over (or
+## further over), so that advice is not given then.
+static func zones_full(attempt: Dictionary) -> bool:
+	var zones: Array = attempt.get("zones", [])
+	for zone_value: Variant in zones:
+		var zone: Dictionary = zone_value
+		var required: int = int(zone.get("required", 0))
+		var need: int = int(zone.get("need", required + int(zone.get("waiting", 0))))
+		if int(zone.get("delivered", 0)) >= need:
+			return true
+	return false
 
 
 ## "Make turn 3 perfect: collect at least one particle, lose no particle or density and keep
@@ -503,7 +522,8 @@ static func reference_patterns(level: LevelData) -> Dictionary:
 ## collected (Arrays of OpType ints). Never names a cell or a direction.
 ## Only a sequence says "before it is collected": a combo fires where its
 ## last operator acts, and the best known play may shatter or lose those
-## particles afterwards (level 23's Full Spectrum ends in a shatter).
+## particles afterwards (level 62's Full Spectrum, then level 23's, ends in a
+## shatter).
 static func change_text(pattern: Dictionary, attempt_chains: Array) -> String:
 	var sequence: Array = pattern.get("sequence", [])
 	var is_combo: bool = String(pattern.get("kind", KIND_SEQUENCE)) == KIND_COMBO

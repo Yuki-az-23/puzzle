@@ -79,7 +79,8 @@ extends Control
 ##   centred on the board, wrapped to its width and made smaller until its
 ##   longest word and all its lines fit the board. Behind it a full-screen
 ##   tint rises from 0 to FLASH_TINT_ALPHA over LIGHT_EASE_MIN (real
-##   seconds, in every mode) and holds; Overlord's tint is stage.chaos (a
+##   seconds, in every mode) and holds (after a miss on a pieces level,
+##   RETRY, it falls over StageLight.FALL_SECONDS); Overlord's tint is stage.chaos (a
 ##   violet, never red), Basis keeps the grey token status.stasis
 ##   (board.stasis.dim greys the grid and the operators). The
 ##   board never shakes. Light (operator auras, cell and cursor halos) is
@@ -113,9 +114,12 @@ extends Control
 ##   It can be skipped at any moment and the level is playable at once. A
 ##   fresh start (load_level() with show_intro) asks TutorialPolicy
 ##   (src/systems/tutorial_policy.gd) with SaveManager's facts:
-##     - no level opens it on the first visit (spec 15.30 as amended
-##       2026-11-28; tutorial_seen() is still set by every opening, any
-##       route, and passed in, but no rule reads it);
+##     - every level with a tutorial opens it on its first visit (spec
+##       15.40; while tutorial_seen() is false, set by every opening, any
+##       route), except the first stretch (levels 2 to
+##       GameTypes.FIRST_STRETCH_LAST, TutorialPolicy.is_first_stretch();
+##       first world design Part I, Task 6.4), which opens onto the board
+##       with its cue;
 ##     - after two finished tries that were not won (note_fail() in
 ##       _begin_ending(); a win or leaving for the menu does not count) the
 ##       next fresh start opens it once per level (mark_tutorial_popped()),
@@ -141,7 +145,17 @@ extends Control
 ##   chip's "Tutorial" button and the Hint panel's "Show tutorial" stay. A
 ##   resume state taken while the tutorial was open ("tutorial_step", spec
 ##   15.25: a layout flip or a language change) opens it again at that step,
-##   and one taken while the cue showed ("cue") writes the cue again.
+##   and one taken while the cue showed ("cue") writes the cue again, as one
+##   taken while the miss line showed ("miss" "line") writes the miss line
+##   again (RETRY). A retry after a miss is no fresh start: it asks nothing.
+##   TIMER OFF (first world, fix round 1 of Task 6.3): while the player's
+##   Auto-pulse timer setting is Off (_timer_off()) the cue lines
+##   (cue_text(), cue_bare_text(), cue_short_text(), so the status line and
+##   what is spoken) read LevelData.cue_for(true) and the intro panel
+##   LevelData.intro_for(true) (the level's "cue_timer_off" /
+##   "intro_timer_off", else its normal texts), and open_tutorial() passes
+##   the mode to the player, which shows that mode's steps only
+##   (TutorialData.steps_for(); _tutorial_has_steps()).
 ##
 ## UPRIGHT LINE (spec 15.35, C.3)
 ##   In the sideways phone form only (UiStyle.FORM_SIDEWAYS; a desktop window
@@ -159,8 +173,9 @@ extends Control
 ##   - Silent arming (_arm_silently()): on a level that offers exactly one
 ##     operator type (LevelData.stock_of(); a level fact, not what is left
 ##     this wave, so a rewind gives back exactly the wave's first planning),
-##     every load, every new wave (_enter_plan()) and every rewind arms it
-##     while some of it is left, as the tray would (get_armed_operator()),
+##     every load, every new wave (_enter_plan()) and every rewind arms it,
+##     also with none of it left (RUNNING OUT in INPUT: on a one-type level
+##     the armed type is always that type), as the tray would (get_armed_operator()),
 ##     with no announcement, no status line of its own, no ActionLog event
 ##     and no hint counted; the status line says what the plan status says
 ##     anyway. Escape does not count it (_armed_silent): one press leaves, as before;
@@ -168,8 +183,8 @@ extends Control
 ##     on the silently armed type does not toggle it off: it makes it the
 ##     player's own choice (arm_operator(): announced and logged), and only a
 ##     second press disarms.
-##   - Facing: every load and restart (_stop_everything(), load_level())
-##     places facing right again.
+##   - Facing: every placement faces right (place_facing(), THE TAP CYCLE
+##     in INPUT); nothing remembers a direction.
 ##   - The glow: on a guided level (LevelData.guide) the first cell of the stored solution's
 ##     wave-1 arrangement (HintPlanner.target_arrangement(level, 0)) glows
 ##     while wave 1 is planned on an empty board (guide_cell()). The first
@@ -184,26 +199,37 @@ extends Control
 ##     contrast (_draw_guide_edge(); never red). The keyboard cursor starts on
 ##     that cell (_default_cursor()), and the level's entry announcement
 ##     names it ("... Start on row 3, column 5.").
-##   - The guide hold (spec 15.36): on a guided level wave 1's countdown
-##     starts at the first placement; until then guide_hold() is true and
-##     the WavePacer holds the clock (WavePacer.HOLD_GUIDE; Pulse shows "‖"
-##     with the full time). Every load that is not a resume and every
-##     restart hold again; the first placement of the visit (by any route,
+##   - The guide hold (spec 15.36, moved by the first world design Part A
+##     from the guided level 1 to the countdown step): on
+##     GameTypes.FIRST_COUNTDOWN_LEVEL (14, the first level with a
+##     countdown) wave 1's countdown starts at the first placement; until
+##     then guide_hold() is true and the WavePacer holds the clock
+##     (WavePacer.HOLD_GUIDE; Pulse shows "‖" with the full time). It is not
+##     the level's "guide" (level 1 keeps only the glow; it has no
+##     countdown). Every load that is not a resume and every restart hold
+##     again; the first placement of the visit (by any route,
 ##     _on_operators_changed()) releases it, and a removal or a move does not
 ##     hold again. "guide_hold" in the resume state keeps it over Settings, a
-##     language change or a flip.
+##     language change or a flip (the raw hold, so a visit to Settings that
+##     turns the timer from Off on before the first placement still holds).
 ##
 ## FOLLOW ME (spec 15.30 as amended 2026-12-11; the FOLLOW block after
 ## _find_guide_target())
-##   On levels 1-19 (TutorialPolicy.FOLLOW_LAST_LEVEL), on a visit that starts with at least one finished try
-##   that was not won and no star yet, and (spec 15.30 amended 2026-12-12)
-##   on levels 1-4 and every teaching level (a "cue") while the level has no
+##   On levels 1-28 (TutorialPolicy.FOLLOW_LAST_LEVEL), on a visit that starts with at least one finished try
+##   that was not won (two on the first stretch, 2 to
+##   GameTypes.FIRST_STRETCH_LAST, TutorialPolicy.FAILS_TO_FOLLOW_STRETCH)
+##   and no star yet, and (spec 15.30 amended 2026-12-12)
+##   on levels 1 and 11-13 (TutorialPolicy.FIRST_VISIT_PLAIN) and every
+##   teaching level above the first stretch (a "cue"; never 2-10, Task
+##   6.4) while the level has no
 ##   finished try at all, the board plays the stored solution's
 ##   moves of each wave itself, and the player repeats them. Whether a visit
 ##   has it is TutorialPolicy.follow_on(), asked on every load (a
 ##   restart too) from SaveManager's attempts, fails and stars; nothing is
 ##   stored. On a first visit the tutorial opens first and the demo starts
-##   when it closes.
+##   when it closes. On a pieces level the second miss of a visit turns it
+##   on and makes it due once (RETRY), and a resume after a miss keeps the
+##   visit's choice ("miss" "follow_on") instead of asking again.
 ##   WHAT to show is the pure FollowPlan (src/systems/follow_plan.gd: the
 ##   steps, the still marks, the timeline), the painter is FollowMarks
 ##   (src/ui/follow_marks.gd), and LookLevel says whether it moves
@@ -280,17 +306,20 @@ extends Control
 ##                                  along its arrow." (the mark's arrow)
 ##       turn                       "Follow me: tap the framed Kin [+] until
 ##                                  it faces up."
-##       removal                    "Follow me: hold the framed Kin [+] to
-##                                  remove it."
-##     with the rotate / remove key while key hints show (spec 15.23: "... or
-##     press R ..."). Its spoken form is "Follow me." and the step's whole
-##     sentence with the cell named and the key kept. Where the whole line
-##     would be cut ("..."), the HUD writes its short form (FORM_SHORT: no
-##     "Follow me:", no key, "Hold the framed Kin [+] to remove it.";
-##     Hud.set_status() `cue_bare`), and where that is cut too its tiny form
-##     (FORM_TINY, `tiny`): "Tap the frame.", "Drag from the frame.", "Hold
-##     the frame." (a turn and an armed place both "Tap the frame."), each
-##     still saying where. The one tiny form without the frame is a place
+##       removal                    "Follow me: tap the framed Kin [+] until
+##                                  it is gone." (THE TAP CYCLE: the tap on
+##                                  up clears the cell)
+##     with the rotate key in a turn while key hints show (spec 15.23: "... or
+##     press R ..."), except a turn through up (FollowPlan.crosses_up(): its
+##     taps clear the cell and place it again; R wraps, another count).
+##     Its spoken form is "Follow me." and the step's whole sentence with the
+##     cell named and the key kept (a removal: "... tap it until it is gone,
+##     or press X."). Where the whole line would be cut ("..."), the HUD
+##     writes its short form (FORM_SHORT: no "Follow me:", no key, "Tap the
+##     framed Kin [+] until it is gone."; Hud.set_status() `cue_bare`), and
+##     where that is cut too its tiny form (FORM_TINY, `tiny`): "Tap the
+##     frame.", "Drag from the frame." (a turn, a removal and an armed place
+##     all "Tap the frame."), each still saying where. The one tiny form without the frame is a place
 ##     whose type is not armed, "Tap Kin [+] first.": that tap goes to the
 ##     tray tile it names, and the line then says "Tap the frame.".
 ##     THE NOW FRAME (2026-12-12): the framed cell has a frame of its own,
@@ -335,9 +364,11 @@ extends Control
 ##     edit (the edit's own sentence is still announced). A status line of
 ##     its own (a refusal, a pick from the tray) stays for
 ##     FOLLOW_GUIDE_BACK_SEC, then the guide line comes back
-##     (_follow_guide_back, _follow_guide_return()). A step that cannot be
+##     (_follow_guide_back, _follow_guide_return()); the miss line (RETRY)
+##     does not give way so, only to an edit or a demo's start. A step that cannot be
 ##     played (no stock) leaves the ordinary plan status.
-##   - Ready (follow_ready(): the board is the stored wave exactly): the
+##   - Ready (board_ready(): the forecast wins; follow_wave_moment(): on a wave
+##     before the last the board is the stored wave exactly): the
 ##     plan status is the ready line, the edit that got there announces its
 ##     own sentence and the spoken ready line (_say_edit()), the HUD lifts
 ##     Pulse's halo (Hud.set_pulse_ready()) and every Observer gets the same
@@ -351,10 +382,18 @@ extends Control
 ##     "Now Pulse, or tap the Observer."; Hud.pulse_word_changed writes it
 ##     again. Level 1's guided "ready" uses the same line, so the first
 ##     placement there teaches the Observer tap once.
+##     NO PULSE (_pulse_hidden(): a level with no countdown, so no Pulse
+##     button): the written ready line is "Now tap the Observer." (short
+##     "Tap the Observer.", no tiny form), spoken "Now tap the Observer, or
+##     press Enter on it."; the plan status is "Place a Kin, then tap the
+##     Observer." / "Tap the Observer to send this wave."; the replay's
+##     first spoken text adds "Press Enter to skip."; a one-wave board
+##     drops "Wave 1 of 1" from its spoken texts.
 ##   - The keyboard cursor starts on the first step's cell (_default_cursor();
 ##     a move's source cell).
-##   - Level 1 keeps its GUIDE: the glow, the guide hold (asked first) and
-##     its own ready line are as on a first visit.
+##   - Level 1 keeps its GUIDE: the glow and its own ready line are as on a
+##     first visit. On the countdown step (14) the guide hold is asked first,
+##     so wave 1's clock is held by the guide until the first placement.
 ##   Tests: follow_active(), follow_hold(), follow_ready(),
 ##   follow_marks_now(), follow_steps_now(), follow_pose(), follow_form();
 ##   tests/ui/test_board_smoke.gd _test_follow_me() drives it with
@@ -399,7 +438,50 @@ extends Control
 ##           ended, the result is saved (wins only), the attempt is counted
 ##           (every outcome, SaveManager.note_attempt), level_finished is emitted
 ##           with the play report's extras (spec 15.21),
-##           a banner is shown and the board navigates to &"level_complete".
+##           a banner is shown and the board navigates to &"level_complete";
+##           after a miss on a level whose stars count pieces it plans
+##           again instead (RETRY).
+##
+## RETRY (first world, Task 5.4; design Part G "a miss on the first
+##   stretch"): on a level whose stars count pieces (LevelData.
+##   stars_by_pieces) the board is the try again, and only a win goes to the
+##   result screen. A try that is not won is recorded as any other
+##   (_begin_ending(): note_attempt, note_fail, level_finished with outcome
+##   "incomplete", the count) and its end banner reads as today. When the
+##   banner ends (its tint, plate and dimming then fall over
+##   StageLight.FALL_SECONDS in every mode, _fade_flash_out(); never cut),
+##   or is cut short (Escape, a tap, Pulse: every route that
+##   would open the result screen goes through _go_level_complete(), which
+##   asks _retry_due()), _begin_retry() plans again on a NEW GameSession
+##   holding the same pieces (from the level's stock; the operators of the
+##   last wave), with a new wave clock (its timing rows start again), a new
+##   stamina attempt and a new action log (ACTION LOG), and emits
+##   level_started for it. The status line says how it missed and what to
+##   do: "0 of 2: 2 short. Change the board, then tap the Observer." ("one
+##   short", "3 too many", "one too many"; tagged "O2: ..." with more than
+##   one Observer; calm, never an error; its short and tiny forms are the
+##   miss alone; it stays until the next edit, also on a follow-me visit,
+##   where a demo that starts writes its own line), and each missed Observer's cell description ends with its
+##   own part while the board is the one that missed (_miss_zones; the
+##   first change of the operators, a pulse or a load clears it). No
+##   tutorial policy is asked (it is no fresh start; the fail counts apply
+##   at the next one). The second miss of a visit (misses_this_visit(); a
+##   restart keeps the visit) turns the follow-me demo on and makes it due
+##   once (design Q1 a), as if follow_on were true for this visit; nothing
+##   is saved for it. A flip, a language change or Settings during the
+##   banner plans again first (reload_params(), _go_settings()), so the new
+##   board comes back with the pieces and the miss line; the resume state
+##   carries "miss" {text, count, zones, line, follow_on, idle}, the
+##   visit's demo kept on or off as it was (the counted fail must not turn
+##   it on at a flip). NO PULSE FROM AN EMPTY BOARD: on such a level an
+##   Observer tap (or Confirm on it) with nothing placed does not fire: the
+##   calm line "Place a Kin first." (the armed type, else the first in
+##   stock; no red, no refused edge, no log event: ActionLog has no "pulse"
+##   refusal; no try counted). The Pulse button and the Pulse key are
+##   refused the same way (_pulse_by_player(), the one place); the
+##   countdown's auto-pulse is not (no pieces level has a countdown: levels
+##   1-13 have none, first world Part A), nor start_pulse() called by the
+##   debug tools or tests.
 ##
 ## THE STACK (spec 15.33, "one baseline")
 ##   Particles that share a cell sit on their own travel line through the
@@ -503,21 +585,43 @@ extends Control
 ## navigate, announce, ui_pressed, ui_focus_moved.
 ##
 ## INPUT
-##   Pointer   tap a tray operator to arm it, tap an empty cell to place it;
-##             tap a placed operator to select it, tap it again to rotate it
-##             clockwise; drag it to another empty cell to move it; right-click
-##             or long-press removes it. Only touch index 0 is used and
+##   THE TAP CYCLE (first world, Part C; _activate_cell()): a tap or Confirm
+##             on an empty cell places the armed type facing right
+##             (place_facing(), always Vector2i.RIGHT: no remembered
+##             direction, and R never turns an armed type); a tap or Confirm
+##             on a placed operator turns it clockwise, right -> down -> left
+##             -> up (rotate_operator_at(pos, true), logged "rotate", said
+##             "Kin facing down."), and the tap after up takes it away
+##             (remove_operator_at(pos, "cycle"), said "Cell cleared."). There
+##             is no select step and no "pick" event: the tapped piece is the
+##             current one (_selected), which R, X, Turn and Remove act on and
+##             the context buttons stand beside. R and the Turn button wrap
+##             from up to right and never clear. After a clear the next tap on
+##             an empty cell places the armed type again.
+##   RUNNING OUT: the armed type stays armed when its stock is used up (on
+##             a one-type level it is armed silently even then, GUIDE). A tap
+##             or Confirm on an empty cell is then refused: the red refused
+##             edge on the cell (GridCell.refused(), the one red), "No Kin
+##             left. After up, a tap takes one away." on the status line,
+##             spoken with the remove key (_out_of_stock_text()), and refuse {place, no_stock}
+##             in the log. No placement ghost is drawn while nothing can be
+##             placed (_placement_ghost(), placement_ghost_now()), so no other
+##             red shows; the empty cells' descriptions say the same sentence.
+##   Pointer   tap a tray operator to arm it; taps as THE TAP CYCLE; drag a
+##             placed operator to another empty cell to move it; right-click
+##             or long-press (an untaught shortcut: no status line teaches
+##             it) removes it. Only touch index 0 is used and
 ##             emulated mouse events are ignored (spec 13.2). A held
 ##             operator shows a ring on the Overlay that fills over the
 ##             long press (hold_ring_progress(): from HOLD_RING_DELAY,
 ##             linear under reduced motion; spec 15.23; hold_ring_rect()
 ##             stays inside the cell, also on a portrait phone's small
-##             cells), and on a touch
-##             phone the selected status says "Tap again to turn, hold to
-##             remove, drag to move".
+##             cells), and on a touch phone the current piece's status says
+##             "Tap to turn. After up, a tap takes it away. Drag to move."
 ##   Keyboard  arrows (and W A S D) move the cell cursor; Tab goes grid ->
 ##             tray -> buttons -> info -> grid; 1-4 arm an operator; Enter /
-##             Space place or select; R rotates; X / Delete removes; P pulses;
+##             Space do what a tap does (THE TAP CYCLE); R rotates (wraps,
+##             never clears); X / Delete removes; P pulses;
 ##             H shows the hint (again: more of it); B rewinds one wave
 ##             (held: to wave 1, spec 15.19); T opens the tutorial (spec
 ##             15.30); F5 restarts; Escape
@@ -533,7 +637,9 @@ extends Control
 ##             cell (press and release on it, no drag; also with an
 ##             operator armed) and Confirm on a focused Observer fire the
 ##             pulse exactly as Pulse does: _activate_cell() calls
-##             start_pulse() (its refusals, sound and "pulse" log event; a
+##             _pulse_by_player() -> start_pulse() (its refusals, sound and
+##             "pulse" log event; on a pieces level an empty board is
+##             refused calmly, RETRY; a
 ##             replay is skipped and an ended level goes on, as for Pulse).
 ##             A hold on an Observer, Emitters and Barriers are unchanged.
 ##             The Observer cell's accessible description ends with
@@ -545,6 +651,33 @@ extends Control
 ##             eased by Hud.pulse_ready_step(); none in high contrast or
 ##             under reduced motion; observer_ready_level()), and the ready
 ##             line names it (THE READY LINE).
+##
+## OBSERVER FORECAST (first world, Parts D and E; GridCell FORECAST AND READY)
+##   Every Observer cell of the board has `forecast_shown`. Once a frame
+##   (and at the start of a replay) _feed_observer_cells() hands each its
+##   forecast() entry, what the planned pulse leaves it with (none while
+##   nothing can be edited: a replay, a dialog, the end), and board_ready():
+##   the cell draws the forecast count, the ghost arc and a calm spill when
+##   too many will arrive, and while the whole board's forecast wins the
+##   play triangle and its breath. Only board_ready() lights the triangle,
+##   never follow me's wave moment; Pulse's and the Observers' halo
+##   (_ready_cue_on(), OBSERVER TAP) are unchanged.
+##   SPOKEN FORECAST: every edit (place, rotate, remove, move) is ONE
+##   announcement (_edit_spoken()): the edit's sentence, "Observer: 2 of 2
+##   after the pulse." for each Observer whose forecast changed (the tag
+##   form, "O1: ...", with more than one; over its need "Observer: 5 of 3
+##   after the pulse: 2 too many."), and on the edit that makes the board
+##   ready "Ready: tap the Observer, or press Enter on it." ("Ready: Pulse,
+##   or tap the Observer." where Pulse shows; _ready_edit_sentence()) in
+##   place of the ready line (which still ends every later edit while
+##   ready). The Observer cell's accessible description carries the same
+##   forecast sentence while the planned board would change what it holds
+##   (_forecast_note(), read from forecast() and the session, so it is
+##   right in the edit's own frame and at the start of a wave with the
+##   pieces kept). A ready Observer's accessible name ends "ready: tap or
+##   press Enter to pulse." (_update_cell_a11y(), refreshed when
+##   board_ready() flips). Keys come from KeyBindings and stay on touch
+##   phones (spoken texts).
 ##
 ## MISTAKE MARKERS (spec 15.11)
 ##   "Retry and show my mistakes" on the result screen starts the level with
@@ -620,10 +753,10 @@ extends Control
 ##   the warn colour (status.warn). The cell gets no cue: red is kept for
 ##   the edge of a refused move (GridCell.refused(), spec 15.31).
 ##
-## CRYSTAL EFFECTS (spec 8.2 "Equilibrium Wave", spec 7 level 25, now the last level 55)
+## CRYSTAL EFFECTS (spec 8.2 "Equilibrium Wave", spec 7 level 25, now the last level 64)
 ##   A perfect turn floods the grid with light from the middle outwards and
 ##   crystallizes it (CrystalLayer, MODE_PERFECT), and a crystal grows where
-##   each particle of the turn was collected; both fade out. When the last level (55)
+##   each particle of the turn was collected; both fade out. When the last level (64)
 ##   (FINALE_LEVEL) is won, the grid crystallizes and stays so (MODE_FINALE)
 ##   until the result screen opens; the board waits FINALE_END_SECONDS for
 ##   it. The colour is ThemePalette.good() (UiStyle status.good). Reduced
@@ -636,8 +769,10 @@ extends Control
 ##
 ## ACCESSIBILITY (spec 14.1, 14.2)
 ##   Every grid cell has a name and a non-empty description: an empty cell
-##   says how to place an operator, an operator how to select, rotate and
-##   remove it, a wall / source / collector what it does
+##   says how to place an operator (with none of the armed type left, how to
+##   take one back), an operator how Confirm turns it and takes it away after
+##   up (THE TAP CYCLE), and how to rotate and remove it, a wall / source /
+##   collector what it does
 ##   (GridCell.describe_role(): what a source emits and on the next wave,
 ##   what a collector still needs). The keyboard cursor ring is
 ##   cursor_ring_width() wide: UiStyle.BORDER_FOCUS, or
@@ -687,8 +822,8 @@ extends Control
 ##   the new board's "lang" / "flip". An armed operator or a selection gets
 ##   no event of its own: "clear" is the player's own doing (tray, back,
 ##   secondary), and the game's own drops are never logged, here as on a
-##   restart (or when a rewind takes the selected operator away, or the
-##   armed type runs out of stock). Whoever reads a log treats "restart",
+##   restart (or when a rewind or a pulse takes the selected operator or the
+##   armed type away; running out of stock no longer disarms). Whoever reads a log treats "restart",
 ##   "leave" {to: settings}, "lang" and "flip" as the end of whatever was
 ##   armed or selected.
 ##   THE END. level_finished's summary carries "actions", "actions_overflow"
@@ -697,7 +832,11 @@ extends Control
 ##   and, when the log holds a player action (ActionLog.has_player_action()),
 ##   emits GameEvents.level_left once with the same summary and outcome
 ##   "incomplete"; nothing is saved or counted. After either, a restart on
-##   the same board starts a new log.
+##   the same board starts a new log. A retry after a miss (RETRY) starts
+##   the new try's log at once: "restart", one "place" per kept piece
+##   ({op, cell, dir}, as a placement), "plan"; until the player's first
+##   event after it (any but "plan", "lang", "flip", "leave";
+##   RETRY_QUIET_KINDS) the try is untouched and leaving sends no level_left.
 ##   THE INPUT KIND ("via": touch / mouse / key) is the last one seen by the
 ##   board's _input() (ActionLog.via_of()).
 ##
@@ -859,13 +998,16 @@ const LOST_MARK_TRIES: Array[Vector2] = [
 ]
 ## How long the result banner stays before the level-complete screen opens.
 const END_SECONDS: float = 1.7
+## RETRY: the action log's kinds that are the game's own bookkeeping; any
+## other event after a retry is the new try's first (_retry_idle).
+const RETRY_QUIET_KINDS: Array[String] = ["plan", "lang", "flip", "leave"]
 const END_SECONDS_REDUCED: float = 0.9
 ## The last level: winning it crystallizes the grid (spec 7, the old level
-## 25, now 55).
+## 25, now 64).
 const FINALE_LEVEL: int = GameTypes.LEVEL_COUNT
 ## A level's cue ends with "Press T for the tutorial." from this level on
 ## (cue_has_suffix(); spec 15.40: Clean Cut, the first level after Hum).
-const CUE_SUFFIX_FROM: int = 23
+const CUE_SUFFIX_FROM: int = 32
 ## How long the board shows the finale before the result screen opens.
 const FINALE_END_SECONDS: float = CrystalField.FINALE_SECONDS + 0.8
 const BANNER_SECONDS: float = 2.6
@@ -975,7 +1117,8 @@ var _observer_halo_box: GlassPillBox = null
 ## it last lit and its breath clock (real seconds).
 var _guide_target: Vector2i = Vector2i(-1, -1)
 var _guide_spent: bool = false
-## GUIDE: the guide hold of the first countdown (guide_hold()).
+## GUIDE: the guide hold of the countdown step's first countdown
+## (guide_hold()).
 var _guide_hold: bool = false
 var _guide_glow: Node2D = null
 var _guide_level: float = 0.0
@@ -1059,7 +1202,8 @@ var _armed: int = -1
 ## GUIDE: _armed came from _arm_silently(), not from the player: Escape
 ## leaves instead of disarming it.
 var _armed_silent: bool = false
-var _place_dir: Vector2i = GameTypes.DIR_RIGHT
+## THE TAP CYCLE: the current piece (the one last placed, tapped, turned or
+## moved), which R, X, Turn and Remove act on; NO_CELL for none.
 var _selected: Vector2i = NO_CELL
 ## Whether the Overlay's last draw showed the hold ring (_draw_hold_ring), so
 ## _process redraws once more when the ring goes away.
@@ -1097,6 +1241,11 @@ var _show_paths: bool = true
 var _show_heatmap: bool = false
 var _wireframe: bool = false
 var _preview_dirty: bool = false
+## READY (board_ready(), forecast()): what the planned board's forecast says,
+## computed once per preview in _update_preview().
+var _forecast: Array[Dictionary] = []
+var _board_ready: bool = false
+var _ready_named: bool = false
 var _path_segments: Array[Dictionary] = []
 var _path_ends: Array[Dictionary] = []
 var _heat: Dictionary[Vector2i, int] = {}
@@ -1129,11 +1278,6 @@ var _particle_cells: Dictionary[Vector2i, bool] = {}
 var _turn_collect_cells: Dictionary[Vector2i, bool] = {}
 ## Operator layout at each resolved pulse (for get_resume_state()).
 var _history: Array = []
-## PAR (spec 15.38): one entry per `_history` entry, the most operators on
-## the board at once while that wave was planned (ParCount).
-var _par_peaks: Array[int] = []
-## PAR: the most operators on the board at once in the wave being planned.
-var _par_wave_peak: int = 0
 
 # End of level.
 var _ending: bool = false
@@ -1153,6 +1297,22 @@ var _upright_shown: bool = false
 var _writing_upright: bool = false
 ## UPRIGHT LINE: the level the line belongs to (a restart keeps the visit).
 var _upright_level: int = 0
+## RETRY: the misses of this visit to a pieces level (a restart keeps the
+## visit, another level starts a new one) and the level they belong to.
+var _misses: int = 0
+var _miss_level: int = -1
+## RETRY: the Observers the last try missed, as [zone index, delivered,
+## need], while the board is the one that missed (the first change of the
+## operators, a pulse or a load clears it): the cells' notes and the miss
+## line are written from it, in the language of the moment.
+var _miss_zones: Array = []
+## RETRY: the miss line is on the status line; true only while
+## _show_miss_line() writes it (any other _set_status() replaces it).
+var _miss_shown: bool = false
+var _writing_miss: bool = false
+## RETRY: the log of the new try holds only the retry's own "restart" and
+## "place" events: leaving now is not a player's action on the level.
+var _retry_idle: bool = false
 ## The tutorial being opened was asked for by the player (the Tutorial key or
 ## pill, the hint chip's or the Hint panel's button): its "tut_open" says
 ## again = true (spec 15.30). The automatic openings leave it false.
@@ -1182,9 +1342,14 @@ var _hint_turn: int = -1
 var _hint_max_tier: int = HintPlanner.TIER_NONE
 
 # Banner / flash timers. _flash_rise: real seconds the end tint has risen,
-# -1 when it is not rising.
+# -1 when it is not rising. _flash_fall: real seconds the tint, its plate
+# and the stasis dimming have fallen after a miss (RETRY), -1 when not
+# falling; _flash_fall_from / _dim_fall_from: where the fall started.
 var _banner_left: float = 0.0
 var _flash_rise: float = -1.0
+var _flash_fall: float = -1.0
+var _flash_fall_from: float = 0.0
+var _dim_fall_from: Color = Color.WHITE
 var _flash_color: Color = Color.WHITE
 
 ## Rewind (spec 15.19). The live stamina (LevelManager's; the board's own
@@ -1408,9 +1573,7 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	else:
 		_stamina.begin_attempt(level_number)
 	session.operators_changed.connect(_on_operators_changed)
-	# GUIDE: every load faces right; the glow is lit again unless a resumed
-	# try had already placed.
-	_place_dir = GameTypes.DIR_RIGHT
+	# GUIDE: the glow is lit again unless a resumed try had already placed.
 	_guide_target = _find_guide_target()
 	_guide_level = 0.0
 	_guide_glow_cell = NO_CELL
@@ -1419,6 +1582,9 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	# FOLLOW ME: asked on every load; a resumed board knows which wave's demo
 	# has already started, so it shows the marks only.
 	_follow_on = _follow_wanted()
+	# RETRY: a board resumed after a miss keeps the visit's misses, its demo
+	# on or off as the visit had it, the cells' notes and the miss line.
+	var miss_line: bool = _restore_miss(resume if resumed else {})
 	var shown: Variant = resume.get("follow_shown", -1) if resumed else -1
 	_follow_shown = int(shown) if shown is int or shown is float else -1
 	_follow_begin_wave()
@@ -1460,8 +1626,13 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	_set_plan_status()
 	var guided: Vector2i = guide_cell()
 	if guided != NO_CELL:
-		_announce(I18n.t("Level %d: %s. Wave %d of %d. Start on %s.") % [
-			level.number, level_name, session.turn_index + 1, session.turns_total, _where(guided)])
+		if session.turns_total == 1:
+			_announce(I18n.t("Level %d: %s. Start on %s.") % [level.number, level_name, _where(guided)])
+		else:
+			_announce(I18n.t("Level %d: %s. Wave %d of %d. Start on %s.") % [
+				level.number, level_name, session.turn_index + 1, session.turns_total, _where(guided)])
+	elif session.turns_total == 1:
+		_announce(I18n.t("Level %d: %s.") % [level.number, level_name])
 	else:
 		_announce(I18n.t("Level %d: %s. Wave %d of %d.") % [level.number, level_name, session.turn_index + 1, session.turns_total])
 	# A resumed board opens the tutorial only when it was open (spec 15.25).
@@ -1475,6 +1646,8 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 			_show_cue(false)
 		elif resumed and resume.get("upright", false) == true:
 			_show_upright_line(false)
+		elif miss_line:
+			_show_miss_line(false)
 		_focus_cursor()
 	return true
 
@@ -1487,7 +1660,7 @@ func _start_by_policy() -> void:
 	var seen: bool = saves != null and saves.tutorial_seen(level_number)
 	var fails: int = saves.get_fails(level_number) if saves != null else 0
 	var popped: bool = saves != null and saves.tutorial_popped(level_number)
-	var has_steps: bool = level.tutorial.has_steps()
+	var has_steps: bool = _tutorial_has_steps()
 	var has_tutorial: bool = has_tutorial_content()
 	match TutorialPolicy.at_start(level_number, seen, fails, popped, has_tutorial, level.has_cue()):
 		TutorialPolicy.SHOW_TUTORIAL:
@@ -1512,18 +1685,24 @@ func _start_by_policy() -> void:
 ## steps, or failing that an intro text (shown in the intro panel). The HUD
 ## shows its Tutorial pill exactly then (spec 15.30).
 func has_tutorial_content() -> bool:
-	return level != null and (level.tutorial.has_steps() or not level.intro.strip_edges().is_empty())
+	return level != null and (_tutorial_has_steps() or not level.intro_for(_timer_off()).strip_edges().is_empty())
+
+
+## TIMER OFF: the level has tutorial steps for the player's timer setting
+## (TutorialData.steps_for()).
+func _tutorial_has_steps() -> bool:
+	return level != null and not level.tutorial.steps_for(_timer_off()).is_empty()
 
 
 ## A level without tutorial steps: its intro text in the intro panel, which is
 ## then its tutorial (marked seen). False when it has no intro either.
 func _open_intro_tutorial() -> bool:
-	if level == null or level.intro.strip_edges().is_empty():
+	if level == null or level.intro_for(_timer_off()).strip_edges().is_empty():
 		return false
 	var saves: SaveScript = _saves()
 	if saves != null:
 		saves.mark_tutorial_seen(level_number)
-	var intro: String = I18n.t_data(level.intro)
+	var intro: String = I18n.t_data(level.intro_for(_timer_off()))
 	_show_dialog(DIALOG_INTRO, I18n.t("Level %d: %s") % [level.number, I18n.t_data(level.name)], KeyBindings.active().expand(intro), I18n.t("Start"), intro.strip_edges())
 	return true
 
@@ -1546,7 +1725,7 @@ func open_tutorial(step: int = 0) -> bool:
 		&"gauge": _hud.entropy_gauge, &"score": _hud.score_display, &"collectors": _hud.observers_readout,
 		&"hint": _hud.hint_button,
 	}
-	if not _tutorial.open(level, targets, step):
+	if not _tutorial.open(level, targets, step, _timer_off()):
 		_dialog_mode = DIALOG_NONE
 		return false
 	_hud.set_edit_enabled(false)
@@ -1591,8 +1770,9 @@ func request_tutorial(how: StringName = &"button") -> bool:
 	_tutorial_by_player = true
 	var opened: bool = open_tutorial()
 	_tutorial_by_player = false
-	if not opened and not level.tutorial.has_steps():
-		# No steps: the intro panel is this level's tutorial, as at the start.
+	if not opened and not _tutorial_has_steps():
+		# No steps (for this timer setting): the intro panel is this level's
+		# tutorial, as at the start.
 		opened = _open_intro_tutorial()
 	if not opened:
 		var none: String = I18n.t("This level has no tutorial.")
@@ -1607,8 +1787,8 @@ func is_cue_shown() -> bool:
 
 
 ## Whether a level's cue ends with the pointer to the tutorial ("Press T for
-## the tutorial."): from level CUE_SUFFIX_FROM (23, Clean Cut, spec 15.40);
-## not on Hum (1-22), where the guided start teaches by doing.
+## the tutorial."): from level CUE_SUFFIX_FROM (32, Clean Cut, spec 15.40);
+## not on Hum (1-31), where the guided start teaches by doing.
 static func cue_has_suffix(level_number: int) -> bool:
 	return level_number >= CUE_SUFFIX_FROM
 
@@ -1619,7 +1799,7 @@ static func cue_has_suffix(level_number: int) -> bool:
 func cue_text(written: bool = true) -> String:
 	if level == null or not level.has_cue():
 		return ""
-	var cue: String = I18n.t_data(level.cue).strip_edges()
+	var cue: String = I18n.t_data(level.cue_for(_timer_off())).strip_edges()
 	if not cue_has_suffix(level.number):
 		return cue
 	var key: String = KeyBindings.label(KeyBindings.TUTORIAL)
@@ -1636,7 +1816,7 @@ func cue_text(written: bool = true) -> String:
 func cue_bare_text() -> String:
 	if level == null or not level.has_cue() or not cue_has_suffix(level.number):
 		return ""
-	return I18n.t_data(level.cue).strip_edges()
+	return I18n.t_data(level.cue_for(_timer_off())).strip_edges()
 
 
 ## The cue's shorter written form while key hints are hidden ("" with keys
@@ -1647,7 +1827,7 @@ func cue_bare_text() -> String:
 func cue_short_text() -> String:
 	if level == null or not level.has_cue() or Keycap.hints_shown():
 		return ""
-	var cue: String = I18n.t_data(level.cue).strip_edges()
+	var cue: String = I18n.t_data(level.cue_for(_timer_off())).strip_edges()
 	if not cue_has_suffix(level.number):
 		return cue
 	return I18n.t("%s Tap Tutorial.") % cue
@@ -1681,7 +1861,6 @@ func start_pulse() -> bool:
 		session.begin_plan()
 	_history.append(_layout_snapshot())
 	_rewind_marks.append(_hint_mark())
-	_par_peaks.append(maxi(_par_wave_peak, _operators_now()))
 	_shown_delivered = _delivered_now()
 	_shown_waiting = _waiting_now()
 	var turn: int = session.turn_index
@@ -1693,10 +1872,9 @@ func start_pulse() -> bool:
 	if result == null:
 		_history.pop_back()
 		_rewind_marks.pop_back()
-		_par_peaks.pop_back()
 		return false
-	# PAR: the next wave starts with the operators that stay on the board.
-	_par_wave_peak = _operators_now()
+	# RETRY: the next try is under way; the last miss is no longer the board's.
+	_miss_zones = []
 	# Stamina comes back for a wave further than any of this level before in
 	# this launch (spec 15.19); it is said with the wave's result.
 	if _stamina.note_wave_resolved(session.turn_index):
@@ -1706,8 +1884,11 @@ func start_pulse() -> bool:
 		events.pulse_started.emit(turn)
 	_pacer.pulse_started()
 	_log_add("pulse", {"auto": _pacer.is_auto_firing()})
-	_announce(I18n.tn("Pulse started. Wave %d of %d. %d particle enter the grid.", "Pulse started. Wave %d of %d. %d particles enter the grid.", emitted) % [
-		turn + 1, session.turns_total, emitted])
+	if session.turns_total == 1:
+		_announce(I18n.tn("Pulse started. %d particle enter the grid.", "Pulse started. %d particles enter the grid.", emitted) % emitted)
+	else:
+		_announce(I18n.tn("Pulse started. Wave %d of %d. %d particle enter the grid.", "Pulse started. Wave %d of %d. %d particles enter the grid.", emitted) % [
+			turn + 1, session.turns_total, emitted])
 	_begin_replay(result)
 	_refresh_rewind()
 	return true
@@ -1719,7 +1900,8 @@ func is_replaying() -> bool:
 
 
 ## True after the level ended, while the result banner is shown (the board
-## navigates to the level-complete screen when it is over).
+## navigates to the level-complete screen when it is over; after a miss on a
+## pieces level it plans again, RETRY).
 func is_ending() -> bool:
 	return _ending
 
@@ -1729,7 +1911,8 @@ func is_ending() -> bool:
 ## the vibration stay quiet for the burst) without animation, then the turn
 ## ends as usual (turn_finished and level_finished are not marked).
 ## Called while the end-of-level banner is shown, it opens the level-complete
-## screen immediately. Does nothing otherwise. `by_player` false is the game
+## screen immediately (after a miss on a pieces level: plans again, RETRY).
+## Does nothing otherwise. `by_player` false is the game
 ## finishing the replay itself (before Settings, a reload, a refresh): it is
 ## not recorded as the player's skip (spec 15.28).
 func skip_replay(by_player: bool = true) -> void:
@@ -1948,7 +2131,7 @@ func arm_operator(op_type: int) -> void:
 		_armed_silent = false
 		_set_plan_status()
 		_announce(I18n.t("%s armed, facing %s. %d left.") % [
-			GameTypes.op_name(op_type), GameTypes.dir_word(_place_dir), session.stock_remaining(op_type)])
+			GameTypes.op_name(op_type), GameTypes.dir_word(place_facing()), session.stock_remaining(op_type)])
 		_log_add("select", {"op": GameTypes.op_type_key(op_type)})
 		_hud.operator_tray.set_armed(_armed)
 		return
@@ -1976,7 +2159,7 @@ func arm_operator(op_type: int) -> void:
 	_refresh_selection()
 	_set_plan_status()
 	_announce(I18n.t("%s armed, facing %s. %d left.") % [
-		GameTypes.op_name(op_type), GameTypes.dir_word(_place_dir), session.stock_remaining(op_type)])
+		GameTypes.op_name(op_type), GameTypes.dir_word(place_facing()), session.stock_remaining(op_type)])
 	_log_add("select", {"op": GameTypes.op_type_key(op_type)})
 
 
@@ -2023,11 +2206,16 @@ func guide_cell() -> Vector2i:
 	return _guide_target
 
 
-## GUIDE: true while the WavePacer holds a guided level's first countdown
-## (WavePacer.HOLD_GUIDE, spec 15.36): wave 1 is planned and no operator has
-## been placed in this visit since the load or the last restart.
+## GUIDE: true while the WavePacer holds the countdown step's first
+## countdown (WavePacer.HOLD_GUIDE, spec 15.36; first world Part A): on
+## GameTypes.FIRST_COUNTDOWN_LEVEL with a countdown (the level has one and
+## the player's timer setting is not Off: at Off there is none to hold),
+## wave 1 is planned and no operator has been placed in this visit since the
+## load or the last restart.
 func guide_hold() -> bool:
-	if not _guide_hold or level == null or not level.guide or session == null:
+	if not _guide_hold or level == null or session == null:
+		return false
+	if level_number != GameTypes.FIRST_COUNTDOWN_LEVEL or not level.has_auto_pulse() or _timer_off():
 		return false
 	return not session.is_finished and session.turn_index == 0
 
@@ -2038,10 +2226,11 @@ func guide_glow_level() -> float:
 	return _guide_level
 
 
-## GUIDE: on a level that offers exactly one operator type, arms it while
-## some of it is left, as the tray would, but silently: no announcement, no
-## status line, no action-log event (the caller writes the status line it
-## would anyway).
+## GUIDE: on a level that offers exactly one operator type, arms it as the
+## tray would, but silently: no announcement, no status line, no action-log
+## event (the caller writes the status line it would anyway). Also with none
+## of it left (RUNNING OUT, first world Part C: on a one-type level the
+## armed type is always that type, so the tap after a clear places it).
 func _arm_silently() -> void:
 	if session == null or session.is_finished or level == null:
 		return
@@ -2051,7 +2240,7 @@ func _arm_silently() -> void:
 			if only >= 0:
 				return
 			only = op_type
-	if only < 0 or session.stock_remaining(only) <= 0:
+	if only < 0:
 		return
 	if _armed != only:
 		_selected = NO_CELL
@@ -2072,11 +2261,11 @@ func _find_guide_target() -> Vector2i:
 
 
 # ----------------------------------------------------------------------------
-# FOLLOW ME (header): the driver of the demo on levels 1-19
+# FOLLOW ME (header): the driver of the demo on levels 1-28
 # ----------------------------------------------------------------------------
 
 ## FOLLOW ME: true while the demo is on for the wave being planned: the visit
-## has it (levels 1-19, a try that was not won, no star), a wave is planned
+## has it (levels 1-28, a try that was not won, no star), a wave is planned
 ## and the stored line can still win from it. False during a replay, once
 ## the level is over, and on a wave fired off the stored line.
 func follow_active() -> bool:
@@ -2098,6 +2287,44 @@ func follow_hold() -> bool:
 ## is Pulse (the status says "Now Pulse." and the HUD lifts Pulse's halo).
 func follow_ready() -> bool:
 	return follow_active() and _follow_marks.is_empty()
+
+
+## READY, the one meaning (first world): the planned board's forecast wins
+## (GameSession.would_win() of the path preview), on every level. Only the
+## last wave can win, so the ready line, Pulse's and the Observers' halo
+## light there for any winning layout, not only the stored one. False while
+## nothing can be edited.
+func board_ready() -> bool:
+	if not _can_edit():
+		return false
+	_ensure_preview()
+	return _board_ready
+
+
+## READY: what the planned board would hold once the pulse is played
+## (GameSession.fill_after() of the path preview), one entry per Observer;
+## [] while nothing is planned.
+func forecast() -> Array[Dictionary]:
+	if not _can_edit():
+		return []
+	_ensure_preview()
+	var copy: Array[Dictionary] = []
+	copy.assign(_forecast)
+	return copy
+
+
+## FOLLOW ME's wave moment: the demo is on, the board is the stored wave and
+## it is a wave before the last, so the next thing is to send it (the forecast
+## cannot win there). The ready line's text and the halos, no more.
+func follow_wave_moment() -> bool:
+	return follow_ready() and session != null and session.turn_index + 1 < session.turns_total \
+		and not board_ready()
+
+
+## The ready cue (line and halos) is on: the forecast wins, or follow-me's
+## wave moment.
+func _ready_cue_on() -> bool:
+	return board_ready() or follow_wave_moment()
 
 
 ## FOLLOW ME: the still marks on screen now (FollowPlan.marks(): what is
@@ -2141,8 +2368,9 @@ func _follow_motion() -> StringName:
 
 ## FOLLOW ME: this visit has the demo (TutorialPolicy.follow_on() with the
 ## save's finished tries, fails and stars and the level's cue: after a try
-## not won on levels 1-19, or the first visit of levels 1-4 and the teaching
-## levels). Off on a board without SaveManager.
+## not won on levels 1-28 (two on the first stretch), or the first visit of
+## levels 1 and 11-13 and the teaching levels above the first stretch). Off
+## on a board without SaveManager.
 func _follow_wanted() -> bool:
 	var saves: SaveScript = _saves()
 	if saves == null or level == null:
@@ -2250,7 +2478,7 @@ func _on_follow_announced(_text: String) -> void:
 func _follow_start() -> void:
 	_follow_pending = false
 	_follow_shown = _follow_turn
-	_follow_steps = FollowPlan.steps(HintPlanner.arrangement_of(session), _follow_target, session, _place_dir)
+	_follow_steps = FollowPlan.steps(HintPlanner.arrangement_of(session), _follow_target, session)
 	_follow_refresh()
 	_update_all_cell_a11y()
 	if _follow_marks.is_empty():
@@ -2289,7 +2517,7 @@ func _follow_refresh() -> void:
 		marks = FollowPlan.marks(HintPlanner.arrangement_of(session), _follow_target, session)
 	_follow_marks = marks
 	if _hud != null:
-		_hud.set_pulse_ready(follow_ready())
+		_hud.set_pulse_ready(_ready_cue_on())
 	if _overlay != null:
 		_overlay.queue_redraw()
 	# THE NOW FRAME: the lost marks keep off the frame's cell.
@@ -2302,7 +2530,7 @@ func _follow_refresh() -> void:
 func _follow_first_cell() -> Vector2i:
 	if not follow_active():
 		return NO_CELL
-	var steps: Array[Dictionary] = FollowPlan.steps(HintPlanner.arrangement_of(session), _follow_target, session, _place_dir)
+	var steps: Array[Dictionary] = FollowPlan.steps(HintPlanner.arrangement_of(session), _follow_target, session)
 	if steps.is_empty():
 		return NO_CELL
 	var cell: Vector2i = steps[0]["from"]
@@ -2332,13 +2560,14 @@ func _follow_spoken() -> String:
 	return " ".join(parts)
 
 
-## FOLLOW ME: the spoken sentence of a removal step: the gesture (hold it)
-## and, where the remove action has a key, that key (spoken texts keep it,
-## spec 15.23; the written form is _follow_guide()'s).
+## FOLLOW ME: the spoken sentence of a removal step: the gesture (THE TAP
+## CYCLE: tap it until it is gone) and, where the remove action has a key,
+## that key (spoken texts keep it, spec 15.23; the written form is
+## _follow_guide()'s).
 func _follow_remove_sentence(op_name: String, pos: Vector2i) -> String:
 	if _key_remove.is_empty():
-		return I18n.t("Remove the %s on %s: hold it.") % [op_name, _where(pos)]
-	return I18n.t("Remove the %s on %s: hold it, or press %s.") % [op_name, _where(pos), _key_remove]
+		return I18n.t("Remove the %s on %s: tap it until it is gone.") % [op_name, _where(pos)]
+	return I18n.t("Remove the %s on %s: tap it until it is gone, or press %s.") % [op_name, _where(pos), _key_remove]
 
 
 ## FOLLOW ME, THE GUIDE LINE: the next step from the board as it stands
@@ -2348,25 +2577,27 @@ func _follow_next_step() -> Dictionary:
 	if not _follow_shows() or follow_ready() or session == null:
 		return {}
 	var now: Array = HintPlanner.arrangement_of(session)
-	var key: String = "%d|%s|%s" % [session.turn_index, str(_place_dir), str(now)]
+	var key: String = "%d|%s" % [session.turn_index, str(now)]
 	if key != _follow_next_key:
 		_follow_next_key = key
-		var steps: Array[Dictionary] = FollowPlan.steps(now, _follow_target, session, _place_dir)
+		var steps: Array[Dictionary] = FollowPlan.steps(now, _follow_target, session)
 		_follow_next_cache = {} if steps.is_empty() else steps[0]
 	return _follow_next_cache
 
 
 ## FOLLOW ME, THE GUIDE LINE: the status line's sentence for the next step,
-## "" without one. It says what a finger does (tap, hold, drag), names the
+## "" without one. It says what a finger does (tap, drag; THE TAP CYCLE),
+## names the
 ## operator as the tray shows it (Names.signed(): "Kin [+]", joined by NBSP)
 ## and says which ONE cell: the framed cell, THE NOW FRAME on the next
 ## step's cell (a move's source), follow_frame_cell(). "Framed", not
 ## "ringed": the Emitters and Observers are drawn as rings; the now frame is
 ## the one solid, lit rounded frame on the board (the later steps' marks are
-## dim and dashed). `form` is FORM_WHOLE (with "Follow me:", and the rotate / remove
-## key while key hints show, spec 15.23), FORM_SHORT (no "Follow me:", no
+## dim and dashed). `form` is FORM_WHOLE (with "Follow me:", and the rotate
+## key of a turn that does not cross up while key hints show, spec 15.23),
+## FORM_SHORT (no "Follow me:", no
 ## key) or FORM_TINY (the fewest words that still say where: "Tap the
-## frame.", "Hold the frame.", "Drag from the frame."; the frame says which
+## frame.", "Drag from the frame."; the frame says which
 ## cell and which operator). `written` false: the spoken form, "Follow me." and the step's
 ## whole sentence with the cell named and the key kept.
 func _follow_guide(written: bool = true, form: int = FORM_WHOLE) -> String:
@@ -2388,8 +2619,7 @@ func _follow_guide(written: bool = true, form: int = FORM_WHOLE) -> String:
 		elif kind == FollowPlan.KIND_REMOVE:
 			said = _follow_remove_sentence(op_name, pos)
 		else:
-			var tap: String = I18n.t("Tap it to rotate.") if _key_rotate.is_empty() else I18n.t("Tap it or press %s to rotate.") % _key_rotate
-			said = I18n.t("Turn the %s on %s to face %s.") % [op_name, _where(pos), GameTypes.dir_word(dir)] + " " + tap
+			said = I18n.t("Turn the %s on %s to face %s.") % [op_name, _where(pos), GameTypes.dir_word(dir)] + " " + _tap_to_turn(_key_rotate, false)
 		return I18n.t("Follow me.") + " " + said
 	# ONE WORD: the name and its sign never part at the end of a line
 	# ("Kin" / "[+]." in Hebrew): a no-break space joins them in the written
@@ -2421,16 +2651,20 @@ func _follow_guide(written: bool = true, form: int = FORM_WHOLE) -> String:
 			return I18n.t("Drag the framed %s along its arrow.") % signed
 		return I18n.t("Drag from the frame.")
 	if kind == FollowPlan.KIND_REMOVE:
+		# THE TAP CYCLE: taps until the cell is empty (the demo taps; the
+		# hold is an untaught shortcut).
 		if form == FORM_WHOLE:
-			var remove_key: String = _shown_key(_key_remove)
-			if remove_key.is_empty():
-				return I18n.t("Follow me: hold the framed %s to remove it.") % signed
-			return I18n.t("Follow me: hold the framed %s or press %s to remove it.") % [signed, remove_key]
+			return I18n.t("Follow me: tap the framed %s until it is gone.") % signed
 		if form == FORM_SHORT:
-			return I18n.t("Hold the framed %s to remove it.") % signed
-		return I18n.t("Hold the frame.")
+			return I18n.t("Tap the framed %s until it is gone.") % signed
+		return I18n.t("Tap the frame.")
 	if form == FORM_WHOLE:
-		var rotate_key: String = _shown_key(_key_rotate)
+		# A turn through up (FollowPlan.crosses_up()): the demo's taps clear
+		# the cell and place it again on the way; R wraps from up to right
+		# instead, another count, so the written line names the taps only
+		# (the spoken line keeps the key, which reaches the facing too).
+		var through_up: bool = FollowPlan.crosses_up(step["dir_from"], dir)
+		var rotate_key: String = "" if through_up else _shown_key(_key_rotate)
 		if rotate_key.is_empty():
 			return I18n.t("Follow me: tap the framed %s until it faces %s.") % [signed, facing]
 		return I18n.t("Follow me: tap the framed %s or press %s until it faces %s.") % [signed, rotate_key, facing]
@@ -2572,16 +2806,106 @@ func _follow_note(pos: Vector2i) -> String:
 ## readers; when the edit made the board the stored wave, the status line
 ## is the plan status ("Now Pulse.") and the announcement ends with it.
 func _say_edit(text: String) -> void:
-	if follow_ready():
+	if _ready_cue_on():
 		_set_plan_status()
-		_announce(text + " " + _ready_line(false))
+		_announce(_edit_spoken(text))
 	elif not _follow_guide().is_empty():
 		# THE GUIDE LINE: the status line says the next step.
 		_set_plan_status()
-		_announce(text)
+		_announce(_edit_spoken(text))
 	else:
 		_set_status(text)
-		_announce(text)
+		_announce(_edit_spoken(text))
+
+
+## SPOKEN FORECAST (first world): the forecast and the ready state before an
+## edit, kept for _edit_spoken() to compare with the board after it.
+var _edit_before: Array[Dictionary] = []
+var _edit_was_ready: bool = false
+
+
+## Takes the snapshot _edit_spoken() compares with. Called by every edit
+## right after _can_edit() passed, before the session changes.
+func _edit_snapshot() -> void:
+	_edit_before = forecast()
+	_edit_was_ready = board_ready()
+
+
+## The whole edit announcement as ONE text (the web's live region has no
+## queue): the edit's own sentence, one forecast sentence per Observer whose
+## forecast changed ("Observer: 2 of 2 after the pulse."; the tag form with
+## more than one; over its need "...: one too many."), then, on the edit that
+## makes the board ready, _ready_edit_sentence() ("Ready: tap the Observer,
+## or press Enter on it."; "Ready: Pulse, or tap the Observer." where Pulse
+## shows) in place of the ready line (never both); while it stays ready, and
+## at follow me's wave moment, the ready line _ready_line() as before. The
+## key is spoken, so it is kept on touch phones too.
+func _edit_spoken(text: String) -> String:
+	var parts: PackedStringArray = PackedStringArray([text])
+	var before: Dictionary[int, Dictionary] = {}
+	for entry: Dictionary in _edit_before:
+		before[entry["zone_index"] as int] = entry
+	var many: bool = session != null and session.grid.collectors.size() > 1
+	for entry: Dictionary in forecast():
+		var zone: int = entry["zone_index"] as int
+		var old: Dictionary = before.get(zone, {})
+		if not old.is_empty() and old["delivered_after"] == entry["delivered_after"] and old["need_after"] == entry["need_after"]:
+			continue
+		var who: String = Names.observer_tag(zone) if many else Names.OBSERVER
+		parts.append(_forecast_sentence(entry, who))
+	if board_ready() and not _edit_was_ready and (not _pulse_hidden() or not _key_accept.is_empty()):
+		parts.append(_ready_edit_sentence(many))
+	elif _ready_cue_on():
+		parts.append(_ready_line(false))
+	_edit_before = []
+	_edit_was_ready = false
+	return " ".join(parts)
+
+
+## The sentence of the edit that makes the board ready (spoken, so its key
+## stays on a touch phone too). It says WHERE Confirm goes, since Confirm on
+## the piece just edited turns it (THE TAP CYCLE): "Ready: tap the Observer,
+## or press Enter on it." ("Ready: tap an Observer, or press Enter on one."
+## with more than one) where no Pulse shows (1-13); where Pulse shows, the
+## ready line's pattern, "Ready: Pulse, or tap the Observer." (final review
+## R3).
+func _ready_edit_sentence(many: bool) -> String:
+	if not _pulse_hidden():
+		return (I18n.t("Ready: Pulse, or tap an %s.") if many else I18n.t("Ready: Pulse, or tap the %s.")) % Names.OBSERVER
+	return (I18n.t("Ready: tap an %s, or press %s on one.") if many else I18n.t("Ready: tap the %s, or press %s on it.")) % [Names.OBSERVER, _key_accept]
+
+
+## One Observer's forecast, spoken: "Observer: 2 of 3 after the pulse.", or
+## over its need "Observer: 5 of 3 after the pulse: 2 too many." (the calm
+## words of the miss line; "one too many" for one). `entry` is a forecast()
+## entry, `who` the Observer's name or tag. The edit announcement and the
+## Observer cell's description both say it.
+func _forecast_sentence(entry: Dictionary, who: String) -> String:
+	var after: int = entry["delivered_after"] as int
+	var need: int = entry["need_after"] as int
+	if after > need:
+		var over: int = after - need
+		var form: String = I18n.tn("%s: %d of %d after the pulse: one too many.", "%s: %d of %d after the pulse: %d too many.", over)
+		return I18n.fill_over(form, [who, after, need], over)
+	return I18n.t("%s: %d of %d after the pulse.") % [who, after, need]
+
+
+## The forecast sentence for the Observer of zone `zone` while the planned
+## board would change what it holds ("" when the forecast is what it holds
+## now, or nothing is planned). Read from forecast() and the session, never
+## from the cell, whose fed state is one frame behind an edit.
+func _forecast_note(zone: int) -> String:
+	if session == null or zone < 0:
+		return ""
+	for entry: Dictionary in forecast():
+		if (entry["zone_index"] as int) != zone:
+			continue
+		if (entry["delivered_after"] as int) == session.zone_delivered(zone) \
+				and (entry["need_after"] as int) == session.zone_need(zone):
+			return ""
+		var many: bool = session.grid.collectors.size() > 1
+		return _forecast_sentence(entry, Names.observer_tag(zone) if many else Names.OBSERVER)
+	return ""
 
 
 ## FOLLOW ME on the Overlay, first: the animation's frame while it plays,
@@ -2598,7 +2922,7 @@ func _draw_follow(layer: Control, editable: bool, focused: Vector2i) -> void:
 	if _follow_marks.is_empty():
 		return
 	var framed: Vector2i = _follow_frame_on()
-	FollowMarks.draw_still(layer, _follow_marks, _cell_size, form, _placement_ghost_cell(focused), _place_dir, Vector2.ZERO, FollowPlan.STILL_ALPHA, framed, FollowMarks.frame_edge_share(_follow_frame, framed))
+	FollowMarks.draw_still(layer, _follow_marks, _cell_size, form, _placement_ghost_cell(focused), place_facing(), Vector2.ZERO, FollowPlan.STILL_ALPHA, framed, FollowMarks.frame_edge_share(_follow_frame, framed))
 
 
 ## FOLLOW ME, THE NOW FRAME: the cell the frame stands on, NO_CELL while it
@@ -2616,35 +2940,72 @@ func _follow_frame_on() -> Vector2i:
 ## (under the pointer, else under the keyboard cursor), NO_CELL when it
 ## draws none. Only asked while the board can be edited.
 func _placement_ghost_cell(focused: Vector2i) -> Vector2i:
-	if _armed < 0 or _dragging or _follow_time >= 0.0 or session == null:
+	var ghost: Dictionary = _placement_ghost(focused)
+	if ghost.is_empty() or not bool(ghost["fits"]):
 		return NO_CELL
+	return ghost["cell"]
+
+
+## The placement ghost _draw_overlay() draws now, {} for none:
+## {"cell": Vector2i, "fits": bool}, under the pointer, else under the
+## keyboard cursor (`focused`). `fits`: the armed type's pill, facing
+## place_facing(); else the edge of a cell it cannot take (a Barrier, an
+## Emitter, an Observer). None while nothing is armed, a drag or the
+## follow-me animation runs, on an operator, and (RUNNING OUT) while none of
+## the armed type is left: nothing can be placed, so nothing is drawn and
+## the one red is a refused tap's edge (GridCell.refused()).
+func _placement_ghost(focused: Vector2i) -> Dictionary:
+	if not _armed_in_stock() or _dragging or _follow_time >= 0.0:
+		return {}
 	var cell: Vector2i = _hover if _hover != NO_CELL else _cursor_ghost_cell(focused)
-	if cell == NO_CELL or session.get_operator(cell) != null or not session.can_place(_armed, cell):
-		return NO_CELL
-	return cell
+	if cell == NO_CELL or session.get_operator(cell) != null:
+		return {}
+	return {"cell": cell, "fits": session.can_place(_armed, cell)}
+
+
+## The placement ghost drawn now (tests; _placement_ghost() with the
+## focused cell), {} while the board cannot be edited.
+func placement_ghost_now() -> Dictionary:
+	if not _can_edit():
+		return {}
+	return _placement_ghost(_focused_cell())
+
+
+## THE TAP CYCLE: the facing of every new placement, always right (first
+## world, Part C: no remembered direction, and R never turns an armed type).
+func place_facing() -> Vector2i:
+	return Vector2i.RIGHT
 
 
 ## Places an operator on `pos` like a player would: with feedback, sounds and
-## announcements. `op_type` -1 uses the armed type, `dir` ZERO the current
-## placement direction. A refused placement flashes the cell and emits
-## GameEvents.placement_rejected.
+## announcements. `op_type` -1 uses the armed type, `dir` ZERO place_facing().
+## A refused placement raises the cell's refused edge and emits
+## GameEvents.placement_rejected; RUNNING OUT (none of the type left) says
+## "No Kin left. After up, a tap takes one away." (spoken with the remove
+## key). The armed type stays armed when its stock is used up. The line
+## after a placement is _tap_to_turn()'s ("Tap it to turn."; on a pieces
+## level whose stock is now used up "Tap it to turn; after up, a tap takes
+## it away.").
 func place_operator_at(pos: Vector2i, op_type: int = -1, dir: Vector2i = Vector2i.ZERO) -> bool:
 	if not _can_edit():
 		_log_refuse("place", _log_edit_block(), pos)
 		return false
+	_edit_snapshot()
 	var type: int = op_type if op_type >= 0 else _armed
-	var facing: Vector2i = dir if dir != Vector2i.ZERO else _place_dir
+	var facing: Vector2i = dir if dir != Vector2i.ZERO else place_facing()
 	if type < 0:
 		_log_refuse("place", &"nothing_selected", pos)
 		return false
 	if not session.place_operator(type, pos, facing):
-		_log_refuse("place", session.placement_code(type, pos), pos)
-		_reject(pos, I18n.t("Cannot place %s: %s.") % [GameTypes.op_name(type), session.placement_problem(type, pos)])
+		var code: StringName = session.placement_code(type, pos)
+		_log_refuse("place", code, pos)
+		if code == GameSession.GridManager.CODE_NO_STOCK:
+			_reject(pos, _out_of_stock_text(type, true), _out_of_stock_text(type, false))
+		else:
+			_reject(pos, I18n.t("Cannot place %s: %s.") % [GameTypes.op_name(type), session.placement_problem(type, pos)])
 		return false
 	_selected = pos
 	var left: int = session.stock_remaining(type)
-	if _armed == type and left <= 0 and not session.ignore_stock:
-		_armed = -1
 	_refresh_selection()
 	var view: OperatorView = _op_views.get(pos)
 	if view != null:
@@ -2654,39 +3015,60 @@ func place_operator_at(pos: Vector2i, op_type: int = -1, dir: Vector2i = Vector2
 		events.operator_placed.emit(type, pos)
 	var text: String = I18n.t("%s placed on %s, facing %s. %d left.") % [
 		GameTypes.op_name(type), _where(pos), GameTypes.dir_word(facing), maxi(0, left)]
-	var rotate_key: String = _shown_key(_key_rotate)
-	var tap: String = I18n.t("Tap it to rotate.") if rotate_key.is_empty() else I18n.t("Tap it or press %s to rotate.") % rotate_key
-	var tap_spoken: String = I18n.t("Tap it to rotate.") if _key_rotate.is_empty() else I18n.t("Tap it or press %s to rotate.") % _key_rotate
+	# THE TAP CYCLE's words ("turn", as the cues of 1-3 and the touch line
+	# say); on a pieces level whose stock is now used up the line also says
+	# the clear, the way to try another place (final review R4).
+	var with_clear: bool = level != null and level.stars_by_pieces and session.operators_unused() <= 0
+	var tap: String = _tap_to_turn(_shown_key(_key_rotate), with_clear)
+	var tap_spoken: String = _tap_to_turn(_key_rotate, with_clear)
 	# FOLLOW ME: the placement that completes the stored wave says so.
-	var followed: bool = follow_ready()
-	if _guided_ready_to_pulse() or followed or not _follow_guide().is_empty():
+	var followed: bool = _ready_cue_on()
+	if followed or not _follow_guide().is_empty():
 		_set_plan_status()
 	else:
 		_set_status(text + " " + tap, false, text + " " + tap_spoken)
-	if followed:
-		_announce(text + " " + _ready_line(false))
-	else:
-		_announce(text)
+	_announce(_edit_spoken(text))
 	_log_add("place", {"op": GameTypes.op_type_key(type), "cell": ActionLog.cell(pos), "dir": GameTypes.DIRECTIONS.find(facing)})
 	return true
 
 
-## Rotates the operator on `pos` clockwise, like a player would.
-func rotate_operator_at(pos: Vector2i) -> bool:
+## The sentence after a placement: "Tap it to turn." ("Tap it or press R to
+## turn." with `rotate_key`), and with `with_clear` "Tap it to turn; after
+## up, a tap takes it away." (THE TAP CYCLE's clear). One key per whole
+## sentence.
+func _tap_to_turn(rotate_key: String, with_clear: bool) -> String:
+	if with_clear:
+		if rotate_key.is_empty():
+			return I18n.t("Tap it to turn; after up, a tap takes it away.")
+		return I18n.t("Tap it or press %s to turn; after up, a tap takes it away.") % rotate_key
+	if rotate_key.is_empty():
+		return I18n.t("Tap it to turn.")
+	return I18n.t("Tap it or press %s to turn.") % rotate_key
+
+
+## Rotates the operator on `pos` clockwise, like a player would; from up it
+## wraps to right (R and the Turn button never clear: only THE TAP CYCLE
+## does, _activate_cell()). `by_tap`: the turn is the tap cycle's, said as
+## "Kin facing down." (the piece under the finger or the cursor); R and Turn
+## name the cell ("Kin on row 1, column 3 now faces down."), since they act
+## on the current piece wherever the cursor is.
+func rotate_operator_at(pos: Vector2i, by_tap: bool = false) -> bool:
 	if not _can_edit():
 		_log_refuse("rotate", _log_edit_block(), pos)
 		return false
+	_edit_snapshot()
 	if not session.rotate_operator(pos):
 		_log_refuse("rotate", &"no_operator", pos)
 		return false
 	var op: OperatorBase = session.get_operator(pos)
-	_place_dir = op.dir
 	_selected = pos
 	_refresh_selection()
 	var events: GameEventsScript = _events()
 	if events != null:
 		events.operator_rotated.emit(pos)
 	var text: String = I18n.t("%s on %s now faces %s.") % [op.get_display_name(), _where(pos), GameTypes.dir_word(op.dir)]
+	if by_tap:
+		text = I18n.t("%s facing %s.") % [op.get_display_name(), GameTypes.dir_word(op.dir)]
 	_say_edit(text)
 	_log_add("rotate", {"cell": ActionLog.cell(pos), "dir": GameTypes.DIRECTIONS.find(op.dir)})
 	return true
@@ -2694,11 +3076,13 @@ func rotate_operator_at(pos: Vector2i) -> bool:
 
 ## Removes the operator on `pos` (back to stock), like a player would. `how`
 ## is the input path for the action log (ActionLog.REMOVE_HOWS; "" = a direct
-## call, as from the debug console, which has none).
+## call, as from the debug console, which has none); "cycle" (THE TAP
+## CYCLE's tap after up) is said "Cell cleared.".
 func remove_operator_at(pos: Vector2i, how: String = "") -> bool:
 	if not _can_edit():
 		_log_refuse("remove", _log_edit_block(), pos)
 		return false
+	_edit_snapshot()
 	var op: OperatorBase = session.get_operator(pos)
 	if op == null:
 		_log_refuse("remove", &"no_operator", pos)
@@ -2715,6 +3099,8 @@ func remove_operator_at(pos: Vector2i, how: String = "") -> bool:
 		events.operator_removed.emit(pos)
 	var text: String = I18n.t("%s removed from %s. %d in stock.") % [
 		GameTypes.op_name(type), _where(pos), maxi(0, session.stock_remaining(type))]
+	if how == "cycle":
+		text = I18n.t("Cell cleared.")
 	_say_edit(text)
 	_log_add("remove", {"cell": ActionLog.cell(pos)} if how.is_empty() else {"cell": ActionLog.cell(pos), "how": how})
 	return true
@@ -2726,6 +3112,7 @@ func move_operator_to(from: Vector2i, to: Vector2i) -> bool:
 	if not _can_edit():
 		_log_refuse("move", _log_edit_block(), to)
 		return false
+	_edit_snapshot()
 	var op: OperatorBase = session.get_operator(from)
 	if op == null:
 		_log_refuse("move", &"no_operator", to)
@@ -2842,6 +3229,10 @@ func close_dialog() -> void:
 ## cue is on the status line (spec 15.30: a resumed board writes it again).
 ## "follow_shown" is the wave whose follow-me demo has started, -1 for none
 ## (FOLLOW ME: a resumed board shows its marks and does not play it again).
+## "miss" (RETRY, only after a miss in this visit): {text, count, zones,
+## line, follow_on, idle}: the last miss's text and Observers, the visit's
+## misses, whether the miss line is on the status line, the visit's demo
+## and whether the new try is untouched.
 func get_resume_state() -> Dictionary:
 	if session == null:
 		return {}
@@ -2854,18 +3245,30 @@ func get_resume_state() -> Dictionary:
 	# rewind after Settings still puts it back (spec 15.19).
 	state["rewind_marks"] = _rewind_marks.duplicate(true)
 	state["hint_mark"] = _hint_mark()
-	# PAR (spec 15.38): the wave peaks, so the chip keeps its count.
-	state["par_peaks"] = _par_peaks.duplicate()
-	state["par_wave_peak"] = _par_wave_peak
 	state["tutorial_step"] = _tutorial.step_index() if is_tutorial_open() and _tutorial != null else -1
 	state["cue"] = _cue_shown
 	state["upright_said"] = _upright_said
 	state["upright"] = _upright_shown
 	state["guide_spent"] = _guide_spent
-	state["guide_hold"] = guide_hold()
+	# The raw hold, not guide_hold(): at the timer setting Off guide_hold() is
+	# false, and a Settings visit that turns the timer on must still find the
+	# first countdown held (final review F1).
+	state["guide_hold"] = _guide_hold and session != null and not session.is_finished and session.turn_index == 0
 	# FOLLOW ME: the wave whose demo has started (the new board shows its
 	# marks, with no replay and no announcement).
 	state["follow_shown"] = _follow_shown
+	# RETRY: the misses of this visit, the last miss and its line, the
+	# visit's demo (on or off as it was: a miss counts a fail, which must not
+	# turn the demo on at a flip) and whether the new try is still untouched.
+	if _misses > 0:
+		state["miss"] = {
+			"text": _miss_text(),
+			"count": _misses,
+			"zones": _miss_zones.duplicate(true),
+			"line": _miss_shown,
+			"follow_on": _follow_on,
+			"idle": _retry_idle,
+		}
 	_log_save(state)
 	return state
 
@@ -2873,7 +3276,9 @@ func get_resume_state() -> Dictionary:
 ## Main's layout form (spec 15.25): true while a flip of the form must wait,
 ## because reopening the board now would cut something short: a turn being
 ## replayed, the end banner, a pointer press, hold or drag (mouse or finger),
-## or a rewind hold (button or key). Main flips once it is false again.
+## or a rewind hold (button or key). Main flips once it is false again
+## (after a miss on a pieces level the banner ends in planning, RETRY, so
+## the flip reopens the board with the pieces and the miss line).
 func layout_flip_blocked() -> bool:
 	if _replaying or _ending:
 		return true
@@ -2954,9 +3359,6 @@ func rewind(to_first: bool = false) -> bool:
 		events.current_session = session
 	_history.resize(target)
 	_rewind_marks.resize(target)
-	# PAR: the chip goes back to the count of the wave rewound to.
-	_par_wave_peak = maxi(_par_peaks[target] if target < _par_peaks.size() else 0, _operators_now())
-	_par_peaks.resize(target)
 	_hint_turn = int(mark.get("hint_turn", -1))
 	_hint_max_tier = int(mark.get("hint_max_tier", HintPlanner.TIER_NONE))
 	_stamina_note = ""
@@ -3332,6 +3734,8 @@ func _build_grid() -> void:
 			cell.configure(pos)
 			cell.wireframe = _wireframe
 			cell.glass_by_grid = true
+			# OBSERVER FORECAST (header): the board's Observers show theirs.
+			cell.forecast_shown = true
 			match session.grid.cell_kind(pos):
 				GameTypes.CellKind.WALL:
 					cell.set_wall()
@@ -3841,9 +4245,12 @@ func _set_status(text: String, is_error: bool = false, spoken: String = "") -> v
 		_cue_shown = false
 	if not _writing_upright:
 		_upright_shown = false
+	if not _writing_miss:
+		_miss_shown = false
 	# FOLLOW ME, THE GUIDE LINE: a line of its own gives way to the guide line
-	# after FOLLOW_GUIDE_BACK_SEC.
-	var guide: String = "" if _writing_cue or _writing_upright else _follow_guide()
+	# after FOLLOW_GUIDE_BACK_SEC (not the cue, the upright line or the miss
+	# line, RETRY: the miss line stays until the next edit or a demo starts).
+	var guide: String = "" if _writing_cue or _writing_upright or _writing_miss else _follow_guide()
 	_follow_guide_back = FOLLOW_GUIDE_BACK_SEC if not guide.is_empty() and text != guide else -1.0
 	if _hud != null:
 		var bare: String = cue_bare_text() if _writing_cue else _status_bare
@@ -3875,7 +4282,7 @@ func is_upright_line_shown() -> bool:
 ## plan's floor, not yet said on this visit, nothing else on the status
 ## line that it would replace, the board open for planning).
 func _maybe_upright_line() -> void:
-	if _upright_said or _upright_shown or _cue_shown or UiStyle.form() != UiStyle.FORM_SIDEWAYS:
+	if _upright_said or _upright_shown or _cue_shown or _miss_shown or UiStyle.form() != UiStyle.FORM_SIDEWAYS:
 		return
 	if _hud == null or not _can_edit() or _grid_size.x <= 0:
 		return
@@ -3935,7 +4342,7 @@ func _set_plan_status() -> void:
 	if not text.is_empty() and text == _follow_guide(true):
 		_status_bare = _follow_guide(true, FORM_SHORT)
 		_status_tiny = _follow_guide(true, FORM_TINY)
-	elif not text.is_empty() and (text == _ready_line_for(true) or text == _ready_line_for(false)):
+	elif not text.is_empty() and (text == _ready_line_for(true) or text == _ready_line_for(false) or text == _follow_wave_line_for(false)):
 		# THE READY LINE's short and tiny forms, where the whole one would be cut.
 		var word: bool = text == _ready_line_for(true)
 		_status_bare = _ready_short(word)
@@ -3984,19 +4391,17 @@ func _stop_everything() -> void:
 	_dragging = false
 	_long_press_done = false
 	_armed = -1
-	_place_dir = GameTypes.DIR_RIGHT
 	_selected = NO_CELL
 	_hover = NO_CELL
 	_history.clear()
 	_rewind_marks.clear()
-	_par_peaks.clear()
-	_par_wave_peak = 0
 	_stamina_note = ""
 	_rewind_key_down = false
 	_shown_points = 0
 	_shown_multiplier = 1
 	_banner_left = 0.0
 	_flash_rise = -1.0
+	_flash_fall = -1.0
 	_preview_dirty = false
 	hide_hint()
 	_hint_turn = -1
@@ -4018,6 +4423,7 @@ func _stop_everything() -> void:
 		_hud.set_pulse_ready(false)
 		_banner_holder.visible = false
 		_flash.visible = false
+		_flash_label.modulate.a = 1.0
 		_crystal.stop()
 		_grid.modulate = Color.WHITE
 		_operator_layer.modulate = Color.WHITE
@@ -4215,8 +4621,6 @@ func _restore(resume: Dictionary) -> bool:
 	var layouts: Array = turns
 	var marks: Variant = resume.get("rewind_marks", [])
 	var mark_list: Array = marks if marks is Array else []
-	var peaks: Variant = resume.get("par_peaks", [])
-	var peak_list: Array = peaks if peaks is Array else []
 	for layout: Variant in layouts:
 		if not (layout is Array) or session.is_finished:
 			break
@@ -4226,22 +4630,16 @@ func _restore(resume: Dictionary) -> bool:
 		_history.append(_layout_snapshot())
 		var at: int = _rewind_marks.size()
 		_rewind_marks.append(_clean_mark(mark_list[at] if at < mark_list.size() else null))
-		var saved_peak: Variant = peak_list[at] if at < peak_list.size() else 0
-		_par_peaks.append(maxi(int(saved_peak) if saved_peak is int or saved_peak is float else 0, _operators_now()))
 		session.resolve_pulse()
 	if session.is_finished:
 		# A finished level cannot be continued: start it again instead.
 		session = GameSession.create(level)
 		_history.clear()
 		_rewind_marks.clear()
-		_par_peaks.clear()
-		_par_wave_peak = 0
 		return false
 	session.begin_plan()
 	var now: Array = current
 	_apply_layout(now)
-	var saved_wave_peak: Variant = resume.get("par_wave_peak", 0)
-	_par_wave_peak = maxi(int(saved_wave_peak) if saved_wave_peak is int or saved_wave_peak is float else 0, _operators_now())
 	# The hint state of the wave being planned (spec 15.19: a rewind after
 	# Settings puts back what was recorded before it).
 	if resume.has("hint_mark"):
@@ -4267,15 +4665,35 @@ func _block_reason(pos: Vector2i) -> String:
 	return I18n.t("cell is not free")
 
 
-func _reject(pos: Vector2i, message: String) -> void:
+## A refused edit on `pos`: the red refused edge on the cell (the one red,
+## GridCell.refused()), `message` on the status line, and `spoken` (""
+## = `message`) as its spoken form and the announcement.
+func _reject(pos: Vector2i, message: String, spoken: String = "") -> void:
 	var cell: GridCell = _cells.get(pos)
 	if cell != null:
 		cell.refused()
-	_set_status(message, true)
+	_set_status(message, true, spoken)
 	var events: GameEventsScript = _events()
 	if events != null:
 		events.placement_rejected.emit(pos)
-	_announce(message)
+	_announce(message if spoken.is_empty() else spoken)
+
+
+## RUNNING OUT (INPUT): what a placement of `op_type` with none left says.
+## Written: "No Kin left. After up, a tap takes one away." (spec 15.39: a
+## refusal says how to go on, here THE TAP CYCLE's clear; final review R4); spoken (`written` false) it adds the remove key, which
+## stays on a touch phone too (a spoken text).
+func _out_of_stock_text(op_type: int, written: bool) -> String:
+	var text: String = I18n.t("No %s left. After up, a tap takes one away.") % GameTypes.op_name(op_type)
+	if written or _key_remove.is_empty():
+		return text
+	return text + " " + I18n.t("Press %s on a placed %s to take it back.") % [_key_remove, GameTypes.op_name(op_type)]
+
+
+## RUNNING OUT: true while the armed type can still be placed (some of it
+## is left, or the session ignores stock).
+func _armed_in_stock() -> bool:
+	return _armed >= 0 and session != null and (session.ignore_stock or session.stock_remaining(_armed) > 0)
 
 
 ## What to do next, for the status line. `written`: the status line names
@@ -4287,30 +4705,34 @@ func _plan_status(written: bool = true) -> String:
 	var rotate_key: String = _shown_key(_key_rotate) if written else _key_rotate
 	var remove_key: String = _shown_key(_key_remove) if written else _key_remove
 	var select_key: String = _shown_key(_key_select) if written else _key_select
-	if _guided_ready_to_pulse() or follow_ready():
+	if board_ready():
 		return _ready_line(written)
+	if follow_wave_moment():
+		return _follow_wave_line(written)
 	# FOLLOW ME, THE GUIDE LINE: the next step of the demo.
 	var guide: String = _follow_guide(written)
 	if not guide.is_empty():
 		return guide
-	if _armed >= 0:
-		var op_name: String = GameTypes.op_name(_armed)
-		var facing: String = GameTypes.dir_word(_place_dir)
+	# THE TAP CYCLE: an armed type with some left says where a tap places
+	# it (always facing right: R no longer turns an armed type); with none
+	# left (RUNNING OUT) the line is the current piece's, or what is left
+	# to do.
+	if _armed_in_stock():
+		return I18n.t("%s armed, facing %s. Tap an empty cell to place it.") % [GameTypes.op_name(_armed), GameTypes.dir_word(place_facing())]
+	if _selected != NO_CELL and session.get_operator(_selected) != null:
+		# The current piece: the cycle, the drag and the keys (the hold is
+		# an untaught shortcut, so the line does not teach it).
+		if rotate_key.is_empty() and remove_key.is_empty():
+			return I18n.t("Tap to turn. After up, a tap takes it away. Drag to move.")
+		if remove_key.is_empty():
+			return I18n.t("Tap or press %s to turn. After up, a tap takes it away. Drag to move.") % rotate_key
 		if rotate_key.is_empty():
-			return I18n.t("%s armed, facing %s. Tap an empty cell to place it.") % [op_name, facing]
-		return I18n.t("%s armed, facing %s. Tap an empty cell to place it (%s turns it).") % [op_name, facing, rotate_key]
-	if _selected != NO_CELL:
-		var op: OperatorBase = session.get_operator(_selected)
-		if op != null:
-			var display: String = op.get_display_name()
-			if rotate_key.is_empty() and remove_key.is_empty():
-				return I18n.t("%s selected. Tap again to turn, hold to remove, drag to move.") % display
-			if remove_key.is_empty():
-				return I18n.t("%s selected. Tap it again or press %s to rotate, drag to move.") % [display, rotate_key]
-			if rotate_key.is_empty():
-				return I18n.t("%s selected. Tap it again to rotate, drag to move, %s to remove.") % [display, remove_key]
-			return I18n.t("%s selected. Tap it again or press %s to rotate, drag to move, %s to remove.") % [
-				display, rotate_key, remove_key]
+			return I18n.t("Tap to turn. After up, a tap takes it away. Drag to move, %s to remove.") % remove_key
+		return I18n.t("Tap or press %s to turn. After up, a tap takes it away. Drag to move, %s to remove.") % [rotate_key, remove_key]
+	if _pulse_hidden():
+		if written:
+			return _no_pulse_plan_line(select_key)
+		return _with_fire_key(_no_pulse_plan_line(select_key))
 	if session.operators_unused() > 0:
 		if select_key.is_empty():
 			return I18n.t("Pick an operator, place it, then press Pulse.")
@@ -4318,14 +4740,66 @@ func _plan_status(written: bool = true) -> String:
 	return I18n.t("Press Pulse to send this wave.")
 
 
+## True while this level shows no Pulse button (HudReveal's PulseButton: a
+## level with no countdown, "auto_pulse": null). Every line that names Pulse
+## has a form for such a board, where the Observer is the on-screen control
+## (spec: first world, Part E and the lines that name Pulse).
+func _pulse_hidden() -> bool:
+	return level != null and not level.has_auto_pulse()
+
+
+## PLAN STATUS with no Pulse: "Place a Kin, then tap the Observer." (one
+## operator type left to place), "Pick an operator, place it, then tap the
+## Observer." (more than one), "Tap the Observer to send this wave." (nothing
+## left to place).
+func _no_pulse_plan_line(select_key: String) -> String:
+	var many: bool = session.grid.collectors.size() > 1
+	var observer: String = Names.OBSERVER
+	if session.operators_unused() <= 0:
+		return (I18n.t("Tap an %s to send this wave.") if many else I18n.t("Tap the %s to send this wave.")) % observer
+	var types: Array[int] = []
+	for op_type: int in 4:
+		if session.stock_remaining(op_type) > 0:
+			types.append(op_type)
+	if types.size() == 1:
+		var name: String = GameTypes.op_name(types[0])
+		if types[0] == GameTypes.OpType.MULTIPLIER:
+			return (I18n.t("Place an %s, then tap an %s.") if many else I18n.t("Place an %s, then tap the %s.")) % [name, observer]
+		return (I18n.t("Place a %s, then tap an %s.") if many else I18n.t("Place a %s, then tap the %s.")) % [name, observer]
+	if select_key.is_empty():
+		return (I18n.t("Pick an operator, place it, then tap an %s.") if many else I18n.t("Pick an operator, place it, then tap the %s.")) % observer
+	return (I18n.t("Pick an operator (keys %s), place it, then tap an %s.") if many else I18n.t("Pick an operator (keys %s), place it, then tap the %s.")) % [select_key, observer]
+
+
+## The spoken form of a line that tells a player of a board with no Pulse
+## (1-13) to tap the Observer: `line`, then the key that fires there, "Pressing
+## Enter on the Observer also sends the pulse." ("... on an Observer ..."
+## with more than one). Spoken texts keep their keys (spec 15.23); the
+## written line stays as it is. `line` alone while Confirm has no key.
+func _with_fire_key(line: String) -> String:
+	if _key_accept.is_empty() or session == null:
+		return line
+	var many: bool = session.grid.collectors.size() > 1
+	var fire: String = (I18n.t("Pressing %s on an %s also sends the pulse.") if many \
+		else I18n.t("Pressing %s on the %s also sends the pulse.")) % [_key_accept, Names.OBSERVER]
+	return line + " " + fire
+
+
 ## THE READY LINE (OBSERVER TAP, spec 15.30 amendment 2026-12-12: an
 ## Observer pulses too): "Now Pulse, or tap the Observer." where Pulse shows
 ## its word ("an Observer" on a level with more than one); where it shows
 ## only the play triangle and the time (narrow phones, Hud.pulse_word_shown())
 ## the written line names what is there: "Now tap the Observer to pulse."
-## The spoken form is always the first ("Pulse" is the button's accessible
-## name). Its shorter forms are _ready_short() / _ready_tiny().
+## The spoken form is the first ("Pulse" is the button's accessible name).
+## Where no Pulse shows (a level with no countdown, 1-13, spec 15.41) the
+## line is "Now tap the Observer.", spoken "Now tap the Observer, or press
+## Enter on it." with the Confirm key. Its shorter forms are _ready_short() /
+## _ready_tiny().
 func _ready_line(written: bool = true) -> String:
+	if _pulse_hidden() and not written and not _key_accept.is_empty():
+		# No Pulse: the spoken form names the key that fires it on the Observer.
+		var observers: int = session.grid.collectors.size() if session != null else 1
+		return (I18n.t("Now tap an %s, or press %s on one.") if observers > 1 else I18n.t("Now tap the %s, or press %s on it.")) % [Names.OBSERVER, _key_accept]
 	return _ready_line_for(not written or _hud == null or _hud.pulse_word_shown())
 
 
@@ -4333,6 +4807,8 @@ func _ready_line(written: bool = true) -> String:
 ## only its triangle.
 func _ready_line_for(word: bool) -> String:
 	var many: bool = session != null and session.grid.collectors.size() > 1
+	if _pulse_hidden():
+		return (I18n.t("Now tap an %s.") if many else I18n.t("Now tap the %s.")) % Names.OBSERVER
 	if word:
 		return (I18n.t("Now Pulse, or tap an %s.") if many else I18n.t("Now Pulse, or tap the %s.")) % Names.OBSERVER
 	return (I18n.t("Now tap an %s to pulse.") if many else I18n.t("Now tap the %s to pulse.")) % Names.OBSERVER
@@ -4342,7 +4818,7 @@ func _ready_line_for(word: bool) -> String:
 ## Pulse." beside Pulse's word, else "Tap the Observer." (Hud.set_status()
 ## `cue_bare`).
 func _ready_short(word: bool) -> String:
-	if word:
+	if word and not _pulse_hidden():
 		return I18n.t("Now Pulse.")
 	var many: bool = session != null and session.grid.collectors.size() > 1
 	return (I18n.t("Tap an %s.") if many else I18n.t("Tap the %s.")) % Names.OBSERVER
@@ -4351,7 +4827,7 @@ func _ready_short(word: bool) -> String:
 ## THE READY LINE's tiny form, where the short one is cut too: "" beside
 ## Pulse's word ("Now Pulse." is short enough), else "Tap the triangle."
 func _ready_tiny(word: bool) -> String:
-	return "" if word else I18n.t("Tap the triangle.")
+	return "" if word or _pulse_hidden() else I18n.t("Tap the triangle.")
 
 
 ## OBSERVER TAP: the sentence an Observer cell's accessible description
@@ -4371,15 +4847,21 @@ func _on_pulse_word_changed() -> void:
 	if _hud == null or not _can_edit():
 		return
 	var shown: String = _hud.status_text()
-	if shown == _ready_line_for(true) or shown == _ready_line_for(false):
+	if shown == _ready_line_for(true) or shown == _ready_line_for(false) or shown == _follow_wave_line_for(false):
 		_set_plan_status()
 
 
-## GUIDE: a guided level's first wave with every operator in stock placed.
-func _guided_ready_to_pulse() -> bool:
-	return level != null and level.guide and session != null and not session.is_finished \
-		and session.turn_index == 0 and session.phase == GameSession.PHASE_PLAN \
-		and session.operators_unused() == 0 and session.grid.operator_count() > 0
+## FOLLOW ME's wave moment line: the ready line where Pulse shows its word,
+## else "Now tap the Observer to send this wave." (spoken: always the first).
+func _follow_wave_line(written: bool = true) -> String:
+	return _follow_wave_line_for(not written or _hud == null or _hud.pulse_word_shown())
+
+
+func _follow_wave_line_for(word: bool) -> String:
+	if word and not _pulse_hidden():
+		return _ready_line_for(true)
+	var many: bool = session != null and session.grid.collectors.size() > 1
+	return (I18n.t("Now tap an %s to send this wave.") if many else I18n.t("Now tap the %s to send this wave.")) % Names.OBSERVER
 
 
 func _board_description() -> String:
@@ -4425,6 +4907,8 @@ func _on_key_bindings_changed(_action: StringName) -> void:
 		_show_cue(false)
 	elif _upright_shown:
 		_show_upright_line(false)
+	elif _miss_shown:
+		_show_miss_line(false)
 	elif _can_edit():
 		_set_plan_status()
 
@@ -4438,15 +4922,15 @@ func _on_operators_changed() -> void:
 		return
 	if _selected != NO_CELL and session.get_operator(_selected) == null:
 		_selected = NO_CELL
-	if _armed >= 0 and not session.ignore_stock and session.stock_remaining(_armed) <= 0:
-		_armed = -1
+	# RUNNING OUT: the armed type stays armed when its stock is used up.
 	# GUIDE: the first placement of a try puts the glow out for good, by
 	# any route (a removal does not light it again).
 	if session.grid.operator_count() > 0:
 		_guide_spent = true
 		_guide_hold = false
-	# PAR: an operator placed and removed later still counts (ParCount).
-	_par_wave_peak = maxi(_par_wave_peak, _operators_now())
+	# RETRY: a changed board is no longer the one that missed; the cells'
+	# notes go (_update_all_cell_a11y() below). The status line is the edit's.
+	_miss_zones = []
 	_refresh_par()
 	_sync_operator_views(true)
 	# A Tide's ghost still falling must not draw a sign the grid no longer has.
@@ -4533,7 +5017,11 @@ func _refresh_zones(delivered: PackedInt32Array) -> void:
 		if index >= 0 and index < delivered.size():
 			var need: int = zone.get("need", 0)
 			zone["delivered"] = delivered[index]
-			zone["met"] = delivered[index] >= need
+			# The one formula (GameTypes.zone_state()): the running totals
+			# of a replay get the same three states as the session's.
+			var state: StringName = GameTypes.zone_state(delivered[index], need)
+			zone["state"] = state
+			zone["met"] = state == GameTypes.ZONE_EXACT
 	_hud.set_zones(progress)
 	for zone: Dictionary in progress:
 		var index: int = zone.get("zone_index", 0)
@@ -4645,22 +5133,31 @@ func _timer_off() -> bool:
 	return node != null and StringName(str(node.get("auto_pulse_timer"))) == WavePacer.WaveClock.TIMER_OFF
 
 
+## Whether the player has won this level before (a star saved); the par chip
+## of a level that stars by pieces shows only after that (HudReveal).
+func _won_before() -> bool:
+	var saves: SaveScript = _saves()
+	return saves != null and level != null and saves.get_stars(level.number) > 0
+
+
 ## PAR (spec 15.38): the number of operators on the board now.
 func _operators_now() -> int:
 	return session.grid.operator_count() if session != null else 0
 
 
-## PAR: the count the chip shows now (ParCount.used_so_far()).
+## PAR: the count the chip shows now, the session's own (pieces at each
+## pulse so far and the board now: GameSession.pieces_used()). A resume or a
+## rewind rebuilds the session, so the count follows with no board state.
 func par_used() -> int:
-	return ParCount.used_so_far(_par_peaks, maxi(_par_wave_peak, _operators_now()))
+	return session.pieces_used() if session != null else 0
 
 
 ## PAR: the stored solution's count (ParCount.of_solution()).
 func par_best() -> int:
-	return ParCount.of_solution(level)
+	return session.par_best if session != null else ParCount.of_solution(level)
 
 
-## PAR: writes the HUD's par chip again (HudReveal shows it from level 5).
+## PAR: writes the HUD's par chip again (HudReveal shows it from level 14).
 func _refresh_par() -> void:
 	if _hud == null or _hud.par_chip == null or level == null:
 		return
@@ -4690,7 +5187,7 @@ func _refresh_hud() -> void:
 	# The controls this level introduces (HudReveal; every one with the
 	# "Show all controls" setting). After the stock, which hides the tiles the
 	# level does not offer, so the HUD lays out once with both.
-	_hud.apply_reveal(HudReveal.shown_controls(level, _show_all_controls(), _timer_off()))
+	_hud.apply_reveal(HudReveal.shown_controls(level, _show_all_controls(), _timer_off(), _won_before()))
 	if session.is_finished:
 		_hud.set_mode(Hud.MODE_LOCKED)
 	else:
@@ -4737,14 +5234,15 @@ func _update_cell_a11y(pos: Vector2i) -> void:
 		description = I18n.t("Facing %s.") % GameTypes.dir_word(op.dir) + " "
 		if pos == _selected:
 			description += I18n.t("Selected.") + " "
+		# THE TAP CYCLE: Confirm does what a tap does.
 		if _key_rotate.is_empty() and _key_remove.is_empty():
-			description += I18n.t("%s selects it.") % _key_accept
+			description += I18n.t("%s turns it, and takes it away after up.") % _key_accept
 		elif _key_remove.is_empty():
-			description += I18n.t("%s selects it, %s rotates it.") % [_key_accept, _key_rotate]
+			description += I18n.t("%s turns it, and takes it away after up. %s rotates it.") % [_key_accept, _key_rotate]
 		elif _key_rotate.is_empty():
-			description += I18n.t("%s selects it, %s removes it.") % [_key_accept, _key_remove]
+			description += I18n.t("%s turns it, and takes it away after up. %s removes it.") % [_key_accept, _key_remove]
 		else:
-			description += I18n.t("%s selects it, %s rotates it, %s removes it.") % [_key_accept, _key_rotate, _key_remove]
+			description += I18n.t("%s turns it, and takes it away after up. %s rotates it, %s removes it.") % [_key_accept, _key_rotate, _key_remove]
 		var cap_loss: int = _cap_marks.get(pos, 0)
 		if cap_loss > 0 and not _replaying and not _ending and not session.is_finished:
 			description += " " + I18n.t("This pulse would destroy %d density here: a particle holds at most %d.") % [cap_loss, GameTypes.MAX_DENSITY]
@@ -4752,11 +5250,22 @@ func _update_cell_a11y(pos: Vector2i) -> void:
 		name_text = "%s, %s" % [cell.tagged_kind(), cell.where()]
 		description = cell.describe_role()
 		if cell.kind == GameTypes.CellKind.COLLECTOR and not session.is_finished:
+			# FORECAST (design Part D): the description carries what the
+			# planned board would give it, like the edit announcement.
+			var ahead: String = _forecast_note(cell.collector_index)
+			if not ahead.is_empty():
+				description = (description + " " + ahead).strip_edges()
 			# OBSERVER TAP: the Observer is a Pulse button too.
 			description = (description + " " + observer_pulse_sentence()).strip_edges()
+			if board_ready() and not _key_accept.is_empty():
+				# READY: the name says how to fire it (spoken, key kept).
+				name_text = I18n.t("%s, ready: tap or press %s to pulse.") % [cell.tagged_kind(), _key_accept]
 		if cell.kind == GameTypes.CellKind.EMPTY:
-			if _armed >= 0:
-				description = I18n.t("Press %s to place the %s facing %s.") % [_key_accept, GameTypes.op_name(_armed), GameTypes.dir_word(_place_dir)]
+			if _armed_in_stock():
+				description = I18n.t("Press %s to place the %s facing %s.") % [_key_accept, GameTypes.op_name(_armed), GameTypes.dir_word(place_facing())]
+			elif _armed >= 0:
+				# RUNNING OUT: a press here is refused; say how to go on.
+				description = _out_of_stock_text(_armed, false)
 			elif _key_select.is_empty():
 				description = I18n.t("Choose an operator in the tray, then press %s to place it here.") % _key_accept
 			else:
@@ -4764,6 +5273,11 @@ func _update_cell_a11y(pos: Vector2i) -> void:
 	var notes: String = _mistake_notes(pos)
 	if not notes.is_empty():
 		description = (description + " " + notes).strip_edges()
+	# RETRY: a missed Observer says how it missed while the board is the
+	# one that missed.
+	var miss: String = _miss_note(pos)
+	if not miss.is_empty():
+		description = (description + " " + miss).strip_edges()
 	var hint_text: String = _hint_note(pos)
 	if not hint_text.is_empty():
 		description = (description + " " + hint_text).strip_edges()
@@ -4794,20 +5308,21 @@ func _activate_cell(pos: Vector2i) -> void:
 		return
 	var op: OperatorBase = session.get_operator(pos)
 	if op != null:
-		if _selected == pos:
-			rotate_operator_at(pos)
+		# THE TAP CYCLE (INPUT): no select step. A tap (or Confirm) turns the
+		# piece clockwise and makes it the current one; the tap after up
+		# takes it away.
+		if op.dir == GameTypes.DIR_UP:
+			remove_operator_at(pos, "cycle")
 		else:
-			_selected = pos
-			_refresh_selection()
-			_set_plan_status()
-			_announce(I18n.t("%s selected, facing %s.") % [op.get_display_name(), GameTypes.dir_word(op.dir)])
-			_log_add("pick", {"cell": ActionLog.cell(pos)})
+			rotate_operator_at(pos, true)
 		return
 	# OBSERVER TAP (spec 15.30 amendment 2026-12-12): a tap or Confirm on an
 	# Observer fires the pulse exactly as Pulse does, armed or not.
 	var piece: GridCell = _cells.get(pos)
 	if piece != null and piece.kind == GameTypes.CellKind.COLLECTOR:
-		start_pulse()
+		# RETRY: no pulse from an empty board on a pieces level
+		# (_pulse_by_player()).
+		_pulse_by_player()
 		return
 	if _armed >= 0:
 		place_operator_at(pos)
@@ -4821,21 +5336,53 @@ func _activate_cell(pos: Vector2i) -> void:
 	_log_add("press", {"on": _log_on(pos), "cell": ActionLog.cell(pos), "how": "tap"})
 
 
+## RETRY, NO PULSE FROM AN EMPTY BOARD: the pulse the player asks for (the
+## Pulse button, the Pulse key, a tap or Confirm on an Observer). On a
+## pieces level with nothing placed it does not fire: the calm line "Place a
+## Kin first." is written and announced (no error, no refused edge, no log
+## event: the action log has no "pulse" refusal; no try is counted) and it
+## returns false. Otherwise it is start_pulse(). The countdown's auto-pulse,
+## the debug tools and tests call start_pulse() itself, which never refuses
+## for this.
+func _pulse_by_player() -> bool:
+	var first: String = _place_first_line()
+	if first.is_empty():
+		return start_pulse()
+	_set_status(first)
+	_announce(first)
+	return false
+
+
+## RETRY: "Place a Kin first." when a pulse the player asks for must not
+## fire because the board of a pieces level is empty: the armed type, else
+## the first type the level has in stock. "" when it may fire (a score
+## level, a piece on the board, or nothing in stock to name).
+func _place_first_line() -> String:
+	if not _by_pieces() or session == null or session.grid.operator_count() > 0:
+		return ""
+	var type: int = _armed if _armed >= 0 else -1
+	if type < 0:
+		for op_type: int in GameTypes.OP_TYPE_COUNT:
+			if session.stock_remaining(op_type) > 0:
+				type = op_type
+				break
+	if type < 0:
+		return ""
+	var name: String = GameTypes.op_name(type)
+	if type == GameTypes.OpType.MULTIPLIER:
+		return I18n.t("Place an %s first.") % name
+	return I18n.t("Place a %s first.") % name
+
+
 func _rotate_target() -> void:
 	if not _can_edit():
 		return
 	var target: Vector2i = _edit_target()
 	if target != NO_CELL:
+		# Wraps from up to right; never clears (THE TAP CYCLE is the tap's).
 		rotate_operator_at(target)
-	elif _armed >= 0:
-		# FOLLOW ME: a board action that logs nothing.
-		_follow_cut()
-		_place_dir = GameTypes.rotate_cw(_place_dir)
-		_overlay.queue_redraw()
-		_update_cell_a11y(_cursor)
-		_set_plan_status()
-		_announce(I18n.t("%s will face %s.") % [GameTypes.op_name(_armed), GameTypes.dir_word(_place_dir)])
 	else:
+		# An armed type is not turned: every placement faces right.
 		_set_status(I18n.t("Select an operator to rotate it."), true)
 		_log_refuse("rotate", &"nothing_selected")
 
@@ -4962,7 +5509,7 @@ func _on_pulse_pressed() -> void:
 	if _replaying or _ending:
 		skip_replay()
 	else:
-		start_pulse()
+		_pulse_by_player()
 
 
 func _on_hint_pressed() -> void:
@@ -5010,15 +5557,22 @@ func _go_menu() -> void:
 ## notes are written again in the new language). Once the level has ended
 ## (a change during the last replay, which is finished first, or during the
 ## end banner) the attempt is already recorded, so the params lead on to
-## the result screen instead: {"screen": &"level_complete", "params": ...}.
+## the result screen instead: {"screen": &"level_complete", "params": ...};
+## after a miss on a pieces level the board plans again first (RETRY) and
+## the params reopen the board with the pieces and the miss line.
 func reload_params() -> Dictionary:
 	if _replaying:
 		skip_replay(false)
 	if session != null and (session.is_finished or _ending):
 		_begin_ending()
-		_navigated = true
-		_end_left = 0.0
-		return {"screen": &"level_complete", "params": _level_complete_params()}
+		if _retry_due():
+			# RETRY: a miss on a pieces level: the board plans again, and the
+			# new board comes back with the pieces and the miss line.
+			_begin_retry(false)
+		else:
+			_navigated = true
+			_end_left = 0.0
+			return {"screen": &"level_complete", "params": _level_complete_params()}
 	var params: Dictionary = {"level_number": level_number}
 	if not _mistakes.is_empty():
 		_add_mistakes_data(params)
@@ -5041,6 +5595,10 @@ func focus_language_picker() -> void:
 func _go_settings() -> void:
 	if _replaying:
 		skip_replay(false)
+	# RETRY: a miss on a pieces level ends in planning again, so the board
+	# that comes back has the pieces and the miss line.
+	if _retry_due():
+		_begin_retry(false)
 	var params: Dictionary = {"level_number": level_number}
 	if session != null and not session.is_finished and not _ending:
 		# The board that comes back shows no hint: it goes away here.
@@ -5110,7 +5668,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	elif _action(event, &"remove_operator"):
 		_remove_target()
 	elif _action(event, &"start_pulse"):
-		start_pulse()
+		_pulse_by_player()
 	elif _action(event, &"show_hint"):
 		show_hint()
 	elif _action(event, &"restart_level"):
@@ -5350,7 +5908,7 @@ func _show_dialog(mode: StringName, title: String, body: String, button_text: St
 		_tutorial.close()
 	_dialog_mode = mode
 	# The Hint panel also leads back to the tutorial; Tab moves between the two.
-	var offer_tutorial: bool = mode == DIALOG_HINT and level != null and level.tutorial.has_steps()
+	var offer_tutorial: bool = mode == DIALOG_HINT and _tutorial_has_steps()
 	_dialog_tutorial_button.visible = offer_tutorial
 	var other: NodePath = _dialog_button.get_path_to(_dialog_tutorial_button) if offer_tutorial else NodePath(".")
 	_dialog_button.focus_next = other
@@ -5515,6 +6073,8 @@ func _ensure_preview() -> void:
 
 func _update_preview() -> void:
 	_preview_dirty = false
+	_forecast = []
+	_board_ready = false
 	_path_segments.clear()
 	_path_ends.clear()
 	_heat.clear()
@@ -5532,6 +6092,8 @@ func _update_preview() -> void:
 	if result == null:
 		_refresh_cap_cells(caps_before)
 		return
+	_forecast = session.fill_after(result)
+	_board_ready = session.would_win(result)
 	if session.entropy_enabled:
 		# While planning, the gauge and the background show where this pulse
 		# would leave chaos (spec 15.13).
@@ -5584,6 +6146,9 @@ func _update_preview() -> void:
 					var lost_id: int = event.get("id", -1)
 					_path_ends.append({"pos": lost_pos, "kind": &"lost", "from": came_from.get(lost_id, lost_pos)})
 	_refresh_cap_cells(caps_before)
+	# READY: Pulse's halo follows the forecast as soon as it is computed.
+	if _built and _hud != null:
+		_hud.set_pulse_ready(_ready_cue_on())
 
 
 ## The density the upcoming pulse would destroy by the cap of 9, per operator
@@ -6073,15 +6638,16 @@ func _draw_overlay() -> void:
 		layer.draw_rect(_cell_rect(_hover).grow(-1.0), Color(UiStyle.color(&"text.primary"), 0.07), true)
 
 	# Placement ghost under the pointer, or under the keyboard cursor (not
-	# while the follow-me animation plays: its ghost has the board then).
-	if editable and _armed >= 0 and not _dragging and _follow_time < 0.0:
-		var ghost_cell: Vector2i = _hover if _hover != NO_CELL else _cursor_ghost_cell(focused)
-		if ghost_cell != NO_CELL and session.get_operator(ghost_cell) == null:
-			if session.can_place(_armed, ghost_cell):
-				OperatorView.draw_operator(layer, _cell_rect(ghost_cell), _armed, _place_dir, 0.45, false, _wireframe)
-			else:
-				var bad: Color = ThemePalette.danger()
-				layer.draw_rect(_cell_rect(ghost_cell).grow(-3.0), Color(bad.r, bad.g, bad.b, 0.8), false, 2.0)
+	# while the follow-me animation plays: its ghost has the board then; none
+	# while none of the armed type is left, RUNNING OUT).
+	var ghost: Dictionary = _placement_ghost(focused) if editable else {}
+	if not ghost.is_empty():
+		var ghost_cell: Vector2i = ghost["cell"]
+		if bool(ghost["fits"]):
+			OperatorView.draw_operator(layer, _cell_rect(ghost_cell), _armed, place_facing(), 0.45, false, _wireframe)
+		else:
+			var bad: Color = ThemePalette.danger()
+			layer.draw_rect(_cell_rect(ghost_cell).grow(-3.0), Color(bad.r, bad.g, bad.b, 0.8), false, 2.0)
 
 	if _dragging:
 		var op: OperatorBase = session.get_operator(_press_cell)
@@ -6203,7 +6769,7 @@ func observer_ready_level() -> float:
 	return _observer_ready_level
 
 
-## OBSERVER TAP: eases the Observers' ready halo towards follow_ready() at
+## OBSERVER TAP: eases the Observers' ready halo towards _ready_cue_on() at
 ## Pulse's pace (Hud.pulse_ready_step()). Where it is not drawn (a dialog,
 ## the tutorial, a replay, high contrast, reduced motion) it falls to 0 at
 ## once, so it is never held lit while hidden: when it may show again it
@@ -6211,7 +6777,7 @@ func observer_ready_level() -> float:
 ## the Observer has no planning halo under it, as Pulse has). Redraws the
 ## Overlay while it shows (it breathes with Pulse's planning halo).
 func step_observer_halo(delta: float) -> void:
-	var on: bool = follow_ready()
+	var on: bool = _ready_cue_on()
 	var before: float = _observer_ready_level
 	if not observer_halo_allowed():
 		_observer_ready_level = 0.0
@@ -6219,6 +6785,34 @@ func step_observer_halo(delta: float) -> void:
 		_observer_ready_level = Hud.pulse_ready_step(_observer_ready_level, on, delta)
 	if _overlay != null and (_observer_ready_level > 0.0 or before > 0.0) and observer_halo_allowed():
 		_overlay.queue_redraw()
+
+
+## OBSERVER FORECAST (header): hands every Observer cell its forecast()
+## entry (none: cleared) and board_ready(), once a frame after the preview
+## and at the start of a replay. The cells keep what they were given and
+## change nothing when it is the same.
+func _feed_observer_cells() -> void:
+	if session == null or _cells.is_empty():
+		return
+	var ready: bool = board_ready()
+	var by_zone: Dictionary[int, Dictionary] = {}
+	for entry: Dictionary in forecast():
+		by_zone[entry["zone_index"] as int] = entry
+	for collector: LevelData.CollectorDef in session.grid.collectors:
+		var cell: GridCell = _cells.get(collector.pos) as GridCell
+		if cell == null:
+			continue
+		if by_zone.has(collector.index):
+			var entry: Dictionary = by_zone[collector.index]
+			cell.set_forecast(entry["delivered_after"] as int, entry["need_after"] as int, entry["state"] as StringName)
+		else:
+			cell.set_forecast(-1, 0, &"")
+		cell.set_ready(ready)
+	if ready != _ready_named:
+		# The ready Observer's accessible name follows the ready state.
+		_ready_named = ready
+		for collector: LevelData.CollectorDef in session.grid.collectors:
+			_update_cell_a11y(collector.pos)
 
 
 ## OBSERVER TAP: Pulse's ready halo (Hud.observer_ready_halo()) round the
@@ -6343,6 +6937,9 @@ func _compute_step_seconds(step_total: int) -> float:
 
 func _begin_replay(result: TurnResult) -> void:
 	_replaying = true
+	# OBSERVER FORECAST: the plan is over; the cells' forecasts and the
+	# triangle go before the replay's first frame.
+	_feed_observer_cells()
 	# The prediction is over: its marks go (the next plan computes new ones).
 	var caps_before: Dictionary[Vector2i, int] = _cap_marks
 	_cap_marks = {}
@@ -6428,7 +7025,11 @@ func _start_step(index: int) -> void:
 	_replay_moves.clear()
 	var step: Array = _replay_result.steps[index]
 	if not _replay_instant:
-		_set_status(I18n.t("Watch the pulse."), false, I18n.t("Cascade step %d of %d.") % [index, maxi(1, _replay_result.step_count)] if index > 0 else I18n.t("Particles enter the grid."))
+		var replay_spoken: String = I18n.t("Cascade step %d of %d.") % [index, maxi(1, _replay_result.step_count)] if index > 0 else I18n.t("Particles enter the grid.")
+		if index == 0 and _pulse_hidden() and not _key_accept.is_empty():
+			# No Skip button: Enter (also P and a tap on the board) skips.
+			replay_spoken += " " + I18n.t("Press %s to skip.") % _key_accept
+		_set_status(I18n.t("Watch the pulse."), false, replay_spoken)
 
 	# Everything moves first. Particles heading for the same cell line up on
 	# their travel line (THE STACK in the header; ParticleSpawner.line_up()).
@@ -6554,7 +7155,9 @@ func _show_collect(event: Dictionary, show: bool) -> void:
 		cell.collected()
 	if not _reduced():
 		_effect(ParticleSpawner.EFFECT_COLLECT, at, ThemePalette.good())
-	_float_text(at - Vector2(0.0, _cell_size * 0.2), "+%d" % points, ThemePalette.good())
+	# No points on a level whose stars count pieces: the score is hidden.
+	if not _by_pieces():
+		_float_text(at - Vector2(0.0, _cell_size * 0.2), "+%d" % points, ThemePalette.good())
 	_refresh_zones(_shown_delivered)
 	_update_cell_a11y(pos)
 	_hud.score_display.set_gain(_shown_points * _shown_multiplier)
@@ -6643,6 +7246,11 @@ func _show_combo(event: Dictionary, show: bool) -> void:
 		ThemePalette.fitted_font_size(_cell_size, 0.34, 0.5))
 	if not _reduced():
 		_effect(ParticleSpawner.EFFECT_RING, _cell_center(pos), UiStyle.color(&"status.warn"), 0.7)
+	if _by_pieces():
+		# Stars count pieces: the bonus is points, so it is left out.
+		_show_banner(I18n.t("COMBO  %s  x%d") % [combo_name, multiplier], UiStyle.color(&"status.warn"), 1.6)
+		_announce(I18n.t("Combo: %s, multiplier %d.") % [combo_name, multiplier])
+		return
 	_show_banner(I18n.t("COMBO  %s  x%d  +%d") % [combo_name, multiplier, bonus], UiStyle.color(&"status.warn"), 1.6)
 	_announce(I18n.t("Combo: %s, multiplier %d, bonus %d.") % [combo_name, multiplier, bonus])
 
@@ -6748,6 +7356,13 @@ func _process_replay(delta: float) -> void:
 		_looks.frame(_replay_step, _replay_t, _replay_landed)
 
 
+## A perfect turn is celebrated (words, flood, chord) only when it does not
+## end the try without a win: a wave that leaves an Observer over its need ends
+## the level as incomplete, and the formula's perfect flag ignores the need.
+static func celebrates(result: TurnResult) -> bool:
+	return GameTypes.celebrates(result.perfect, result.outcome)
+
+
 func _finish_replay() -> void:
 	var result: TurnResult = _replay_result
 	var skipped: bool = _replay_instant
@@ -6787,41 +7402,70 @@ func _finish_replay() -> void:
 	var short_text: String = I18n.t("Wave %d: +%d") % [result.turn + 1, result.score_gained]
 	if result.score_gained < 0:
 		short_text = I18n.t("Wave %d: -%d") % [result.turn + 1, -result.score_gained]
+	if _by_pieces():
+		# A one-wave board (the first stretch) names no wave: waves are
+		# taught on level 11 (final review J5).
+		short_text = "" if session.turns_total == 1 else I18n.t("Wave %d") % (result.turn + 1)
 	if result.multiplier > 1:
 		short_text += "   " + I18n.t("x%d combo") % result.multiplier
 	# The care refund, after the combo like a combo's bonus (spec 15.29).
-	var care: String = care_line(care_change.x, care_change.y)
+	# Care and waiting are points: left out where stars count pieces.
+	var care: String = "" if _by_pieces() else care_line(care_change.x, care_change.y)
 	if not care.is_empty():
 		short_text += "   " + care
 	if result.capped_density > 0:
 		short_text += "   " + cap_word(result.capped_density)
-	if result.perfect:
+	var celebrate: bool = celebrates(result)
+	if celebrate:
 		short_text += "   " + I18n.t("PERFECT WAVE")
+	short_text = short_text.strip_edges()
 	var spoken: String = ""
-	if result.score_gained < 0:
-		spoken = I18n.tn("Wave %d of %d finished. %d collected, %d lost. Minus %d point.", "Wave %d of %d finished. %d collected, %d lost. Minus %d points.", -result.score_gained) % [
-			result.turn + 1, session.turns_total, result.collected_count, result.lost_count, -result.score_gained]
+	var one_wave: bool = session.turns_total == 1
+	if _by_pieces():
+		# Stars count pieces: no points, no score, in the spoken wave either.
+		if one_wave:
+			spoken = I18n.t("Wave finished. %d collected, %d lost.") % [result.collected_count, result.lost_count]
+		else:
+			spoken = I18n.t("Wave %d of %d finished. %d collected, %d lost.") % [
+				result.turn + 1, session.turns_total, result.collected_count, result.lost_count]
+		if result.multiplier > 1:
+			spoken += " " + I18n.t("Combo multiplier %d.") % result.multiplier
+	elif result.score_gained < 0:
+		if one_wave:
+			spoken = I18n.tn("Wave finished. %d collected, %d lost. Minus %d point.", "Wave finished. %d collected, %d lost. Minus %d points.", -result.score_gained) % [
+				result.collected_count, result.lost_count, -result.score_gained]
+		else:
+			spoken = I18n.tn("Wave %d of %d finished. %d collected, %d lost. Minus %d point.", "Wave %d of %d finished. %d collected, %d lost. Minus %d points.", -result.score_gained) % [
+				result.turn + 1, session.turns_total, result.collected_count, result.lost_count, -result.score_gained]
 		# A wave below 0 can still have a combo (care points come after it).
 		if result.multiplier > 1:
 			spoken += " " + I18n.t("Combo multiplier %d.") % result.multiplier
 	elif result.multiplier > 1:
-		spoken = I18n.tn("Wave %d of %d finished. %d collected, %d lost. Plus %d point, combo multiplier %d.", "Wave %d of %d finished. %d collected, %d lost. Plus %d points, combo multiplier %d.", result.score_gained) % [
-			result.turn + 1, session.turns_total, result.collected_count, result.lost_count, result.score_gained, result.multiplier]
+		if one_wave:
+			spoken = I18n.tn("Wave finished. %d collected, %d lost. Plus %d point, combo multiplier %d.", "Wave finished. %d collected, %d lost. Plus %d points, combo multiplier %d.", result.score_gained) % [
+				result.collected_count, result.lost_count, result.score_gained, result.multiplier]
+		else:
+			spoken = I18n.tn("Wave %d of %d finished. %d collected, %d lost. Plus %d point, combo multiplier %d.", "Wave %d of %d finished. %d collected, %d lost. Plus %d points, combo multiplier %d.", result.score_gained) % [
+				result.turn + 1, session.turns_total, result.collected_count, result.lost_count, result.score_gained, result.multiplier]
+	elif one_wave:
+		spoken = I18n.tn("Wave finished. %d collected, %d lost. Plus %d point.", "Wave finished. %d collected, %d lost. Plus %d points.", result.score_gained) % [
+			result.collected_count, result.lost_count, result.score_gained]
 	else:
 		spoken = I18n.tn("Wave %d of %d finished. %d collected, %d lost. Plus %d point.", "Wave %d of %d finished. %d collected, %d lost. Plus %d points.", result.score_gained) % [
 			result.turn + 1, session.turns_total, result.collected_count, result.lost_count, result.score_gained]
-	var care_said: String = care_spoken(care_change.x, care_change.y)
+	var care_said: String = "" if _by_pieces() else care_spoken(care_change.x, care_change.y)
 	if not care_said.is_empty():
 		spoken += " " + care_said
 	if not waiting_line.is_empty():
 		spoken += " " + waiting_line
 	if result.capped_density > 0:
 		spoken += " " + I18n.t("A particle holds at most %d density, so %d density is destroyed.") % [GameTypes.MAX_DENSITY, result.capped_density]
-	if result.perfect:
+	if celebrate:
 		spoken += " " + I18n.t("Perfect wave.")
 	if session.entropy_enabled:
 		spoken += " " + I18n.t("Chaos %d percent.") % roundi(session.chaos)
-	spoken += " " + I18n.t("Score %d.") % session.score
+	if not _by_pieces():
+		spoken += " " + I18n.t("Score %d.") % session.score
 	var timing: Dictionary = _pacer.replay_finished()
 	spoken = ("%s %s" % [spoken, str(timing.get("spoken", ""))]).strip_edges()
 	# The times without their own "Wave N:" (short_text above names the wave).
@@ -6839,7 +7483,7 @@ func _finish_replay() -> void:
 	# The flood celebrates, so a perfect last wave of a level that still
 	# fails (not enough density in total) does not get it. On the last level's
 	# win the finale in _begin_ending replaces it.
-	if result.perfect and (not session.is_finished or session.outcome == GameTypes.OUTCOME_WIN):
+	if celebrate and (not session.is_finished or session.outcome == GameTypes.OUTCOME_WIN):
 		_show_perfect_turn()
 
 	if session.is_finished:
@@ -6847,7 +7491,7 @@ func _finish_replay() -> void:
 		_begin_ending()
 		return
 	_show_banner(short_text if time_line.is_empty() else "%s\n%s" % [short_text, time_line],
-		ThemePalette.good() if result.perfect else ThemePalette.text(), BANNER_SECONDS)
+		ThemePalette.good() if celebrate else ThemePalette.text(), BANNER_SECONDS)
 	session.begin_plan()
 	# The banner shows the wave's result; the status line goes back to what to
 	# do next (or the hint's nudge) instead of repeating it.
@@ -6919,6 +7563,8 @@ func _begin_ending() -> void:
 	if saves != null:
 		if won:
 			saves.record_result(level_number, session.score, session.stars)
+			if _by_pieces():
+				saves.record_pieces(level_number, session.pieces_used())
 		# Every finished attempt counts, won or not (spec 15.21).
 		attempt_no = saves.note_attempt(level_number)
 		# A try that was not won (overload, stasis, goal not met) counts
@@ -6944,7 +7590,10 @@ func _begin_ending() -> void:
 		GameTypes.OUTCOME_WIN:
 			var perfect_end: bool = session.last_result != null and session.last_result.perfect and session.entropy_enabled
 			_show_flash(Names.EQUILIBRIUM.to_upper() if perfect_end else I18n.t("LEVEL COMPLETE"), ThemePalette.good())
-			spoken = I18n.tn("Level complete. Score %d, %d star.", "Level complete. Score %d, %d stars.", session.stars) % [session.score, session.stars]
+			if _by_pieces():
+				spoken = I18n.tn("Level complete. %d star.", "Level complete. %d stars.", session.stars) % session.stars
+			else:
+				spoken = I18n.tn("Level complete. Score %d, %d star.", "Level complete. Score %d, %d stars.", session.stars) % [session.score, session.stars]
 			if is_finale():
 				_crystal.play(CrystalField.MODE_FINALE, _grid_size, _cell_size, ThemePalette.good())
 				spoken += " " + I18n.t("The grid crystallizes.")
@@ -6967,23 +7616,33 @@ func _begin_ending() -> void:
 		_end_left = maxf(_end_left, FINALE_END_SECONDS)
 
 
+## The reason of the spoken "Not yet." line. EARLY END (the exact rule; final
+## review 2026-12-18, spec 15.11): a try that an Observer over its number
+## ended before the last wave names only that Observer; the waves that never
+## came leave no short Observer, no required combo and no chaos to judge.
 func _incomplete_reason(summary: Dictionary) -> String:
 	var parts: PackedStringArray = PackedStringArray()
+	var early: bool = int(summary.get("turns_played", 0)) < int(summary.get("turns_total", 0))
 	var zones: Array = summary.get("zones", [])
 	for zone: Variant in zones:
 		if zone is Dictionary:
 			var data: Dictionary = zone
-			var met: bool = data.get("met", false)
-			if not met:
-				var index: int = data.get("zone_index", 0)
-				var delivered: int = data.get("delivered", 0)
-				var need: int = data.get("need", data.get("required", 0))
+			var index: int = data.get("zone_index", 0)
+			var delivered: int = data.get("delivered", 0)
+			var need: int = data.get("need", data.get("required", 0))
+			var state: StringName = data.get("state", GameTypes.zone_state(delivered, need))
+			if state == GameTypes.ZONE_OVER:
+				# Too many is told calmly, never as a fault.
+				parts.append(I18n.fill_over(
+					I18n.tn("%s got %d of %d: one more than it asks", "%s got %d of %d: %d more than it asks", delivered - need),
+					[Names.OBSERVER + " %d" % (index + 1), delivered, need], delivered - need))
+			elif state != GameTypes.ZONE_EXACT and not early:
 				parts.append(I18n.t("%s %d got %d of %d") % [Names.OBSERVER, index + 1, delivered, need])
-	var missing: Array = summary.get("missing_required_combos", [])
+	var missing: Array = [] if early else summary.get("missing_required_combos", [])
 	for combo_id: Variant in missing:
 		if combo_id is StringName:
 			parts.append(I18n.t("combo %s was not triggered") % GameTypes.combo_name(combo_id))
-	if session.entropy_enabled and not session.entropy.in_equilibrium():
+	if not early and session.entropy_enabled and not session.entropy.in_equilibrium():
 		parts.append(I18n.t("chaos ended outside the %s zone") % Names.EQUILIBRIUM)
 	if parts.is_empty():
 		return ""
@@ -6997,14 +7656,241 @@ func _incomplete_reason(summary: Dictionary) -> String:
 	return "%s%s." % [sentence.substr(0, 1).to_upper(), sentence.substr(1)]
 
 
+## The end banner is over (it ran out, or Escape, a tap or Pulse cut it
+## short): the result screen opens, once; after a miss on a pieces level
+## the board plans again instead (RETRY, _begin_retry()).
 func _go_level_complete() -> void:
 	if _navigated or session == null:
+		return
+	# RETRY: after a miss on a pieces level the board is the try again.
+	if _retry_due():
+		_begin_retry()
 		return
 	_navigated = true
 	_end_left = 0.0
 	var events: GameEventsScript = _events()
 	if events != null:
 		events.navigate.emit(&"level_complete", _level_complete_params())
+
+
+# ----------------------------------------------------------------------------
+# RETRY (first world, Task 5.4): a miss on a pieces level keeps the pieces
+# ----------------------------------------------------------------------------
+
+## RETRY: the misses of this visit to the level (tests). A restart keeps the
+## visit; another level, or a new board from the menu, starts at 0.
+func misses_this_visit() -> int:
+	return _misses
+
+
+## RETRY: true while the end banner of a try that was not won shows on a
+## level whose stars count pieces: when it ends the board plans again.
+func _retry_due() -> bool:
+	return (_ending and session != null and level != null and session.is_finished
+		and session.outcome != GameTypes.OUTCOME_WIN and _by_pieces())
+
+
+## RETRY: the board is the try again. The try that missed was recorded by
+## _begin_ending() (note_attempt, note_fail, level_finished, the count) and
+## its banner has shown; now the board plans again on a NEW GameSession that
+## holds the same pieces (from the level's stock), with a new wave clock, a
+## new stamina attempt and a new action log ("restart", one "place" per kept
+## piece, "plan"). The miss line goes on the status line and the missed
+## Observers' cells keep how they missed. The second miss of the visit turns
+## the follow-me demo on and makes it due once (design Q1 a). No tutorial
+## policy is asked (it is no fresh start). `announce` false: the board is
+## about to be reopened (a language change, a flip, Settings), which writes
+## the line again.
+func _begin_retry(announce: bool = true) -> void:
+	if not _retry_due():
+		return
+	var layout: Array = _layout_snapshot()
+	var zones: Array = _missed_zones()
+	var fresh: GameSession = GameSession.create(level)
+	if fresh == null:
+		return
+	fresh.god_mode = session.god_mode
+	fresh.ignore_stock = session.ignore_stock
+	fresh.begin_plan()
+	_apply_layout(layout, fresh)
+
+	# The end is over: its tint, plate and dimming fall over
+	# StageLight.FALL_SECONDS (_fade_flash_out(), never cut); lit pills and
+	# a flood fall on their own, as for a rewind.
+	_ending = false
+	_navigated = false
+	_end_left = 0.0
+	_fade_flash_out()
+	_banner_left = 0.0
+	_banner_holder.visible = false
+	_cancel_pointer()
+	_crystal.fade_out()
+	_particle_layer.clear(true)
+	for pos: Vector2i in _op_views:
+		_op_views[pos].fade_light()
+	_light_plan = null
+	_wave_layer.fade_out()
+
+	# The new try's session, published as a load does.
+	_release_session()
+	session = fresh
+	session.operators_changed.connect(_on_operators_changed)
+	_history.clear()
+	_rewind_marks.clear()
+	_hint_turn = -1
+	_hint_max_tier = HintPlanner.TIER_NONE
+	_stamina_note = ""
+	_shown_points = 0
+	_shown_multiplier = 1
+	_shown_delivered = _delivered_now()
+	_shown_waiting = _waiting_now()
+	_turn_collect_cells.clear()
+	_armed = -1
+	_selected = NO_CELL
+	_stamina.begin_attempt(level_number)
+	var events: GameEventsScript = _events()
+	if events != null:
+		events.current_session = session
+		events.level_started.emit(session)
+	_sync_operator_views(false)
+	_refresh_hud()
+	_pacer.level_loaded(session, level, null)
+	_log_retry(layout)
+
+	# The visit's misses; the second one shows the moves once.
+	if _miss_level != level.number:
+		_misses = 0
+	_miss_level = level.number
+	_misses += 1
+	_miss_zones = zones
+	if _misses == 2:
+		_follow_on = true
+		_follow_shown = -1
+	_enter_plan()
+	accessibility_description = _board_description()
+	_path_layer.queue_redraw()
+	_overlay.queue_redraw()
+	_refresh_rewind(true)
+	_show_miss_line(announce)
+
+
+## RETRY: the Observers the ended session missed, as [zone index, delivered,
+## need] (plain data, for the resume state too).
+func _missed_zones() -> Array:
+	var zones: Array = []
+	for zone: Dictionary in session.zone_progress():
+		if StringName(zone.get("state", &"")) == GameTypes.ZONE_EXACT:
+			continue
+		zones.append([int(zone.get("zone_index", 0)), int(zone.get("delivered", 0)), int(zone.get("need", 0))])
+	return zones
+
+
+## RETRY: how one Observer missed: "0 of 2: 2 short." / "3 of 2: one too
+## many." (words of relief: short and too many, never blame). `tagged` puts
+## its drawn tag in front ("O2: ..."), for the status line of a level with
+## more than one Observer.
+func _miss_part(entry: Array, tagged: bool) -> String:
+	var delivered: int = int(entry[1])
+	var need: int = int(entry[2])
+	var text: String = ""
+	if delivered < need:
+		var short: int = need - delivered
+		text = I18n.fill_over(I18n.tn("%d of %d: one short.", "%d of %d: %d short.", short), [delivered, need], short)
+	else:
+		var over: int = delivered - need
+		text = I18n.fill_over(I18n.tn("%d of %d: one too many.", "%d of %d: %d too many.", over), [delivered, need], over)
+	if tagged:
+		text = I18n.t_noted("%s: %s (a drawn tag, then how it missed)") % [Names.observer_tag(int(entry[0])), text]
+	return text
+
+
+## RETRY: how the last try missed, every missed Observer ("" when the board
+## is no longer the one that missed).
+func _miss_text() -> String:
+	if session == null:
+		return ""
+	var tagged: bool = session.grid.collectors.size() > 1
+	var parts: PackedStringArray = PackedStringArray()
+	for entry: Variant in _miss_zones:
+		parts.append(_miss_part(entry as Array, tagged))
+	return " ".join(parts)
+
+
+## RETRY: the miss line: how it missed, then what to do: "0 of 2: 2 short.
+## Change the board, then tap the Observer."
+func _miss_line() -> String:
+	var many: bool = session != null and session.grid.collectors.size() > 1
+	var change: String = (I18n.t("Change the board, then tap an %s.") if many else I18n.t("Change the board, then tap the %s.")) % Names.OBSERVER
+	var text: String = _miss_text()
+	return change if text.is_empty() else "%s %s" % [text, change]
+
+
+## RETRY: writes the miss line on the status line (its short and tiny forms
+## are how it missed alone; `announce`: and to screen readers, whose form
+## adds the key that fires on the Observer, _with_fire_key()). Calm, never
+## an error.
+func _show_miss_line(announce: bool) -> void:
+	var line: String = _miss_line()
+	var text: String = _miss_text()
+	_status_bare = text
+	_status_tiny = text
+	var spoken: String = _with_fire_key(line)
+	_writing_miss = true
+	_set_status(line, false, spoken)
+	_writing_miss = false
+	_miss_shown = true
+	if announce:
+		_announce(spoken)
+
+
+## RETRY: the note a missed Observer's cell adds to its description ("" on
+## any other cell, and once the board has changed).
+func _miss_note(pos: Vector2i) -> String:
+	if _miss_zones.is_empty() or session == null:
+		return ""
+	var index: int = session.grid.collector_index_at(pos)
+	if index < 0:
+		return ""
+	for entry: Variant in _miss_zones:
+		if int((entry as Array)[0]) == index:
+			return _miss_part(entry as Array, false)
+	return ""
+
+
+## RETRY: a load's part (load_level()). A new visit (another level) starts
+## the misses at 0; a restart keeps them. A resume state with "miss" puts
+## back the visit's misses, the last miss (zones, from plain data, checked),
+## the visit's demo on or off and whether the try is untouched. Returns true
+## when the miss line was on the status line.
+func _restore_miss(resume: Dictionary) -> bool:
+	if level == null or _miss_level != level.number:
+		_misses = 0
+	_miss_level = level.number if level != null else -1
+	_miss_zones = []
+	_miss_shown = false
+	_retry_idle = false
+	var value: Variant = resume.get("miss")
+	if not value is Dictionary or session == null:
+		return false
+	var miss: Dictionary = value
+	var count: Variant = miss.get("count", 0)
+	_misses = maxi(0, int(count)) if count is int or count is float else 0
+	var zones: Variant = miss.get("zones", [])
+	if zones is Array:
+		for entry: Variant in zones:
+			if not entry is Array or (entry as Array).size() != 3:
+				continue
+			var clean: Array = []
+			for part: Variant in entry:
+				if part is int or part is float:
+					clean.append(int(part))
+			if clean.size() == 3 and clean[0] >= 0 and clean[0] < session.grid.collectors.size():
+				_miss_zones.append(clean)
+	var follow: Variant = miss.get("follow_on")
+	if follow is bool:
+		_follow_on = follow
+	_retry_idle = miss.get("idle", false) == true
+	return miss.get("line", false) == true
 
 
 ## The params of the result screen for the ended session (tests read them
@@ -7014,6 +7900,13 @@ func level_complete_params() -> Dictionary:
 
 
 ## The params of the result screen for the ended session.
+## True on a level whose stars count pieces ("stars_by": "pieces"): the
+## score is hidden there, so no wave line, float text or announcement
+## carries points.
+func _by_pieces() -> bool:
+	return level != null and level.stars_by_pieces
+
+
 func _level_complete_params() -> Dictionary:
 	var best: int = session.score
 	var saves: SaveScript = _saves()
@@ -7035,9 +7928,11 @@ func _level_complete_params() -> Dictionary:
 		# For "Retry and show my mistakes": the board analyses it again
 		# when the language changes (spec 15.22).
 		"attempt_record": session.get_attempt_record(),
+		# The score is hidden and the stars count pieces (Task 5.3).
+		"by_pieces": _by_pieces(),
 	}
-	# PAR (spec 15.38): only where the chip shows (HudReveal from level 5).
-	if HudReveal.shown(&"ParChip", level, _show_all_controls()):
+	# PAR (spec 15.38): only where the chip shows (HudReveal from level 14).
+	if HudReveal.shown(&"ParChip", level, _show_all_controls(), false, _won_before()):
 		params["par"] = {"used": par_used(), "best": par_best()}
 	return params
 
@@ -7194,9 +8089,48 @@ func _show_flash(text: String, color: Color) -> void:
 	_place_flash_label()
 	# The tint rises from 0 over LIGHT_EASE_MIN and holds (_process).
 	_flash_rise = 0.0
+	_flash_fall = -1.0
+	_flash_label.modulate.a = 1.0
 	_flash.color = Color(color.r, color.g, color.b, 0.0)
 	_banner_holder.visible = false
 	_banner_left = 0.0
+
+
+## RETRY: the end's tint, its plate ("NOT YET") and the stasis dimming
+## start to fall from where they are (a miss went back to planning). They
+## fall over StageLight.FALL_SECONDS in every mode, as the tint rose over
+## LIGHT_EASE_MIN in every mode: no light is cut (_step_flash_fall()).
+func _fade_flash_out() -> void:
+	_flash_rise = -1.0
+	if not _flash.visible and _grid.modulate == Color.WHITE:
+		_flash_fall = -1.0
+		return
+	_flash_fall = 0.0
+	_flash_fall_from = _flash.color.a if _flash.visible else 0.0
+	_dim_fall_from = _grid.modulate
+
+
+## RETRY: one frame of the fall _fade_flash_out() started; at its end the
+## tint is hidden and the plate's alpha is back at 1 for the next end.
+func _step_flash_fall(delta: float) -> void:
+	if _flash_fall < 0.0:
+		return
+	_flash_fall += maxf(delta, 0.0)
+	var left: float = 1.0 - minf(_flash_fall / StageLight.FALL_SECONDS, 1.0)
+	_flash.color.a = _flash_fall_from * left
+	_flash_label.modulate.a = left
+	var dim: Color = _dim_fall_from.lerp(Color.WHITE, 1.0 - left)
+	_grid.modulate = dim
+	_operator_layer.modulate = dim
+	if left <= 0.0:
+		_flash_fall = -1.0
+		_flash.visible = false
+		_flash_label.modulate.a = 1.0
+
+
+## Tests: the end tint's alpha now (0 when it is hidden).
+func flash_alpha() -> float:
+	return _flash.color.a if _flash != null and _flash.visible else 0.0
 
 
 func _process(delta: float) -> void:
@@ -7229,6 +8163,7 @@ func _process(delta: float) -> void:
 		_rewind_key_down = false
 	if _preview_dirty and not _replaying:
 		_update_preview()
+	_feed_observer_cells()
 	if _banner_left > 0.0:
 		_banner_left -= delta
 		_banner_holder.modulate.a = clampf(_banner_left / 0.4, 0.0, 1.0)
@@ -7240,6 +8175,7 @@ func _process(delta: float) -> void:
 		_flash.color.a = FLASH_TINT_ALPHA * rise
 		if rise >= 1.0:
 			_flash_rise = -1.0
+	_step_flash_fall(delta)
 	if _ending and not _navigated:
 		_end_left -= delta
 		if _end_left <= 0.0:
@@ -7281,6 +8217,9 @@ func _on_setting_changed(key: StringName, _value: Variant) -> void:
 	for pos: Vector2i in _cells:
 		var cell: GridCell = _cells[pos]
 		cell.queue_redraw()
+		# Its lights follow the new look (OBSERVER FORECAST: the breath
+		# starts or stops, a halo hides); it settles again by itself.
+		cell.set_process(true)
 	_grid.queue_redraw()
 	for pos: Vector2i in _op_views:
 		var view: OperatorView = _op_views[pos]
@@ -7423,7 +8362,8 @@ func _set_hint_tier(tier: int) -> void:
 	if _hint != null:
 		if showing:
 			_tell_hint_board()
-			_hint.show_plan(_hint_plan, tier, _grid_size, level != null and level.tutorial.has_steps())
+			_hint.show_plan(_hint_plan, tier, _grid_size, _tutorial_has_steps(), _pulse_hidden(),
+				session.grid.collectors.size() if session != null else 1)
 		else:
 			_hint.clear()
 	_link_hint_tab()
@@ -7553,7 +8493,7 @@ func _on_hint_restart_pressed() -> void:
 
 
 ## What the status line says when the hint knows no way to win (spec 15.39):
-## the way back it names is one the level shows (Rewind from level 20, or on
+## the way back it names is one the level shows (Rewind from level 29, or on
 ## every level with "Show all controls"), else only Restart.
 static func dead_end_words(p_level: LevelData, show_all: bool) -> String:
 	if HudReveal.shown(&"RewindControl", p_level, show_all):
@@ -7636,6 +8576,9 @@ func _log_add(kind: String, extra: Dictionary = {}) -> void:
 			# cells again before the replay, or after a level's last wave).
 			if _follow_on and session != null:
 				_update_all_cell_a11y()
+	# RETRY: any event but the game's own bookkeeping is the new try's first.
+	if not RETRY_QUIET_KINDS.has(kind):
+		_retry_idle = false
 	if _log != null:
 		_log.add(kind, _log_wave(), extra)
 
@@ -7764,6 +8707,29 @@ func _log_fill(summary: Dictionary) -> void:
 	_log_left = true
 
 
+# RETRY: the log of the new try (the last one went with level_finished):
+# "restart", then one "place" per kept piece; the caller's _enter_plan()
+# adds "plan". Until the player acts the try is untouched (_retry_idle).
+func _log_retry(layout: Array) -> void:
+	var via: String = _log.via if _log != null else ""
+	_log = ActionLog.new()
+	_log.via = via
+	_log.language = String(I18n.language())
+	_log.form = "portrait" if UiStyle.portrait_form() else "landscape"
+	_log_agreed = _log_agreed_now()
+	_log_level = level_number
+	_log_left = false
+	_log_add("restart")
+	for entry: Variant in layout:
+		if not entry is Dictionary:
+			continue
+		var data: Dictionary = entry
+		var pos: Vector2i = data.get("pos", NO_CELL)
+		var dir: Vector2i = data.get("dir", GameTypes.DIR_RIGHT)
+		_log_add("place", {"op": GameTypes.op_type_key(int(data.get("type", 0))), "cell": ActionLog.cell(pos), "dir": GameTypes.DIRECTIONS.find(dir)})
+	_retry_idle = true
+
+
 # No side effect: a board whose resume state was read may stay in use.
 func _log_save(state: Dictionary) -> void:
 	if _log != null:
@@ -7799,7 +8765,8 @@ func _log_leave() -> void:
 	if _log == null or _log_left or session == null or session.is_finished or _ending:
 		return
 	_log_add("leave", {"to": "menu"})
-	var acted: bool = _log.has_player_action()
+	# RETRY: the retry's own "restart" and "place" are not the player's.
+	var acted: bool = _log.has_player_action() and not _retry_idle
 	var events: GameEventsScript = _events()
 	if not acted or events == null:
 		_log_left = true
@@ -7843,8 +8810,9 @@ func _on_log_tutorial_step(index: int) -> void:
 
 
 # `closed` comes after the player marked itself closed (its step_count() is
-# 0 by then): the number of steps is the level's, the step reached the log's.
+# 0 by then): the number of steps is that opening's (opened_step_count(), the
+# steps of its timer mode), the step reached the log's.
 func _on_log_tutorial_closed() -> void:
 	if _log == null or not _log.tutorial_open() or level == null:
 		return
-	_log_add("tut_close", {"skipped": _log.last_tutorial_step() < level.tutorial.steps.size() - 1})
+	_log_add("tut_close", {"skipped": _log.last_tutorial_step() < _tutorial.opened_step_count() - 1})

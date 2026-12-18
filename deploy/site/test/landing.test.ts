@@ -441,12 +441,12 @@ test("how it works: five lean rule lines and the gauge note", () => {
   expect(lines).toEqual([
     "Emitters send particles onto the grid in waves. Each has a type and a density, 1 to 9.",
     "Before each wave you place, turn, move or remove operators. You see what comes next.",
-    "You fire the pulse. The wave resolves step by step.",
-    "Particles must reach Observers. Each Observer takes certain types and needs a total density.",
-    "From level 7 a chaos gauge moves with every choice. Fill the Observers and end in its middle band.",
+    "You fire the pulse by tapping an Observer, or with the Pulse button once it appears. The wave resolves step by step.",
+    "Particles must reach Observers. Each Observer takes certain types and needs exactly its number: too few misses, and so does too many.",
+    "From level 35 a chaos gauge moves with every choice. Fill the Observers and end in its middle band.",
   ]);
   expect(sectionText("gauge-note")).toBe(
-    "Basis is all order: you lose. Overlord is all chaos: you lose. Hold Equilibrium to win. Operators in the right order form combos. Combos multiply the score, up to 5 times. The first six levels have no gauge.",
+    "Basis is all order: you lose. Overlord is all chaos: you lose. Hold Equilibrium to win. Operators in the right order form combos. Combos multiply the score, up to 5 times. The first 34 levels have no gauge.",
   );
   expect(innerHtml("how")).toMatch(/role="img" aria-label="Chaos gauge: Basis at the low end, Equilibrium in the middle, Overlord at the high end"/);
 });
@@ -506,7 +506,7 @@ test("the Play link follows the origin: same tab on the site, a new tab elsewher
 test("the test section's lean lines", () => {
   const lines = (innerHtml("test-lines").match(/<li>[\s\S]*?<\/li>/g) ?? []).map((li) => li.replace(/<[^>]*>/g, "").trim());
   expect(lines).toEqual([
-    "55 levels in your browser. Nothing to install.",
+    "64 levels in your browser. Nothing to install.",
     "Keyboard, mouse or touch. Works with a screen reader.",
     "Reduced motion, high contrast, colour-blind modes, larger text.",
     "Not yet tested for photosensitivity. If flashing affects you, turn on Reduced motion first.",

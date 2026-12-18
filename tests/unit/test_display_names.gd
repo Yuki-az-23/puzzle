@@ -60,10 +60,13 @@ const OLD_GENERIC_WORDS: Array[String] = ["kind", "kinds"]
 ## Level-file keys whose value is a text the player reads. "level_cue" is the
 ## level's own top-level "cue" (spec 15.30, a text); a tutorial step's "cue"
 ## is an id (LEVEL_ID_KEYS), so _scan_level_value() renames the top-level one.
-const LEVEL_TEXT_KEYS: Array[String] = ["name", "intro", "hint", "caption", "caption_touch", "alt", "level_cue"]
+## "cue_timer_off" / "intro_timer_off" are the cue and intro at the timer Off
+## (first world fix round 1 of Task 6.3); a step's "timer" (on / off) is an id.
+const LEVEL_TEXT_KEYS: Array[String] = ["name", "intro", "hint", "caption", "caption_touch", "alt", "level_cue", "cue_timer_off", "intro_timer_off"]
 ## Level-file keys whose value is an id, never a text.
 const LEVEL_ID_KEYS: Array[String] = [
-	"id", "type", "direction", "accepts", "dir", "cue", "op", "required_combos", "point",
+	"id", "type", "direction", "accepts", "dir", "cue", "op", "required_combos", "point", "stars_by",
+	"timer",
 ]
 ## Scripts whose sentences are not for the player: the debug tools speak the
 ## internal ids, and the level-file validators name the file keys to the
@@ -433,6 +436,7 @@ func test_no_level_text_uses_a_working_name() -> void:
 		var level: LevelData = LevelData.load_from_file(path)
 		var loaded: Dictionary[String, String] = {
 			"name": level.name, "intro": level.intro, "hint": level.hint, "cue": level.cue,
+			"cue at Off": level.cue_for(true), "intro at Off": level.intro_for(true),
 		}
 		for step: Variant in level.tutorial.steps:
 			loaded["caption %d" % (int(step.get(&"index")) + 1)] = str(step.call(&"plain_caption"))
@@ -444,20 +448,20 @@ func test_no_level_text_uses_a_working_name() -> void:
 
 
 func test_note_cycle_is_taught() -> void:
-	# Level 45 (the old 17) teaches the Prism's cycle (spec 15.27, A.9): each piece shifts
+	# Level 54 (the old 17) teaches the Prism's cycle (spec 15.27, A.9): each piece shifts
 	# to the next note, Amplitude, Frequency, Resonance, Decay, then back.
-	var level: LevelData = LevelData.load_from_file("res://src/levels/data/world_4/level_45.json")
+	var level: LevelData = LevelData.load_from_file("res://src/levels/data/world_4/level_54.json")
 	assert_true(level.is_valid(), str(level.errors))
 	var from: int = 0
 	for name_text: String in Names.PARTICLES:
 		var at: int = level.intro.find(name_text, from)
-		assert_true(at >= 0, "level 45's intro names %s after the notes before it: %s" % [name_text, level.intro])
+		assert_true(at >= 0, "level 54's intro names %s after the notes before it: %s" % [name_text, level.intro])
 		if at >= 0:
 			from = at + name_text.length()
-	assert_true(level.intro.find(Names.PARTICLES[0], from) >= 0, "level 45's intro returns to %s after %s: %s" % [Names.PARTICLES[0], Names.PARTICLES[-1], level.intro])
+	assert_true(level.intro.find(Names.PARTICLES[0], from) >= 0, "level 54's intro returns to %s after %s: %s" % [Names.PARTICLES[0], Names.PARTICLES[-1], level.intro])
 	# The generic word is "type" (as in every other text); the intro says once
 	# that the notes are the types of particle.
-	assert_true(level.intro.contains("types of particle"), "level 45's intro says that the notes are the types of particle: %s" % level.intro)
+	assert_true(level.intro.contains("types of particle"), "level 54's intro says that the notes are the types of particle: %s" % level.intro)
 
 
 func test_every_operator_is_introduced_with_its_sign() -> void:

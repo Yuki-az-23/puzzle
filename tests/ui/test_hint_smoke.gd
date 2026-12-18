@@ -6,7 +6,8 @@ extends SceneTree
 ##
 ## Part 1, "ready": on a level whose stored solution re-arranges before the
 ## second wave, with the first arrangement on the board, Hint shows the
-## check (TIER_SOLVED) and the chip says "Pulse, then ask again"; after the
+## check (TIER_SOLVED) and the chip says "Pulse, then ask again" ("Tap the
+## Observer, then ask again" where no Pulse shows); after the
 ## pulse the status line says that the wave needs a new arrangement, and
 ## Hint points at the change.
 ## Part 2, "lost": on a level where the hint itself says that no way to win
@@ -235,7 +236,9 @@ func _test_ready(levels: Array[LevelData]) -> void:
 	var title: Label = overlay.get_node("HintChip/Row/Head/Title") as Label
 	var restart: Button = overlay.get_node("HintChip/Row/Buttons/HintRestartButton") as Button
 	_check(tier == HintPlanner.TIER_SOLVED and bool(overlay.call("is_showing")), "Hint shows the check: nothing to change (tier %d)" % tier)
-	_check(title != null and title.text == "Pulse, then ask again", "the chip says that the next wave needs the hint again ('%s')" % (title.text if title != null else ""))
+	# A board with no Pulse button (1-13) names the Observer (final review J4).
+	var chip_want: String = "Pulse, then ask again" if picked.has_auto_pulse() else "Tap the Observer, then ask again"
+	_check(title != null and title.text == chip_want, "the chip says that the next wave needs the hint again ('%s')" % (title.text if title != null else ""))
 	_check(restart != null and not restart.visible, "no Restart button while the level can be won")
 	_check(_last_announcement.begins_with("Hint: nothing to change for this wave. Send the pulse, then ask for the hint again"), "and it is announced ('%s')" % _last_announcement)
 	_check(int(board.call("show_hint")) == HintPlanner.TIER_SOLVED, "another press stays on the check")
@@ -264,18 +267,18 @@ func _test_dead_end_words(levels: Array[LevelData]) -> void:
 	var three: LevelData = null
 	var ten: LevelData = null
 	for level: LevelData in levels:
-		if level.number == 10:
+		if level.number == 19:
 			three = level
-		elif level.number == 35:
+		elif level.number == 44:
 			ten = level
-	_check(three != null and ten != null, "levels 10 and 35 are loaded")
+	_check(three != null and ten != null, "levels 19 and 44 are loaded")
 	if three == null or ten == null:
 		return
 	var restart_form: String = "This try can't be won from here. Restart for a fresh start."
 	var rewind_form: String = "This try can't be won from here. Rewind a wave or restart."
-	_check(GameBoard.dead_end_words(three, false) == restart_form, "level 10 (no Rewind) says Restart only")
-	_check(GameBoard.dead_end_words(ten, false) == rewind_form, "level 35 says Rewind a wave or restart")
-	_check(GameBoard.dead_end_words(three, true) == rewind_form, "Show all controls puts Rewind into level 10's words")
+	_check(GameBoard.dead_end_words(three, false) == restart_form, "level 19 (no Rewind) says Restart only")
+	_check(GameBoard.dead_end_words(ten, false) == rewind_form, "level 44 says Rewind a wave or restart")
+	_check(GameBoard.dead_end_words(three, true) == rewind_form, "Show all controls puts Rewind into level 19's words")
 
 
 func _test_lost(levels: Array[LevelData]) -> void:

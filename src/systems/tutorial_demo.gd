@@ -47,6 +47,7 @@ const GameSession := preload("res://src/systems/game_session.gd")
 const TurnResult := preload("res://src/systems/turn_result.gd")
 const OperatorBase := preload("res://src/operators/operator_base.gd")
 const EntropyManager := preload("res://src/systems/entropy_manager.gd")
+const FollowPlan := preload("res://src/systems/follow_plan.gd")
 const Self := preload("res://src/systems/tutorial_demo.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 
@@ -74,7 +75,8 @@ class Beat:
 	##   {op: String ("place" | "remove" | "rotate" | "move"), cell: Vector2i
 	##    (where it happens; the target of a move), from: Vector2i (the start
 	##    of a move, else `cell`), type: int (OpType), dir: Vector2i (facing
-	##    afterwards), layout: Array[Dictionary] (operators after it)}
+	##    afterwards), layout: Array[Dictionary] (operators after it), taps: int
+	##    (the tap cycle's taps that do it, at least 1)}
 	var actions: Array[Dictionary] = []
 	## Operators the pulse meets: [{type, pos, dir}].
 	var layout: Array[Dictionary] = []
@@ -433,7 +435,24 @@ static func _shown_action(action: Dictionary, before: Array[Dictionary], after: 
 	var entry: Dictionary = _operator_at(before, cell) if op == "remove" else _operator_at(after, cell)
 	var type: int = entry.get("type", GameTypes.OpType.ADDER)
 	var dir: Vector2i = entry.get("dir", GameTypes.DIR_RIGHT)
-	return {"op": op, "cell": cell, "from": from, "type": type, "dir": dir, "layout": after}
+	var old_dir: Vector2i = _operator_at(before, cell).get("dir", FollowPlan.PLACE_DIR)
+	return {"op": op, "cell": cell, "from": from, "type": type, "dir": dir, "layout": after,
+		"taps": _cycle_taps(op, old_dir, dir)}
+
+
+## THE TAP CYCLE: the taps a player makes for one shown action. A place is
+## one tap and then the turns from facing right; a turn the taps from its old
+## facing (R wraps, a tap does not: through up it clears and places again); a
+## removal the taps until the cell is empty; a move is one drag (one mark).
+static func _cycle_taps(op: String, old_dir: Vector2i, dir: Vector2i) -> int:
+	match op:
+		"place":
+			return 1 + FollowPlan.cw_taps(FollowPlan.PLACE_DIR, dir)
+		"rotate":
+			return maxi(1, FollowPlan.cycle_taps(old_dir, dir))
+		"remove":
+			return maxi(1, FollowPlan.clear_taps(old_dir))
+	return 1
 
 
 func _find_cue(wanted: StringName) -> void:

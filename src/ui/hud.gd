@@ -15,7 +15,7 @@ extends Control
 ##   CountLine      (an HFlowContainer) in this order: the wave readout
 ##                  (WaveIndicator, "NEXT WAVE 4 of 5" and one pip per
 ##                  wave, spec 15.14), the Observers readout ("◎ 1/2",
-##                  ObserversReadout, OBSERVERS below), from level 2
+##                  ObserversReadout, OBSERVERS below), from level 14
 ##                  the par chip ("Kin 2 · best 1", ParChip,
 ##                  src/ui/par_chip.gd, spec 15.38; display only, the board
 ##                  sets its counts with par_chip.set_par()). The chip
@@ -59,7 +59,16 @@ extends Control
 ##                  tray has its own row
 ##   PulseButton    the one filled pill: sideways at the control row's end,
 ##                  upright in the bottom trailing corner. It carries the
-##                  wave countdown (PULSE FACE)
+##                  wave countdown (PULSE FACE). Only on a level with a
+##                  countdown (HudReveal's PulseButton, a data row; first
+##                  world design Part H: the Observer is the pulse control).
+##                  NO PULSE: without it _measure_parts() gives the plan no
+##                  Pulse parts (&"pulse", &"pulse_least", &"tray_beside",
+##                  &"row_alone", &"wing_pulse"; the landscape row is
+##                  measured at the whole inner width), so the control row
+##                  is the tray and the round buttons, centred, and in the
+##                  wings the button row takes Pulse's place at the right
+##                  wing's bottom (BoardLayout NO PULSE)
 ##   KeyLine        the keys of the shown controls (KEY LINE)
 ##   ContextButtons Rotate ("Turn") and Remove beside the operator they act
 ##                  on (CONTEXT BUTTONS), not in any row
@@ -113,7 +122,7 @@ extends Control
 ##   and keep the level line on one line. The right wing: the flag and Settings, the
 ##   button row (Hint, Tutorial, Restart, Notes, Rewind and To wave 1,
 ##   aligned to the end, wrapped) and Pulse the wing's full width at its
-##   bottom. No key line in wings. When the plan took combo_icons the combo
+##   bottom (no Pulse: the button row at the bottom). No key line in wings. When the plan took combo_icons the combo
 ##   goals show their marks only (ComboGoals.icons_only; the names stay in
 ##   their accessible text and tooltip). WING SCROLL: a wing the plan gives a
 ##   page (&"wing_pages", its last give-way step wing_scroll) scrolls inside
@@ -148,8 +157,9 @@ extends Control
 ##   THE SCORE'S ROOM. The count line ends in the score's reserved room (a
 ##   longer score and the gain, ScoreDisplay.trailing_room()), which is not
 ##   seen; centred as a box, the line's ink stood half that room left of
-##   the axis (49 px on level 5 at 1024x768). So a centred count line that
-##   is on one line is moved by half the room toward its trailing side
+##   the axis (49 px on old level 5, now 29, at 1024x768, 2026-12-03). So a
+##   centred count line that is on one line is moved by half the room toward
+##   its trailing side
 ##   (_balance_count_line(), after every sort of the line; ink_shift()):
 ##   the line itself stands that far from its plan rect (count_line_shift()),
 ##   its parts stay inside it, and it never passes the view's edge.
@@ -158,8 +168,8 @@ extends Control
 ## REVEAL (simpler start, src/systems/hud_reveal.gd): the board calls
 ## apply_reveal(HudReveal.shown_controls(level, show_all, timer_off)) with the ids
 ## (node names) of the controls this level shows; every other managed
-## control is hidden (Rotate and the par chip from level 5, the score from 10,
-## Remove and the rewind buttons from 5; the countdown on Pulse
+## control is hidden (Rotate and the par chip from level 14, the score from 19,
+## Remove and the rewind buttons from 29; the countdown on Pulse
 ## (the id &"PulseTimer", pulse_face.revealed) on every level unless the
 ## player's timer setting is Off;
 ## the gauge and the combo goals by the level's data).
@@ -351,8 +361,8 @@ extends Control
 ## `remove_button` ("RemoveButton"), two round 44 px icon buttons that stand
 ## beside the operator the board acts on, on every form (touch too). The
 ## HUD names them, writes their tooltips and descriptions with their keys
-## and sets each one's `visible` from the reveal (Rotate from level 5,
-## Remove from level 20); the board shows the pair with show_context() while
+## and sets each one's `visible` from the reveal (Rotate from level 14,
+## Remove from level 29); the board shows the pair with show_context() while
 ## it has a target (GameBoard.context_target()) and hides it with
 ## hide_context(). Leaving planning (set_mode()) hides them; a reveal or a
 ## theme change places them again (ContextButtons.refit()). They emit
@@ -449,7 +459,9 @@ const PULSE_WORD_MIN_WIDTH: float = PulseFace.WORD_MIN_WIDTH
 const ROW_GAP: int = 8
 ## Redraws of the Pulse button's halo per second (it breathes slowly).
 const GLOW_FPS: float = 20.0
-## PULSE READY: the lifted halo at level 1. Its alpha is the planning
+## PULSE READY: the lifted halo of a ready board (the follow-me demo's
+## ready line, spec 15.30; only where Pulse shows, from level 14, spec
+## 15.41). Its alpha is the planning
 ## halo's plus this much (the planning halo breathes between
 ## UiStyle.GLOW_ALPHA_MIN and _MAX, so ready is always above its peak), and
 ## it reaches this many times as far.
@@ -481,7 +493,7 @@ var wave_indicator: WaveIndicator = null
 var combo_goals: ComboGoals = null
 ## "◎ 1/2" in the count line (OBSERVERS in the header).
 var observers_readout: ObserversReadout = null
-## The par chip on the count line (spec 15.38; HudReveal from level 5).
+## The par chip on the count line (spec 15.38; HudReveal from level 14).
 var par_chip: ParChip = null
 ## GIVE-WAY: the last _fit_par_chip() found no room and put the chip away.
 var _par_chip_away: bool = false
@@ -829,7 +841,7 @@ func _fit_wait_chip() -> void:
 ## a key (GameBoard._follow_guide()). The tooltip and the accessible name
 ## keep `text` / `spoken`. "" = none.
 ## `tiny`: a shorter form still, written when `cue_bare` would be cut too
-## (the guide line's tiny form, "Hold the frame."). "" = none.
+## (the guide line's tiny form, "Tap the frame."). "" = none.
 func set_status(text: String, is_error: bool = false, spoken: String = "", cue: bool = false, _cue_short: String = "", cue_bare: String = "", tiny: String = "") -> void:
 	_help_loan_left = -1.0
 	_status_cue = cue and not text.is_empty()
@@ -1254,6 +1266,10 @@ func key_line_text() -> String:
 			shown = _tutorial_shown()
 		elif id == &"OperatorTray":
 			shown = operator_tray != null and operator_tray.first_shown() != null
+		elif id == &"PulseButton":
+			# The P key stays an untaught shortcut with no Pulse button: the
+			# Observer is the on-screen control for that action.
+			shown = true
 		if not shown or KeyBindings.label(KEY_LINE_ACTIONS[index]).is_empty():
 			continue
 		if id == &"OperatorTray" and KeyBindings.label(KeyBindings.SELECT_OPS[KeyBindings.SELECT_OPS.size() - 1]).is_empty():
@@ -1363,10 +1379,11 @@ func control_chain() -> Array[Control]:
 
 
 ## First stop after the board's own stops: the first of control_chain()
-## (Pulse when nothing else shows).
+## (Settings, which every level shows, when nothing is on screen; never
+## Pulse, which a level with no countdown hides).
 func first_focus() -> Control:
 	var chain: Array[Control] = control_chain()
-	return chain[0] if not chain.is_empty() else pulse_button
+	return chain[0] if not chain.is_empty() else settings_button
 
 
 ## Last stop of the Tab order (Settings); Tab from it goes to Levels.
@@ -1493,6 +1510,11 @@ func _build() -> void:
 	# and the second line is cut to "...".
 	_status_label.add_theme_constant_override(&"line_spacing", 0)
 	_status_label.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
+	# The paragraph's direction is the language's, never AUTO: AUTO takes the
+	# direction of the first strong letter, so a Hebrew line that opens with
+	# a Latin name ("Kin ...", "O2: ...") came out left to right (the rule of
+	# Keycap.fill_rich_text()). The HUD is rebuilt on a language change.
+	_status_label.text_direction = Control.TEXT_DIRECTION_RTL if I18n.is_rtl() else Control.TEXT_DIRECTION_LTR
 	_status_label.resized.connect(_fit_help_text)
 	add_child(_status_label)
 
@@ -1650,7 +1672,7 @@ const SMALL_PHONE_MIN_H: float = BoardLayout.SMALL_PHONE_MIN_H
 ## The upright cell floor (pure): the plan keeps the board's cell at least
 ## this before the page scrolls. BoardLayout.CELL_MIN (24, the same value as
 ## UiStyle.PORTRAIT_MIN_CELL) on a small phone (`view` under
-## SMALL_PHONE_MIN_W x SMALL_PHONE_MIN_H), else 44 on levels 1-37 and 28 after them (BoardLayout.cell_floor()).
+## SMALL_PHONE_MIN_W x SMALL_PHONE_MIN_H), else 44 on levels 1-46 and 28 after them (BoardLayout.cell_floor()).
 ## BoardLayout.cell_floor() for the upright form holds the rule.
 static func portrait_floor(view: Vector2, level: int) -> float:
 	return BoardLayout.cell_floor(view, UiStyle.FORM_UPRIGHT, level)
@@ -1869,8 +1891,8 @@ func _relayout(notify: bool = true) -> void:
 				wide = BoardLayout.plan(view, form, _grid_cells, _level_number, fs, wide_parts)
 			# The par chip counts too: a count line on one line has no room
 			# left for it, and the wide wing must not put it away (owner
-			# 2026-12-02, "Keep best count": on level 25 the par chip wins
-			# over the whole title).
+			# 2026-12-02, "Keep best count": on old level 25, now 64, the par
+			# chip wins over the whole title).
 			if _wide_costs_nothing(least_plan, wide) and not (chip_shown and _par_chip_away_at(wide_w)):
 				parts = wide_parts
 				plan = wide
@@ -1959,7 +1981,7 @@ func _count_parts() -> Array[Control]:
 ## phone at font 2.0) and no form of the chip fits on the others' lines, the
 ## chip takes the row that saved, in its widest form that fits the width
 ## (a form that fits on the others' lines always comes first: taking the
-## line for the full form made level 13's wing at 1024x600, font 1.5,
+## line for the full form made old level 13's (now 47) wing at 1024x600, font 1.5,
 ## taller than before and it scrolled). And the left wing's chip takes one
 ## more line, widest form first, when _relayout() found that it costs the
 ## board nothing (_chip_line_ok: the same cell, no give-way step the plan
@@ -2054,6 +2076,12 @@ func _measure_parts(view: Vector2, form: StringName, fs: float) -> Dictionary:
 	var edge: float = _bpx(_edge_for(form), fs)
 	var inner: float = maxf(1.0, view.x - 2.0 * edge)
 	var parts: Dictionary = {}
+	# NO PULSE (BoardLayout): Pulse and the parts that make room for it are
+	# given only while the level shows it (HudReveal's PulseButton, a data
+	# row: a level with a countdown).
+	var pulse_shown: bool = pulse_button.visible
+	if pulse_shown:
+		parts[&"pulse"] = pulse_button.get_combined_minimum_size()
 	if language_picker.visible:
 		parts[&"corners"] = language_picker.get_combined_minimum_size()
 	parts[&"level_line"] = _level_line_size()
@@ -2081,14 +2109,16 @@ func _measure_parts(view: Vector2, form: StringName, fs: float) -> Dictionary:
 		for child: Node in _button_row.get_children():
 			buttons.append(child as Control)
 		parts[&"row_upright"] = _line_size(buttons, inner, float(ROW_GAP), float(SEPARATION))
-		# The Pulse face's time keeps 12 px at every font scale (PulseFace).
-		parts[&"pulse_least"] = pulse_button.get_combined_minimum_size()
+		if pulse_shown:
+			# The Pulse face's time keeps 12 px at every font scale (PulseFace).
+			parts[&"pulse_least"] = pulse_button.get_combined_minimum_size()
 		if operator_tray.visible:
-			# RESCUE tray_beside_pulse: the tray in the room beside Pulse,
-			# its tiles down to TRAY_TILE_BESIDE; then the plain tray.
-			operator_tray.width_limit = _tray_beside_limit(inner, fs)
-			operator_tray.tile_floor = _bpx(BoardLayout.TRAY_TILE_BESIDE, fs)
-			parts[&"tray_beside"] = operator_tray.get_combined_minimum_size()
+			if pulse_shown:
+				# RESCUE tray_beside_pulse: the tray in the room beside Pulse,
+				# its tiles down to TRAY_TILE_BESIDE; then the plain tray.
+				operator_tray.width_limit = _tray_beside_limit(inner, fs)
+				operator_tray.tile_floor = _bpx(BoardLayout.TRAY_TILE_BESIDE, fs)
+				parts[&"tray_beside"] = operator_tray.get_combined_minimum_size()
 			operator_tray.tile_floor = 0.0
 			operator_tray.width_limit = inner
 			parts[&"tray"] = operator_tray.get_combined_minimum_size()
@@ -2105,12 +2135,15 @@ func _measure_parts(view: Vector2, form: StringName, fs: float) -> Dictionary:
 		inner = maxf(1.0, view.x - 2.0 * _bpx(BoardLayout.EDGE, fs))
 		var row: Array[Control] = [operator_tray, rewind_control, hint_button, tutorial_button, restart_button, mistakes_button]
 		var sizes: Dictionary = {operator_tray: operator_tray.grid_size(GameTypes.OP_TYPE_COUNT, false)}
-		var room: float = maxf(1.0, inner - _bpx(BoardLayout.ROW_PULSE_GAP, fs) - _bpx(BoardLayout.PULSE_MAX_W, fs))
+		# The room the row has: beside Pulse, or (NO PULSE) the whole width.
+		var room: float = inner
+		if pulse_shown:
+			room = maxf(1.0, inner - _bpx(BoardLayout.ROW_PULSE_GAP, fs) - _bpx(BoardLayout.PULSE_MAX_W, fs))
 		parts[&"row"] = _line_size(row, room, float(ROW_GAP), float(SEPARATION), sizes)
 		# The tray alone wider than the room beside Pulse on a phone held
 		# sideways: the row on its own line (BoardLayout's row_alone, the
-		# sideways form only).
-		if form == UiStyle.FORM_SIDEWAYS and operator_tray.visible and (sizes[operator_tray] as Vector2).x > room + 0.5:
+		# sideways form only; never without Pulse, the row has the width).
+		if pulse_shown and form == UiStyle.FORM_SIDEWAYS and operator_tray.visible and (sizes[operator_tray] as Vector2).x > room + 0.5:
 			parts[&"row_alone"] = _line_size(row, inner, float(ROW_GAP), float(SEPARATION), sizes)
 		parts[&"count_line"] = _line_size(_count_parts(), inner, float(HEADER_GAP))
 		parts[&"combo_line"] = _line_size([combo_goals] as Array[Control], inner, float(HEADER_GAP))
@@ -2365,7 +2398,7 @@ func _apply_rescue(steps: Array, fs: float) -> void:
 ## level line, the count line, the combo goals, the gauge, the help
 ## sentence, the tray two tiles a line), each wing's width, the right
 ## wing's button row (Hint, Tutorial, Restart, Notes, then the rewind
-## control) and Pulse.
+## control) and Pulse (only while it shows: NO PULSE in BoardLayout).
 func _measure_wings(parts: Dictionary, fs: float, form: StringName) -> void:
 	var round_px: float = BoardLayout.round_size(fs)
 	var tray_shown: bool = operator_tray.visible
@@ -2389,7 +2422,10 @@ func _measure_wings(parts: Dictionary, fs: float, form: StringName) -> void:
 	var flag: Vector2 = parts.get(&"corners", Vector2.ZERO)
 	var corner_w: float = round_px + (flag.x + _bpx(BoardLayout.GAP_TIGHT, fs) if flag.x > 0.0 else 0.0)
 	var rewind_w: float = rewind_control.get_combined_minimum_size().x if rewind_control.visible else 0.0
-	var right_w: float = BoardLayout.wing_width(fs, maxf(maxf(corner_w, rewind_w), _bpx(BoardLayout.PULSE_MIN_W, fs)))
+	var right_least: float = maxf(corner_w, rewind_w)
+	if pulse_button.visible:
+		right_least = maxf(right_least, _bpx(BoardLayout.PULSE_MIN_W, fs))
+	var right_w: float = BoardLayout.wing_width(fs, right_least)
 	var items: Array = []
 	items.append([&"levels", Vector2(round_px, round_px)])
 	# The level line: one line; in landscape a title that would be cut even
@@ -2423,7 +2459,8 @@ func _measure_wings(parts: Dictionary, fs: float, form: StringName) -> void:
 	parts[&"wing_right"] = Vector2(right_w, 1.0)
 	var row: Array[Control] = [hint_button, tutorial_button, restart_button, mistakes_button, rewind_control]
 	parts[&"wing_row"] = _line_size(row, right_w, float(ROW_GAP), float(SEPARATION))
-	parts[&"wing_pulse"] = Vector2(right_w, maxf(_bpx(BoardLayout.TRAY_TILE, fs), pulse_button.get_combined_minimum_size().y))
+	if pulse_button.visible:
+		parts[&"wing_pulse"] = Vector2(right_w, maxf(_bpx(BoardLayout.TRAY_TILE, fs), pulse_button.get_combined_minimum_size().y))
 
 
 ## WINGS: puts every part in its rect of the plan's wing_parts. The count and

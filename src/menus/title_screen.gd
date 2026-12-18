@@ -18,7 +18,9 @@ extends Control
 ## naming the level Play starts (Play and the subline share PlayGroup, a
 ## small gap of their own): the highest unlocked level that has a
 ## level file (the level select opens instead when there is none; then the
-## subline is hidden). Under it the icon row, IconRow (an HFlowContainer,
+## subline is hidden), or, while a returning tester's save has the first
+## stretch lead, the level it leads to (SaveManager.first_stretch_lead(),
+## first world design Part L). Under it the icon row, IconRow (an HFlowContainer,
 ## centred; at the start side in SIDE): Levels (LevelSelectButton, icon
 ## levels), Settings (icon settings) and Quit (icon quit), each a glass pill
 ## with its icon over one small word (HudIcons.attach_labelled()), a
@@ -1739,6 +1741,9 @@ func _refresh_progress() -> void:
 			if save_node.is_unlocked(n) and level_node.has_level(n):
 				_continue_level = n
 				break
+		var lead: int = save_node.first_stretch_lead(level_node.has_level)
+		if lead > 0:
+			_continue_level = lead
 
 	_play_button.text = I18n.t("Play")
 	_play_button.accessibility_name = I18n.t("Play")

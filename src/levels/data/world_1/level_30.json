@@ -1,0 +1,83 @@
+{
+  "id": "level_30",
+  "number": 30,
+  "name": "Own Road",
+  "world": 1,
+  "intro": "Density over 9 is lost: give one stream its own road.",
+  "hint": "Over 9 in one Kin? Give a stream its own road, or take a Kin away. Rewind undoes a wave.",
+  "tutorial": [
+    {
+      "caption": "Over 9 | is [bad:destroyed]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [
+          {"position": [1, 1], "type": "red", "direction": "right", "wave": [5]},
+          {"position": [2, 2], "type": "red", "direction": "up", "wave": [5]}
+        ],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 9}],
+        "operators": [{"type": "adder", "pos": [2, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "Two roads: | [good:all collected]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [
+          {"position": [1, 1], "type": "red", "direction": "right", "wave": [5]},
+          {"position": [2, 2], "type": "red", "direction": "up", "wave": [5]}
+        ],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 10}],
+        "operators": [
+          {"type": "adder", "pos": [2, 0], "dir": "right"},
+          {"type": "adder", "pos": [4, 0], "dir": "down"}
+        ]
+      }
+    }
+  ],
+  "grid_size": [5, 5],
+  "operators_available": {
+    "adder": 3,
+    "subtractor": 0,
+    "multiplier": 0,
+    "divider": 0
+  },
+  "sources": [
+    {"position": [0, 2], "type": "red", "direction": "right", "density": 1, "wave": [2, 6, 4]},
+    {"position": [4, 2], "type": "red", "direction": "left", "density": 1, "wave": [3, 7, 3]},
+    {"position": [2, 4], "type": "red", "direction": "up", "density": 1, "wave": [0, 0, 6]},
+    {"position": [3, 3], "type": "red", "direction": "up", "density": 1, "wave": [7, 1, 0]}
+  ],
+  "collection_zones": [
+    {"position": [2, 0], "accepts": ["red"], "required": 39}
+  ],
+  "obstacles": [],
+  "entropy": null,
+  "turns": 3,
+  "auto_pulse": {"plan_seconds": 60},
+  "stars": {
+    "1_star": 250,
+    "2_star": 470,
+    "3_star": 740
+  },
+  "_design": {
+      "shape": "junction Kin and a corner Kin, then a second road for one side, then the junction Kin removed",
+      "idea": "First practice of 20 At Most Nine: density over 9 is lost when streams merge in a Kin, so a growing stream gets its own road, and a Kin a stream no longer needs is taken away.",
+      "board": "5x5, one Observer [2,0] at the top of column 2, asking for 39. Emitter A [0,2] sends right along row 2 (2, 6, 4), Emitter B [4,2] sends left along row 2 (3, 7, 3): head on, both reach [2,2] at step 2. Emitter E [3,3] sends up column 3 (7, 1, 0). Emitter C [2,4] wakes in wave 3 with 6 and runs straight up column 2 into the Observer, also through [2,2] at step 2. Stock 3, par 3; one Kin back in stock at the end.",
+      "waves": [
+          "Wave 1: a Kin at [2,2] facing up merges A and B (5); E runs up column 3, where a Kin at [3,0] facing left turns it into the Observer.",
+          "Wave 2: A 6 + B 7 = 13 at the junction; give B its own road with a Kin at [3,2] facing up, into E's column (B 7 + E 1 = 8 there).",
+          "Wave 3: C wakes with 6 and meets A (4) at the junction, 10; take the junction Kin away. A then runs on to B's road at [3,2] (step 3, after B at step 1), and C needs no Kin at all."
+      ],
+      "held_final": "The wave-3 board held from wave 1 merges B (3) and E (7) at [3,2] in step 1: 10 -> 9.",
+      "trap": "Each held board merges over 9: wave 2 on the wave-1 board 13 -> 9 at [2,2], wave 3 on the wave-2 board 10 -> 9 at [2,2].",
+      "score": "verify_levels (2026-12-12): 39 collected, three perfect waves, one Kin in stock at the end: 390 + 300 + 50 = 740. Stars 250 / 470 / 740 (3_star = the solution's score). hint_player WIN 3 stars, also --scramble (seeds 1, 7)."
+  },
+  "solution": [
+    {"turn": 0, "actions": [
+      {"op": "place", "type": "adder", "pos": [2, 2], "dir": "up"},
+      {"op": "place", "type": "adder", "pos": [3, 0], "dir": "left"}
+    ]},
+    {"turn": 1, "actions": [{"op": "place", "type": "adder", "pos": [3, 2], "dir": "up"}]},
+    {"turn": 2, "actions": [{"op": "remove", "pos": [2, 2]}]}
+  ]
+}

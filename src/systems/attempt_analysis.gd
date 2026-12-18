@@ -22,6 +22,8 @@ extends RefCounted
 ##   more: int               mistakes left out of `mistakes`
 ##   more_text: String       "And 2 more smaller notes." ("" when more == 0)
 ##   total: int              every mistake found (after merging)
+##   (a kind "too_many" row, exact rule 2026-12-17: an Observer got more than
+##   it asks; it costs the win like "collector" and is said calmly)
 ##   turn_gaps: Array[{turn: int (1-based), score, best, gap}]  turns that
 ##                           scored less than the best known play
 ##   turn_gap_text: String   one sentence for them ("" when there are none)
@@ -36,7 +38,8 @@ extends RefCounted
 ##                           chaos in balance
 ##                           (MissedPattern, src/systems/missed_pattern.gd);
 ##                           {} on 3 stars or when nothing was missed (never
-##                           on a win below 3 stars). When one of `mistakes`
+##                           on a score-level win below 3 stars; always on a
+##                           pieces-level win, see EXACT RULE). When one of `mistakes`
 ##                           already gives its advice (PATTERN_MISTAKE_KINDS)
 ##                           for every one of the pattern's turns, its change
 ##                           points to that row instead
@@ -53,6 +56,15 @@ extends RefCounted
 ##
 ## Ranking: win-blocking first, then estimated cost, then turn, kind, cell.
 ## Repeats of the same mistake on the same cell are merged ("on turns 1-3").
+##
+## EXACT RULE (first world, final review 2026-12-18): a won attempt has every
+## Observer exact, so its lost streams are no mistakes (no loss rows). A try
+## that ended before its last wave because an Observer got too many lists
+## only the too_many rows as what cost the win (_ended_early()). A WIN below 3
+## stars on a level that stars by pieces (1-10) names nothing at all: the
+## result is empty_result() with won, stars, score and outcome filled, no star
+## line (a 3-star win there is full_score with "Nothing to note." as on every
+## level).
 ##
 ## WAITING OBSERVERS (spec 15.29): an Observer is short against its need
 ## (required + waiting marks). When the marks explain the whole shortfall, its
@@ -79,6 +91,7 @@ const I18n := preload("res://src/systems/i18n.gd")
 const MAX_SHOWN: int = 6
 
 const KIND_COLLECTOR: String = "collector"
+const KIND_TOO_MANY: String = "too_many"
 const KIND_REQUIRED: String = "required_combo"
 const KIND_OVERLOAD: String = "overload"
 const KIND_STASIS: String = "stasis"
@@ -97,7 +110,7 @@ const KIND_UNUSED: String = "unused"
 
 ## Every kind, in tie-break order (also the order of the pictogram legend).
 const KINDS: Array[String] = [
-	KIND_COLLECTOR, KIND_REQUIRED, KIND_OVERLOAD, KIND_STASIS, KIND_BALANCE,
+	KIND_COLLECTOR, KIND_TOO_MANY, KIND_REQUIRED, KIND_OVERLOAD, KIND_STASIS, KIND_BALANCE,
 	KIND_WALL, KIND_EXIT, KIND_REJECTED, KIND_TIMEOUT, KIND_CAP,
 	KIND_HALF_COMBO, KIND_COMBO, KIND_PERFECT, KIND_NEAR_MISS,
 	KIND_EFFICIENCY, KIND_UNUSED,
@@ -116,6 +129,7 @@ const PATTERN_MISTAKE_KINDS: Dictionary = {
 ## is translated.
 const KIND_LABELS: Dictionary = {
 	"collector": "%s short",
+	"too_many": "%s got too many",
 	"required_combo": "Required combo missing",
 	"overload": Names.OVERLORD,
 	"stasis": Names.BASIS,
@@ -135,6 +149,7 @@ const KIND_LABELS: Dictionary = {
 ## The board piece each "%s" label of KIND_LABELS names (spec 15.27).
 const KIND_LABEL_NAMES: Dictionary = {
 	"collector": Names.OBSERVER,
+	"too_many": Names.OBSERVER,
 	"wall": Names.BARRIER,
 	"rejected": Names.OBSERVER,
 }
@@ -163,6 +178,13 @@ static func analyse(level: LevelData, attempt: Dictionary) -> Dictionary:
 	if won and stars >= 3:
 		result["full_score"] = true
 		result["star_line"] = I18n.t("Nothing to note.")
+		return result
+	if won and level.stars_by_pieces:
+		# PIECES WINS (spec 15.41, final review R2): stars count pieces there
+		# and the score is hidden, so a win below 3 stars names nothing: no
+		# notes, markers, turn gaps or pattern, and no star line. The result
+		# screen shows its Summary only (stars and "You used N; best is M.").
+		result["star_line"] = ""
 		return result
 
 	var reference: Dictionary = play_reference(level)
@@ -359,7 +381,10 @@ static func _item(kind: String, key: String, turn: int, cells: Array, count: int
 
 
 ## Mistakes that cost the win: collectors short, required combos, the chaos
-## that ended the level.
+## that ended the level. EARLY END (_ended_early(): an Observer went over
+## before the last wave): only the too_many rows, since the waves that would
+## have fed the short Observers, triggered a required combo or settled the
+## chaos never came.
 static func _find_win_blockers(level: LevelData, attempt: Dictionary, items: Array[Dictionary]) -> void:
 	var won: bool = bool(attempt.get("won", false))
 	if won:
@@ -367,6 +392,7 @@ static func _find_win_blockers(level: LevelData, attempt: Dictionary, items: Arr
 	var outcome: String = str(attempt.get("outcome", ""))
 	var turns: Array = attempt.get("turns", [])
 	var last_turn: int = turns.size()
+	var early: bool = _ended_early(level, attempt)
 	var chaos: float = float(attempt.get("chaos", GameTypes.DEFAULT_CHAOS_START))
 	if outcome == String(GameTypes.OUTCOME_OVERLOAD):
 		items.append(_item(KIND_OVERLOAD, "", last_turn, [], 1, 0, 1, {"chaos": chaos, "limit": level.overload_threshold}))
@@ -382,10 +408,16 @@ static func _find_win_blockers(level: LevelData, attempt: Dictionary, items: Arr
 		# waiting Observers has no "need", which is the same as no marks.
 		var waiting: int = int(zone.get("waiting", 0))
 		var need: int = int(zone.get("need", required + waiting))
-		if delivered >= need:
-			continue
 		var pos: Array = zone.get("pos", [0, 0])
 		var index: int = int(zone.get("zone_index", 0))
+		# Exact rule (2026-12-17): an Observer that got more than it asks also
+		# costs the win; it is calm, never a "short" row.
+		if delivered > need:
+			items.append(_item(KIND_TOO_MANY, str(index), 0, [pos.duplicate()], delivered - need, 0, 1,
+					{"delivered": delivered, "need": need, "zone_index": index}))
+			continue
+		if delivered == need or early:
+			continue
 		# Waves of the player's own attempt on which it gained a mark, only
 		# when the marks explain the whole shortfall.
 		var waited_on: Array[int] = []
@@ -409,6 +441,8 @@ static func _find_win_blockers(level: LevelData, attempt: Dictionary, items: Arr
 				{"delivered": delivered, "required": required, "need": need, "waiting": waiting,
 				"waited_on": waited_on, "zone_index": index, "lost_accepted": lost_accepted,
 				"capped_accepted": capped_accepted}))
+	if early:
+		return
 	var triggered: Array = attempt.get("combo_ids", [])
 	for combo_id: StringName in level.required_combos:
 		if triggered.has(String(combo_id)):
@@ -431,11 +465,23 @@ static func _reference_perfect(has_reference: bool, reference_turns: Array, turn
 	return index < reference_turns.size() and bool((reference_turns[index] as Dictionary).get("perfect", false))
 
 
+## True when `attempt` ended "incomplete" before its last wave: an Observer
+## got too many (first world, the exact rule), so the later waves never came.
+static func _ended_early(level: LevelData, attempt: Dictionary) -> bool:
+	if bool(attempt.get("won", false)) or str(attempt.get("outcome", "")) != String(GameTypes.OUTCOME_INCOMPLETE):
+		return false
+	var turns: Array = attempt.get("turns", [])
+	return int(attempt.get("turns_played", turns.size())) < level.turns
+
+
 ## The particle types accepted by an Observer that ended a played-out level
-## short of its need (the level ended "incomplete"); [] otherwise.
+## short of its need (the level ended "incomplete" after its last wave); []
+## otherwise, also after an early end (_ended_early()).
 static func _short_types(level: LevelData, attempt: Dictionary) -> Array[int]:
 	var types: Array[int] = []
 	if bool(attempt.get("won", false)) or str(attempt.get("outcome", "")) != String(GameTypes.OUTCOME_INCOMPLETE):
+		return types
+	if _ended_early(level, attempt):
 		return types
 	var zones: Array = attempt.get("zones", [])
 	for zone: Dictionary in zones:
@@ -490,7 +536,11 @@ static func _waves_marked(turns: Array, index: int) -> Array[int]:
 
 
 ## Per-turn mistakes: losses, the cap, half-done combos, chaos, perfect turns.
+## On a won attempt every Observer is exact, so a lost stream is no mistake
+## (sending it in would make one over): no exit, wall, rejected or timeout
+## row then; what the loss spoiled (a perfect turn, the chaos) keeps its row.
 static func _find_turn_mistakes(level: LevelData, attempt: Dictionary, reference: Dictionary, items: Array[Dictionary]) -> void:
+	var won: bool = bool(attempt.get("won", false))
 	var has_reference: bool = bool(reference.get("ok", false))
 	var reference_turns: Array = reference.get("turns", [])
 	var combos_worth_finishing: Array[String] = _combos_worth_finishing(level, reference)
@@ -502,7 +552,7 @@ static func _find_turn_mistakes(level: LevelData, attempt: Dictionary, reference
 		var multiplier: int = maxi(1, int(record.get("multiplier", 1)))
 		var collected_points: int = int(record.get("collected_points", 0))
 
-		var losses: Array = record.get("losses", [])
+		var losses: Array = [] if won else record.get("losses", [])
 		for loss: Dictionary in losses:
 			var reason: String = str(loss.get("reason", ""))
 			var kind: String = KIND_EXIT
@@ -800,6 +850,14 @@ static func _finish_text(level: LevelData, item: Dictionary, points_to_next: int
 					wave_names.append(I18n.t("wave %d") % int(wave))
 				note += " " + I18n.t("%s waited on %s and asked for %d more. Try reaching it in an earlier wave.") % [
 					Names.observer_tag(int(data["zone_index"])), I18n.join_list(wave_names), int(data["waiting"])]
+		KIND_TOO_MANY:
+			var over: int = int(data["delivered"]) - int(data["need"])
+			# The board's own catalog key, so translators see one wording.
+			note = I18n.fill_over(
+				I18n.tn("%s got %d of %d: one more than it asks", "%s got %d of %d: %d more than it asks", over),
+				[Names.observer_tag(int(data["zone_index"])), int(data["delivered"]), int(data["need"])], over) + "."
+			what = note
+			try_text = I18n.fill_over(I18n.tn("Send one less.", "Send %d less.", over), [], over)
 		KIND_REQUIRED:
 			var combo: Dictionary = GameTypes.combo_by_id(StringName(str(data["combo"])))
 			what = I18n.t("This level needs %s, and it was never triggered.") % GameTypes.combo_name(StringName(str(data["combo"])))

@@ -13,7 +13,10 @@ extends RefCounted
 ## No light rises from 0 to full or falls from full to 0 in less than
 ## UiStyle.LIGHT_EASE_MIN (spec "no flash"). The statics are the rules the
 ## board reads: `envelope()` / `effect_seconds()` for one-shot effects,
-## `observer_fill()`, `reflection_shown()` and `breath()` (the Emitter orb).
+## `observer_fill()`, `reflection_shown()`, `breath()` (the Emitter orb and
+## the ready Observer) and `toward()`, a held light (an Observer's forecast
+## ghost, its spill and its ready look: on while the forecast shows, with no
+## fall of its own while held).
 
 const UiStyle := preload("res://src/ui/ui_style.gd")
 
@@ -92,3 +95,16 @@ static func reflection_shown(portrait: bool, high_contrast: bool, reduced: bool,
 ## The Emitter orb's slow breath: 0..1, period 6 s, 0 at t = 0.
 static func breath(time_sec: float) -> float:
 	return 0.5 - 0.5 * cos(TAU * time_sec / BREATH_PERIOD)
+
+
+## A held light (GridCell FORECAST AND READY): `level` (0..1) moved by
+## `delta` seconds towards 1 while `on`, over RISE_SECONDS from dark to
+## full, and towards 0 while not, over FALL_SECONDS from full to dark. Held
+## at full for as long as it is on. Pure; no frame rate makes it faster.
+static func toward(level: float, on: bool, delta: float) -> float:
+	var from: float = clampf(level, 0.0, 1.0)
+	if delta <= 0.0:
+		return from
+	if on:
+		return minf(from + delta / RISE_SECONDS, 1.0)
+	return maxf(from - delta / FALL_SECONDS, 0.0)

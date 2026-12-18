@@ -17,7 +17,7 @@ extends RefCounted
 ##   set chaos <n>                             set chaos to n percent (0-100)
 ##   skip [n]                                  resolve n turns without the replay
 ##   god                                       toggle god mode (also: god on|off)
-##   level <n>                                 jump to level n (1-55)
+##   level <n>                                 jump to level n (1-64)
 ##   speed <x>                                 cascade playback speed (0.25 ... 4)
 ##   trace on|off                              particle path tracing
 ##   entropy                                   print the entropy values
@@ -121,7 +121,7 @@ const COMMANDS: Array[Dictionary] = [
 		"help": "toggle god mode: no win/loss checks, the waves repeat after the last turn",
 	},
 	{
-		"name": "level", "usage": "level <1-55>",
+		"name": "level", "usage": "level <1-64>",
 		"help": "jump to a level, locked or not",
 	},
 	{
@@ -1208,6 +1208,9 @@ static func _do_win(command: Dictionary, ctx: Context) -> String:
 	if _has(ctx.save, &"record_result"):
 		ctx.save.call(&"record_result", number, score, stars)
 		recorded = "recorded"
+		# Piece stars: a forced 3 stars counts as the stored solution's pieces.
+		if level.stars_by_pieces and stars >= 3 and session.par_best > 0 and _has(ctx.save, &"record_pieces"):
+			ctx.save.call(&"record_pieces", number, session.par_best)
 		if ctx.save.has_method(&"get_best_score"):
 			var stored: Variant = ctx.save.call(&"get_best_score", number)
 			if stored is int:
@@ -1219,6 +1222,7 @@ static func _do_win(command: Dictionary, ctx: Context) -> String:
 		"stars": stars,
 		"best_score": best,
 		"summary": summary,
+		"by_pieces": level.stars_by_pieces,
 	})
 	return "level %d force-completed: win, %d star%s, score %d - %s%s" % [
 		number, stars, "" if stars == 1 else "s", score, recorded,
@@ -1411,9 +1415,13 @@ static func status_text(session: GameSession) -> String:
 		var index: int = zone["zone_index"]
 		var pos: Vector2i = zone["pos"]
 		var delivered: int = zone["delivered"]
+		var state_text: String = ""
+		if zone["state"] == GameTypes.ZONE_EXACT:
+			state_text = " (met)"
+		elif zone["state"] == GameTypes.ZONE_OVER:
+			state_text = " (over)"
 		lines.append("collector %d at %s: %d of %s density%s%s" % [
-			index, pos_text(pos), delivered, need_text(session, index), waiting_text(session, index),
-			" (met)" if bool(zone["met"]) else ""])
+			index, pos_text(pos), delivered, need_text(session, index), waiting_text(session, index), state_text])
 	lines.append("stars at %d / %d; collected %d, lost %d, perfect turns %d" % [
 		session.level.star_2, session.level.star_3, session.collected_total, session.lost_total, session.perfect_turns])
 	return "\n".join(lines)

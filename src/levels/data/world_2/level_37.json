@@ -1,0 +1,93 @@
+{
+  "id": "level_37",
+  "number": 37,
+  "name": "Boiling Point",
+  "world": 2,
+  "intro": "Lost particles heat the gauge most; a Tide can shatter Frequency first.",
+  "hint": "Each wave, put the Tide on the dense column and the Kin where it meets the middle row. When Frequency comes, a second Tide in its column shatters those particles before they are lost.",
+  "tutorial": [
+    {
+      "caption": "Every particle in | pushes [chaos:chaos] up",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "density": 4}],
+        "collection_zones": [{"position": [3, 2], "accepts": ["red"], "required": 4}],
+        "operators": [{"type": "adder", "pos": [3, 0], "dir": "down"}],
+        "entropy": {"start": 50}
+      }
+    },
+    {
+      "caption": "The [subtractor:Tide] | brings it back down",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "density": 4}],
+        "collection_zones": [{"position": [3, 2], "accepts": ["red"], "required": 4}],
+        "operators": [{"type": "subtractor", "pos": [3, 0], "dir": "down"}],
+        "entropy": {"start": 50}
+      }
+    }
+  ],
+  "grid_size": [6, 6],
+  "operators_available": {
+    "adder": 1,
+    "subtractor": 2,
+    "multiplier": 0,
+    "divider": 0
+  },
+  "sources": [
+    {"position": [0, 3], "type": "red", "direction": "right", "density": 1, "wave": [3, 4, 5, 6]},
+    {"position": [1, 0], "type": "red", "direction": "down", "density": 3, "wave": [3, 0, 3, 0]},
+    {"position": [3, 5], "type": "red", "direction": "up", "density": 3, "wave": [0, 3, 0, 3]},
+    {"position": [5, 5], "type": "blue", "direction": "up", "density": 1, "wave": [0, 0, 3, 3]}
+  ],
+  "collection_zones": [
+    {"position": [5, 3], "accepts": ["red"], "required": 54}
+  ],
+  "obstacles": [{"position": [2, 4], "type": "wall"}],
+  "entropy": {
+    "equilibrium_min": 40,
+    "equilibrium_max": 60,
+    "overload_threshold": 62,
+    "stagnation_threshold": 20,
+    "start": 42
+  },
+  "turns": 4,
+  "auto_pulse": {"plan_seconds": 55},
+  "stars": {
+    "1_star": 700,
+    "2_star": 1150,
+    "3_star": 1660
+  },
+  "_design": {
+    "shape": "The pair crosses over and back, then a second Tide stands in the Frequency column",
+    "idea": "Practice of 26 Pressure, a bit harder: 6x6, four waves, two Tides. Small particles heat the gauge, refined ones cool it, and a lost particle heats it most: Frequency (no Observer here) is shattered by a Tide instead of being lost. No Basis risk, no Perfect Loop, no halving.",
+    "board": "6x6, Barrier [2,4], one Observer [5,3] taking Amplitude, asking for 54 (all of it). Emitter H [0,3] sends single Amplitude right along row 3 straight in (3, 4, 5, 6). Dense Emitter [1,0] (density 3) sends 3 down column 1 in waves 1 and 3; dense Emitter [3,5] (density 3) sends 3 up column 3 in waves 2 and 4. As in 20 the Tide sits on the dense column ([1,1] down / [3,4] up) and the Kin where it meets row 3 ([1,3] / [3,3] right). Frequency Emitter [5,5] wakes in wave 3 and sends 3 singles up column 5 into the Observer, which does not take them: a second Tide at [5,4] shatters them. The Barrier [2,4] stops a line that sends the column-1 stream along row 4 into the Frequency Tide. Zone 40-60, Overlord 62, Basis 20, start 42 (the solution ends at 48, so a line that skips one refine ends at 54, outside the near-miss band; with start 46 the hint player found a 1680 line ending at 58 with the bonus). Stock 1 Kin + 2 Tides.",
+    "trap": "Kin only: Overlord in wave 3. No second Tide: Frequency is lost (+5 each) and the try ends in Overlord. The pair left on one side: the other dense stream is lost, Overlord.",
+    "trap_trace": "verify_levels --trace-file (2026-12-12): Kin only: overload (90) after wave 3, 500. Pair moved as stored but no second Tide: overload (96) after wave 4, 1190. Stored wave-1 board held: overload, 760.",
+    "trace": "Chaos 42 -> 42 -> 43 -> 45 -> 48.",
+    "score": "Solution 400 + 410 + 420 + 430 = 1660. Stars 700 / 1150 / 1660 (42% / 69% / 100%).",
+    "slack": "level_slack -- 21 --one-move (2026-12-12, with the Barrier, start 42): ends 8 above the zone minimum and 12 below its maximum (ok), 14 from Overlord, 22 from Basis (ok); static: 0 of 6000 sampled + 0 of 3000 searched + 1 of 878 near-stored win (1500 at chaos 60 with the near-miss bonus, 2 stars); 5751 one-move lines: 17 win, best 1550, all 2 stars. Without the Barrier a one-move line ended at 58 with the near-miss bonus and beat the solution (1680)."
+  },
+  "solution": [
+    {"turn": 0, "actions": [
+      {"op": "place", "type": "subtractor", "pos": [1, 1], "dir": "down"},
+      {"op": "place", "type": "adder", "pos": [1, 3], "dir": "right"}
+    ]},
+    {"turn": 1, "actions": [
+      {"op": "move", "from": [1, 1], "to": [3, 4]},
+      {"op": "rotate", "pos": [3, 4], "dir": "up"},
+      {"op": "move", "from": [1, 3], "to": [3, 3]}
+    ]},
+    {"turn": 2, "actions": [
+      {"op": "move", "from": [3, 4], "to": [1, 1]},
+      {"op": "rotate", "pos": [1, 1], "dir": "down"},
+      {"op": "move", "from": [3, 3], "to": [1, 3]},
+      {"op": "place", "type": "subtractor", "pos": [5, 4], "dir": "up"}
+    ]},
+    {"turn": 3, "actions": [
+      {"op": "move", "from": [1, 1], "to": [3, 4]},
+      {"op": "rotate", "pos": [3, 4], "dir": "up"},
+      {"op": "move", "from": [1, 3], "to": [3, 3]}
+    ]}
+  ]
+}

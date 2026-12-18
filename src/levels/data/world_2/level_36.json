@@ -1,0 +1,86 @@
+{
+  "id": "level_36",
+  "number": 36,
+  "name": "Simmer",
+  "world": 2,
+  "intro": "Refined particles cool the gauge; small ones heat it toward Overlord.",
+  "hint": "The dense particles come from the top, then the bottom, then the top again. Each wave, put the Tide on their column and the Kin where they meet the middle row, so they arrive refined.",
+  "tutorial": [
+    {
+      "caption": "Every particle in | pushes [chaos:chaos] up",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "density": 4}],
+        "collection_zones": [{"position": [3, 2], "accepts": ["red"], "required": 4}],
+        "operators": [{"type": "adder", "pos": [3, 0], "dir": "down"}],
+        "entropy": {"start": 50}
+      }
+    },
+    {
+      "caption": "The [subtractor:Tide] | brings it back down",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "density": 4}],
+        "collection_zones": [{"position": [3, 2], "accepts": ["red"], "required": 4}],
+        "operators": [{"type": "subtractor", "pos": [3, 0], "dir": "down"}],
+        "entropy": {"start": 50}
+      }
+    }
+  ],
+  "grid_size": [5, 5],
+  "operators_available": {
+    "adder": 1,
+    "subtractor": 1,
+    "multiplier": 0,
+    "divider": 0
+  },
+  "sources": [
+    {"position": [0, 2], "type": "red", "direction": "right", "density": 1, "wave": [3, 4, 5]},
+    {"position": [1, 0], "type": "red", "direction": "down", "density": 3, "wave": [3, 0, 3]},
+    {"position": [3, 4], "type": "red", "direction": "up", "density": 3, "wave": [0, 3, 0]}
+  ],
+  "collection_zones": [
+    {"position": [4, 2], "accepts": ["red"], "required": 39}
+  ],
+  "obstacles": [],
+  "entropy": {
+    "equilibrium_min": 40,
+    "equilibrium_max": 60,
+    "overload_threshold": 62,
+    "stagnation_threshold": 20,
+    "start": 45
+  },
+  "turns": 3,
+  "auto_pulse": {"plan_seconds": 55},
+  "stars": {
+    "1_star": 490,
+    "2_star": 820,
+    "3_star": 1230
+  },
+  "_design": {
+    "shape": "The pair crosses over: Tide on the dense column and Kin where it meets the middle row, moved together to the other side and back",
+    "idea": "Practice of 26 Pressure (the gauge, the Overlord end): every small particle delivered adds 1 chaos, every refined one takes 1 away, a lost one adds 5. No Basis risk (Basis at 20, far below), no Perfect Loop (the Tide always acts before the Kin), no halving (density 3).",
+    "board": "5x5, no Barrier, one Observer [4,2] asking for 39 (all of it). Emitter H [0,2] sends single Amplitude right along row 2 straight in (3, 4, 5): steady heat. Dense Emitter [1,0] (density 3) sends 3 down column 1 in waves 1 and 3; dense Emitter [3,4] (density 3) sends 3 up column 3 in wave 2. Each dense column crosses row 2 and leaves the board unless turned: the Tide on the column ([1,1] down / [3,3] up) refines them and the Kin on row 2 ([1,2] / [3,2] right) turns them in. Zone 40-60, Overlord 62, Basis 20, start 45. The solution ends at 48 on purpose: a line that skips one refine ends 6 higher, at 54, outside the near-miss band (55-60), so the Equilibrium edge bonus of 25 never pays for a sloppy wave (with start 49 the hint player found such a line, 1250, above the solution). Stock 1 Kin + 1 Tide.",
+    "trap": "Kin only (no Tide): dense particles arrive hot and the try ends in Overlord after wave 2. The wave-1 pair held in wave 2: the bottom stream is lost, Overlord. The wave-2 pair held in wave 3: the top stream is lost, Overlord.",
+    "trap_trace": "verify_levels --trace-file (2026-12-12): Kin [1,2] only: overload after wave 2 (70), 260. Wave-1 board held: overload (64), 440. Wave-2 board held for wave 3: overload (66), 860. Wave 1 with the Kin only, then the pair: win 1050 (54), 2 stars.",
+    "trace": "Chaos 45 -> 45 -> 46 -> 48 (each wave: H's singles +3/+4/+5, three refined -3).",
+    "score": "Solution 400 + 410 + 420 = 1230. Stars 490 / 820 / 1230 (40% / 67% / 100%).",
+    "slack": "level_slack -- 20 (2026-12-12): ends 8 above the zone minimum and 12 below its maximum (ok), 14 from Overlord, 25 from Basis (ok); all 6888 static layouts: 0 win (best 84% of a win); 2290 one-move lines: 0 win. hint_player: win, 3 stars, 1230 (also --scramble)."
+  },
+  "solution": [
+    {"turn": 0, "actions": [
+      {"op": "place", "type": "subtractor", "pos": [1, 1], "dir": "down"},
+      {"op": "place", "type": "adder", "pos": [1, 2], "dir": "right"}
+    ]},
+    {"turn": 1, "actions": [
+      {"op": "move", "from": [1, 1], "to": [3, 3]},
+      {"op": "rotate", "pos": [3, 3], "dir": "up"},
+      {"op": "move", "from": [1, 2], "to": [3, 2]}
+    ]},
+    {"turn": 2, "actions": [
+      {"op": "move", "from": [3, 3], "to": [1, 1]},
+      {"op": "rotate", "pos": [1, 1], "dir": "down"},
+      {"op": "move", "from": [3, 2], "to": [1, 2]}
+    ]}
+  ]
+}

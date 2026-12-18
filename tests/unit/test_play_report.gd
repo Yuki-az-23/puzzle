@@ -130,7 +130,7 @@ func test_no_chaos_without_entropy() -> void:
 
 func test_sparse_or_odd_summaries() -> void:
 	assert_eq(PlayReport.attempt({}, PlayReport.DETAIL_DETAILED, ID, AT), {}, "no level, no attempt")
-	assert_eq(PlayReport.attempt({"level_number": 56}, PlayReport.DETAIL_ANONYMOUS, ID, AT), {})
+	assert_eq(PlayReport.attempt({"level_number": 65}, PlayReport.DETAIL_ANONYMOUS, ID, AT), {})
 	var item: Dictionary = PlayReport.attempt({"level_number": 1, "outcome": &"strange", "stars": 9}, PlayReport.DETAIL_DETAILED, ID, AT)
 	assert_eq(item["outcome"], "incomplete")
 	assert_eq(item["stars"], 3)
@@ -212,7 +212,7 @@ func test_count_has_exactly_five_fields() -> void:
 
 func test_count_rejects_bad_level() -> void:
 	assert_eq(PlayReport.count(_summary({"level_number": 0}), "b"), {})
-	assert_eq(PlayReport.count(_summary({"level_number": 56}), "b"), {})
+	assert_eq(PlayReport.count(_summary({"level_number": 65}), "b"), {})
 
 
 func test_count_rejects_unknown_outcome() -> void:

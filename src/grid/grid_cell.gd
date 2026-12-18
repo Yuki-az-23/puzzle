@@ -50,7 +50,7 @@ extends Control
 ##   two of a cell's texts overlap. The pure rules are emitter_labels() and
 ##   observer_layout(); drawn_labels() lists what a cell draws now (tests).
 ##   A roomy cell is drawn as it always was. On a cell too small for that
-##   (a phone's 24-44 px cells on levels 36-55):
+##   (a phone's 24-44 px cells on levels 45-64):
 ##   - An Emitter keeps its count ("x3") at the floor on its plate, held on
 ##     the cell; the particle icon moves away from the plate, and a density
 ##     digit is drawn at the floor on the icon (not at all on a cell under
@@ -90,6 +90,9 @@ extends Control
 ##   1 / UiStyle.LIGHT_EASE_MIN per second (real seconds of _process, both
 ##   ways, so a rewind never cuts it), and jumps there under reduced motion.
 ##   set_collector() shows the fill of a freshly built Observer at once.
+##   Only an EXACT Observer (GameTypes.zone_state()) gets the full halo, the
+##   "Done" sentence and the good colour; too many fills the ring but stays
+##   calm (light.solus / stage.muted) and says "9 of 7: 2 more than it asks".
 ##   `collected()` (a particle arrived) only nudges that easing; there is no
 ##   flash. `refused()` is the "not here" cue (look port design section 7,
 ##   owner answer 3): a rose-red edge (board.refused, #ff4d6a) on the cell's
@@ -112,6 +115,48 @@ extends Control
 ##   eased in and out over LIGHT_EASE_MIN. `glow_shown()`: never in high
 ##   contrast, under reduced motion or in wireframe (the breath then stops);
 ##   the Observer's fill stays in every mode.
+##
+## FORECAST AND READY (first world, Parts D and E; the board only)
+##   `forecast_shown` (false by default, so the tutorial's and the title's
+##   Observers are drawn as before; the board sets it) lets the board feed a
+##   planned Observer what the planned pulse leaves it with:
+##   set_forecast(delivered_after, need_after, state) after every preview
+##   (-1 clears it), and set_ready(on), the whole board's forecast win
+##   (GameBoard.board_ready()). Pure rules: observer_layout(), count_reserve(),
+##   forecast_ops(); the looks per level: LookLevel.observer_ghost(),
+##   observer_spill(), observer_breath().
+##   - The count shows the forecast ("3/4") at once, in stage.muted (the
+##     ghost's ink, count_token()), while it differs from what the Observer
+##     holds or asks for now (forecast_differs(); a waiting Observer compares
+##     against its need after this wave). Its layout reserves the widest
+##     count the forecast can take (count_reserve(): two digits over the
+##     need at least), so the count keeps one form and one size for the whole
+##     plan, "9/9" to "10/9" included (SMALL CELLS above).
+##   - The ghost arc runs on the track from the fill now to the forecast's
+##     share, in collector.fill: a faint band (GHOST_ALPHA) in the glass
+##     style, its two edges and ends in high contrast (outline). Its light
+##     is held (StageLight.toward(): up over 0.5 s, down over 0.8 s) and its
+##     end eases at the fill's pace; under reduced motion both jump.
+##   - Too many: the spill, an arc just outside the fill arc (spill_band(),
+##     it ends inside the cell), from the top, SPILL_MIN_SHARE to a whole
+##     turn of how far over it is, in light.solus, never a good or red token: with softer
+##     arcs round it (glow), alone (plain, reduced motion) or as its two edges
+##     (outline, high contrast). It stays on the cell and skips the waiting
+##     marks' window. Its light is held like the ghost's.
+##   - Ready: HudIcons' play triangle in light.solus takes the type icons'
+##     place (they fade out as it comes in, over the held light; at once under
+##     reduced motion): in the rings' middle above the count (FORM_RING),
+##     above the plate (FORM_PLATE) or in the column beside it
+##     (FORM_STACKED, which keeps that column wide enough for a PLAY_MIN_SIDE
+##     triangle where the cell has the room); observer_layout()'s `play`. A
+##     cell with no room (under about 28 px) keeps its icons: the board's
+##     ready line and the cell's name carry it. At Full and Light the
+##     Observer also breathes: its own Glow child in light.solus, alpha
+##     OBSERVER_GLOW_ALPHA x (READY_BREATH_BASE + READY_BREATH_SWING x
+##     StageLight.breath()), a 6 s period, never above a full Observer's halo;
+##     none under reduced motion or in high contrast, where the triangle
+##     stays. These parts change with the plan, so they are the Content
+##     child's, not GridGlass's (which draws only what never changes).
 ##
 ## DRAW ORDER (Emitter and Observer cells)
 ##   The cell's _draw() paints board.bg and the glass (on the board the
@@ -137,6 +182,8 @@ const Names := preload("res://src/systems/names.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const StageLight := preload("res://src/ui/stage_light.gd")
 const LightTextures := preload("res://src/ui/light_textures.gd")
+const LookLevel := preload("res://src/ui/look/look_level.gd")
+const HudIcons := preload("res://src/ui/hud_icons.gd")
 
 ## The glass square's inset and corner radius as shares of the cell.
 const GLASS_INSET: float = 0.07
@@ -212,6 +259,31 @@ const MARK_MIN_PX: float = 3.0
 const MARK_STEP: float = 0.12
 const MARK_RIM_PX: float = 1.0
 
+## FORECAST AND READY (header). The ghost arc's alpha in the glass style;
+## the outline style's line width (px).
+const GHOST_ALPHA: float = 0.4
+const OUTLINE_PX: float = 1.5
+## The spill (spill_band()): its line's width as a share of the cell (at
+## least SPILL_MIN_WIDTH px), its gap from the fill arc's outer edge (px),
+## its band's end SPILL_EDGE_PX inside the cell's edge, its least share of a
+## turn (one more than 9 still shows), its alpha and its glow's softer arcs'
+## alphas.
+const SPILL_WIDTH: float = 0.025
+const SPILL_MIN_WIDTH: float = 1.5
+const SPILL_GAP_PX: float = 2.0
+const SPILL_EDGE_PX: float = 0.5
+const SPILL_MIN_SHARE: float = 0.125
+const SPILL_ALPHA: float = 0.7
+const SPILL_GLOW_ALPHAS: Array[float] = [0.08, 0.16]
+## Ready: the play triangle's box (HudIcons' square) as a share of the cell
+## at most, and its least side in px (under it the triangle is not drawn).
+const PLAY_SHARE: float = 0.24
+const PLAY_MIN_SIDE: float = 8.0
+## The ready breath: OBSERVER_GLOW_ALPHA times this base plus this swing of
+## StageLight.breath().
+const READY_BREATH_BASE: float = 0.35
+const READY_BREATH_SWING: float = 0.45
+
 ## Grid coordinates: x = column from the left, y = row from the top.
 var grid_pos: Vector2i = Vector2i.ZERO
 ## GameTypes.CellKind.
@@ -243,8 +315,24 @@ var wireframe: bool = false
 ## cells keep false and draw their own. Ignored in wireframe.
 var glass_by_grid: bool = false
 
+## FORECAST AND READY (header): the board's planned Observers show their
+## forecast and the ready look; false elsewhere (tutorial, title).
+var forecast_shown: bool = false
+
 var _observer_light: float = 0.0
 var _glow_level: float = 0.0
+## The forecast (-1: none), its need and state; the ghost's and the spill's
+## held lights and eased shares; ready, its held light and its breath's clock.
+var _forecast_after: int = -1
+var _forecast_need: int = 0
+var _forecast_state: StringName = &""
+var _ghost_level: float = 0.0
+var _ghost_fill: float = 0.0
+var _spill_level: float = 0.0
+var _spill_share: float = 0.0
+var _ready: bool = false
+var _ready_level: float = 0.0
+var _ready_time: float = 0.0
 var _breath_time: float = 0.0
 var _glow: CellGlow = null
 var _content: CellContent = null
@@ -356,9 +444,16 @@ func set_collector(index: int, accepts: Array[int], required_density: int) -> vo
 	required = required_density
 	need = required_density
 	_waiting_marks = 0
+	_forecast_after = -1
+	_forecast_need = 0
+	_forecast_state = &""
+	_ghost_level = 0.0
+	_spill_level = 0.0
+	_ready = false
+	_ready_level = 0.0
 	# A freshly built Observer shows its fill at once; deliveries ease.
 	_observer_light = StageLight.observer_fill(delivered, need)
-	_glow_level = 1.0 if _observer_light >= 1.0 else 0.0
+	_glow_level = _glow_goal()
 	_ensure_glow()
 	_update_glow()
 	queue_redraw()
@@ -387,9 +482,213 @@ func set_need(p_need: int, waiting: int, at_once: bool = false) -> void:
 	_waiting_marks = marks
 	if at_once or ThemePalette.reduced_motion():
 		_observer_light = StageLight.observer_fill(delivered, need)
-		_glow_level = 1.0 if _observer_light >= 1.0 else 0.0
+		_glow_level = _glow_goal()
 	set_process(true)
 	queue_redraw()
+
+
+## The full halo's goal: 1 only for an Observer that is full and EXACT. Too
+## many fills the ring but gives no halo, so it reads calm, not done.
+func _glow_goal() -> float:
+	if _observer_light >= 1.0 and GameTypes.zone_state(delivered, need) == GameTypes.ZONE_EXACT:
+		return 1.0
+	return 0.0
+
+
+## FORECAST (header): what the planned pulse leaves this Observer with:
+## `delivered_after` density against `need_after`, in `state`
+## (GameTypes.ZONE_*). `delivered_after` -1 clears it (nothing planned: a
+## replay, the end). Drawn only where `forecast_shown`.
+func set_forecast(delivered_after: int, need_after: int, state: StringName) -> void:
+	var after: int = maxi(delivered_after, -1)
+	var p_need: int = need_after if after >= 0 else 0
+	var p_state: StringName = state if after >= 0 else &""
+	if after == _forecast_after and p_need == _forecast_need and p_state == _forecast_state:
+		return
+	_forecast_after = after
+	_forecast_need = p_need
+	_forecast_state = p_state
+	_step_forecast(0.0)
+	set_process(true)
+	queue_redraw()
+
+
+## READY (header): the whole board's forecast wins; the triangle and the
+## breath follow it.
+func set_ready(on: bool) -> void:
+	if _ready == on:
+		return
+	_ready = on
+	if on:
+		_ready_time = 0.0
+	_step_forecast(0.0)
+	_ensure_glow()
+	_update_glow()
+	set_process(true)
+	queue_redraw()
+
+
+## Whether set_ready() was given true.
+func is_ready() -> bool:
+	return _ready
+
+
+## The ready look's held light 0..1 (the triangle's alpha, the breath's).
+func ready_level() -> float:
+	return _ready_level
+
+
+## The forecast's ghost arc's held light 0..1.
+func ghost_level() -> float:
+	return _ghost_level
+
+
+## The spill's held light 0..1.
+func spill_level() -> float:
+	return _spill_level
+
+
+## True while this cell shows a forecast that differs from what the
+## Observer holds or asks for now: its count shows the forecast.
+func forecast_differs() -> bool:
+	return (forecast_shown and kind == GameTypes.CellKind.COLLECTOR and _forecast_after >= 0
+		and (_forecast_after != delivered or _forecast_need != need))
+
+
+## The count the cell draws: the forecast while it differs from now (at
+## once), else delivered / need.
+func shown_count_text() -> String:
+	if forecast_differs():
+		return "%d/%d" % [_forecast_after, _forecast_need]
+	return "%d/%d" % [delivered, need]
+
+
+## The count's colour token: stage.muted for a forecast (the ghost's ink,
+## also when it is too many), status.good only for an Observer exact now,
+## else text.primary.
+func count_token() -> StringName:
+	if forecast_differs():
+		return &"stage.muted"
+	if need > 0 and GameTypes.zone_state(delivered, need) == GameTypes.ZONE_EXACT:
+		return &"status.good"
+	return &"text.primary"
+
+
+## How the spill is drawn now (LookLevel.observer_spill()).
+func spill_style() -> StringName:
+	return LookLevel.observer_spill(_look_level())
+
+
+## How the ghost arc is drawn now (LookLevel.observer_ghost()).
+func ghost_style() -> StringName:
+	return LookLevel.observer_ghost(_look_level())
+
+
+func _look_level() -> StringName:
+	return LookLevel.of_settings(ThemePalette.settings())
+
+
+## The count text a planned Observer's layout reserves room for (FORECAST
+## in the header): the widest, at the text floor, of the count now, the
+## forecast and the need's own width plus two digits over it ("88/9",
+## "888/99"), so a forecast up to 99 (999 over a need of 99 or more) keeps
+## the form and the size. Pure.
+static func count_reserve(p_delivered: int, p_need: int, after: int, need_after: int) -> String:
+	var widest_need: int = maxi(maxi(p_need, need_after), 0)
+	var digits: int = maxi(2, str(widest_need + 1).length())
+	var candidates: PackedStringArray = PackedStringArray([
+		"8".repeat(digits) + "/" + str(widest_need), "%d/%d" % [p_delivered, p_need], "%d/%d" % [after, need_after]])
+	var face: Font = ThemePalette.font()
+	var best: String = candidates[0]
+	var best_width: float = -1.0
+	for text: String in candidates:
+		var width: float = face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, UiStyle.MIN_TEXT_PX).x
+		if width > best_width + 0.001:
+			best = text
+			best_width = width
+	return best
+
+
+## The count this cell's layout reserves room for ("" where it shows no
+## forecast: the layout is as it always was).
+func _reserve_text() -> String:
+	if not forecast_shown or kind != GameTypes.CellKind.COLLECTOR:
+		return ""
+	var after: int = _forecast_after if _forecast_after >= 0 else delivered
+	var need_after: int = _forecast_need if _forecast_after >= 0 else need
+	return count_reserve(delivered, need, after, need_after)
+
+
+## The ghost arc's goal: the forecast's share of its need.
+func _ghost_goal() -> float:
+	return StageLight.observer_fill(_forecast_after, _forecast_need) if _forecast_after >= 0 else _ghost_fill
+
+
+## The spill's goal while the forecast is too many: how far over, as a
+## share of a turn (SPILL_MIN_SHARE .. 1).
+func _spill_goal() -> float:
+	if _forecast_after < 0 or _forecast_state != GameTypes.ZONE_OVER:
+		return _spill_share
+	var over: float = float(_forecast_after - _forecast_need) / float(maxi(_forecast_need, 1))
+	return clampf(over, SPILL_MIN_SHARE, 1.0)
+
+
+## Moves the forecast's and ready's lights on by `seconds` (FORECAST AND
+## READY in the header): held lights, the shares eased at the fill's pace;
+## at once under reduced motion; a dark light's share jumps to its goal, so
+## a ghost comes in where it belongs. True while something still moves.
+func _step_forecast(seconds: float) -> bool:
+	var reduced: bool = ThemePalette.reduced_motion()
+	var ghost_on: bool = forecast_differs()
+	var spill_on: bool = ghost_on and _forecast_state == GameTypes.ZONE_OVER
+	var ready_on: bool = _ready and forecast_shown
+	var ghost_goal: float = _ghost_goal()
+	var spill_goal: float = _spill_goal()
+	var ease_step: float = seconds / UiStyle.LIGHT_EASE_MIN
+	if reduced or _ghost_level <= 0.0:
+		_ghost_fill = ghost_goal
+	elif ghost_on:
+		_ghost_fill = move_toward(_ghost_fill, ghost_goal, ease_step)
+	if reduced or _spill_level <= 0.0:
+		_spill_share = spill_goal
+	elif spill_on:
+		_spill_share = move_toward(_spill_share, spill_goal, ease_step)
+	if reduced:
+		_ghost_level = 1.0 if ghost_on else 0.0
+		_spill_level = 1.0 if spill_on else 0.0
+		_ready_level = 1.0 if ready_on else 0.0
+	else:
+		_ghost_level = StageLight.toward(_ghost_level, ghost_on, seconds)
+		_spill_level = StageLight.toward(_spill_level, spill_on, seconds)
+		_ready_level = StageLight.toward(_ready_level, ready_on, seconds)
+	var breathing: bool = ready_on and _breath_shown()
+	if breathing:
+		_ready_time = fmod(_ready_time + seconds, StageLight.BREATH_PERIOD)
+	var still: bool = (_ghost_level == (1.0 if ghost_on else 0.0) and _spill_level == (1.0 if spill_on else 0.0)
+		and _ready_level == (1.0 if ready_on else 0.0) and (not ghost_on or _ghost_fill == ghost_goal)
+		and (not spill_on or _spill_share == spill_goal))
+	return breathing or not still
+
+
+## The ready breath shows (LookLevel.observer_breath(); never in wireframe).
+func _breath_shown() -> bool:
+	return not wireframe and LookLevel.observer_breath(_look_level())
+
+
+## The ready breath's halo alpha now (0 where it does not show).
+func ready_breath_alpha() -> float:
+	if kind != GameTypes.CellKind.COLLECTOR or not forecast_shown or _ready_level <= 0.0 or not _breath_shown():
+		return 0.0
+	return OBSERVER_GLOW_ALPHA * _ready_level * (READY_BREATH_BASE + READY_BREATH_SWING * StageLight.breath(_ready_time))
+
+
+## "9 of 7: 2 more than it asks" (one more: "9 of 7: one more than it asks"),
+## the calm sentence of an Observer that got too many. Pure.
+static func over_text(p_delivered: int, p_need: int) -> String:
+	var over: int = p_delivered - p_need
+	return I18n.fill_over(
+		I18n.tn("%d of %d: one more than it asks", "%d of %d: %d more than it asks", over),
+		[p_delivered, p_need], over)
 
 
 ## The waiting marks shown on this Observer (0 for any other cell).
@@ -494,7 +793,8 @@ func _keep_refused_last() -> void:
 
 
 ## Whether the halo shows: an Emitter, or an Observer whose halo has not
-## faded out; never in high contrast, under reduced motion or in wireframe.
+## faded out or that breathes while ready (READY in the header); never in
+## high contrast, under reduced motion or in wireframe.
 func glow_shown() -> bool:
 	if wireframe or ThemePalette.high_contrast() or ThemePalette.reduced_motion():
 		return false
@@ -502,7 +802,7 @@ func glow_shown() -> bool:
 		GameTypes.CellKind.SOURCE:
 			return true
 		GameTypes.CellKind.COLLECTOR:
-			return _glow_level > 0.0
+			return _glow_level > 0.0 or ready_breath_alpha() > 0.0
 	return false
 
 
@@ -629,17 +929,16 @@ func drawn_labels() -> Array[Dictionary]:
 	elif kind == GameTypes.CellKind.COLLECTOR:
 		var any_type: bool = _accepts_any()
 		var any_text: String = I18n.t("any").to_upper() if any_type else ""
-		var layout: Dictionary = observer_layout(
-			extent, 0 if any_type else collector_accepts.size(), _waiting_marks if marks_shown() else 0,
-			"%d/%d" % [delivered, need], any_text, ThemePalette.high_contrast())
+		var count_text: String = shown_count_text()
+		var layout: Dictionary = _collector_layout(extent)
 		var count_size: int = layout[&"count_size"] as int
 		var plate: Rect2 = layout[&"plate"] as Rect2
 		if plate.has_area():
-			out.append({&"text": "%d/%d" % [delivered, need], &"size": count_size, &"rect": Rect2(plate.position + center, plate.size)})
+			out.append({&"text": count_text, &"size": count_size, &"rect": Rect2(plate.position + center, plate.size)})
 		else:
 			for line: Dictionary in layout[&"lines"] as Array[Dictionary]:
 				out.append({&"text": line[&"text"], &"size": count_size, &"rect": _glyph_box(face, line[&"text"] as String, count_size, center + (line[&"at"] as Vector2))})
-		if layout[&"any_word"] as bool:
+		if (layout[&"any_word"] as bool) and _types_alpha(layout) > 0.0:
 			var any_size: int = layout[&"any_size"] as int
 			out.append({&"text": any_text, &"size": any_size, &"rect": _glyph_box(face, any_text, any_size, center + Vector2(0.0, layout[&"any_y"] as float))})
 		if show_index and layout[&"tag_shown"] as bool:
@@ -681,7 +980,10 @@ func describe_role() -> String:
 				sentences.append(I18n.t("Collects %s particles.") % accepts_text())
 			if need <= 0:
 				sentences.append(I18n.t("No density required: %d delivered.") % delivered)
-			elif delivered >= need:
+			elif GameTypes.zone_state(delivered, need) == GameTypes.ZONE_OVER:
+				# Too many: told calmly, never as done or as a fault.
+				sentences.append(over_text(delivered, need) + ".")
+			elif GameTypes.zone_state(delivered, need) == GameTypes.ZONE_EXACT:
 				sentences.append(I18n.t("Done: %d of %d density delivered.") % [delivered, need])
 			else:
 				sentences.append(I18n.t("Needs %d density in total: %d delivered, %d to go.") % [need, delivered, maxi(0, need - delivered)])
@@ -746,12 +1048,19 @@ func _process(delta: float) -> void:
 		var target: float = StageLight.observer_fill(delivered, need)
 		var before: float = _observer_light
 		_observer_light = target if reduced else move_toward(_observer_light, target, ease_step)
-		var glow_target: float = 1.0 if _observer_light >= 1.0 else 0.0
+		var glow_target: float = _glow_goal()
 		var glow_before: float = _glow_level
 		_glow_level = glow_target if reduced else move_toward(_glow_level, glow_target, ease_step)
 		if before != _observer_light or glow_before != _glow_level:
 			queue_redraw()
 		settled = settled and _observer_light == target and _glow_level == glow_target
+		# FORECAST AND READY (header): the ghost, the spill and the triangle.
+		var lights_before: Vector4 = Vector4(_ghost_level, _ghost_fill, _spill_level, _spill_share)
+		var ready_before: float = _ready_level
+		if _step_forecast(seconds):
+			settled = false
+		if lights_before != Vector4(_ghost_level, _ghost_fill, _spill_level, _spill_share) or ready_before != _ready_level:
+			queue_redraw()
 	elif kind == GameTypes.CellKind.SOURCE:
 		# The breath runs only while it shows; the orb itself stands still.
 		settled = false
@@ -804,7 +1113,8 @@ func _update_glow() -> void:
 	if not shown:
 		return
 	var tint: Color = ThemePalette.solus()
-	var alpha: float = OBSERVER_GLOW_ALPHA * _glow_level
+	# A full Observer's halo, or the ready breath, whichever is brighter.
+	var alpha: float = maxf(OBSERVER_GLOW_ALPHA * _glow_level, ready_breath_alpha())
 	if kind == GameTypes.CellKind.SOURCE:
 		tint = ThemePalette.particle_color(source_type)
 		alpha = emitter_glow_alpha(_breath_time)
@@ -1162,30 +1472,36 @@ static func corner_center(wanted: Vector2, text: String, px: int, room: Rect2) -
 
 
 func _draw_collector(canvas: CanvasItem, center: Vector2, extent: float) -> void:
-	var met: bool = need > 0 and delivered >= need
-	var any_type: bool = collector_accepts.is_empty() or collector_accepts.size() >= GameTypes.PARTICLE_TYPE_COUNT
-	var count_text: String = "%d/%d" % [delivered, need]
+	var any_type: bool = _accepts_any()
 	var any_text: String = I18n.t("any").to_upper() if any_type else ""
-	var marks: int = _waiting_marks if marks_shown() else 0
-	var layout: Dictionary = observer_layout(extent, 0 if any_type else collector_accepts.size(), marks, count_text, any_text, ThemePalette.high_contrast())
+	var layout: Dictionary = _collector_layout(extent)
 	draw_observer_rings(canvas, center, extent, observer_light(), collector_accepts, layout[&"gap"] as float)
+	# FORECAST AND READY (header): the ghost arc and the spill over the rings,
+	# under the types and the count.
+	var ops: Array[Dictionary] = _forecast_ops(extent, layout)
+	paint_ops(canvas, center, ops, [&"ghost", &"spill"])
 	# Accepted types as small shapes ("ANY" = any type; on a small cell all
 	# four shapes), then delivered / need, on a dark plate where the rings
-	# cannot hold it (SMALL CELLS in the header).
-	if layout[&"any_word"] as bool:
-		ThemePalette.draw_text_centered(canvas, center + Vector2(0.0, layout[&"any_y"] as float), any_text, layout[&"any_size"] as int, ThemePalette.text(), 3)
+	# cannot hold it (SMALL CELLS in the header). While ready, the triangle
+	# takes the types' place: they fade out as it comes in.
+	var types_alpha: float = _types_alpha(layout)
+	if (layout[&"any_word"] as bool) and types_alpha > 0.0:
+		ThemePalette.draw_text_centered(canvas, center + Vector2(0.0, layout[&"any_y"] as float), any_text, layout[&"any_size"] as int,
+			Color(ThemePalette.text(), ThemePalette.text().a * types_alpha), 3, Color(0.0, 0.0, 0.0, types_alpha))
 	var icon_radius: float = layout[&"icon_radius"] as float
 	var icons: Array[Vector2] = layout[&"icons"] as Array[Vector2]
-	for i: int in icons.size():
-		var icon_type: int = i if any_type else collector_accepts[i]
-		Particle.draw_icon(canvas, center + icons[i], icon_radius, icon_type)
+	if types_alpha > 0.0:
+		for i: int in icons.size():
+			var icon_type: int = i if any_type else collector_accepts[i]
+			Particle.draw_icon(canvas, center + icons[i], icon_radius, icon_type, GameTypes.ParticleState.DRIFTING, "", types_alpha)
+	paint_ops(canvas, center, ops, [&"play"])
 	var plate: Rect2 = layout[&"plate"] as Rect2
 	if plate.has_area():
 		plate.position += center
 		canvas.draw_colored_polygon(
 			rounded_points(plate, minf(plate.size.x, plate.size.y) * 0.2),
 			Color(0.0, 0.0, 0.0, 1.0 if ThemePalette.high_contrast() else 0.8))
-	var progress_color: Color = ThemePalette.good() if met else ThemePalette.text()
+	var progress_color: Color = UiStyle.color(count_token())
 	var lines: Array[Dictionary] = layout[&"lines"] as Array[Dictionary]
 	for line: Dictionary in lines:
 		ThemePalette.draw_text_centered(canvas, center + (line[&"at"] as Vector2), line[&"text"] as String, layout[&"count_size"] as int, progress_color, 0 if plate.has_area() else 3)
@@ -1203,6 +1519,145 @@ func _draw_collector(canvas: CanvasItem, center: Vector2, extent: float) -> void
 		ThemePalette.draw_text_centered(
 			canvas, Vector2(extent * 0.15, extent * 0.13), index_tag(),
 			layout[&"tag_size"] as int, ThemePalette.text_dim(), 3)
+
+
+## This Observer's observer_layout() at `extent` px, with the count it
+## shows now and, on the board, the count it reserves room for.
+func _collector_layout(extent: float) -> Dictionary:
+	var any_type: bool = _accepts_any()
+	var marks: int = _waiting_marks if marks_shown() else 0
+	return observer_layout(
+		extent, 0 if any_type else collector_accepts.size(), marks, shown_count_text(),
+		I18n.t("any").to_upper() if any_type else "", ThemePalette.high_contrast(), _reserve_text())
+
+
+## The type icons' (or the word's) alpha: 1, less the ready triangle's
+## light where the layout has room for the triangle (READY in the header).
+func _types_alpha(layout: Dictionary) -> float:
+	if not forecast_shown or not (layout[&"play"] as Rect2).has_area():
+		return 1.0
+	return 1.0 - _ready_level
+
+
+## What the forecast and ready add to this Observer's picture now (FORECAST
+## AND READY in the header), from its own size; [] for any other cell, in
+## wireframe and where `forecast_shown` is false. For tests: see
+## _forecast_ops() for the ops.
+func forecast_ops() -> Array[Dictionary]:
+	var extent: float = minf(size.x, size.y)
+	if kind != GameTypes.CellKind.COLLECTOR or wireframe or extent < 4.0:
+		return []
+	return _forecast_ops(extent, _collector_layout(extent))
+
+
+## The ops the forecast and ready draw on a cell of `extent` px laid out as
+## `layout`, relative to the cell's centre, in drawing order. Each is
+## {part, op, token, alpha, ...}: `part` &"ghost" (the ghost arc), &"spill"
+## or &"play" (the triangle); `op` &"arc" (radius, from, to, width; radians,
+## clockwise from `from`), &"line" (a, b, width) or &"icon" (id, rect,
+## strokes: HudIcons.strokes() of rect, width). `token` is a UiStyle colour
+## token, drawn at its alpha times `alpha`.
+func _forecast_ops(extent: float, layout: Dictionary) -> Array[Dictionary]:
+	var ops: Array[Dictionary] = []
+	if not forecast_shown or kind != GameTypes.CellKind.COLLECTOR or wireframe:
+		return ops
+	var gap: float = layout[&"gap"] as float
+	var top: float = -PI * 0.5
+	var bottom: float = PI * 0.5
+	var fill_width: float = maxf(3.0, extent * OBSERVER_FILL_WIDTH)
+	var track: float = extent * OBSERVER_TRACK
+	var outline: bool = ghost_style() == LookLevel.GHOST_OUTLINE
+	var light: float = observer_light()
+	if _ghost_level > 0.0 and _ghost_fill > light + 0.0001:
+		for piece: Vector2 in arc_pieces(top + TAU * light, top + TAU * _ghost_fill, bottom, gap):
+			if outline:
+				ops.append_array(_band_outline(&"ghost", &"collector.fill", _ghost_level, track, fill_width, piece))
+			else:
+				ops.append(_arc_op(&"ghost", &"collector.fill", GHOST_ALPHA * _ghost_level, track, piece, fill_width))
+	if _spill_level > 0.0 and _spill_share > 0.0:
+		var band: Vector2 = spill_band(extent)
+		if band.y > band.x:
+			var style: StringName = spill_style()
+			var width: float = band.y - band.x
+			var line: float = clampf(maxf(SPILL_MIN_WIDTH, extent * SPILL_WIDTH), 0.0, width)
+			var middle: float = band.x + line * 0.5
+			for piece: Vector2 in arc_pieces(top, top + TAU * _spill_share, bottom, gap):
+				if style == LookLevel.SPILL_OUTLINE:
+					ops.append_array(_band_outline(&"spill", &"light.solus", _spill_level, (band.x + band.y) * 0.5, width, piece))
+					continue
+				if style == LookLevel.SPILL_GLOW:
+					# Softer arcs round it: the whole band, then a narrower one.
+					for k: int in SPILL_GLOW_ALPHAS.size():
+						var glow_width: float = width if k == 0 else minf(width, line * 2.0)
+						var glow_at: float = (band.x + band.y) * 0.5 if k == 0 else clampf(middle, band.x + glow_width * 0.5, band.y - glow_width * 0.5)
+						ops.append(_arc_op(&"spill", &"light.solus", SPILL_GLOW_ALPHAS[k] * _spill_level, glow_at, piece, glow_width))
+				ops.append(_arc_op(&"spill", &"light.solus", SPILL_ALPHA * _spill_level, middle, piece, line))
+	var play: Rect2 = layout[&"play"] as Rect2
+	if _ready_level > 0.0 and play.has_area():
+		ops.append({
+			&"part": &"play", &"op": &"icon", &"id": &"play", &"rect": play,
+			&"strokes": HudIcons.strokes(&"play", play), &"width": HudIcons.stroke_width(play.size.x),
+			&"token": &"light.solus", &"alpha": _ready_level,
+		})
+	return ops
+
+
+## The spill's band on a cell of `extent` px (FORECAST AND READY in the
+## header): x the inner radius (SPILL_GAP_PX outside the fill arc's outer
+## edge), y the outer (SPILL_EDGE_PX inside the cell's edge); empty (y <=
+## x) where the cell has no room. Pure.
+static func spill_band(extent: float) -> Vector2:
+	var fill_outer: float = extent * OBSERVER_TRACK + maxf(3.0, extent * OBSERVER_FILL_WIDTH) * 0.5
+	var inner: float = fill_outer + SPILL_GAP_PX
+	var outer: float = extent * 0.5 - SPILL_EDGE_PX
+	if outer - inner < SPILL_MIN_WIDTH:
+		# A small cell: the spill touches the fill arc rather than vanish.
+		inner = maxf(fill_outer, outer - SPILL_MIN_WIDTH)
+	return Vector2(inner, outer)
+
+
+static func _arc_op(part: StringName, token: StringName, alpha: float, radius: float, piece: Vector2, width: float) -> Dictionary:
+	return {&"part": part, &"op": &"arc", &"token": token, &"alpha": alpha, &"radius": radius, &"from": piece.x, &"to": piece.y, &"width": width}
+
+
+## A band of `width` round `radius` over the angles of `piece` as its
+## outline: its two edges (OUTLINE_PX lines inside the band) and its two
+## ends.
+static func _band_outline(part: StringName, token: StringName, alpha: float, radius: float, width: float, piece: Vector2) -> Array[Dictionary]:
+	var line: float = minf(OUTLINE_PX, width * 0.5)
+	var inner: float = radius - width * 0.5 + line * 0.5
+	var outer: float = radius + width * 0.5 - line * 0.5
+	var out: Array[Dictionary] = [
+		_arc_op(part, token, alpha, inner, piece, line),
+		_arc_op(part, token, alpha, outer, piece, line),
+	]
+	for angle: float in [piece.x, piece.y]:
+		var way: Vector2 = Vector2(cos(angle), sin(angle))
+		out.append({&"part": part, &"op": &"line", &"token": token, &"alpha": alpha, &"a": way * (inner - line * 0.5), &"b": way * (outer + line * 0.5), &"width": line})
+	return out
+
+
+## Draws the ops of `parts` from `ops` (_forecast_ops()) on `canvas`
+## round `center`.
+static func paint_ops(canvas: CanvasItem, center: Vector2, ops: Array[Dictionary], parts: Array[StringName]) -> void:
+	for op: Dictionary in ops:
+		if not (op[&"part"] in parts):
+			continue
+		var tint: Color = UiStyle.color(op[&"token"] as StringName)
+		tint.a *= clampf(op[&"alpha"] as float, 0.0, 1.0)
+		if tint.a <= 0.0:
+			continue
+		var width: float = op[&"width"] as float
+		match op[&"op"]:
+			&"arc":
+				var from: float = op[&"from"] as float
+				var to: float = op[&"to"] as float
+				canvas.draw_arc(center, op[&"radius"] as float, from, to, maxi(4, int(48.0 * (to - from) / TAU)), tint, width, true)
+			&"line":
+				canvas.draw_line(center + (op[&"a"] as Vector2), center + (op[&"b"] as Vector2), tint, width, true)
+			&"icon":
+				var rect: Rect2 = op[&"rect"] as Rect2
+				HudIcons.draw_icon(canvas, op[&"id"] as StringName, Rect2(rect.position + center, rect.size), tint, width)
 
 
 ## Where an Observer's parts go in a cell of `extent` px (look port T4
@@ -1242,7 +1697,18 @@ func _draw_collector(canvas: CanvasItem, center: Vector2, extent: float) -> void
 ##   gap          the half angle of the window round the bottom (PI / 2)
 ##                that the rings and the fill arc leave for the marks; 0
 ##                without marks
-static func observer_layout(extent: float, accepts: int, marks: int, count_text: String, any_text: String = "", hc: bool = false) -> Dictionary:
+##   play, play_ink
+##                READY (header): the square to draw HudIcons' &"play" in
+##                and the box its strokes cover (half a stroke included),
+##                where the type icons (or the word) are: in the rings'
+##                middle above the count (FORM_RING, inside `clear`), above
+##                the plate (FORM_PLATE, on the glass) or in the column
+##                beside it (FORM_STACKED, on the cell); side PLAY_SHARE of
+##                the cell at most, PLAY_MIN_SIDE at least, else Rect2()
+## `reserve_text`: a count the form and the size must also hold (FORECAST in
+## the header, count_reserve()): the widest of it and `count_text` is fitted,
+## and `lines` carry `count_text`. "" fits `count_text` alone.
+static func observer_layout(extent: float, accepts: int, marks: int, count_text: String, any_text: String = "", hc: bool = false, reserve_text: String = "") -> Dictionary:
 	var ring_width: float = maxf(2.0, extent * 0.035) if hc else maxf(1.5, extent * 0.025)
 	var clear: float = extent * OBSERVER_RING - ring_width * 0.5 - 1.0
 	var face: Font = ThemePalette.font()
@@ -1272,8 +1738,12 @@ static func observer_layout(extent: float, accepts: int, marks: int, count_text:
 		fits = any_reach <= clear
 		reach = maxf(reach, any_reach)
 	var count_y: float = extent * 0.08
-	var count_size: int = _fit_text(face, count_text, maxi(floor_px, ThemePalette.fitted_font_size(extent, 0.22, 0.28)), count_y, clear)
-	var count_reach: float = _text_reach(face, count_text, count_size, count_y)
+	# The count is fitted as the widest of what it shows and what it reserves.
+	var sized: String = count_text
+	if not reserve_text.is_empty() and face.get_string_size(reserve_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, floor_px).x > face.get_string_size(count_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, floor_px).x:
+		sized = reserve_text
+	var count_size: int = _fit_text(face, sized, maxi(floor_px, ThemePalette.fitted_font_size(extent, 0.22, 0.28)), count_y, clear)
+	var count_reach: float = _text_reach(face, sized, count_size, count_y)
 	fits = fits and count_reach <= clear
 	reach = maxf(reach, count_reach)
 	var form: StringName = FORM_RING
@@ -1289,7 +1759,7 @@ static func observer_layout(extent: float, accepts: int, marks: int, count_text:
 		count_size = floor_px
 		any_size = floor_px
 		var pad: float = float(floor_px) * 0.25
-		var one: Vector2 = Vector2(face.get_string_size(count_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, floor_px).x + pad, float(floor_px) * 0.95)
+		var one: Vector2 = Vector2(face.get_string_size(sized, HORIZONTAL_ALIGNMENT_LEFT, -1.0, floor_px).x + pad, float(floor_px) * 0.95)
 		var any_width: float = face.get_string_size(any_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, floor_px).x
 		if one.x <= glass_half * 2.0:
 			form = FORM_PLATE
@@ -1320,9 +1790,10 @@ static func observer_layout(extent: float, accepts: int, marks: int, count_text:
 			var parts: PackedStringArray = count_text.split("/")
 			var top_text: String = parts[0]
 			var bottom_text: String = parts[1] if parts.size() > 1 else ""
-			var wide: float = maxf(
-				face.get_string_size(top_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, floor_px).x,
-				face.get_string_size(bottom_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, floor_px).x)
+			var wide: float = 0.0
+			for text: String in [count_text, reserve_text]:
+				for part: String in text.split("/"):
+					wide = maxf(wide, face.get_string_size(part, HORIZONTAL_ALIGNMENT_LEFT, -1.0, floor_px).x)
 			var stack: Vector2 = Vector2(wide + pad, minf(glyph * 2.0 + 3.0, extent))
 			# The type icons in a column beside the plate, where the cell
 			# leaves 2 px of radius for them; else the plate alone.
@@ -1331,7 +1802,15 @@ static func observer_layout(extent: float, accepts: int, marks: int, count_text:
 			if icon_radius < 2.0:
 				icon_count = 0
 				icon_radius = 0.0
-			var total: float = stack.x + (icon_radius * 2.0 + 1.0 if icon_count > 0 else 0.0)
+			var column: float = icon_radius * 2.0 + 1.0 if icon_count > 0 else 0.0
+			# READY: on a planned board (a reserve given) the column is wide
+			# enough for the least triangle where the cell has the room (1 px
+			# kept at each side); the tutorial's and the title's are as they
+			# were.
+			var play_column: float = _play_ink_size(PLAY_MIN_SIDE).x + 1.0
+			if not reserve_text.is_empty() and stack.x + play_column <= extent - 2.0:
+				column = maxf(column, play_column)
+			var total: float = stack.x + column
 			plate = Rect2(Vector2(total * 0.5 - stack.x, -stack.y * 0.5), stack)
 			var row: float = (stack.y - 1.0) * 0.25
 			lines = [
@@ -1343,11 +1822,26 @@ static func observer_layout(extent: float, accepts: int, marks: int, count_text:
 			if icon_count > 1:
 				icon_step = minf(icon_step, (stack.y - icon_radius * 2.0) / float(icon_count - 1))
 			for i: int in icon_count:
-				icons.append(Vector2(-total * 0.5 + icon_radius, (float(i) - float(icon_count - 1) * 0.5) * icon_step))
+				icons.append(Vector2(-total * 0.5 + (column - 1.0) * 0.5, (float(i) - float(icon_count - 1) * 0.5) * icon_step))
 		reach = maxf(plate.position.length(), plate.end.length())
 	else:
 		for i: int in accepts:
 			icons.append(Vector2((float(i) - float(accepts - 1) * 0.5) * icon_step, icon_y))
+	# READY (header): the play triangle's room, where the types are.
+	var play: Rect2 = Rect2()
+	var cap: float = maxf(extent * PLAY_SHARE, PLAY_MIN_SIDE)
+	if form == FORM_RING:
+		var count_top: float = count_y - float(count_size) * GLYPH_HALF_EM - 1.0
+		play = _play_in_ring(clear, count_top, cap)
+	elif form == FORM_PLATE:
+		var glass_half: float = extent * (0.5 - GLASS_INSET)
+		play = _play_in_rect(Rect2(-glass_half, -glass_half, glass_half * 2.0, plate.position.y - 1.0 + glass_half), cap)
+	else:
+		var edge: float = extent * 0.5 - 1.0
+		var top: float = maxf(plate.position.y, -edge)
+		play = _play_in_rect(Rect2(-edge, top, plate.position.x - 1.0 + edge, minf(plate.end.y, edge) - top), cap)
+	out[&"play"] = play
+	out[&"play_ink"] = play_ink(play)
 	out[&"form"] = form
 	out[&"plate"] = plate
 	out[&"lines"] = lines
@@ -1394,6 +1888,61 @@ static func observer_layout(extent: float, accepts: int, marks: int, count_text:
 		gap = float(marks - 1) * 0.5 * step_angle + (mark_radius + MARK_RIM_PX + 1.0) / arc
 	out[&"gap"] = gap
 	return out
+
+
+## The play triangle's ink in its square of side `side`: the unit box of
+## HudIcons' play strokes, scaled, with a stroke round it (half each side).
+static func _play_ink_size(side: float) -> Vector2:
+	var unit: Rect2 = HudIcons.ink_box(&"play", Rect2(0.0, 0.0, 1.0, 1.0))
+	return unit.size * side + Vector2.ONE * HudIcons.stroke_width(side)
+
+
+## The box the play strokes cover in the square `play` (half a stroke
+## included); Rect2() for an empty square. Pure.
+static func play_ink(play: Rect2) -> Rect2:
+	if not play.has_area():
+		return Rect2()
+	return HudIcons.ink_box(&"play", play).grow(HudIcons.stroke_width(play.size.x) * 0.5)
+
+
+## The square whose play ink is centred on `ink_center`.
+static func _play_square(side: float, ink_center: Vector2) -> Rect2:
+	var unit: Rect2 = HudIcons.ink_box(&"play", Rect2(0.0, 0.0, 1.0, 1.0))
+	return Rect2(ink_center - unit.get_center() * side, Vector2(side, side))
+
+
+## The largest play square, side `cap` down to PLAY_MIN_SIDE in half pixels,
+## whose ink lies in `region`, centred there; Rect2() when none does. Pure.
+static func _play_in_rect(region: Rect2, cap: float) -> Rect2:
+	if region.size.x <= 0.0 or region.size.y <= 0.0:
+		return Rect2()
+	var side: float = floorf(cap * 2.0) * 0.5
+	while side >= PLAY_MIN_SIDE:
+		var ink: Vector2 = _play_ink_size(side)
+		if ink.x <= region.size.x + 0.001 and ink.y <= region.size.y + 0.001:
+			return _play_square(side, region.get_center())
+		side -= 0.5
+	return Rect2()
+
+
+## The largest play square, side `cap` down to PLAY_MIN_SIDE, whose ink lies
+## inside the circle of radius `clear` round the centre and above `bottom`
+## (the count's glyph top less 1 px), centred across and as near the middle
+## of that room as it fits; Rect2() when none does. Pure.
+static func _play_in_ring(clear: float, bottom: float, cap: float) -> Rect2:
+	var side: float = floorf(cap * 2.0) * 0.5
+	var wanted: float = (bottom - clear) * 0.5
+	while side >= PLAY_MIN_SIDE:
+		var ink: Vector2 = _play_ink_size(side)
+		var half_width: float = ink.x * 0.5
+		if half_width < clear:
+			var room: float = sqrt(clear * clear - half_width * half_width)
+			var low: float = ink.y * 0.5 - room
+			var high: float = minf(bottom - ink.y * 0.5, room - ink.y * 0.5)
+			if low <= high:
+				return _play_square(side, Vector2(0.0, clampf(wanted, low, high)))
+		side -= 0.5
+	return Rect2()
 
 
 ## The largest size from `size` down to UiStyle.MIN_TEXT_PX at which

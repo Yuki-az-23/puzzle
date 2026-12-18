@@ -1,0 +1,74 @@
+{
+  "id": "level_27",
+  "number": 27,
+  "name": "The Fork",
+  "world": 1,
+  "intro": "At the fork, turn the Kin [+] to the Observer of the type that comes.",
+  "hint": "Lead Frequency onto the row with a Kin, then turn the Kin at the fork up to Frequency's Observer.",
+  "tutorial": [
+    {
+      "caption": "One row, two [collector:Observers]: | turn the [adder:Kin]",
+      "cue": "place",
+      "demo": {
+        "grid_size": [4, 3],
+        "sources": [
+          {"position": [0, 1], "type": "red", "direction": "right", "wave": [1, 0]},
+          {"position": [1, 0], "type": "blue", "direction": "down", "wave": [0, 1]}
+        ],
+        "collection_zones": [
+          {"position": [3, 2], "accepts": ["red"]},
+          {"position": [3, 0], "accepts": ["blue"]}
+        ],
+        "operators": [
+          {"type": "adder", "pos": [1, 1], "dir": "right"},
+          {"type": "adder", "pos": [3, 1], "dir": "down"}
+        ],
+        "turns": [{"actions": []}, {"actions": [{"op": "rotate", "pos": [3, 1], "dir": "up"}]}]
+      }
+    }
+  ],
+  "grid_size": [4, 3],
+  "operators_available": {
+    "adder": 2,
+    "subtractor": 0,
+    "multiplier": 0,
+    "divider": 0
+  },
+  "sources": [
+    {"position": [0, 1], "type": "red", "direction": "right", "density": 1, "wave": [3, 0]},
+    {"position": [1, 0], "type": "blue", "direction": "down", "density": 1, "wave": [0, 3]}
+  ],
+  "collection_zones": [
+    {"position": [3, 2], "accepts": ["red"], "required": 3},
+    {"position": [3, 0], "accepts": ["blue"], "required": 3}
+  ],
+  "obstacles": [],
+  "entropy": null,
+  "turns": 2,
+  "auto_pulse": {"plan_seconds": 60},
+  "stars": {
+    "1_star": 110,
+    "2_star": 200,
+    "3_star": 260
+  },
+  "_design": {
+    "shape": "a fork at the end of a shared row, turned half round; a second Kin leads the other type onto the row",
+    "idea": "Practice of 15 Its Own Type (spec 15.40): an Observer takes only its own type, so the Kin faces the Observer of the type that comes. New picture: both types arrive at the deciding cell from the SAME side, along one row, and the two Observers sit above and below it, so the turn is half round (15: the types cross at a corner, quarter turn; 16: they come head on along a column; 19: two Kins swap a crossing row).",
+    "board": "4x3. Amplitude Emitter [0,1] on the left edge facing right along row 1 (3, then 0); Frequency Emitter [1,0] on the top edge facing down column 1 (0, then 3). Both Observers stand in the right column round the fork [3,1]: Frequency [3,0] above it (asks for 3), Amplitude [3,2] below it (asks for 3). Stock 2, par 2.",
+    "waves": [
+      "Wave 1: Amplitude runs along row 1; a Kin at the fork [3,1] facing down sends it into its Observer (an L).",
+      "Wave 2: Frequency falls down column 1; a Kin at [1,1] facing right leads it onto row 1 (Amplitude passes that Kin unturned), and the fork Kin turned half round, to face up, lifts it into its Observer (a U)."
+    ],
+    "trap": "The wave-1 fork held into wave 2 sends Frequency down into the Amplitude Observer, which does not take it. The fork facing up in wave 1 sends Amplitude into the Frequency Observer. Doing nothing: Amplitude runs off the right edge, Frequency off the bottom.",
+    "no_static": "Frequency can reach its Observer only along row 1 and up through the fork (any earlier turn up needs a Kin that Amplitude also meets on row 1), and Amplitude cannot leave row 1 before the fork without a Kin Frequency also meets: no layout serves both waves, with any stock.",
+    "score": "Solution 6 collected, two perfect waves, no spare (wave 2 always needs both Kins): 60 + 200 = 260. Stars 110 / 200 / 260 (3_star = the best line).",
+    "checks": "designs_check (2026-12-12): verify_file, hint follower plain and scrambled (seeds 1, 7, 13), every two-wave line of up to 2 Kins searched: 481 x 481 lines, 25 win, best 260, no static winner, follow-me steps per wave."
+  },
+  "solution": [
+    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [3, 1], "dir": "down"}]},
+    {"turn": 1, "actions": [
+      {"op": "place", "type": "adder", "pos": [1, 1], "dir": "right"},
+      {"op": "rotate", "pos": [3, 1], "dir": "up"}
+    ]}
+  ]
+}

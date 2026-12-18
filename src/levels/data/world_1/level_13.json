@@ -1,41 +1,90 @@
 {
   "id": "level_13",
   "number": 13,
-  "name": "After the Turn",
+  "name": "Top Shelf",
   "world": 1,
-  "intro": "A stream a Kin [+] has turned can meet another stream at a second Kin.",
-  "hint": "Turn the top stream down the right edge, then put a Kin where another stream meets it.",
+  "intro": "The streams rise; the Observer waits at the top.",
+  "hint": "Each wave, put the Kin in the top row, right where the stream rises.",
   "tutorial": [
     {
-      "caption": "One [adder:Kin] turns, | the next [adder:Kin] joins",
+      "caption": "[red:Particles] rise | a [adder:Kin] turns them",
       "demo": {
         "grid_size": [
-          3,
+          5,
           3
         ],
         "sources": [
           {
             "position": [
-              1,
-              0
+              2,
+              2
             ],
             "type": "red",
-            "direction": "right"
-          },
-          {
-            "position": [
-              0,
-              1
-            ],
-            "type": "red",
-            "direction": "right"
+            "direction": "up"
           }
         ],
         "collection_zones": [
           {
             "position": [
+              4,
+              0
+            ],
+            "accepts": [
+              "red"
+            ]
+          }
+        ],
+        "operators": [
+          {
+            "type": "adder",
+            "pos": [
+              2,
+              0
+            ],
+            "dir": "right"
+          }
+        ]
+      }
+    },
+    {
+      "caption": "A new stream | slide the [adder:Kin] over",
+      "cue": "end",
+      "demo": {
+        "grid_size": [
+          5,
+          3
+        ],
+        "sources": [
+          {
+            "position": [
               2,
               2
+            ],
+            "type": "red",
+            "direction": "up",
+            "wave": [
+              1,
+              0
+            ]
+          },
+          {
+            "position": [
+              0,
+              2
+            ],
+            "type": "red",
+            "direction": "up",
+            "wave": [
+              0,
+              1
+            ]
+          }
+        ],
+        "collection_zones": [
+          {
+            "position": [
+              4,
+              0
             ],
             "accepts": [
               "red"
@@ -50,15 +99,27 @@
               2,
               0
             ],
-            "dir": "down"
+            "dir": "right"
+          }
+        ],
+        "turns": [
+          {
+            "actions": []
           },
           {
-            "type": "adder",
-            "pos": [
-              2,
-              1
-            ],
-            "dir": "down"
+            "actions": [
+              {
+                "op": "move",
+                "from": [
+                  2,
+                  0
+                ],
+                "to": [
+                  0,
+                  0
+                ]
+              }
+            ]
           }
         ]
       }
@@ -66,7 +127,7 @@
   ],
   "grid_size": [
     5,
-    5
+    3
   ],
   "operators_available": {
     "adder": 2,
@@ -77,41 +138,44 @@
   "sources": [
     {
       "position": [
-        3,
-        0
-      ],
-      "type": "red",
-      "direction": "right",
-      "density": 1,
-      "wave": [
-        1,
-        2
-      ]
-    },
-    {
-      "position": [
         2,
-        1
+        2
       ],
       "type": "red",
-      "direction": "right",
+      "direction": "up",
       "density": 1,
       "wave": [
         1,
+        0,
         0
       ]
     },
     {
       "position": [
+        0,
+        2
+      ],
+      "type": "red",
+      "direction": "up",
+      "density": 1,
+      "wave": [
+        0,
+        2,
+        0
+      ]
+    },
+    {
+      "position": [
+        3,
+        2
+      ],
+      "type": "red",
+      "direction": "up",
+      "density": 1,
+      "wave": [
+        0,
         0,
         3
-      ],
-      "type": "red",
-      "direction": "right",
-      "density": 1,
-      "wave": [
-        0,
-        2
       ]
     }
   ],
@@ -119,7 +183,7 @@
     {
       "position": [
         4,
-        4
+        0
       ],
       "accepts": [
         "red"
@@ -129,27 +193,28 @@
   ],
   "obstacles": [],
   "entropy": null,
-  "turns": 2,
-  "auto_pulse": {
-    "plan_seconds": 60
-  },
+  "turns": 3,
+  "auto_pulse": null,
   "stars": {
-    "1_star": 110,
-    "2_star": 200,
-    "3_star": 260
+    "1_star": 150,
+    "2_star": 280,
+    "3_star": 410
   },
   "_design": {
-    "shape": "turn, then meet: a first Kin in the top-right corner turns a stream down the right edge, a second Kin lower on that edge merges it with a side stream; the second Kin moves two cells down",
-    "idea": "Practice of 10 Together (spec 15.40): two streams that reach one Kin in the same step leave it as one particle. Here one of the two streams has already been turned by a first Kin before it meets the other; the meeting is far from the Observer and the merged particle runs down the edge to it. One type, one Observer, Kin only, no Barrier.",
-    "board": "5x5. The Observer sits in the bottom-right corner [4,4] and asks for 6. Emitter A [3,0] sends Amplitude right along the top row every wave (1, then 2); with no Kin it leaves the board at once, so a Kin at [4,0] facing down turns it down the right edge (it reaches [4,1] at step 2, [4,3] at step 4). Emitter B [2,1] sends 1 right along row 1 in wave 1 only: it reaches [4,1] at step 2, with A's turned particle. Emitter C [0,3] wakes in wave 2 (x0, then x2) and sends 2 right along row 3: it reaches [4,3] at step 4, with A's two. Every stream runs right; none starts on the Observer's line. Stock 2, par 2.",
-    "differs": "Levels 10, 11, 12 and 14 meet two streams that come straight from their Emitters, with one Kin a wave. Here the stream on the Observer's line exists only because a first Kin turned it: the meeting is between a turned stream and a straight one. It is also the only board of the rule fed along the right edge into a corner, the wave-1 meeting is three cells from the Observer (a long run down the edge), and the Kin moves two cells along the turned stream, not to a crossing on the Observer's row. No head-on meeting, no Emitter sending away from the Observer, no stream falling into it.",
+    "shape": "one Kin hopping along the TOP row: middle, far left, then past its first cell; every stream rises",
+    "idea": "Practice of 1 First Pulse (spec 15.40, 2026-12-12), since the first world (2026-12-17) the second practice of the waves step, 11: a Kin turns a stream its way. No new rule and no new trick: one Emitter per wave, each stream turned 90 degrees by one Kin into the one Observer. Before the Rotate button (level 14): every Kin faces right, the facing a new Kin has; a move keeps it (the tap cycle could turn the Kin, but no wave asks for it). The level numbers in differs are the 55-level ones of 2026-12-12. No merging, no stream sent back, no Barrier.",
+    "board": "5x3 (wide, three rows), no Barrier. The Observer [4,0] sits in the TOP right corner and asks for 6. All three Emitters stand on the bottom edge and send UP: A [2,2] 1 in wave 1, B [0,2] 2 in wave 2, C [3,2] 3 in wave 3 (their plates show x0 until their wave). Stock 2, par 1: one spare.",
+    "solution_shape": "Wave 1: the Kin at [2,0] facing right, where A's stream reaches the top row; 2 cells to the Observer. Wave 2: moved to [0,0], the far left top corner; B's stream runs the whole top row (4 cells) to the Observer. Wave 3: moved to [3,0], past its wave-1 cell, next to the Observer.",
+    "differs": "Levels 1 and 2: the Observer in the bottom corner, falling streams, the Kin in the bottom row of a 3x3, one or two waves. Level 3: the Observer on the right edge in row 1 of a 4x4, streams from above and below. Here the Observer is in the TOP row, every stream comes from the bottom edge, the board is 5 wide so the turned stream can run 2 to 4 cells, and the Kin's three cells are not in order (middle, far end, then past the start). Level 8 (Upstream) has rising streams too, but its Observer is inside the board and it needs a turn; level 14's Observer is top middle, fed by a Kin facing up where two streams meet. No reversal (an earlier draft of this level) and one Observer (not the unused second rule-1 draft).",
+    "trap": "Holding the Kin in place: each wave's stream rises in a new column, past the top row, and off the top edge. Two Kins cover only two of the three columns, so no static layout wins; a line with a second Kin wins for 360 = 2 stars (no unused-Kin bonus).",
     "waves": [
-      "Wave 1: Kins at [4,0] and [4,1], both facing down. The first turns A's particle down the edge; the second merges it with B's particle (density 2) and sends it three cells down to the Observer.",
-      "Wave 2: B is silent and C wakes on row 3; move the second Kin from [4,1] down to [4,3], where A's turned two and C's two arrive together (density 4)."
+      "Wave 1: A sends 1 up column 2; a Kin at [2,0] turns it to the Observer.",
+      "Wave 2: B sends 2 up column 0; move the Kin to [0,0], the stream runs along the whole top row.",
+      "Wave 3: C sends 3 up column 3; move the Kin to [3,0]."
     ],
-    "trap": "Held for wave 2, the Kin at [4,1] only passes A's turned stream on, and C's stream runs off the right edge (4 of 6; the verifier's static play, incomplete, 140). The wave-2 board used from the start lets B's wave-1 particle run off the right edge at [4,1], so wave 1 is not perfect and the level is not won.",
-    "score": "Solution 120 + 140 = 260 (20 + 100, 40 + 100; no Kin left in stock). Every win delivers all 6 with two perfect waves, so every win scores 260. Stars 110 / 200 / 260 (3_star = the best line's score, 1 and 2 stars as levels 10 and 11).",
-    "checks": "Scratch check 2026-12-12: verify_file valid, no warnings, win 260, 3 stars, doing nothing incomplete (0), static play (wave-1 board kept) incomplete 140, 0 stars, every wave asks for a move (re-planned 1 of 1). Line search (every arrangement of 0-2 Kins in any facing, 3445 per wave; every wave-1 board that wins wave 1 perfectly, then every wave-2 board): one winning line, 260, the stored one; no wave-1 board but the stored one collects both particles. Hint follower WIN 3 stars, also --scramble seeds 1, 7, 13. Follow me: 2 steps (3.25 s) and 1 step (2.60 s), limit 6.0, each reaches the stored wave. Tutorial demo plays: the first Kin turns one particle down, the second merges it with the other into density 2, collected."
+    "score": "verify_levels-style check (2026-12-12): 110 + 120 + 180 (30 + 100 perfect + 50 unused Kin) = 410, 3 stars. Stars 150 / 280 / 410 (37% / 68% / 100%), as level 3; 3_star = the best reachable score.",
+    "slack": "Per-wave search (designs_check/best_r1a_v2.gd: every arrangement of 0-2 Kins, any facing, 925 per wave, the best 3 lines per delivered count carried to the next wave): best win 410 (one Kin in the last wave), every other win 360. Nothing beats 3_star. Static play: incomplete, 110, 0 stars.",
+    "checks": "2026-12-12 scratch check (designs_check/check_r1a.gd): valid, no warnings; the solution wins 3 stars (410); no-operator run incomplete (0); static play incomplete (110, 0 stars); re-planned rounds 2 of 2; every wave asks for a move: yes; hint follower WIN 3 stars plain and with --scramble seeds 1, 7 and 13; follow-me: wave 1 one place step 1.9 s, waves 2 and 3 one move step 2.6 s each, all reach the target (MAX_SEC 6.0). Tutorial: 2 steps, 6 and 7 words, both demos play and win."
   },
   "solution": [
     {
@@ -159,19 +224,10 @@
           "op": "place",
           "type": "adder",
           "pos": [
-            4,
+            2,
             0
           ],
-          "dir": "down"
-        },
-        {
-          "op": "place",
-          "type": "adder",
-          "pos": [
-            4,
-            1
-          ],
-          "dir": "down"
+          "dir": "right"
         }
       ]
     },
@@ -181,12 +237,28 @@
         {
           "op": "move",
           "from": [
-            4,
-            1
+            2,
+            0
           ],
           "to": [
-            4,
-            3
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "turn": 2,
+      "actions": [
+        {
+          "op": "move",
+          "from": [
+            0,
+            0
+          ],
+          "to": [
+            3,
+            0
           ]
         }
       ]

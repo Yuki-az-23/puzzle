@@ -3,7 +3,7 @@ extends Control
 ## draft, design docs/superpowers/specs/2026-11-30-first-run-clean-board-design.md
 ## B.3, "Context buttons"). Two round 44 px icon buttons (HudIcons `rotate`
 ## and `remove`, UiStyle.BUTTON_ICON), "RotateButton" and "RemoveButton", the
-## ids HudReveal shows them by (Rotate from level 5, Remove from level 20).
+## ids HudReveal shows them by (Rotate from level 14, Remove from level 29).
 ## The HUD owns one (Hud.context_buttons), names them, writes their tooltips
 ## and descriptions with their keys (Hud.refresh_key_hints()) and sets each
 ## button's `visible` from the reveal; this control is shown only while the
@@ -32,7 +32,7 @@ extends Control
 ##   buttons and the tray) the chosen rect never touches one of them: before
 ##   this, a pair with no side free on the board went "above" clamped into
 ##   the whole view, which on an upright phone put Turn and Remove over the
-##   help sentence (level 26, an operator on the top row). When the side the
+##   help sentence (level 35, an operator on the top row). When the side the
 ##   rules above choose touches a kept-off rect, rescue_rect() takes the
 ##   first side (trailing, leading, above, below) that, clamped into the
 ##   view, is clear of the operator, the other operators and the kept-off

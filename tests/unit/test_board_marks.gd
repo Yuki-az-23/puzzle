@@ -84,9 +84,11 @@ func test_tap_ring_grows_and_fades() -> void:
 		last = alpha
 
 
-## The hold ring the follow-me demo draws round a removal is the board's own
-## hold-to-remove ring (GameBoard._hold_ring_width() / hold_ring_rect()):
-## the same stroke and radius, and its stroke stays inside the cell.
+## BoardMarks' hold ring is the board's own hold-to-remove ring
+## (GameBoard._hold_ring_width() / hold_ring_rect()): the same stroke and
+## radius, and its stroke stays inside the cell. (The board draws that ring
+## on every hold with its own code; the follow-me demo drew this copy round
+## a removal until THE TAP CYCLE, 2026-12-17, and now taps.)
 func test_hold_ring_is_the_boards_and_stays_in_its_cell() -> void:
 	const UiStyle := preload("res://src/ui/ui_style.gd")
 	for cell: float in CELLS:

@@ -1,7 +1,7 @@
 extends "res://tests/test_base.gd"
 ## ParCount: the par chip's count (spec 15.38, design Part E "Par chip").
-## "Used" is the peak: the most operators on the board at once in any wave,
-## counted the same way for the player and for the stored solution.
+## "Used" is the most pieces on the board when a wave is sent, counted the
+## same way for the player and for the stored solution (Task 5.1).
 
 const ParCount := preload("res://src/systems/par_count.gd")
 const I18n := preload("res://src/systems/i18n.gd")
@@ -40,9 +40,11 @@ func test_move_or_turn_keeps_the_count() -> void:
 	assert_eq(ParCount.of_solution(level), 1, "a move and a turn cost nothing")
 
 
-func test_removed_operator_still_counts() -> void:
-	# Two placed and one removed in wave 1, wave 2 with one on the board.
+func test_par_counts_pieces_at_the_pulse() -> void:
+	# The count of an earlier pulse stays; the board now can raise it.
 	assert_eq(ParCount.used_so_far([2] as Array[int], 1), 2)
+	assert_eq(ParCount.used_so_far([1] as Array[int], 3), 3)
+	# Two placed and one removed before wave 1's pulse: one piece was sent.
 	var level: LevelData = make_level({
 		"operators_available": {"adder": 2},
 		"turns": 2,
@@ -55,11 +57,24 @@ func test_removed_operator_still_counts() -> void:
 			]},
 		],
 	})
-	assert_eq(ParCount.of_solution(level), 2, "an operator placed and removed was used")
+	assert_eq(ParCount.of_solution(level), 1, "a piece cleared before the pulse does not count")
+	var later: LevelData = make_level({
+		"operators_available": {"adder": 2},
+		"turns": 2,
+		"sources": [source([0, 3], "red", "right", [1, 1])],
+		"solution": [
+			{"turn": 0, "actions": [
+				{"op": "place", "type": "adder", "pos": [3, 3], "dir": "down"},
+				{"op": "place", "type": "adder", "pos": [1, 1], "dir": "down"},
+			]},
+			{"turn": 1, "actions": [{"op": "remove", "pos": [1, 1]}]},
+		],
+	})
+	assert_eq(ParCount.of_solution(later), 2, "the most at any pulse")
 
 
-func test_of_solution_level_five() -> void:
-	assert_eq(ParCount.of_solution(_file_level(5)), 2)
+func test_of_solution_level_fourteen() -> void:
+	assert_eq(ParCount.of_solution(_file_level(14)), 2)
 
 
 func test_of_solution_without_solution() -> void:
@@ -68,7 +83,7 @@ func test_of_solution_without_solution() -> void:
 
 
 func test_chip_texts() -> void:
-	var level: LevelData = _file_level(5)
+	var level: LevelData = _file_level(14)
 	assert_eq(ParCount.label_for(level), Names.operator(ADDER), "one type: its display name")
 	assert_eq(ParCount.chip_text(level, 2, 1), "%s 2 · best 1" % Names.operator(ADDER))
 	var mixed: LevelData = make_level({"operators_available": {"adder": 1, "subtractor": 1}})

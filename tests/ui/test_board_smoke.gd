@@ -27,6 +27,23 @@ extends SceneTree
 ## look changes, the sign is drawn over the bead in the glass, and nothing
 ## is left on the settled picture; in high contrast the bead still changes
 ## and no operator light is added.
+## RETRY (first world, Task 5.4; `-- --retry` runs these passes alone): on
+## level 1 (stars by pieces) the Kin facing down misses; the try is counted
+## and reported as incomplete, the end banner shows, then no result screen:
+## the board plans on a new session with the Kin kept, the miss line "0 of
+## 2: 2 short. Change the board, then tap the Observer." (calm) on the
+## status line and the Observer's cell, the wave clock and its rows started
+## again, the new log "restart", "place", "plan"; a changed board's win goes
+## to the result screen; the end's tint and plate fall over
+## StageLight.FALL_SECONDS, never cut. An Observer tap, the Pulse button or
+## the Pulse key on an empty board fires nothing and says "Place a Kin
+## first." (no try, no error, no refused edge, nothing logged). Two misses
+## turn the follow-me demo on (level 1 with a star). A miss survives a
+## language change to Dutch and back (reload_params() by hand) and Settings
+## during its banner (the resume state's "miss"). Level 1's first visit
+## (its progress taken out of the scratch save, then put back): an empty
+## Observer tap during the demo fires nothing and leaves it playing, and a
+## miss line stays past FOLLOW_GUIDE_BACK_SEC.
 ## Part 4: the board inside Main (navigation, Escape).
 ## The grid's glass (light-perf fix): every cell's ground and glass is one
 ## GridGlass mesh the GridContainer draws, rebuilt for high contrast.
@@ -64,14 +81,14 @@ extends SceneTree
 ## ground over 0.8 s (sampled with step(), never faster than LIGHT_EASE_MIN).
 ## A lit Echo removed after its wave fades out of the stage (a ghost in
 ## EntropyBackdrop) over at least 0.8 s, its stage light never cut.
-## One baseline (spec 15.33, plan T6b): levels 48 and 52 (stacks of 12) and
-## level 35 (two axes in a cell) replayed to their end, and in every stepped
+## One baseline (spec 15.33, plan T6b): levels 57 and 61 (stacks of 12) and
+## level 44 (two axes in a cell) replayed to their end, and in every stepped
 ## frame every particle's offset from its cell centre is on its travel axis,
 ## its bead is inside its cell, it slides to its cell centre plus that
 ## offset, each line of a cell has one lead (rings), one last bead
 ## (droplets) and the lead is the last one drawn; a string of five or more
 ## equal particles writes one number; the effects stay above the particles.
-## What operators show on the bead (spec 15.33, plan T8a): levels 35, 46 and
+## What operators show on the bead (spec 15.33, plan T8a): levels 44, 55 and
 ## 44 replayed frame by frame at speed 1. Every wave takes exactly the
 ## frames it took before the beads changed (BEAD_FRAMES). In every frame
 ## each particle's density is the log's real one (walked from the
@@ -87,12 +104,12 @@ extends SceneTree
 ## Board visuals and accessibility: on every level, every focusable grid cell
 ## has a name and a non-empty description at the start and after every turn
 ## (spec 14.1); a perfect turn starts the crystal flood (spec 4); winning
-## level 55 crystallizes the grid before the result (spec 6). Then the
+## level 64 crystallizes the grid before the result (spec 6). Then the
 ## keyboard cursor ring is 3 px, 4 px in high contrast (style spec 5.2), and
 ## the finale and the perfect flood are static and lightless under reduced
 ## motion and without glow in high contrast, and restyle when those settings
 ## (or a colour-blind mode) change mid-flood. The operators' light and what
-## is left behind (spec 15.33, plan T8b): levels 26 and 49 replayed frame by
+## is left behind (spec 15.33, plan T8b): levels 35 and 58 replayed frame by
 ## frame at speed 1. Every operator light on screen (EFFECT_GATHER, _SHED,
 ## _ECHO, _SPLIT) belongs to an entry of the board's effect plan, is of that
 ## operator's kind and sits on its cell; it started before its landing and
@@ -122,33 +139,35 @@ extends SceneTree
 ## every aura and halo and the reflection on the next frame with the
 ## light levels unchanged (high contrast also drops the stage; reduced
 ## motion keeps the still stage without grain, spec 11); after a rewind no
-## light rises and every lit one only falls to 0; on level 55 at the
+## light rises and every lit one only falls to 0; on level 64 at the
 ## fastest cascade speed the visible light quads (_visible_light_quads())
 ## never exceed operators + (1 + rings per particle) x particles + 12 + 6
 ## (spec 15.33: a particle's light is its halo and its rings, LookLevel.
 ## rings_per_particle() at most; an Excited bead's droplets are not light;
 ## the 6 are the live meetings), only a lead has rings, and rings showed.
 ## Meetings (spec 15.33 "a look, never a rule", plan T10; _test_meetings()):
-## levels 45, 49 and 55 played to their end at Full show meetings (level
+## levels 54, 58 and 64 played to their end at Full show meetings (level
 ## 38's are its Prism pairs, which leave one cell together), never more
 ## alive than ParticleMeetings.cap_for(), a particle in one at a time, only
 ## between two types, the light never faster than LIGHT_EASE_MIN, rings lean
 ## only at Full (at Light a meeting is the halo tint), none in high contrast
-## or under reduced motion; level 49 played with ReplayLooks.meetings_enabled
+## or under reduced motion; level 58 played with ReplayLooks.meetings_enabled
 ## off shows none and ends with the same score, stars, attempt record and
 ## action log (its events without their times); dropped_effects() holds spawn glints only.
 ##
 ## Follow me (spec 15.30 as amended 2026-12-11, 15.40; GameBoard FOLLOW ME;
 ## _test_follow_me(), alone with `-- --follow`): the demo the board plays on
-## levels 1-19 after a try that was not won (the pass uses the teaching
-## levels 1, 5, 10 and 15, the old 1-4), driven with the board's own
+## levels 1-28 after a try that was not won (the pass uses the teaching
+## levels 1, 14, 19 and 24, the 25-level 1-4), driven with the board's own
 ## _process(delta) after set_process(false), never with real waits. A
-## level with a finished try that was won shows no demo. With one fail on level 5 (the
+## level with a finished try that was won shows no demo. With one fail on level 14 (the
 ## tutorials marked seen): the cue stays on the status
 ## line, the demo starts once the game has announced nothing for
 ## GameBoard.FOLLOW_QUIET_SEC (the entry line, the cue and the countdown's
-## line are heard first; _follow_start() runs that time), the WavePacer reports
-## HOLD_FOLLOW until it ends, two still marks stay, one announcement names
+## line are heard first; _follow_start() runs that time), the board's
+## follow_hold() holds the clock until it ends (level 14 is the countdown
+## step, so on its wave 1 the WavePacer reports the guide hold, asked
+## first, and HOLD_FOLLOW on wave 2), two still marks stay, one announcement names
 ## every step, the cells carry their notes, and nothing is a hint or a log
 ## event. Repeating the moves gives the ready line, "Now Pulse, or tap the
 ## Observer." (status, announcement, the HUD's lifted halo and the same halo
@@ -167,15 +186,21 @@ extends SceneTree
 ## one stands still. Under reduced motion the
 ## clock is never held and the marks show at once; in high contrast the
 ## marks are the outline form and are drawn with no engine error. A level
-## with a star, and level 20, show nothing; levels 10 and 15 play their own
-## first steps. Level 1 with a fail keeps its glow, HOLD_GUIDE until the
-## first placement and the ready line as before. It runs last, because it
-## resets the scratch save's progress.
+## with a star, and level 29, show nothing; levels 19 and 24 play their own
+## first steps. Level 1 with a fail keeps its glow and the ready line as
+## before; it has no countdown, so no guide hold (first world Part A). The
+## first-visit pass follows levels 1, 11, 13, 14, 29 and 35 on a fresh save
+## to a win; the first stretch (Task 6.4, level 3) opens on the board with
+## its cue and no tutorial or demo, a miss shows none, the second miss of the
+## visit plays the demo once, the Tutorial pill still opens the tutorial,
+## and the next fresh start after two finished misses opens the tutorial
+## once with the demo after it (after one, the cue alone). It runs last,
+## because it resets the scratch save's progress.
 ##
 ## Nothing here depends on the layout of a particular level: cells are picked
 ## from the session (free cells, the first source, the first collector). The
 ## follow-me pass is the exception: it pins the cells and sentences of levels
-## 1, 4, 7 and 10, which are what it is about.
+## 1, 14, 19 and 24, which are what it is about.
 ##
 ## A check also fails when the engine logs an error (script errors included).
 ## Exit code = number of failed checks (max 100). Progress is written to a
@@ -186,6 +211,7 @@ extends SceneTree
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const Names := preload("res://src/systems/names.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const TurnResult := preload("res://src/systems/turn_result.gd")
 const OperatorBase := preload("res://src/operators/operator_base.gd")
@@ -213,6 +239,7 @@ const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
 const ActionLog := preload("res://src/systems/action_log.gd")
 const PlayReport := preload("res://src/systems/play_report.gd")
 const WavePacer := preload("res://src/main/wave_pacer.gd")
+const WaveClock := preload("res://src/systems/wave_clock.gd")
 const ReplayLightPlan := preload("res://src/systems/replay_light_plan.gd")
 const GridGlass := preload("res://src/grid/grid_glass.gd")
 const GridCell := preload("res://src/grid/grid_cell.gd")
@@ -222,6 +249,7 @@ const ReplayLooks := preload("res://src/particles/replay_looks.gd")
 const ParticleMeetings := preload("res://src/ui/look/particle_meetings.gd")
 const HintPlanner := preload("res://src/systems/hint_planner.gd")
 const GameBoardScript := preload("res://src/main/game_board.gd")
+const TutorialPolicyScript := preload("res://src/systems/tutorial_policy.gd")
 const FollowPlan := preload("res://src/systems/follow_plan.gd")
 const FollowMarks := preload("res://src/ui/follow_marks.gd")
 
@@ -236,14 +264,15 @@ const LIGHT_DT: float = 1.0 / 60.0
 ## solution took BEFORE the beads showed what operators do (recorded
 ## 2026-11-27 on commit 3de09ee): the looks must not make a replay one frame
 ## longer or shorter. A level whose solution or steps change needs new counts.
-## Level 35 (level 10, then 28, before spec 15.40 renumbered the levels) was rebuilt
-## (spec 15.38): its stored solution takes 9 cascade steps a wave
-## (verify_levels.gd -- --trace 35), 9 x 0.35 s x 60 = 189. Levels 46 and
-## 51 were levels 18 and 21 (25 levels), then 39 and 44 (48 levels).
+## Level 44 (level 10, then 28, then 35 before the first world's renumbering,
+## Task 6.1) was rebuilt (spec 15.38): its stored solution takes 9 cascade
+## steps a wave (verify_levels.gd -- --trace 44), 9 x 0.35 s x 60 = 189.
+## Levels 55 and 60 were levels 18 and 21 (25 levels), then 39 and 44 (48
+## levels), then 46 and 51 (55 levels).
 const BEAD_FRAMES: Dictionary[int, Array] = {
-	35: [189, 189, 189],
-	46: [231, 231, 168],
-	51: [273, 273, 273],
+	44: [189, 189, 189],
+	55: [231, 231, 168],
+	60: [273, 273, 273],
 }
 ## Every effect the particle layer plays (the light budget counts them all).
 const EFFECT_KINDS: Array[StringName] = [
@@ -398,6 +427,21 @@ func _run() -> void:
 	_events.connect("navigate", func(screen: StringName, params: Dictionary) -> void:
 		_navigations.append({"screen": screen, "params": params}))
 
+	# -- --tap: the tap-cycle passes alone.
+	if OS.get_cmdline_user_args().has("--tap"):
+		await _test_tap_cycle_passes()
+		_finish()
+		return
+
+	# -- --retry: the miss passes alone (RETRY), on a save where level 1 has
+	# a star and its tutorial was seen, as in the full run.
+	if OS.get_cmdline_user_args().has("--retry"):
+		_saves.call("mark_all_tutorials_seen")
+		_saves.call("record_result", 1, 0, 3)
+		await _test_retry_passes()
+		_finish()
+		return
+
 	# -- --follow: the follow-me pass alone.
 	if OS.get_cmdline_user_args().has("--follow"):
 		await _test_follow_me()
@@ -420,6 +464,8 @@ func _run() -> void:
 
 	if _detail > 0:
 		await _test_animated_replay()
+		await _test_no_points_on_pieces_level()
+		await _test_retry_passes()
 		await _test_reduced_motion()
 		await _test_pointer_input()
 		await _test_keyboard_input()
@@ -433,10 +479,14 @@ func _run() -> void:
 		await _test_waiting_marks()
 		await _test_floor_reflection()
 		await _test_first_win_repeat()
+		await _test_no_celebration_on_a_miss()
 		await _test_action_log()
 		await _test_action_log_leaving()
 	await _test_grid_glass()
 	await _test_operator_pills()
+	await _test_board_ready_two_observers()
+	await _test_spoken_forecast()
+	await _test_board_ready_second_layout()
 	await _test_crystal_accessibility()
 	await _test_operator_lights()
 	await _test_stage_lights()
@@ -453,7 +503,9 @@ func _run() -> void:
 	await _test_skip_is_quiet()
 	await _test_cap_loss_is_shown()
 	await _test_start_policy()
+	await _test_timer_off_texts()
 	await _test_guided_start()
+	await _test_tap_cycle_passes()
 	await _test_show_all_controls()
 	await _test_context_buttons()
 	await _test_tutorial_pill()
@@ -837,13 +889,19 @@ func _play_level(n: int) -> void:
 	# nothing seen), so every level with a tutorial opens it on this first
 	# visit (its steps, or else its intro panel), and no cue is shown under
 	# it; closing it gives the board back. Opening marks it seen, so the
-	# passes after this loop start on seen levels.
+	# passes after this loop start on seen levels. The first stretch (2 to
+	# GameTypes.FIRST_STRETCH_LAST, first world Task 6.4) opens onto the
+	# board with its cue instead, its tutorial not seen.
 	var has_steps: bool = session.level.tutorial.has_steps()
 	var has_tutorial: bool = board.call("has_tutorial_content")
-	_check(board.call("is_tutorial_open") == has_steps, "level %d: the tutorial is %s at the first visit" % [n, "open" if has_steps else "closed"])
-	_check(board.call("is_dialog_open") == has_tutorial, "level %d: %s at the first visit" % [n, "the tutorial or intro panel" if has_tutorial else "no panel"])
-	_check(not board.call("is_cue_shown") or not has_tutorial, "level %d: no cue under the first visit's tutorial" % n)
-	_check(not has_tutorial or _saves.call("tutorial_seen", n), "level %d: the first visit's tutorial is marked seen" % n)
+	if TutorialPolicyScript.is_first_stretch(n):
+		_check(has_tutorial and not board.call("is_dialog_open") and board.call("is_cue_shown") and not _saves.call("tutorial_seen", n),
+			"level %d (first stretch): the first visit opens no tutorial and shows the cue ('%s')" % [n, _status_label_of(board).text])
+	else:
+		_check(board.call("is_tutorial_open") == has_steps, "level %d: the tutorial is %s at the first visit" % [n, "open" if has_steps else "closed"])
+		_check(board.call("is_dialog_open") == has_tutorial, "level %d: %s at the first visit" % [n, "the tutorial or intro panel" if has_tutorial else "no panel"])
+		_check(not board.call("is_cue_shown") or not has_tutorial, "level %d: no cue under the first visit's tutorial" % n)
+		_check(not has_tutorial or _saves.call("tutorial_seen", n), "level %d: the first visit's tutorial is marked seen" % n)
 	if board.call("is_tutorial_open") or board.call("is_dialog_open"):
 		board.call("close_dialog")
 		await _frames(1)
@@ -923,6 +981,54 @@ func _play_level(n: int) -> void:
 
 
 ## Winning a level that was already won again is not a first win.
+## A perfect-flag turn that ends the try without a win (a wave of 2 into an
+## Observer that needs 1: incomplete) shows no "PERFECT WAVE", no flood and
+## plays no perfect chord. A winning perfect turn is celebrated (positive
+## control, through GameBoard.celebrates()). The chord gate is the same
+## GameTypes.celebrates() (pinned in test_game_types); no chord plays headless.
+func _test_no_celebration_on_a_miss() -> void:
+	print("")
+	print("--- no celebration on a miss ---")
+	for density: int in [2, 1]:
+		var miss: bool = density == 2
+		var board: Control = _make_board({"level_number": 1})
+		await _frames(3)
+		board.call("close_dialog")
+		var data: LevelData = LevelData.from_dict({
+			"number": 1, "name": "Miss", "grid_size": [3, 3],
+			"operators_available": {"adder": 1},
+			"sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [density]}],
+			"collection_zones": [{"position": [2, 1], "accepts": ["red"], "required": 1}],
+			"entropy": null, "stars": {"1_star": 0, "2_star": 100, "3_star": 200},
+		})
+		_check(data.is_valid(), "the edited level is valid: %s" % str(data.errors))
+		var session: GameSession = GameSession.create(data)
+		board.call("_stop_everything")
+		board.call("_clear_grid")
+		board.set("level", data)
+		board.set("session", session)
+		board.set("_grid_size", data.grid_size)
+		board.call("_build_grid")
+		board.call("_enter_plan", "", "")
+		var floods_before: int = _perfect_flooded
+		_announced.clear()
+		_check(board.call("start_pulse"), "the pulse starts")
+		board.call("skip_replay")
+		await _frames(3)
+		var result: TurnResult = session.last_result
+		_check(result != null and result.perfect, "the turn carries the perfect flag (density %d)" % density)
+		var said: String = " ".join(_announced) + " " + str(_last_announcement)
+		if miss:
+			_check(session.outcome == GameTypes.OUTCOME_INCOMPLETE, "the miss ends the try as incomplete (%s)" % str(session.outcome))
+			_check(not said.contains("Perfect wave"), "the miss says no 'Perfect wave'")
+			_check(not board.celebrates(result), "the board does not celebrate it")
+			_check(_perfect_flooded == floods_before, "no flood on a miss")
+		else:
+			_check(session.outcome == GameTypes.OUTCOME_WIN, "the exact turn wins")
+			_check(board.celebrates(result), "the board celebrates a win")
+		await _free_board(board)
+
+
 func _test_first_win_repeat() -> void:
 	print("")
 	print("--- level %d: a repeat win is not a first win ---" % _detail)
@@ -1001,6 +1107,480 @@ func _test_animated_replay() -> void:
 		_check(session.phase == GameSession.PHASE_PLAN and session.turn_index == 1, "back in the Plan phase of turn 2")
 	_check(particle_layer.call("count") == 0, "no particle survives the turn")
 	_check_no_errors("during the animated replay")
+	await _free_board(board)
+
+
+## Level 1 stars by pieces (Task 5.3): the score is hidden, so the replay
+## floats no "+N" over a collected particle, the wave line has no points
+## (and, one wave, no "Wave 1"), and nothing announced after the pulse or the
+## win says a score or points. The replay runs in fixed frames of the board's
+## own loop.
+func _test_no_points_on_pieces_level() -> void:
+	print("")
+	print("--- level 1: no points on a pieces level ---")
+	var board: Control = _make_board({"level_number": 1})
+	await _frames(3)
+	var session: GameSession = _session_of(board)
+	_check(session.level.stars_by_pieces, "level 1 stars by pieces")
+	board.call("set_cascade_speed", 30.0)
+	board.call("play_solution_step")
+	var heard_from: int = _announced.size()
+	var particle_layer: Node = _layer(board, "ParticleLayer")
+	var seen_text: Array[String] = []
+	# The board's own frame loop in fixed frames, not the wall clock (final
+	# review BT-4); the effects are read after every frame.
+	board.set_process(false)
+	board.call("start_pulse")
+	var frames: int = 0
+	while board.call("is_replaying") and frames < 1200:
+		frames += 1
+		board.call("_process", 1.0 / 60.0)
+		particle_layer.call("_process", 1.0 / 60.0)
+		for effect: Dictionary in particle_layer.call("effects_of", ParticleSpawner.EFFECT_TEXT):
+			seen_text.append(str(effect.get("text", "")))
+	var done: bool = not board.call("is_replaying")
+	board.set_process(true)
+	await _frames(3)
+	_check(done and session.is_finished and session.stars == 3, "the stored solution wins with 3 stars (%d frames)" % frames)
+	# A one-wave board names no wave (final review J5).
+	_check(not _status_whole(board).contains("Wave"), "the end's status line names no wave ('%s')" % _status_whole(board))
+	var points: Array[String] = []
+	for text: String in seen_text:
+		if text.begins_with("+"):
+			points.append(text)
+	_check(points.is_empty(), "no \"+N\" floats over a collected particle %s" % str(points))
+	var words: Array[String] = []
+	for i: int in range(heard_from, _announced.size()):
+		var said: String = _announced[i]
+		if said.contains("point") or said.contains("Score") or said.contains("score"):
+			words.append(said)
+	_check(words.is_empty(), "nothing announced names points or a score %s" % str(words))
+	_check_no_errors("on a pieces level")
+	await _free_board(board)
+
+
+# ----------------------------------------------------------------------------
+# RETRY (first world, Task 5.4): a miss on a pieces level keeps the pieces
+# ----------------------------------------------------------------------------
+
+## Level 1's miss: the Kin on [0,2] facing down sends the Amplitude circle
+## off the board's bottom edge, so the Observer gets 0 of the 2 it asks for.
+const MISS_CELL: Vector2i = Vector2i(0, 2)
+## The status line after that miss (the templates "%d of %d: one short." /
+## "%d of %d: %d short." and "Change the board, then tap the %s.").
+const MISS_LINE: String = "0 of 2: 2 short. Change the board, then tap the Observer."
+
+
+## The miss passes (also alone with `-- --retry`).
+func _test_retry_passes() -> void:
+	await _test_miss_keeps_pieces()
+	await test_empty_board_observer_tap_does_not_fire()
+	await _test_two_misses_show_me()
+	await _test_miss_survives_reload()
+	await _test_miss_to_settings()
+	await _test_first_visit_miss_line()
+	await _test_miss_forms()
+	await _test_early_over_reason()
+
+
+## The miss line's other forms (final review BT-1): on level 5 a board that
+## sends both Emitters' streams to the one Observer misses over its number,
+## "5 of 3: 2 too many. Change the board, then tap the Observer." (spoken
+## while planning as "Observer: 5 of 3 after the pulse: 2 too many."); on
+## level 8 (two Observers, O1 exact, O2 short) only the missed one is named,
+## by its tag: "O2: 0 of 3: 3 short. Change the board, then tap an
+## Observer.", and only its cell keeps the note.
+func _test_miss_forms() -> void:
+	print("")
+	print("--- the miss line's too-many and two-Observer forms (final review) ---")
+	_saves.call("reset_progress")
+	_saves.call("mark_all_tutorials_seen")
+	var board: Control = await _follow_board(5)
+	board.call("close_dialog")
+	board.call("set_cascade_speed", 30.0)
+	# Emitter 2's stream turned up into the Observer, Emitter 1's turned right
+	# along row 3 into it too: all five arrive.
+	board.call("place_operator_at", Vector2i(3, 3), GameTypes.OpType.ADDER, GameTypes.DIR_UP)
+	board.call("place_operator_at", Vector2i(0, 2), GameTypes.OpType.ADDER, GameTypes.DIR_RIGHT)
+	# An over forecast is spoken with its "too many" words, and the Observer's
+	# description says the same (final review P1, P2).
+	_check(_last_announcement.contains("Observer: 5 of 3 after the pulse: 2 too many."),
+		"level 5: the over forecast is spoken as too many ('%s')" % _last_announcement)
+	await _frames(1)
+	var over_cell: Control = _grid_cell(board, _session_of(board).grid.collectors[0].pos)
+	_check(over_cell.accessibility_description.contains("Observer: 5 of 3 after the pulse: 2 too many."),
+		"level 5: the Observer's description says too many ('%s')" % over_cell.accessibility_description)
+	board.call("start_pulse")
+	board.call("skip_replay")
+	var guard: int = 0
+	while board.call("is_ending") and guard < 100:
+		guard += 1
+		board.call("_process", 0.05)
+	_check(_status_whole(board) == "5 of 3: 2 too many. Change the board, then tap the Observer.",
+		"level 5: the too-many miss line ('%s')" % _status_whole(board))
+	_check(not bool(board.get_node("HUD").get("_status_is_error")), "level 5: the too-many miss line is calm, not an error")
+	await _free_board(board)
+	board = await _follow_board(8)
+	board.call("close_dialog")
+	board.call("set_cascade_speed", 30.0)
+	# Emitter 2's stream turned left along row 4 into O1 (exactly 2), Emitter
+	# 1's turned left off the board at row 2: O1 exact, O2 short; no streams
+	# cross.
+	board.call("place_operator_at", Vector2i(2, 3), GameTypes.OpType.ADDER, GameTypes.DIR_LEFT)
+	board.call("place_operator_at", Vector2i(1, 1), GameTypes.OpType.ADDER, GameTypes.DIR_LEFT)
+	board.call("start_pulse")
+	board.call("skip_replay")
+	guard = 0
+	while board.call("is_ending") and guard < 100:
+		guard += 1
+		board.call("_process", 0.05)
+	_check(_status_whole(board) == "O2: 0 of 3: 3 short. Change the board, then tap an Observer.",
+		"level 8: the missed Observer named by its tag, the exact one not named ('%s')" % _status_whole(board))
+	var o2_note: String = _grid_cell(board, _session_of(board).grid.collectors[1].pos).accessibility_description
+	var o1_note: String = _grid_cell(board, _session_of(board).grid.collectors[0].pos).accessibility_description
+	_check(o2_note.contains("0 of 3: 3 short.") and not o1_note.contains("short."),
+		"level 8: the missed Observer's cell keeps the miss, the exact one's does not ('%s' / '%s')" % [o2_note, o1_note])
+	var spoken: String = _status_label_of(board).accessibility_name
+	_check(spoken.ends_with("Change the board, then tap an Observer. Pressing Enter on an Observer also sends the pulse."),
+		"level 8: spoken, Enter on an Observer ('%s')" % spoken)
+	_check_no_errors("in the miss forms pass")
+	await _free_board(board)
+	_saves.call("reset_progress")
+	_saves.call("mark_all_tutorials_seen")
+
+
+## The board's spoken "Not yet." reason after an early end (final review
+## 2026-12-18, spec 15.11): a try that an Observer over its number ended on
+## wave 1 of 3 names only that Observer, never a short Observer whose waves
+## never came, a required combo or chaos; the same summary after the last
+## wave names all three. On the real level 38 board (entropy on, a required
+## combo), chaos set outside the Equilibrium zone.
+func _test_early_over_reason() -> void:
+	print("")
+	print("--- the 'Not yet.' reason after an early end (final review) ---")
+	_saves.call("reset_progress")
+	_saves.call("mark_all_tutorials_seen")
+	var board: Control = await _follow_board(38)
+	board.call("close_dialog")
+	_session_of(board).entropy.set_chaos(95.0)
+	var summary: Dictionary = {"turns_played": 1, "turns_total": 3,
+		"missing_required_combos": [&"perfect_loop"],
+		"zones": [{"zone_index": 0, "delivered": 5, "need": 4, "state": GameTypes.ZONE_OVER},
+			{"zone_index": 1, "delivered": 0, "need": 2, "state": GameTypes.ZONE_SHORT}]}
+	var early: String = str(board.call("_incomplete_reason", summary))
+	_check(early == "Observer 1 got 5 of 4: one more than it asks.",
+		"after an early end only the Observer over its number is named ('%s')" % early)
+	summary["turns_played"] = 3
+	var played: String = str(board.call("_incomplete_reason", summary))
+	_check(played.contains("Observer 2 got 0 of 2") and played.contains("not triggered") and played.contains("chaos ended"),
+		"after the last wave the short Observer, the combo and chaos are named ('%s')" % played)
+	_check_no_errors("in the early-end reason pass")
+	await _free_board(board)
+	_saves.call("reset_progress")
+	_saves.call("mark_all_tutorials_seen")
+
+
+## The whole status line of the board's HUD (its shorter forms aside).
+func _status_whole(board: Control) -> String:
+	return str(board.get_node("HUD").call("status_text"))
+
+
+## A level 1 board whose frame loop is stopped (the end banner's time is run
+## with _follow_tick()), with the cascade fast and nothing open.
+func _retry_board(resume: Dictionary = {}) -> Control:
+	var board: Control = await _follow_board(1, resume)
+	board.call("close_dialog")
+	board.call("set_cascade_speed", 30.0)
+	return board
+
+
+## Plays one miss on `board`: places the Kin facing down unless it is there
+## already, pulses, skips the replay, then runs the end banner's time out
+## (the board's own frame loop, as a player waits for it).
+func _miss_once(board: Control) -> void:
+	var session: GameSession = _session_of(board)
+	if session.get_operator(MISS_CELL) == null:
+		board.call("place_operator_at", MISS_CELL, GameTypes.OpType.ADDER, GameTypes.DIR_DOWN)
+	board.call("start_pulse")
+	board.call("skip_replay")
+	var guard: int = 0
+	while board.call("is_ending") and guard < 100:
+		guard += 1
+		board.call("_process", 0.05)
+
+
+## A miss on level 1 (stars by pieces): the try is counted and reported as
+## today, the end banner shows, then the board is the try again: no result
+## screen, a new session in its plan phase with the Kin still on its cell,
+## the miss line on the status line and the Observer's cell, the wave clock
+## started again, and the action log of the new try "restart", "place".
+func _test_miss_keeps_pieces() -> void:
+	print("")
+	print("--- level 1: a miss keeps the pieces (Task 5.4) ---")
+	var board: Control = await _retry_board()
+	var first: GameSession = _session_of(board)
+	var attempts_before: int = int(_saves.call("get_attempts", 1))
+	var fails_before: int = int(_saves.call("get_fails", 1))
+	var finished_before: int = _levels_finished
+	var results_before: int = _navigations_to(&"level_complete")
+	board.call("place_operator_at", MISS_CELL, GameTypes.OpType.ADDER, GameTypes.DIR_DOWN)
+	board.call("start_pulse")
+	board.call("skip_replay")
+	_check(first.is_finished and first.outcome == GameTypes.OUTCOME_INCOMPLETE and board.call("is_ending"),
+		"the Kin facing down misses and the end banner shows (%s)" % first.outcome)
+	_check(_levels_finished == finished_before + 1 and StringName(_last_summary.get("outcome", &"")) == GameTypes.OUTCOME_INCOMPLETE,
+		"level_finished reports the try as incomplete")
+	_check(int(_saves.call("get_attempts", 1)) == attempts_before + 1 and int(_saves.call("get_fails", 1)) == fails_before + 1,
+		"the try is counted (attempts %d, fails %d)" % [int(_saves.call("get_attempts", 1)), int(_saves.call("get_fails", 1))])
+	var guard: int = 0
+	var full_tint: float = 0.0
+	while board.call("is_ending") and guard < 100:
+		guard += 1
+		full_tint = float(board.call("flash_alpha"))
+		board.call("_process", 0.05)
+	var session: GameSession = _session_of(board)
+	_check(not board.call("is_ending") and _navigations_to(&"level_complete") == results_before,
+		"after the banner no result screen opens")
+	# The end's tint and its "NOT YET" plate fall, never cut (no light falls
+	# from full to 0 in under LIGHT_EASE_MIN): one frame on they still show.
+	board.call("_process", FOLLOW_DT)
+	var tint: float = float(board.call("flash_alpha"))
+	var plate: Control = board.find_child("FlashLabel", true, false) as Control
+	var plate_alpha: float = plate.modulate.a if plate != null else -1.0
+	_check(full_tint > 0.0 and tint > 0.0 and tint < full_tint and plate_alpha > 0.0 and plate_alpha < 1.0,
+		"one frame after the retry the tint and plate are still falling (tint %.3f of %.3f, plate %.2f)" % [tint, full_tint, plate_alpha])
+	_follow_tick(board, StageLight.FALL_SECONDS)
+	var flash: Control = board.find_child("Flash", true, false) as Control
+	_check(float(board.call("flash_alpha")) == 0.0 and flash != null and not flash.visible and plate != null and is_equal_approx(plate.modulate.a, 1.0),
+		"after StageLight.FALL_SECONDS the tint is gone (the plate's alpha back at 1 for the next end)")
+	_check(session != null and session != first and session.phase == GameSession.PHASE_PLAN and session.turn_index == 0 and not session.is_finished,
+		"the board plans on a new session")
+	_check(_events.get("current_session") == session, "the new session is published")
+	var kin: OperatorBase = session.get_operator(MISS_CELL) if session != null else null
+	_check(kin != null and kin.type == GameTypes.OpType.ADDER and kin.dir == GameTypes.DIR_DOWN and session.stock_remaining(GameTypes.OpType.ADDER) == 0,
+		"the Kin is still on %s facing down, from the level's stock" % MISS_CELL)
+	_check(int(board.call("misses_this_visit")) == 1, "one miss this visit")
+	_check(_status_whole(board) == MISS_LINE, "the status line says how it missed ('%s')" % _status_whole(board))
+	# Spoken, the miss line names the key that fires on the Observer (final
+	# review P3 / J3); the written line stays key-free.
+	var miss_spoken: String = _status_label_of(board).accessibility_name
+	_check(miss_spoken == MISS_LINE + " Pressing Enter on the Observer also sends the pulse.",
+		"spoken, the miss line names Enter on the Observer ('%s')" % miss_spoken)
+	_check(not bool(board.get_node("HUD").get("_status_is_error")), "the miss line is calm, not an error")
+	var observer: Vector2i = session.grid.collectors[0].pos
+	var note: String = _grid_cell(board, observer).accessibility_description
+	_check(note.contains("0 of 2: 2 short."), "the Observer's cell keeps the miss ('%s')" % note)
+	var pacer: WavePacer = board.get_node("WavePacer") as WavePacer
+	_check(pacer.clock.wave == 0 and pacer.clock.phase != WaveClock.PHASE_ENDED and pacer.clock.records.is_empty(),
+		"the wave clock started again, its timing rows empty (%s, %d rows)" % [pacer.clock.phase, pacer.clock.records.size()])
+	var log_kinds: Array[String] = []
+	for event: Dictionary in (board.call("get_action_log") as ActionLog).events():
+		log_kinds.append(str(event["k"]))
+	_check(log_kinds.slice(0, 3) == ["restart", "place", "plan"], "the new try's log starts restart, place, plan (%s)" % [log_kinds])
+	# A pulse of the kept board misses again; a win after it goes on to the
+	# result screen as today.
+	board.call("rotate_operator_at", MISS_CELL)
+	board.call("remove_operator_at", MISS_CELL)
+	board.call("place_operator_at", MISS_CELL, GameTypes.OpType.ADDER, GameTypes.DIR_RIGHT)
+	board.call("start_pulse")
+	board.call("skip_replay")
+	session = _session_of(board)
+	_check(session.outcome == GameTypes.OUTCOME_WIN and board.call("is_ending"), "the changed board wins")
+	board.call("skip_replay")
+	_check(_navigations_to(&"level_complete") == results_before + 1, "a win goes to the result screen")
+	_check_no_errors("in the miss pass")
+	await _free_board(board)
+
+
+## No pulse from an empty board on a pieces level: a tap on the Observer
+## with nothing placed fires nothing, counts no try and says calmly what to
+## place first (no red, no refused edge).
+func test_empty_board_observer_tap_does_not_fire() -> void:
+	print("")
+	print("--- level 1: an Observer tap on an empty board does not fire ---")
+	var board: Control = await _retry_board()
+	var session: GameSession = _session_of(board)
+	var attempts_before: int = int(_saves.call("get_attempts", 1))
+	var pulses_before: int = _pulses
+	var rejected_before: int = _rejected
+	var observer: Vector2i = session.grid.collectors[0].pos
+	board.call("_activate_cell", observer)
+	_check(session.phase == GameSession.PHASE_PLAN and session.turn_index == 0 and not board.call("is_replaying") and _pulses == pulses_before,
+		"the tap fires no pulse")
+	_check(int(_saves.call("get_attempts", 1)) == attempts_before, "no try is counted")
+	_check(_status_whole(board) == "Place a Kin first.", "the status says what to place ('%s')" % _status_whole(board))
+	_check(not bool(board.get_node("HUD").get("_status_is_error")) and _rejected == rejected_before,
+		"it is calm: no error line, no refused edge")
+	# The Pulse button and the Pulse key are refused the same way, with
+	# nothing logged (the action log has no "pulse" refusal).
+	var log_before: int = _log_size(board)
+	var pulse_button: Button = board.get_node("HUD").get("pulse_button") as Button
+	board.call("_set_status", "")
+	pulse_button.pressed.emit()
+	_check(session.phase == GameSession.PHASE_PLAN and not board.call("is_replaying") and _pulses == pulses_before
+		and _status_whole(board) == "Place a Kin first.",
+		"the Pulse button fires nothing and says what to place ('%s')" % _status_whole(board))
+	board.call("_set_status", "")
+	_key(KEY_P)
+	_check(session.phase == GameSession.PHASE_PLAN and not board.call("is_replaying") and _pulses == pulses_before
+		and _status_whole(board) == "Place a Kin first.",
+		"the Pulse key fires nothing and says what to place ('%s')" % _status_whole(board))
+	_check(int(_saves.call("get_attempts", 1)) == attempts_before and _rejected == rejected_before
+		and not bool(board.get_node("HUD").get("_status_is_error")) and _log_size(board) == log_before,
+		"no try counted, no error, no refused edge, nothing logged (%d events added)" % (_log_size(board) - log_before))
+	# With a piece placed the same tap fires.
+	board.call("place_operator_at", Vector2i(0, 2), GameTypes.OpType.ADDER, GameTypes.DIR_RIGHT)
+	board.call("_activate_cell", observer)
+	_check(_pulses == pulses_before + 1, "with a Kin placed the tap fires")
+	_check_no_errors("in the empty-board tap pass")
+	await _free_board(board)
+
+
+## Show me (design Q1 a): after two misses in one visit the follow-me demo
+## plays once, here on level 1 with a star (whose visit has no demo).
+func _test_two_misses_show_me() -> void:
+	print("")
+	print("--- level 1: two misses show the moves ---")
+	var board: Control = await _retry_board()
+	_check(int(_saves.call("get_stars", 1)) > 0 and not board.call("follow_active"), "level 1 with a star starts with no demo")
+	await _miss_once(board)
+	_check(int(board.call("misses_this_visit")) == 1 and not board.call("follow_active"), "one miss: still no demo")
+	await _miss_once(board)
+	_check(int(board.call("misses_this_visit")) == 2 and board.call("follow_active"),
+		"two misses: the demo is on (%d misses)" % int(board.call("misses_this_visit")))
+	_follow_start(board)
+	_check(board.call("follow_hold"), "and it plays")
+	_check_no_errors("in the two-misses pass")
+	await _free_board(board)
+
+
+## A miss, then a language change to Dutch and back (Main reopens the board
+## with reload_params(), done here by hand): the board comes back with the
+## Kin on its cell and the miss line, never the result screen.
+func _test_miss_survives_reload() -> void:
+	print("")
+	print("--- level 1: a miss survives a language change ---")
+	var board: Control = await _retry_board()
+	await _miss_once(board)
+	var params: Dictionary = board.call("reload_params")
+	_check(not params.has("screen") and params.has("resume"), "reload_params() keeps the board, not the result screen")
+	var resume: Dictionary = params.get("resume", {})
+	var miss: Dictionary = resume.get("miss", {})
+	_check(str(miss.get("text", "")) == "0 of 2: 2 short." and int(miss.get("count", 0)) == 1,
+		"the resume state carries the miss (%s)" % [miss])
+	await _free_board(board)
+	_settings.call(&"set_language", &"nl")
+	board = await _retry_board(resume)
+	var dutch: String = _status_whole(board)
+	var session: GameSession = _session_of(board)
+	_check(session.get_operator(MISS_CELL) != null and not dutch.is_empty() and dutch != MISS_LINE and dutch.begins_with("0"),
+		"in Dutch the Kin is back and the miss line is written in Dutch ('%s')" % dutch)
+	params = board.call("reload_params")
+	await _free_board(board)
+	_settings.call(&"set_language", I18n.ENGLISH)
+	I18n.clear_cache()
+	board = await _retry_board(params.get("resume", {}))
+	session = _session_of(board)
+	var kin: OperatorBase = session.get_operator(MISS_CELL)
+	_check(kin != null and kin.dir == GameTypes.DIR_DOWN and session.phase == GameSession.PHASE_PLAN,
+		"back in English the Kin is on its cell")
+	_check(_status_whole(board) == MISS_LINE and int(board.call("misses_this_visit")) == 1,
+		"and the miss line is back ('%s')" % _status_whole(board))
+	_check(_grid_cell(board, session.grid.collectors[0].pos).accessibility_description.contains("0 of 2: 2 short."),
+		"and the Observer's cell keeps it")
+	_check_no_errors("in the miss reload pass")
+	await _free_board(board)
+
+
+## Level 1's progress keys in the scratch save (its tutorial keys stay, so
+## no tutorial opens): taken out for a first visit, then put back.
+const LEVEL_ONE_KEYS: Array[String] = ["stars_1", "best_1", "fewest_1", "attempts_1", "fails_1"]
+
+
+## Level 1 as if never played: its progress keys are taken out of the
+## scratch save; returns what was there, for _restore_level_one().
+func _forget_level_one() -> Dictionary:
+	var config: ConfigFile = _saves.get("_config") as ConfigFile
+	var kept: Dictionary = {}
+	for key: String in LEVEL_ONE_KEYS:
+		if config.has_section_key("progress", key):
+			kept[key] = config.get_value("progress", key)
+			config.erase_section_key("progress", key)
+	return kept
+
+
+## Puts level 1's progress back as _forget_level_one() found it.
+func _restore_level_one(kept: Dictionary) -> void:
+	var config: ConfigFile = _saves.get("_config") as ConfigFile
+	for key: String in LEVEL_ONE_KEYS:
+		if kept.has(key):
+			config.set_value("progress", key, kept[key])
+		elif config.has_section_key("progress", key):
+			config.erase_section_key("progress", key)
+
+
+## Level 1's FIRST visit (no star, no try: the follow-me demo plays). An
+## Observer tap on the empty board while the demo plays fires nothing,
+## counts no try and leaves the demo playing. After a miss the miss line
+## stays on the status line past FOLLOW_GUIDE_BACK_SEC (the guide line does
+## not take its place, as it would over a line of its own), and the next
+## edit writes the guide line.
+func _test_first_visit_miss_line() -> void:
+	print("")
+	print("--- level 1, first visit: an empty tap and the miss line under follow-me ---")
+	var kept: Dictionary = _forget_level_one()
+	var board: Control = await _retry_board()
+	_check(board.call("follow_active"), "level 1's first visit has the follow-me demo")
+	_follow_start(board)
+	_follow_tick(board, 0.2, FOLLOW_DT)
+	_check(board.call("follow_hold"), "the demo plays")
+	var session: GameSession = _session_of(board)
+	var pulses_before: int = _pulses
+	board.call("_activate_cell", session.grid.collectors[0].pos)
+	_check(_pulses == pulses_before and session.phase == GameSession.PHASE_PLAN and not board.call("is_replaying")
+		and int(_saves.call("get_attempts", 1)) == 0,
+		"an Observer tap on the empty board fires nothing and counts no try")
+	_check(board.call("follow_hold"), "and the demo still plays")
+	_follow_tick(board, 10.0)
+	_check(not board.call("follow_hold"), "the demo ends")
+	await _miss_once(board)
+	_check(int(board.call("misses_this_visit")) == 1 and board.call("follow_active") and not str(board.call("_follow_guide")).is_empty(),
+		"a miss; the visit keeps its demo and has a guide line to give")
+	_check(_status_whole(board) == MISS_LINE, "the miss line shows ('%s')" % _status_whole(board))
+	_follow_tick(board, GameBoardScript.FOLLOW_GUIDE_BACK_SEC + 0.5, FOLLOW_DT)
+	_check(_status_whole(board) == MISS_LINE,
+		"past FOLLOW_GUIDE_BACK_SEC the miss line stays ('%s')" % _status_whole(board))
+	board.call("rotate_operator_at", MISS_CELL)
+	var after_edit: String = _status_whole(board)
+	_check(after_edit != MISS_LINE and (after_edit.begins_with("Follow me") or after_edit.begins_with("Now")),
+		"the next edit writes the guide line ('%s')" % after_edit)
+	_check_no_errors("in the first-visit miss pass")
+	await _free_board(board)
+	_restore_level_one(kept)
+
+
+## Settings pressed during a miss's end banner: the board plans again first,
+## so Settings returns to the board with the Kin and the miss line.
+func _test_miss_to_settings() -> void:
+	print("")
+	print("--- level 1: Settings during a miss's banner ---")
+	var board: Control = await _retry_board()
+	board.call("place_operator_at", MISS_CELL, GameTypes.OpType.ADDER, GameTypes.DIR_DOWN)
+	board.call("start_pulse")
+	board.call("skip_replay")
+	_check(board.call("is_ending"), "the miss's end banner shows")
+	var before: int = _navigations.size()
+	board.call("_go_settings")
+	var params: Dictionary = {}
+	if _navigations.size() > before:
+		var last: Dictionary = _navigations[_navigations.size() - 1]
+		if StringName(last["screen"]) == &"settings":
+			params = (last["params"] as Dictionary).get("return_params", {})
+	var miss: Dictionary = (params.get("resume", {}) as Dictionary).get("miss", {})
+	_check(int(miss.get("count", 0)) == 1 and str(miss.get("text", "")) == "0 of 2: 2 short." and miss.get("line", false) == true,
+		"Settings returns to the board with the miss (%s)" % [miss])
+	_check(not board.call("is_ending") and _session_of(board).phase == GameSession.PHASE_PLAN, "the board planned again before it left")
+	_check_no_errors("in the miss Settings pass")
 	await _free_board(board)
 
 
@@ -1364,9 +1944,11 @@ func _test_keyboard_input() -> void:
 		_key(KEY_TAB, true)
 		focus = root.gui_get_focus_owner()
 		# TAB ORDER (spec 15.34): the last stop before the board is
-		# the gauge, else the combo goals, else the Observers readout.
+		# the gauge, else the combo goals, else the par chip (which a level
+		# that stars by pieces shows once it has been won, level 1 here),
+		# else the Observers readout.
 		var before_board: Control = null
-		for id: String in ["observers_readout", "combo_goals", "entropy_gauge"]:
+		for id: String in ["observers_readout", "par_chip", "combo_goals", "entropy_gauge"]:
 			var stop: Control = hud.get(id) as Control
 			if stop != null and stop.is_visible_in_tree():
 				before_board = stop
@@ -1383,6 +1965,12 @@ func _test_keyboard_input() -> void:
 	await _frames(1)
 
 	var pulses_before: int = _pulses
+	if bool(board.call("_by_pieces")) and session.grid.operator_count() == 0:
+		# RETRY (Task 5.4): on a level whose stars count pieces P on an empty
+		# board fires nothing; the wave's stored moves are placed first.
+		_key(KEY_P)
+		_check(_pulses == pulses_before and not board.call("is_replaying"), "P on the empty board of a pieces level fires nothing")
+		board.call("play_solution_step")
 	_key(KEY_P)
 	_check(_pulses == pulses_before + 1 and board.call("is_replaying"), "P starts the pulse")
 	_key(KEY_SPACE)
@@ -1404,9 +1992,10 @@ func _test_keyboard_input() -> void:
 ## on the old ones, and every hint names them.
 func _test_rebound_keys() -> void:
 	# Level 1 is guided: with its one Kin placed the status is the ready line
-	# instead of naming the rotate key, so this pass uses level 5 there, the
-	# teaching level that reveals Rotate (spec 15.40).
-	var n: int = 4 if _detail == 1 else _detail
+	# instead of naming the rotate key, so this pass uses level 13 there (4 of
+	# the 55 levels; this note named the Rotate teaching level, 14 now, but
+	# the pass has used the level before it since spec 15.40).
+	var n: int = 13 if _detail == 1 else _detail
 	print("")
 	print("--- level %d: rebound keys ---" % n)
 	_bindings.rebind(KeyBindings.ROTATE, KEY_Q)
@@ -1441,7 +2030,7 @@ func _test_rebound_keys() -> void:
 		var op: OperatorBase = session.get_operator(cell)
 		_check(op != null and op.type == op_type, "E (added to Confirm) places the armed operator")
 		var status: Label = hud.find_child("Status", true, false) as Label
-		_check(status != null and status.text.contains("press Q to rotate"), "the status line names the new rotate key ('%s')" % (status.text if status != null else ""))
+		_check(status != null and status.text.contains("press Q to turn"), "the status line names the new rotate key ('%s')" % (status.text if status != null else ""))
 		var described: String = _grid_cell(board, cell).accessibility_description
 		_check(described.contains("Q rotates it") and described.contains("Z removes it") and not described.contains("R rotates"), "the cell names the new keys ('%s')" % described)
 		_key(KEY_R)
@@ -2042,7 +2631,7 @@ func _test_upright_line() -> void:
 	print("--- the upright line on a sideways phone ---")
 	KeyHints.touch_override = 1
 	KeyHints.shared().reset()
-	var board: Control = await _make_framed_board(55, Vector2(752.0, 290.0), false)
+	var board: Control = await _make_framed_board(64, Vector2(752.0, 290.0), false)
 	UiStyle.set_form(UiStyle.FORM_SIDEWAYS)
 	board.get_parent().size = Vector2(752.0, 291.0)
 	board.get_parent().size = Vector2(752.0, 290.0)
@@ -2050,18 +2639,18 @@ func _test_upright_line() -> void:
 	var hud: Node = board.get("_hud")
 	var floor_px: float = float((hud.call("layout_plan") as Dictionary).get(&"floor", 0.0))
 	var cell: float = float(board.get("_cell_size"))
-	_check(cell < floor_px, "752x290 level 55: the cell (%.1f) is under the floor (%.1f)" % [cell, floor_px])
-	_check(bool(board.call("is_upright_line_shown")), "752x290 level 55: the upright line is shown")
-	_check(bool(board.call("play_solution_step")), "752x290 level 55: a solution step is placed")
+	_check(cell < floor_px, "752x290 level 64: the cell (%.1f) is under the floor (%.1f)" % [cell, floor_px])
+	_check(bool(board.call("is_upright_line_shown")), "752x290 level 64: the upright line is shown")
+	_check(bool(board.call("play_solution_step")), "752x290 level 64: a solution step is placed")
 	await _frames(2)
-	_check(not bool(board.call("is_upright_line_shown")), "752x290 level 55: an action ends the upright line")
+	_check(not bool(board.call("is_upright_line_shown")), "752x290 level 64: an action ends the upright line")
 	board.call("_maybe_upright_line")
-	_check(not bool(board.call("is_upright_line_shown")), "752x290 level 55: the line is said once per visit")
+	_check(not bool(board.call("is_upright_line_shown")), "752x290 level 64: the line is said once per visit")
 	await _free_framed_board(board)
 
 	# A cue level (review fix round 1, Minor 1): the line waits for the cue
 	# and comes once the cue ends.
-	board = await _make_framed_board(36, Vector2(752.0, 290.0), false)
+	board = await _make_framed_board(45, Vector2(752.0, 290.0), false)
 	UiStyle.set_form(UiStyle.FORM_SIDEWAYS)
 	board.set("_cue_shown", true)
 	board.get_parent().size = Vector2(752.0, 291.0)
@@ -2070,11 +2659,11 @@ func _test_upright_line() -> void:
 	hud = board.get("_hud")
 	floor_px = float((hud.call("layout_plan") as Dictionary).get(&"floor", 0.0))
 	cell = float(board.get("_cell_size"))
-	_check(cell < floor_px, "752x290 level 36: the cell (%.1f) is under the floor (%.1f)" % [cell, floor_px])
-	_check(not bool(board.call("is_upright_line_shown")), "752x290 level 36: no upright line while the cue shows")
+	_check(cell < floor_px, "752x290 level 45: the cell (%.1f) is under the floor (%.1f)" % [cell, floor_px])
+	_check(not bool(board.call("is_upright_line_shown")), "752x290 level 45: no upright line while the cue shows")
 	board.call("_dismiss_cue")
 	await _frames(2)
-	_check(bool(board.call("is_upright_line_shown")), "752x290 level 36: the upright line shows once the cue ends")
+	_check(bool(board.call("is_upright_line_shown")), "752x290 level 45: the upright line shows once the cue ends")
 	await _free_framed_board(board)
 
 	board = await _make_framed_board(1, Vector2(750.0, 340.0), false)
@@ -2093,7 +2682,7 @@ func _test_upright_line() -> void:
 
 	KeyHints.touch_override = -1
 	KeyHints.shared().reset()
-	board = await _make_framed_board(55, Vector2(900.0, 400.0), false)
+	board = await _make_framed_board(64, Vector2(900.0, 400.0), false)
 	_check(UiStyle.form() == UiStyle.FORM_LANDSCAPE, "900x400 desktop: the landscape form")
 	board.call("_maybe_upright_line")
 	_check(not bool(board.call("is_upright_line_shown")), "900x400 desktop: no upright line")
@@ -2101,7 +2690,7 @@ func _test_upright_line() -> void:
 	_check_no_errors("the upright line")
 
 
-## A wing that scrolls on a sideways phone (752x290, level 38: the left
+## A wing that scrolls on a sideways phone (752x290, level 47: the left
 ## wing, Menu, the level lines and the tray; review fix round 1, Important
 ## 2): a touch drag that starts on a tray tile scrolls the wing and does not
 ## press the tile; the wheel scrolls it; a plain tap on the tile still
@@ -2111,14 +2700,14 @@ func _test_wing_drag() -> void:
 	print("--- a drag that scrolls a wing is not a press ---")
 	KeyHints.touch_override = 1
 	KeyHints.shared().reset()
-	var board: Control = await _make_framed_board(38, Vector2(752.0, 290.0), false)
+	var board: Control = await _make_framed_board(47, Vector2(752.0, 290.0), false)
 	UiStyle.set_form(UiStyle.FORM_SIDEWAYS)
 	board.get_parent().size = Vector2(752.0, 291.0)
 	board.get_parent().size = Vector2(752.0, 290.0)
 	await _frames(4)
 	var hud: Control = board.get("_hud") as Control
 	var wings: Dictionary = hud.get("_wing_scroll") as Dictionary
-	_check(wings.has(&"wing_left"), "752x290 level 38: the left wing scrolls")
+	_check(wings.has(&"wing_left"), "752x290 level 47: the left wing scrolls")
 	if not wings.has(&"wing_left"):
 		await _free_framed_board(board)
 		return
@@ -2129,13 +2718,13 @@ func _test_wing_drag() -> void:
 		if child is BaseButton and (child as BaseButton).is_visible_in_tree():
 			tile = child as BaseButton
 			break
-	_check(tile != null, "752x290 level 38: the tray shows a tile")
+	_check(tile != null, "752x290 level 47: the tray shows a tile")
 	if tile == null:
 		await _free_framed_board(board)
 		return
 	var presses: Array[int] = [0]
 	tile.pressed.connect(func() -> void: presses[0] += 1)
-	_check(float(hud.call("wing_scroll_offset", &"wing_left")) == 0.0, "752x290 level 38: the left wing starts at the top")
+	_check(float(hud.call("wing_scroll_offset", &"wing_left")) == 0.0, "752x290 level 47: the left wing starts at the top")
 	# The wheel scrolls the wing to its end, where the tray shows whole.
 	for i: int in 8:
 		var wheel: InputEventMouseButton = InputEventMouseButton.new()
@@ -2147,11 +2736,11 @@ func _test_wing_drag() -> void:
 		root.push_input(wheel, true)
 		await _frames(1)
 	var end: float = float(hud.call("wing_scroll_offset", &"wing_left"))
-	_check(end > 0.0, "752x290 level 38: the wheel scrolls the left wing (to %.0f)" % end)
+	_check(end > 0.0, "752x290 level 47: the wheel scrolls the left wing (to %.0f)" % end)
 	# A finger down on the tile drags the wing back: the tile follows the
 	# finger, so the release lands on it, and it must not be pressed.
 	var start: Vector2 = tile.get_global_rect().get_center()
-	_check(wing.has_point(start), "752x290 level 38: the tile is in the wing (%s)" % str(start))
+	_check(wing.has_point(start), "752x290 level 47: the tile is in the wing (%s)" % str(start))
 	_wing_touch(start, true)
 	await _frames(1)
 	var at: Vector2 = start
@@ -2159,21 +2748,21 @@ func _test_wing_drag() -> void:
 		at += Vector2(0.0, 8.0)
 		_wing_drag(at, Vector2(0.0, 8.0))
 		await _frames(1)
-	_check(bool(hud.call("wing_drag_scrolling")), "752x290 level 38: the drag scrolls the wing")
+	_check(bool(hud.call("wing_drag_scrolling")), "752x290 level 47: the drag scrolls the wing")
 	var moved: float = float(hud.call("wing_scroll_offset", &"wing_left"))
-	_check(moved < end, "752x290 level 38: the wing moved with the finger (%.0f -> %.0f)" % [end, moved])
-	_check(tile.get_global_rect().has_point(at), "752x290 level 38: the finger is still on the tile")
+	_check(moved < end, "752x290 level 47: the wing moved with the finger (%.0f -> %.0f)" % [end, moved])
+	_check(tile.get_global_rect().has_point(at), "752x290 level 47: the finger is still on the tile")
 	_wing_touch(at, false)
 	await _frames(3)
-	_check(presses[0] == 0, "752x290 level 38: the drag that started on a tile did not press it")
-	_check(not bool(hud.call("wing_drag_scrolling")), "752x290 level 38: the release ends the scroll")
+	_check(presses[0] == 0, "752x290 level 47: the drag that started on a tile did not press it")
+	_check(not bool(hud.call("wing_drag_scrolling")), "752x290 level 47: the release ends the scroll")
 	# A plain tap on the tile still presses it.
 	var tap_at: Vector2 = tile.get_global_rect().get_center()
 	_wing_touch(tap_at, true)
 	await _frames(1)
 	_wing_touch(tap_at, false)
 	await _frames(3)
-	_check(presses[0] == 1, "752x290 level 38: a tap on the tile presses it (%d)" % presses[0])
+	_check(presses[0] == 1, "752x290 level 47: a tap on the tile presses it (%d)" % presses[0])
 	await _free_framed_board(board)
 	KeyHints.touch_override = -1
 	KeyHints.shared().reset()
@@ -2234,7 +2823,7 @@ func _free_framed_board(board: Control) -> void:
 	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 
 
-## The grid's static glass (light-perf fix): on level 5 (it has a Barrier)
+## The grid's static glass (light-perf fix): on level 14 (it has a Barrier)
 ## every cell leaves its ground and glass to the GridContainer, which draws
 ## them for the whole board as one GridGlass mesh, the same one GridGlass
 ## builds for that board; the mesh follows high contrast, is kept (drawn,
@@ -2242,8 +2831,8 @@ func _free_framed_board(board: Control) -> void:
 ## wireframe the grid is redrawn without it and each cell draws itself.
 func _test_grid_glass() -> void:
 	print("")
-	print("--- level 5: the grid's glass in one draw ---")
-	var board: Control = await _make_framed_board(5, Vector2(1280.0, 720.0), false)
+	print("--- level 14: the grid's glass in one draw ---")
+	var board: Control = await _make_framed_board(14, Vector2(1280.0, 720.0), false)
 	var cells: Dictionary = board.get("_cells")
 	var by_grid: int = 0
 	var walls: Dictionary = {}
@@ -2254,7 +2843,7 @@ func _test_grid_glass() -> void:
 		if cell.kind == GameTypes.CellKind.WALL:
 			walls[pos] = true
 	_check(not cells.is_empty() and by_grid == cells.size(), "every cell leaves its glass to the grid (%d of %d)" % [by_grid, cells.size()])
-	_check(not walls.is_empty(), "level 5 has a Barrier (%d)" % walls.size())
+	_check(not walls.is_empty(), "level 14 has a Barrier (%d)" % walls.size())
 	var cell_px: float = float(board.get("_cell_size"))
 	var grid_size: Vector2i = board.get("_grid_size")
 	var mesh: Dictionary = board.call("grid_glass_mesh")
@@ -2465,6 +3054,186 @@ func _play_solution(n: int, stop_at_perfect: bool) -> Control:
 	return board
 
 
+## ONE MEANING OF READY on a level with two Observers: the stored last wave is
+## ready, and a layout that is exact on one Observer and short on the other is
+## not (first world).
+## SPOKEN FORECAST: one announcement per edit with a forecast sentence per
+## Observer whose forecast changed and the ready sentence once on becoming
+## ready; the ready Observer's name says how to fire it.
+func _test_spoken_forecast() -> void:
+	print("")
+	print("--- spoken forecast and the ready name (level 1) ---")
+	_saves.call("reset_tutorials")
+	var board: Control = _make_board({"level_number": 1})
+	await _frames(3)
+	board.call("close_dialog")
+	await _frames(2)
+	var session: GameSession = _session_of(board)
+	var collector_pos: Vector2i = session.grid.collectors[0].pos
+	var cell: Control = _grid_cell(board, collector_pos)
+	var key: String = KeyBindings.active().label_for(KeyBindings.ACCEPT)
+	_check(not cell.accessibility_name.contains("ready"), "empty board: the Observer's name is not the ready name ('%s')" % cell.accessibility_name)
+	var target: Vector2i = board.call("guide_cell")
+	_check(target != NO_CELL, "level 1: the stored first cell is known")
+	var heard: int = _announcements
+	_check(board.call("place_operator_at", target, GameTypes.OpType.ADDER, Vector2i.RIGHT), "level 1: the Kin is placed facing right")
+	_check(_announcements == heard + 1, "the edit is one announcement (%d)" % (_announcements - heard))
+	# No Pulse on level 1: the ready sentence says where Enter goes (Enter on
+	# the Kin just placed would turn it; final review R3).
+	_check(_last_announcement.contains("Observer: 2 of 2 after the pulse.") and _last_announcement.ends_with("Ready: tap the Observer, or press %s on it." % key),
+		"placing it says the forecast and the ready sentence ('%s')" % _last_announcement)
+	await _frames(2)
+	# The Observer's description carries the forecast too (final review P1).
+	_check(cell.accessibility_description.contains("Observer: 2 of 2 after the pulse."),
+		"the Observer's description says what the pulse will bring ('%s')" % cell.accessibility_description)
+	_check(cell.accessibility_name.begins_with("Observer, ready: tap or press %s to pulse." % key) or cell.accessibility_name.contains("ready: tap or press %s to pulse." % key),
+		"the ready Observer's name says how to fire it ('%s')" % cell.accessibility_name)
+	# A rotate: leaving ready changes the forecast, a later one may not.
+	var saw_silent: bool = false
+	for _i: int in range(4):
+		var before: Array = board.call("forecast")
+		board.call("rotate_operator_at", target)
+		var after: Array = board.call("forecast")
+		var same: bool = str(before) == str(after)
+		if same:
+			saw_silent = true
+			_check(not _last_announcement.contains("after the pulse.") and not _last_announcement.contains("Ready:"),
+				"a rotate that changes nothing adds no forecast sentence ('%s')" % _last_announcement)
+		else:
+			_check(_last_announcement.contains("after the pulse."), "a rotate that changes it says so ('%s')" % _last_announcement)
+	_check(saw_silent, "some rotate left the forecast as it was")
+	await _frames(2)
+	_check(board.call("remove_operator_at", target) and not cell.accessibility_name.contains("ready"),
+		"a removal ends the ready name ('%s')" % cell.accessibility_name)
+	_check_no_errors("in the spoken forecast")
+	await _free_board(board)
+	# Level 12, the start of wave 2 with wave 1's Kin kept: the description is
+	# read from the session, not from the cell's state of the wave before. The
+	# kept Kin brings wave 2 nothing, so there is no forecast sentence; the
+	# stored move brings 2 more (final review P1).
+	_saves.call("mark_all_tutorials_seen")
+	board = _make_board({"level_number": 12})
+	await _frames(3)
+	board.call("close_dialog")
+	await _frames(2)
+	session = _session_of(board)
+	cell = _grid_cell(board, session.grid.collectors[0].pos)
+	_check(board.call("play_solution_step") and board.call("start_pulse"), "level 12: wave 1 played as stored")
+	board.call("skip_replay")
+	await _frames(3)
+	_check(session.turn_index == 1 and not session.is_finished and session.grid.operator_count() == 1,
+		"level 12: wave 2 is planned with wave 1's Kin kept")
+	_check(not cell.accessibility_description.contains("after the pulse"),
+		"level 12, wave 2 with the kept Kin: no forecast sentence, nothing changes ('%s')" % cell.accessibility_description)
+	_check(board.call("play_solution_step"), "level 12: wave 2's stored move")
+	await _frames(2)
+	_check(cell.accessibility_description.contains("Observer: 3 of 6 after the pulse."),
+		"level 12, wave 2 after the move: the description says what the pulse brings ('%s')" % cell.accessibility_description)
+	_check_no_errors("in the forecast description on wave 2")
+	await _free_board(board)
+
+
+func _test_board_ready_two_observers() -> void:
+	print("")
+	print("--- board_ready(): two Observers (level 24) ---")
+	var board: Control = _make_board({"level_number": 24})
+	await _frames(3)
+	var session: GameSession = _session_of(board)
+	_check(not bool(board.call("board_ready")), "level 24: an empty board is not ready")
+	_check(board.call("play_solution_step") and board.call("start_pulse"), "level 24: wave 1 played as stored")
+	board.call("skip_replay")
+	await _frames(3)
+	_check(board.call("play_solution_step"), "level 24: wave 2 as stored")
+	await _frames(2)
+	_check(bool(board.call("board_ready")), "level 24: the stored last wave is ready")
+	var listed: Array = board.call("forecast")
+	_check(listed.size() == 2, "level 24: the forecast has one entry per Observer (%s)" % str(listed))
+	_check(board.call("_follow_wave_line_for", false) == "Now tap an Observer to send this wave.",
+		"level 24: the wave line without Pulse's word says 'an Observer' ('%s')" % board.call("_follow_wave_line_for", false))
+	var mixed: bool = false
+	var placed: Array[Dictionary] = []
+	for entry: Dictionary in HintPlanner.arrangement_of(session):
+		placed.append(entry)
+	for entry: Dictionary in placed:
+		board.call("remove_operator_at", entry["pos"])
+		var after: Array = board.call("forecast")
+		var states: Array = []
+		for item: Dictionary in after:
+			states.append(item["state"])
+		if states.has(GameTypes.ZONE_EXACT) and not states.has(GameTypes.ZONE_OVER) and states.has(GameTypes.ZONE_SHORT):
+			mixed = true
+			_check(not bool(board.call("board_ready")), "level 24: exact on one Observer, short on another is not ready (%s)" % str(after))
+		board.call("place_operator_at", entry["pos"], entry["type"], entry["dir"])
+	_check(mixed, "level 24: some removal leaves one Observer exact and one short")
+	# Several Observers: the ready sentence says "an Observer".
+	if not placed.is_empty():
+		var first: Dictionary = placed[0]
+		board.call("remove_operator_at", first["pos"])
+		board.call("place_operator_at", first["pos"], first["type"], first["dir"])
+		# Level 24 shows Pulse: the ready sentence is the ready line's pattern
+		# (final review R3).
+		_check(bool(board.call("board_ready")) and _last_announcement.ends_with("Ready: Pulse, or tap an Observer."),
+			"level 24: with two Observers the ready sentence says 'an Observer' ('%s')" % _last_announcement)
+		# A later edit while the board stays ready ends with the old ready line.
+		var spare: int = _stocked_type(session)
+		var free: Vector2i = NO_CELL
+		for gx: int in session.level.grid_size.x:
+			for gy: int in session.level.grid_size.y:
+				if session.grid.can_place(maxi(spare, 0), Vector2i(gx, gy)):
+					free = Vector2i(gx, gy)
+		if spare >= 0 and free != NO_CELL:
+			board.call("place_operator_at", free, spare, Vector2i.RIGHT)
+			if bool(board.call("board_ready")):
+				_check(_last_announcement.ends_with("Now Pulse, or tap an Observer.") and not _last_announcement.contains("Ready:"),
+					"level 24: a later edit while ready ends with the ready line ('%s')" % _last_announcement)
+	await _free_board(board)
+
+
+## READY needs no stored layout: an injected level with two winning layouts
+## (a Kin on the second or the third cell of the row), the NON-stored one placed.
+## Also the wave line's no-word form with one Observer, and Pulse's bare form.
+func _test_board_ready_second_layout() -> void:
+	print("")
+	print("--- board_ready(): a second, non-stored winning layout ---")
+	var board: Control = _make_board({"level_number": 1})
+	await _frames(3)
+	board.call("close_dialog")
+	var data: LevelData = LevelData.from_dict({
+		"number": 1, "name": "Two ways", "grid_size": [4, 3],
+		"operators_available": {"adder": 1},
+		"sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 1, "wave": [1]}],
+		"collection_zones": [{"position": [3, 1], "accepts": ["red"], "required": 1}],
+		"entropy": null, "stars": {"1_star": 0, "2_star": 100, "3_star": 200},
+		"solution": [{"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [1, 1], "dir": "right"}]}],
+	})
+	_check(data.is_valid(), "the injected level is valid: %s" % str(data.errors))
+	var session: GameSession = GameSession.create(data)
+	board.call("_stop_everything")
+	board.call("_clear_grid")
+	board.set("level", data)
+	board.set("session", session)
+	board.set("_grid_size", data.grid_size)
+	board.call("_build_grid")
+	board.call("_enter_plan", "", "")
+	await _frames(2)
+	# The stored solution is the Kin on (1, 1); this layout is the Kin on (2, 1), in the same path.
+	_check(board.call("place_operator_at", Vector2i(2, 1), GameTypes.OpType.ADDER, GameTypes.DIR_RIGHT),
+		"two-way level: the Kin is placed on the cell the stored solution does not use")
+	_check(bool(board.call("board_ready")) and _says_ready(board),
+		"two-way level: the non-stored winning layout is ready, with the ready line ('%s')" % _status_label_of(board).text)
+	_check(board.call("_follow_wave_line_for", false) == "Now tap the Observer to send this wave.",
+		"one Observer: the wave line without Pulse's word says 'the Observer'")
+	# Pulse showing only its triangle: the ready line takes its no-word form.
+	var hud: Node = board.get_node("HUD")
+	hud.set("_pulse_bare", true)
+	hud.call("_show_pulse_face")
+	await _frames(2)
+	_check(not bool(hud.call("pulse_word_shown")) and [board.call("_ready_line", true) as String, board.call("_ready_short", false) as String,
+		board.call("_ready_tiny", false) as String].has(_status_label_of(board).text) and _status_label_of(board).text != "Now Pulse, or tap the Observer.",
+		"two-way level: without Pulse's word the ready line names the Observer ('%s')" % _status_label_of(board).text)
+	await _free_board(board)
+
+
 func _first_level_with_perfect_turn() -> int:
 	var count: int = _levels.call("get_level_count")
 	for n: int in range(1, count + 1):
@@ -2573,7 +3342,7 @@ func _test_operator_lights() -> void:
 	print("--- The operators' light and what a Tide leaves behind ---")
 	var count: int = _levels.call("get_level_count")
 	var totals: Dictionary = {"lit": {}, "remains": {}, "rays": 0, "rings": 0, "motes": 0, "ghost_signs": 0, "frames": 0}
-	for n: int in [26, 49]:
+	for n: int in [35, 58]:
 		if n > count or not _levels.call("has_level", n):
 			continue
 		await _test_operator_lights_on(n, &"full", totals)
@@ -2584,7 +3353,7 @@ func _test_operator_lights() -> void:
 	_check(int(left.get(ParticleSpawner.REMAINS_GHOST, 0)) > 0 and int(left.get(ParticleSpawner.REMAINS_SKIN, 0)) > 0, "a Tide left ghosts and skins behind (%s)" % left)
 	_check(totals["rays"] > 0 and totals["rings"] > 0 and totals["motes"] > 0, "a split had rays, a copy rings, a merge motes (%d, %d, %d)" % [totals["rays"], totals["rings"], totals["motes"]])
 	_check(totals["ghost_signs"] > 0, "a ghost over its operator's cell was under that operator's sign (%d frames)" % totals["ghost_signs"])
-	if 49 <= count and _levels.call("has_level", 49):
+	if 58 <= count and _levels.call("has_level", 58):
 		# High contrast: no light, but a Tide still leaves its remains (drawn
 		# as a fading outline). Reduced motion, with high contrast or
 		# without: neither.
@@ -2594,7 +3363,7 @@ func _test_operator_lights() -> void:
 			var reduced: bool = mode != &"contrast"
 			_set_setting("high_contrast_mode", &"high_contrast", contrast)
 			_set_setting("reduced_motion", &"reduced_motion", reduced)
-			await _test_operator_lights_on(49, mode, none)
+			await _test_operator_lights_on(58, mode, none)
 			_set_setting("high_contrast_mode", &"high_contrast", false)
 			_set_setting("reduced_motion", &"reduced_motion", false)
 			await _frames(2)
@@ -2604,7 +3373,7 @@ func _test_operator_lights() -> void:
 					"%s: nothing left behind (%s)" % [mode, none])
 			else:
 				_check(not (none["remains"] as Dictionary).is_empty(), "%s: a Tide leaves its outline behind (%s)" % [mode, none["remains"]])
-		await _test_skip_lets_lights_fall(49)
+		await _test_skip_lets_lights_fall(58)
 
 
 ## A skip in the middle of a lit replay (level `n`) lets the operators'
@@ -2824,7 +3593,7 @@ func _test_operator_lights_on(n: int, mode: StringName, totals: Dictionary) -> v
 # ----------------------------------------------------------------------------
 
 ## Every Dark Stage light check, at 1280x1280 (room for the floor
-## reflection under level 36's grid) and again upright at 390x664, where the
+## reflection under level 45's grid) and again upright at 390x664, where the
 ## reflection must never show.
 func _test_stage_lights() -> void:
 	var echo: Dictionary = _find_turn(&"echo")
@@ -2856,16 +3625,16 @@ func _test_stage_lights() -> void:
 			await _test_pass_stays_dark(passing, frame, portrait, label)
 		await _test_light_budget(frame, portrait, label)
 		if not portrait:
-			await _test_no_effect_dropped(20, false, label)
-			await _test_no_effect_dropped(55, false, label)
-			await _test_no_effect_dropped(20, true, label)
-			await _test_no_effect_dropped(55, true, label)
+			await _test_no_effect_dropped(29, false, label)
+			await _test_no_effect_dropped(64, false, label)
+			await _test_no_effect_dropped(29, true, label)
+			await _test_no_effect_dropped(64, true, label)
 		if portrait:
 			_check(_upright_reflections == 0, "%s: the reflection never shows in any stepped frame (%d)" % [label, _upright_reflections])
 	_set_setting("graphics", &"graphics", LookLevel.FULL)
 
 
-## Look port T5: on level 35's first wave every operator's light is at its
+## Look port T5: on level 44's first wave every operator's light is at its
 ## peak within one frame of its particle's arrival (ReplayLightPlan's
 ## arrivals, which follow the board's steps), the wave's fronts crest on
 ## the same arrivals and light, and a skip lets every light fall.
@@ -2874,47 +3643,47 @@ func _test_stage_lights() -> void:
 ## the build that still had the chips), and the HUD has no WavePreview.
 func _test_wave_readout_speaks_next_wave() -> void:
 	print("")
-	print("--- the wave readout speaks the next wave (level 35) ---")
-	var board: Control = await _make_board({"level_number": 35})
+	print("--- the wave readout speaks the next wave (level 44) ---")
+	var board: Control = await _make_board({"level_number": 44})
 	await _frames(4)
 	var hud: Node = board.get_node("HUD")
 	var indicator: Control = hud.find_child("WaveIndicator", true, false) as Control
-	_check(board.find_child("WavePreview", true, false) == null, "level 35: no WavePreview chips on the board")
-	# Written from level 35's sources (spec 15.38 board, waves of 2026-12-02):
+	_check(board.find_child("WavePreview", true, false) == null, "level 44: no WavePreview chips on the board")
+	# Written from level 44's sources (spec 15.38 board, waves of 2026-12-02):
 	# waves [2, 5, 5] right, [2, 5, 6] up, [1, 3, 0] up, and a fourth Emitter silent until
 	# wave 3, which a wave without it leaves out.
 	var first: String = "Next wave: 2 Amplitude circle particles from Emitter 1, moving right; 2 Amplitude circle particles from Emitter 2, moving up; 1 Frequency square particle from Emitter 3, moving up."
 	var second: String = "Next wave: 5 Amplitude circle particles from Emitter 1, moving right; 5 Amplitude circle particles from Emitter 2, moving up; 3 Frequency square particles from Emitter 3, moving up."
 	_check(indicator != null and indicator.accessibility_description == first,
-		"level 35: the readout's description is the whole wave ('%s')" % ("" if indicator == null else indicator.accessibility_description.left(60)))
+		"level 44: the readout's description is the whole wave ('%s')" % ("" if indicator == null else indicator.accessibility_description.left(60)))
 	board.call("play_solution_step")
 	board.call("start_pulse")
 	board.call("skip_replay")
 	await _frames(4)
 	_check(indicator != null and indicator.accessibility_description == second,
-		"level 35: after one pulse it speaks the next wave ('%s')" % ("" if indicator == null else indicator.accessibility_description.left(60)))
+		"level 44: after one pulse it speaks the next wave ('%s')" % ("" if indicator == null else indicator.accessibility_description.left(60)))
 	await _free_board(board)
 
 
 func _test_wave_in_sync() -> void:
 	print("")
-	print("--- Pulse, wave and lights in sync (level 35) ---")
+	print("--- Pulse, wave and lights in sync (level 44) ---")
 	_set_setting("graphics", &"graphics", LookLevel.FULL)
-	var board: Control = await _driven_board(35, 0, Vector2(1280.0, 1280.0), false)
-	_check(board.call("start_pulse"), "level 35: start_pulse()")
+	var board: Control = await _driven_board(44, 0, Vector2(1280.0, 1280.0), false)
+	_check(board.call("start_pulse"), "level 44: start_pulse()")
 	var plan: RefCounted = board.call("light_plan")
 	var waves: Control = board.call("wave_layer")
-	_check(plan != null and waves != null and waves.get_parent() == board, "level 35: a light plan and the WaveLayer")
+	_check(plan != null and waves != null and waves.get_parent() == board, "level 44: a light plan and the WaveLayer")
 	if plan == null or waves == null:
 		board.call("skip_replay")
 		await _free_framed_board(board)
 		return
 	_check(waves.get_index() > _layer(board, "PathLayer").get_index() and waves.get_index() < _layer(board, "OperatorLayer").get_index(),
-		"level 35: the WaveLayer is between PathLayer and OperatorLayer")
+		"level 44: the WaveLayer is between PathLayer and OperatorLayer")
 	var pulse_at: float = board.call("look_clock")
 	var hits: Array = plan.get("hits")
 	var fronts: Array = plan.get("fronts")
-	_check(not hits.is_empty() and not fronts.is_empty(), "level 35: operators act and send fronts (%d hits, %d fronts)" % [hits.size(), fronts.size()])
+	_check(not hits.is_empty() and not fronts.is_empty(), "level 44: operators act and send fronts (%d hits, %d fronts)" % [hits.size(), fronts.size()])
 	for front: Dictionary in fronts:
 		var crest: float = front["t_crest"]
 		var crest_on_a_hit: bool = false
@@ -2923,8 +3692,8 @@ func _test_wave_in_sync() -> void:
 		# An early front crests late (it takes its whole rise after the
 		# press, never faster): the plan's own lead after the pulse.
 		var late: bool = is_equal_approx(crest, pulse_at + ReplayLightPlan.front_lead(float(front["speed"])))
-		_check(crest_on_a_hit or late, "level 35: front %s crests on an arrival, or late after the press" % front["key"])
-		_check(ReplayLightPlan.front_start(front) >= pulse_at - 0.0001, "level 35: front %s starts after the press" % front["key"])
+		_check(crest_on_a_hit or late, "level 44: front %s crests on an arrival, or late after the press" % front["key"])
+		_check(ReplayLightPlan.front_start(front) >= pulse_at - 0.0001, "level 44: front %s starts after the press" % front["key"])
 	# Peaks: the frames where a view stops rising.
 	var rising: Dictionary[Vector2i, bool] = {}
 	var before: Dictionary[Vector2i, float] = {}
@@ -2969,7 +3738,7 @@ func _test_wave_in_sync() -> void:
 		# (the check after this block). A hit that starts while an earlier
 		# hit on the same pill is still lit rises from that level
 		# (StageLight.hit(): no dip), so it reaches full sooner than its
-		# arrival and may start to fall before it. Level 35 since spec
+		# arrival and may start to fall before it. Level 44 since spec
 		# 15.38: the Tide at (5, 3) acts at 0.91 and 1.96 s after the press;
 		# the second rise starts at 1.46 on a pill still falling from the
 		# first, peaks at 1.80 and is at 0.78 on its arrival. That early peak
@@ -3001,17 +3770,17 @@ func _test_wave_in_sync() -> void:
 				at_arrival = sample.y
 			var least_left: float = 1.0 - (arrival - peak_at + LIGHT_DT) / StageLight.FALL_SECONDS - 0.001
 			_check(peak_at >= 0.0 and at_arrival >= least_left and worst_step <= LIGHT_DT / StageLight.FALL_SECONDS + 0.0001,
-				"level 35: the still-lit operator at %s peaks within the rise before its arrival %.3f, never after, and falls no faster than FALL_SECONDS (peak %.3f, %.3f on arrival of at least %.3f, worst %.4f a frame)" % [cell, arrival - pulse_at, peak_at - pulse_at, at_arrival, least_left, worst_step])
+				"level 44: the still-lit operator at %s peaks within the rise before its arrival %.3f, never after, and falls no faster than FALL_SECONDS (peak %.3f, %.3f on arrival of at least %.3f, worst %.4f a frame)" % [cell, arrival - pulse_at, peak_at - pulse_at, at_arrival, least_left, worst_step])
 			lit_checked += 1
 			continue
 		var near: bool = false
 		for span: Vector2 in peaks.get(cell, []):
 			near = near or (arrival >= span.x - LIGHT_DT - 0.0001 and arrival <= span.y + LIGHT_DT + 0.0001)
-		_check(near, "level 35: the operator at %s peaks within one frame of its arrival %.3f (peaks %s)" % [cell, arrival - pulse_at, str(peaks.get(cell, []))])
+		_check(near, "level 44: the operator at %s peaks within one frame of its arrival %.3f (peaks %s)" % [cell, arrival - pulse_at, str(peaks.get(cell, []))])
 		checked += 1
-	_check(checked >= 1, "level 35: arrivals after 0.5 s checked (%d)" % checked)
-	_check(lit_checked >= 1, "level 35: hits on a still-lit pill checked by the weaker rule (%d)" % lit_checked)
-	_check(waves_lit > 0, "level 35: the wave lit (%d fronts at once)" % waves_lit)
+	_check(checked >= 1, "level 44: arrivals after 0.5 s checked (%d)" % checked)
+	_check(lit_checked >= 1, "level 44: hits on a still-lit pill checked by the weaker rule (%d)" % lit_checked)
+	_check(waves_lit > 0, "level 44: the wave lit (%d fronts at once)" % waves_lit)
 	board.call("skip_replay")
 	var falling: bool = true
 	var levels: Dictionary[OperatorView, float] = {}
@@ -3021,8 +3790,8 @@ func _test_wave_in_sync() -> void:
 	for view: OperatorView in _views_of(board):
 		falling = falling and view.light_level() <= levels.get(view, 0.0) + 0.000001
 		falling = falling and levels.get(view, 0.0) - view.light_level() <= LIGHT_DT / StageLight.FALL_SECONDS + 0.0001
-	_check(falling, "level 35: after a skip every light falls, none is cut")
-	_check_no_errors("level 35: pulse, wave and lights in sync")
+	_check(falling, "level 44: after a skip every light falls, none is cut")
+	_check_no_errors("level 44: pulse, wave and lights in sync")
 	await _free_framed_board(board)
 	await _test_restart_stops_the_wave()
 
@@ -3031,8 +3800,8 @@ func _test_wave_in_sync() -> void:
 ## light of the abandoned turn on the restarted board) and its live fronts
 ## fall through their fade, then are gone; the gate never rises meanwhile.
 func _test_restart_stops_the_wave() -> void:
-	var board: Control = await _driven_board(35, 0, Vector2(1280.0, 1280.0), false)
-	_check(board.call("start_pulse"), "level 35 restart: start_pulse()")
+	var board: Control = await _driven_board(44, 0, Vector2(1280.0, 1280.0), false)
+	_check(board.call("start_pulse"), "level 44 restart: start_pulse()")
 	var waves: Control = board.call("wave_layer")
 	var frames: int = 0
 	while int(waves.call("lit_fronts")) == 0 and frames < 600:
@@ -3040,9 +3809,9 @@ func _test_restart_stops_the_wave() -> void:
 		frames += 1
 	var shown: bool = int(waves.call("lit_fronts")) > 0
 	if not shown:
-		print("  (level 35 restart: no wave in this look; only the plan is checked)")
+		print("  (level 44 restart: no wave in this look; only the plan is checked)")
 	board.call("restart_level")
-	_check(board.call("light_plan") == null, "level 35 restart: the old light plan is gone")
+	_check(board.call("light_plan") == null, "level 44 restart: the old light plan is gone")
 	var levels: Dictionary[OperatorView, float] = {}
 	for view: OperatorView in _views_of(board):
 		levels[view] = view.light_level()
@@ -3062,15 +3831,15 @@ func _test_restart_stops_the_wave() -> void:
 			lit_after = t
 		for view: OperatorView in _views_of(board):
 			if view.light_level() > levels.get(view, 0.0) + 0.000001:
-				_check(false, "level 35 restart: the operator at %s lights from the old turn" % view.grid_pos)
+				_check(false, "level 44 restart: the operator at %s lights from the old turn" % view.grid_pos)
 				levels[view] = 2.0
 			elif levels.get(view, 0.0) <= 1.0:
 				levels[view] = view.light_level()
-	_check(worst_drop <= LIGHT_DT / StageLight.FALL_SECONDS + 0.0001, "level 35 restart: the wave falls over 0.8 s, never cut (worst %.4f a frame)" % worst_drop)
-	_check(not rose, "level 35 restart: the wave never rises again")
-	_check(lit_after <= StageLight.FALL_SECONDS + 3.0 * LIGHT_DT, "level 35 restart: no front shows after the fade (last %.2f s)" % lit_after)
-	_check(bool(waves.call("is_idle")), "level 35 restart: the wave layer is idle after its fade")
-	_check_no_errors("level 35: restart mid-replay")
+	_check(worst_drop <= LIGHT_DT / StageLight.FALL_SECONDS + 0.0001, "level 44 restart: the wave falls over 0.8 s, never cut (worst %.4f a frame)" % worst_drop)
+	_check(not rose, "level 44 restart: the wave never rises again")
+	_check(lit_after <= StageLight.FALL_SECONDS + 3.0 * LIGHT_DT, "level 44 restart: no front shows after the fade (last %.2f s)" % lit_after)
+	_check(bool(waves.call("is_idle")), "level 44 restart: the wave layer is idle after its fade")
+	_check_no_errors("level 44: restart mid-replay")
 	await _free_framed_board(board)
 
 
@@ -3079,7 +3848,7 @@ func _test_restart_stops_the_wave() -> void:
 ## and the placed operators stay as they were; turning it off hides it again.
 func _test_show_all_controls() -> void:
 	print("")
-	print("--- Show all controls and the timer setting on level 1 ---")
+	print("--- Show all controls on level 1, the timer setting on level 14 ---")
 	_settings.call("set_show_all_controls", false)
 	var board: Control = await _driven_board(1, 1, Vector2(1280.0, 720.0), false)
 	var session: GameSession = _session_of(board)
@@ -3103,37 +3872,38 @@ func _test_show_all_controls() -> void:
 	await _frames(1)
 	_check(remove != null and not remove.visible, "level 1: Remove is hidden again with the setting off")
 	await _free_framed_board(board)
-	# The countdown on Pulse (spec 15.36, Task 29): on every level, gone at
-	# Off (also with Show all controls), back at once, with no reload. Its
-	# own board at wave 1, still planning: the board above is past level 1's
-	# last wave, where the face has no time to show.
-	board = await _driven_board(1, 0, Vector2(1280.0, 720.0), false)
+	# The countdown on Pulse (spec 15.36, Task 29): on every level from the
+	# countdown step (GameTypes.FIRST_COUNTDOWN_LEVEL, 14; levels 1-13 have
+	# none, first world Part A), gone at Off (also with Show all controls),
+	# back at once, with no reload. Its own board at wave 1, still planning.
+	const STEP: int = GameTypes.FIRST_COUNTDOWN_LEVEL
+	board = await _driven_board(STEP, 0, Vector2(1280.0, 720.0), false)
 	session = _session_of(board)
 	level = board.get("level")
 	placed = session.operators_placed().size()
 	_check(session.phase == GameSession.PHASE_PLAN and not session.is_finished,
-		"level 1: a fresh board is planning wave 1 (phase %s)" % session.phase)
+		"level %d: a fresh board is planning wave 1 (phase %s)" % [STEP, session.phase])
 	var face: RefCounted = (board.get_node("HUD") as Node).get("pulse_face")
 	_check(face != null and bool(face.get("revealed")) and not String(face.call("time_line_text")).is_empty(),
-		"level 1: the countdown shows on Pulse ('%s', %s)" % [face.call("time_line_text") if face != null else "", _clock_note(face)])
+		"level %d: the countdown shows on Pulse ('%s', %s)" % [STEP, face.call("time_line_text") if face != null else "", _clock_note(face)])
 	_settings.call("set_auto_pulse_timer", &"off")
 	_settings.call("set_show_all_controls", true)
 	await _frames(1)
 	_check(face != null and not bool(face.get("revealed")) and String(face.call("time_line_text")).is_empty(),
-		"level 1: the timer Off hides the countdown, also with Show all controls")
+		"level %d: the timer Off hides the countdown, also with Show all controls" % STEP)
 	_settings.call("set_show_all_controls", false)
 	_settings.call("set_auto_pulse_timer", &"standard")
 	await _frames(1)
 	_check(face != null and bool(face.get("revealed")) and not String(face.call("time_line_text")).is_empty(),
-		"level 1: back at Standard the countdown shows again ('%s', %s)" % [face.call("time_line_text") if face != null else "", _clock_note(face)])
+		"level %d: back at Standard the countdown shows again ('%s', %s)" % [STEP, face.call("time_line_text") if face != null else "", _clock_note(face)])
 	_check(board.get("level") == level and _session_of(board) == session and session.operators_placed().size() == placed,
-		"level 1: the timer setting reloads nothing")
+		"level %d: the timer setting reloads nothing" % STEP)
 	_check_no_errors("level 1: Show all controls")
 	await _free_framed_board(board)
 
 
 ## CONTEXT BUTTONS (spec 15.34, design B.3): Turn and Remove beside
-## the operator on level 20 (Remove is revealed from level 20, spec 15.40). A click selects a placed operator and shows both
+## the operator on level 29 (Remove is revealed from level 29, spec 15.40). A click selects a placed operator and shows both
 ## beside it (44 px, off every operator); Turn turns it, Remove removes it and
 ## hides them. The keyboard cursor resting on an operator with nothing
 ## selected shows them too; Tab runs cell -> Turn -> Remove -> the next
@@ -3141,9 +3911,9 @@ func _test_show_all_controls() -> void:
 ## level 1 neither is revealed, so nothing shows.
 func _test_context_buttons() -> void:
 	print("")
-	print("--- Context buttons beside the operator (level 20, level 1) ---")
+	print("--- Context buttons beside the operator (level 29, level 1) ---")
 	_settings.call("set_show_all_controls", false)
-	var board: Control = await _make_framed_board(20, Vector2(1280.0, 720.0), false)
+	var board: Control = await _make_framed_board(29, Vector2(1280.0, 720.0), false)
 	var session: GameSession = _session_of(board)
 	var hud: Node = board.get_node("HUD")
 	var context: Control = hud.get("context_buttons")
@@ -3153,14 +3923,14 @@ func _test_context_buttons() -> void:
 		"the HUD's Rotate and Remove buttons are in ContextButtons")
 	_check(hud.find_child("EditRow", true, false) == null and turn.name == "RotateButton" and remove.name == "RemoveButton",
 		"no EditRow; the buttons keep the ids RotateButton and RemoveButton")
-	_check(turn.visible and remove.visible, "level 20 reveals Turn and Remove")
+	_check(turn.visible and remove.visible, "level 29 reveals Turn and Remove")
 	_check(not context.is_visible_in_tree() and board.call("context_target") == NO_CELL,
 		"nothing selected and no operator under the cursor: the buttons are hidden")
 	_unarm(board)
 	var op_type: int = _stocked_type(session)
 	var free: Array[Vector2i] = _free_cells(session, 3)
 	if op_type < 0 or free.size() < 3:
-		_check(false, "level 20 has stock and three free cells")
+		_check(false, "level 29 has stock and three free cells")
 		await _free_framed_board(board)
 		return
 	var target: Vector2i = free[0]
@@ -3263,7 +4033,7 @@ func _test_context_buttons() -> void:
 	_check(not context.is_visible_in_tree() and board.call("context_target") == NO_CELL, "during the replay the buttons are hidden")
 	board.call("skip_replay")
 	await _frames(2)
-	_check_no_errors("context buttons on level 20")
+	_check_no_errors("context buttons on level 29")
 	await _free_framed_board(board)
 
 	# Level 1 reveals neither.
@@ -3695,39 +4465,39 @@ func _test_meetings() -> void:
 	print("--- Meetings: a look, never a rule ---")
 	var count: int = _levels.call("get_level_count")
 	var with: Dictionary = {}
-	for n: int in [45, 49, 55]:
+	for n: int in [54, 58, 64]:
 		if n > count or not _levels.call("has_level", n):
 			continue
 		var got: Dictionary = await _test_meetings_on(n, &"full")
 		_check(int(got["started"]) >= 1, "level %d: meetings showed at Full (%d)" % [n, int(got["started"])])
 		_check(int(got["leaned"]) > 0, "level %d: rings leaned to the other's colour (%d frames)" % [n, int(got["leaned"])])
-		if n == 45:
-			_check(int(got["together"]) >= 1, "level 45: a Prism's two types met as they left it (%d)" % int(got["together"]))
-		if n == 49:
+		if n == 54:
+			_check(int(got["together"]) >= 1, "level 54: a Prism's two types met as they left it (%d)" % int(got["together"]))
+		if n == 58:
 			with = got
-	if not (49 <= count and _levels.call("has_level", 49)):
+	if not (58 <= count and _levels.call("has_level", 58)):
 		return
 	ReplayLooks.meetings_enabled = false
-	var without: Dictionary = await _test_meetings_on(49, &"off")
+	var without: Dictionary = await _test_meetings_on(58, &"off")
 	ReplayLooks.meetings_enabled = true
 	_check(int(without["started"]) == 0, "switched off: no meeting (%d)" % int(without["started"]))
 	for key: String in ["score", "stars", "outcome", "record", "log"]:
-		_check(with.get(key) == without.get(key), "level 49: the %s is the same with meetings and without" % key)
-	_check(with.get("frames") == without.get("frames"), "level 49: the replays are as long with meetings as without (%s, %s frames)" % [with.get("frames"), without.get("frames")])
+		_check(with.get(key) == without.get(key), "level 58: the %s is the same with meetings and without" % key)
+	_check(with.get("frames") == without.get("frames"), "level 58: the replays are as long with meetings as without (%s, %s frames)" % [with.get("frames"), without.get("frames")])
 	_set_setting("graphics", &"graphics", LookLevel.LIGHT)
-	var light: Dictionary = await _test_meetings_on(49, &"light")
+	var light: Dictionary = await _test_meetings_on(58, &"light")
 	_set_setting("graphics", &"graphics", LookLevel.FULL)
 	_check(int(light["started"]) >= 1 and int(light["leaned"]) == 0, "Light: meetings are the halo tint only, no ring leans (%d meetings, %d frames leaning)" % [int(light["started"]), int(light["leaned"])])
 	for mode: StringName in [&"contrast", &"reduced"]:
 		var property: String = "high_contrast_mode" if mode == &"contrast" else "reduced_motion"
 		var key: StringName = &"high_contrast" if mode == &"contrast" else &"reduced_motion"
 		_set_setting(property, key, true)
-		var none: Dictionary = await _test_meetings_on(49, mode)
+		var none: Dictionary = await _test_meetings_on(58, mode)
 		_set_setting(property, key, false)
 		await _frames(2)
 		_check(int(none["started"]) == 0 and int(none["leaned"]) == 0, "%s: no meeting (%d)" % [mode, int(none["started"])])
 		for key_same: String in ["score", "stars", "outcome", "record"]:
-			_check(with.get(key_same) == none.get(key_same), "%s: level 49 ends with the same %s" % [mode, key_same])
+			_check(with.get(key_same) == none.get(key_same), "%s: level 58 ends with the same %s" % [mode, key_same])
 
 
 ## Level `n` played to its end at cascade speed 1, stepped at 1/60 s.
@@ -3818,7 +4588,7 @@ func _test_meetings_on(n: int, mode: StringName) -> Dictionary:
 	return result
 
 
-## The light budget on the busiest level (25; the last level that exists
+## The light budget on the busiest level (the last, 64; the last level that exists
 ## otherwise), at the fastest cascade speed, every wave stepped at 1/60 s:
 ## _visible_light_quads() never exceeds operators + (1 + rings) x particles
 ## + 12 + 6 (one aura per operator, one halo and LookLevel.rings_per_particle()
@@ -3965,7 +4735,7 @@ func _test_stack_lines() -> void:
 	print("")
 	print("--- One baseline: stacks on their travel line ---")
 	var count: int = _levels.call("get_level_count")
-	for want: Array in [[48, true, false], [52, true, false], [35, false, true]]:
+	for want: Array in [[57, true, false], [61, true, false], [44, false, true]]:
 		var n: int = want[0]
 		var want_long: bool = want[1]
 		var want_cross: bool = want[2]
@@ -4100,18 +4870,18 @@ func _test_bead_changes() -> void:
 	_check(totals["counting"] > 0, "a merged bead's digit counted (%d frames below the real density)" % totals["counting"])
 	_check(totals["fanned"] > 0, "a split's outputs fanned out (%d particle frames off the line)" % totals["fanned"])
 	_check(totals["signs"] > 0, "signs were drawn over beads in the glass (%d frames)" % totals["signs"])
-	if 46 <= count and _levels.call("has_level", 46):
+	if 55 <= count and _levels.call("has_level", 55):
 		var contrast: Dictionary = {"counting": 0, "fanned": 0, "signs": 0, "changed": 0}
 		_set_setting("high_contrast_mode", &"high_contrast", true)
-		await _test_bead_changes_on(46, &"contrast", contrast)
+		await _test_bead_changes_on(55, &"contrast", contrast)
 		_set_setting("high_contrast_mode", &"high_contrast", false)
 		_check(contrast["changed"] > 0 and contrast["signs"] > 0 and contrast["fanned"] > 0, "high contrast: size, digit and place change and the sign is drawn (%s)" % contrast)
 		var reduced: Dictionary = {"counting": 0, "fanned": 0, "signs": 0, "changed": 0}
 		_set_setting("reduced_motion", &"reduced_motion", true)
-		await _test_bead_changes_on(46, &"reduced", reduced)
+		await _test_bead_changes_on(55, &"reduced", reduced)
 		_set_setting("reduced_motion", &"reduced_motion", false)
 		_check(reduced["changed"] == 0 and reduced["signs"] == 0, "reduced motion: no look and no sign (%s)" % reduced)
-		await _test_bead_skip(46)
+		await _test_bead_skip(55)
 
 
 ## The real density of every particle alive at this point of the replay of
@@ -4473,7 +5243,7 @@ func _test_lost_particle_is_not_red() -> void:
 func _test_skip_is_quiet() -> void:
 	print("")
 	print("--- a skip is a UI press; its burst is quiet ---")
-	var board: Control = _make_board({"level_number": 15})
+	var board: Control = _make_board({"level_number": 24})
 	await _frames(3)
 	board.call("close_dialog")
 	board.call("set_cascade_speed", 1.0)
@@ -4522,7 +5292,7 @@ func _test_skip_is_quiet() -> void:
 	_check_no_errors("with a skipped replay")
 
 
-## CAP LOSS (spec 15.5): level 20's second wave (of three, so the wave banner
+## CAP LOSS (spec 15.5): level 29's second wave (of three, so the wave banner
 ## shows) sends 5 and 6 Amplitude to [1, 2] at the same moment (spec 15.38,
 ## its trap). A Kin there merges 11 into 9: the preview names the 2 destroyed
 ## before the pulse, the replay, the banner and the announcement name it
@@ -4530,13 +5300,13 @@ func _test_skip_is_quiet() -> void:
 func _test_cap_loss_is_shown() -> void:
 	print("")
 	print("--- density over 9: shown before and after the pulse ---")
-	if not _levels.call("has_level", 20):
-		print("  skip  no level 20")
+	if not _levels.call("has_level", 29):
+		print("  skip  no level 29")
 		return
 	for reduced: bool in [false, true]:
 		_set_setting("reduced_motion", &"reduced_motion", reduced)
 		var mode: String = "reduced motion" if reduced else "full motion"
-		var board: Control = _make_board({"level_number": 20})
+		var board: Control = _make_board({"level_number": 29})
 		await _frames(3)
 		board.call("close_dialog")
 		board.call("set_cascade_speed", 1.0)
@@ -4659,6 +5429,11 @@ func _status_label_of(board: Control) -> Label:
 ## Observer, and the label shows it or one of its shorter forms.
 func _says_ready(board: Control) -> bool:
 	var whole: String = board.call("_ready_line", true)
+	# FOLLOW ME's wave moment (a wave before the last, follow_wave_moment()):
+	# its own line where Pulse shows no word or there is no Pulse (levels
+	# 1-13, no countdown); the ready line itself where Pulse shows its word.
+	if bool(board.call("follow_wave_moment")):
+		whole = board.call("_follow_wave_line", true)
 	var shown: String = _status_label_of(board).text
 	var word: bool = whole == board.call("_ready_line_for", true)
 	var forms: Array[String] = [whole, board.call("_ready_short", word), board.call("_ready_tiny", word)]
@@ -4688,6 +5463,97 @@ func _lose_once(n: int) -> void:
 ## tutorial on a level's first visit (cue levels too, under it no cue), the
 ## cue once it was seen, the fail count, the after-fails opening, the
 ## Tutorial key and the action log.
+## TIMER OFF (first world, fix round 1 of Task 6.3): with the Auto-pulse
+## timer set to Off, the countdown step (GameTypes.FIRST_COUNTDOWN_LEVEL,
+## 14) writes and speaks its cue_timer_off, holds no guide hold, opens its
+## tutorial with intro_timer_off spoken and only its Off steps ("Step 1 of
+## 2", two pips), clamps a step resumed from the Standard list into the Off
+## list, and keeps the list it opened with when the setting changes while
+## it is open (the next opening follows the setting). Back at Standard the
+## clock texts and steps return. Runs on a save where every tutorial is seen.
+func _test_timer_off_texts() -> void:
+	print("")
+	print("--- the countdown step at the timer Off (first world fix round 1) ---")
+	const STEP: int = GameTypes.FIRST_COUNTDOWN_LEVEL
+	_settings.call("set_auto_pulse_timer", &"off")
+	var heard_from: int = _announced.size()
+	var board: Control = _make_board({"level_number": STEP})
+	await _frames(3)
+	var level: LevelData = board.get("level")
+	var off_steps: int = level.tutorial.steps_for(true).size()
+	var on_steps: int = level.tutorial.steps_for(false).size()
+	_check(not level.cue_timer_off.is_empty() and not level.intro_timer_off.is_empty() and off_steps == 2 and on_steps == 3,
+		"level %d: has cue_timer_off, intro_timer_off and 2 Off / 3 clock steps (%d / %d)" % [STEP, off_steps, on_steps])
+	_check(board.call("cue_text") == level.cue_timer_off and board.call("cue_text", false) == level.cue_timer_off,
+		"level %d at Off: the written and spoken cue are cue_timer_off ('%s')" % [STEP, board.call("cue_text")])
+	var status: Label = _status_label_of(board)
+	_check(not board.call("is_dialog_open") and board.call("is_cue_shown") and status.text == level.cue_timer_off,
+		"level %d at Off: the Off cue is on the status line ('%s')" % [STEP, status.text])
+	var heard: PackedStringArray = _announced.slice(heard_from)
+	_check(level.cue_timer_off in heard and not (level.cue in heard),
+		"level %d at Off: the Off cue is spoken, the clock cue is not %s" % [STEP, str(heard)])
+	_check(not bool(board.call("guide_hold")), "level %d at Off: no guide hold (there is no countdown to hold)" % STEP)
+	_check(board.call("request_tutorial", &"key") and board.call("is_tutorial_open"), "level %d at Off: the Tutorial key opens it" % STEP)
+	var player: Control = board.call("get_tutorial")
+	var state: Dictionary = player.call("state")
+	_check(int(player.call("step_count")) == off_steps and int(state["steps"]) == off_steps and (state["pips"] as Array).size() == off_steps,
+		"level %d at Off: the tutorial counts the Off steps (%d, %d pips)" % [STEP, int(state["steps"]), (state["pips"] as Array).size()])
+	_check(state["progress_text"] == "Step 1 of 2" and str(state["caption"]) == "Your clock is off in Settings.",
+		"level %d at Off: step 1 is the clock-off step ('%s', '%s')" % [STEP, state["progress_text"], state["caption"]])
+	var spoken: String = str(state["spoken"])
+	_check(spoken.contains(level.intro_timer_off) and not spoken.contains(level.intro) and spoken.contains("Step 1 of 2:") and spoken.contains("2 steps"),
+		"level %d at Off: the spoken opening reads intro_timer_off and counts 2 steps ('%s')" % [STEP, spoken])
+	player.call("next")
+	state = player.call("state")
+	_check(state["progress_text"] == "Step 2 of 2" and str(state["caption"]).contains("sends each wave") and str(state["next_text"]) == "Got it",
+		"level %d at Off: step 2 of 2 is Pulse sending each wave, the last ('%s', '%s')" % [STEP, state["progress_text"], state["caption"]])
+	_check(str(state["spoken"]).contains("Step 2 of 2:"), "level %d at Off: step 2 is spoken as 2 of 2 ('%s')" % [STEP, state["spoken"]])
+	player.call("next")
+	await _frames(1)
+	_check(not board.call("is_tutorial_open"), "level %d at Off: Next on the last Off step closes it" % STEP)
+	await _free_board(board)
+	# A step resumed from the Standard list (step 3 of 3) at Off is clamped
+	# into the Off list: its last step.
+	_settings.call("set_auto_pulse_timer", &"standard")
+	board = _make_board({"level_number": STEP})
+	await _frames(3)
+	_check(board.call("cue_text") == level.cue, "level %d at Standard: the clock cue ('%s')" % [STEP, board.call("cue_text")])
+	board.call("open_tutorial", 2)
+	player = board.call("get_tutorial")
+	_check(int(player.call("step_index")) == 2 and int(player.call("step_count")) == on_steps,
+		"level %d at Standard: step 3 of %d opens" % [STEP, int(player.call("step_count"))])
+	var resume: Dictionary = board.call("get_resume_state")
+	_check(int(resume.get("tutorial_step", -1)) == 2, "level %d: the resume state carries step 3 (%s)" % [STEP, str(resume.get("tutorial_step"))])
+	await _free_board(board)
+	_settings.call("set_auto_pulse_timer", &"off")
+	board = _make_board({"level_number": STEP, "resume": resume})
+	await _frames(3)
+	player = board.call("get_tutorial")
+	state = player.call("state")
+	_check(board.call("is_tutorial_open") and int(player.call("step_index")) == off_steps - 1 and int(player.call("step_count")) == off_steps and state["progress_text"] == "Step 2 of 2",
+		"level %d: resumed at Off, step 3 is clamped to the last Off step (%d of %d, '%s')" % [STEP, int(player.call("step_index")) + 1, int(player.call("step_count")), state["progress_text"]])
+	# The setting changed while the tutorial is open: it keeps its list; the
+	# next opening follows the setting.
+	board.call("close_dialog")
+	await _frames(1)
+	board.call("open_tutorial")
+	_settings.call("set_auto_pulse_timer", &"standard")
+	await _frames(1)
+	_check(int(player.call("step_count")) == off_steps and player.call("state")["progress_text"] == "Step 1 of 2",
+		"level %d: Standard chosen while it is open keeps the Off list (%d steps)" % [STEP, int(player.call("step_count"))])
+	player.call("next")
+	player.call("next")
+	await _frames(1)
+	_check(not board.call("is_tutorial_open"), "level %d: it still ends after its own last step" % STEP)
+	board.call("open_tutorial")
+	state = player.call("state")
+	_check(int(player.call("step_count")) == on_steps and state["progress_text"] == "Step 1 of 3" and str(state["spoken"]).contains(level.intro),
+		"level %d: the next opening at Standard shows the clock steps and intro ('%s', '%s')" % [STEP, state["progress_text"], state["spoken"]])
+	board.call("close_dialog")
+	_check_no_errors("level %d at the timer Off" % STEP)
+	await _free_board(board)
+
+
 func _test_start_policy() -> void:
 	print("")
 	print("--- what a fresh start shows (spec 15.30, 15.40) ---")
@@ -4721,90 +5587,90 @@ func _test_start_policy() -> void:
 	_check(not board.call("is_dialog_open"), "level 1: the second visit opens no tutorial")
 	_check(board.call("is_cue_shown") == (board.get("level") as LevelData).has_cue(), "level 1: the second visit shows its cue")
 	await _free_board(board)
-	# 3. Level 5 (a teaching level) the same: its tutorial on the first visit.
-	board = _make_board({"level_number": 5})
+	# 3. Level 14 (a teaching level) the same: its tutorial on the first visit.
+	board = _make_board({"level_number": 14})
 	await _frames(3)
-	_check(board.call("is_tutorial_open") and not board.call("is_cue_shown"), "level 5: the first visit opens the tutorial, no cue under it")
+	_check(board.call("is_tutorial_open") and not board.call("is_cue_shown"), "level 14: the first visit opens the tutorial, no cue under it")
 	board.call("close_dialog")
 	await _free_board(board)
 	# Every later step is about a seen level.
 	_saves.call("mark_all_tutorials_seen")
-	# 4. Level 10, seen, opens on the board with its cue, and the cue is the
+	# 4. Level 19, seen, opens on the board with its cue, and the cue is the
 	# level's own line exactly: no tutorial sentence before level
-	# GameBoard.CUE_SUFFIX_FROM (16).
-	board = _make_board({"level_number": 10})
+	# GameBoard.CUE_SUFFIX_FROM (32).
+	board = _make_board({"level_number": 19})
 	await _frames(3)
 	var status: Label = _status_label_of(board)
 	var level_7: LevelData = board.get("level")
-	_check(not board.call("is_dialog_open") and _grid_has_focus(board), "level 10: opens on the board with the grid focused")
+	_check(not board.call("is_dialog_open") and _grid_has_focus(board), "level 19: opens on the board with the grid focused")
 	_check(level_7 != null and level_7.has_cue() and board.call("cue_text") == level_7.cue,
-		"level 10: cue_text() is the level's cue exactly ('%s')" % board.call("cue_text"))
-	_check(board.call("cue_text", false) == level_7.cue, "level 10: the spoken cue is the same line ('%s')" % board.call("cue_text", false))
-	_check(board.call("is_cue_shown") and status.text == level_7.cue, "level 10: the cue is on the status line ('%s')" % status.text)
+		"level 19: cue_text() is the level's cue exactly ('%s')" % board.call("cue_text"))
+	_check(board.call("cue_text", false) == level_7.cue, "level 19: the spoken cue is the same line ('%s')" % board.call("cue_text", false))
+	_check(board.call("is_cue_shown") and status.text == level_7.cue, "level 19: the cue is on the status line ('%s')" % status.text)
 	await _free_board(board)
-	# 5. Level 26 (from level 23 the cue ends with the Tutorial key): the
+	# 5. Level 35 (from level 32 the cue ends with the Tutorial key): the
 	# cue, until the first board action.
-	board = _make_board({"level_number": 26})
+	board = _make_board({"level_number": 35})
 	await _frames(3)
 	status = _status_label_of(board)
 	var session: GameSession = _session_of(board)
-	_check(not board.call("is_dialog_open") and board.call("is_cue_shown"), "level 26: the cue shows, no panel")
-	_check(status.text.begins_with((board.get("level") as LevelData).cue) and status.text.contains("Press T for the tutorial."), "level 26: the cue names the key ('%s')" % status.text)
-	_check(str(board.call("cue_text", true)).ends_with("Press T for the tutorial."), "level 26: the cue still ends with the suffix")
-	_check(status.accessibility_name == board.call("cue_text", false), "level 26: the spoken cue ('%s')" % status.accessibility_name)
+	_check(not board.call("is_dialog_open") and board.call("is_cue_shown"), "level 35: the cue shows, no panel")
+	_check(status.text.begins_with((board.get("level") as LevelData).cue) and status.text.contains("Press T for the tutorial."), "level 35: the cue names the key ('%s')" % status.text)
+	_check(str(board.call("cue_text", true)).ends_with("Press T for the tutorial."), "level 35: the cue still ends with the suffix")
+	_check(status.accessibility_name == board.call("cue_text", false), "level 35: the spoken cue ('%s')" % status.accessibility_name)
 	var cue_line: String = status.text
 	var cell: Vector2i = _free_cells(session, 1)[0]
-	_check(board.call("place_operator_at", cell, _stocked_type(session)), "level 26: an operator is placed")
-	_check(not board.call("is_cue_shown") and status.text != cue_line, "level 26: the first action ends the cue ('%s')" % status.text)
+	_check(board.call("place_operator_at", cell, _stocked_type(session)), "level 35: an operator is placed")
+	_check(not board.call("is_cue_shown") and status.text != cue_line, "level 35: the first action ends the cue ('%s')" % status.text)
 	await _free_board(board)
-	board = _make_board({"level_number": 26})
+	board = _make_board({"level_number": 35})
 	await _frames(3)
 	status = _status_label_of(board)
 	board.call("show_hint")
-	_check(not board.call("is_cue_shown") and status.text != cue_line, "level 26: a hint ends the cue too")
+	_check(not board.call("is_cue_shown") and status.text != cue_line, "level 35: a hint ends the cue too")
 	await _free_board(board)
 	# 5b. A resume taken while the cue shows writes it again.
-	board = _make_board({"level_number": 26})
+	board = _make_board({"level_number": 35})
 	await _frames(3)
 	var resume: Dictionary = board.call("get_resume_state")
-	_check(resume.get("cue") == true, "level 26: the resume state carries the cue")
+	_check(resume.get("cue") == true, "level 35: the resume state carries the cue")
 	await _free_board(board)
-	board = _make_board({"level_number": 26, "resume": resume})
+	board = _make_board({"level_number": 35, "resume": resume})
 	await _frames(3)
-	_check(board.call("is_cue_shown") and _status_label_of(board).text == cue_line, "level 26: a resumed board shows the cue again")
+	_check(board.call("is_cue_shown") and _status_label_of(board).text == cue_line, "level 35: a resumed board shows the cue again")
 	await _free_board(board)
 	# 6. Two tries that are not won open the tutorial on the next try, once.
-	var fails_before: int = _saves.call("get_fails", 29)
-	_check(fails_before == 0, "level 29: no fail yet (%d)" % fails_before)
-	await _lose_once(29)
-	board = _make_board({"level_number": 29})
+	var fails_before: int = _saves.call("get_fails", 38)
+	_check(fails_before == 0, "level 38: no fail yet (%d)" % fails_before)
+	await _lose_once(38)
+	board = _make_board({"level_number": 38})
 	await _frames(3)
-	_check(not board.call("is_dialog_open"), "level 29: one try that was not won opens nothing")
+	_check(not board.call("is_dialog_open"), "level 38: one try that was not won opens nothing")
 	await _free_board(board)
-	await _lose_once(29)
-	_check(_saves.call("get_fails", 29) == 2, "level 29: two fails are saved (%d)" % _saves.call("get_fails", 29))
+	await _lose_once(38)
+	_check(_saves.call("get_fails", 38) == 2, "level 38: two fails are saved (%d)" % _saves.call("get_fails", 38))
 	var spoken: PackedStringArray = PackedStringArray()
 	var listener: Callable = func(text: String) -> void: spoken.append(text)
 	_events.connect("announce", listener)
-	board = _make_board({"level_number": 29})
+	board = _make_board({"level_number": 38})
 	await _frames(3)
 	_events.disconnect("announce", listener)
-	_check(board.call("is_tutorial_open"), "level 29: the next try opens the tutorial")
-	_check(_status_label_of(board).text == "Here is how this level works.", "level 29: the gentle line is on the status line ('%s')" % _status_label_of(board).text)
-	_check("Here is how this level works." in spoken, "level 29: and it is announced")
-	_check(_saves.call("tutorial_popped", 29), "level 29: the opening is saved")
+	_check(board.call("is_tutorial_open"), "level 38: the next try opens the tutorial")
+	_check(_status_label_of(board).text == "Here is how this level works.", "level 38: the gentle line is on the status line ('%s')" % _status_label_of(board).text)
+	_check("Here is how this level works." in spoken, "level 38: and it is announced")
+	_check(_saves.call("tutorial_popped", 38), "level 38: the opening is saved")
 	log = board.call("get_action_log")
-	_check(not log.has_player_action(), "level 29: the after-fails opening is no player action")
+	_check(not log.has_player_action(), "level 38: the after-fails opening is no player action")
 	board.call("close_dialog")
 	await _free_board(board)
-	await _lose_once(29)
-	board = _make_board({"level_number": 29})
+	await _lose_once(38)
+	board = _make_board({"level_number": 38})
 	await _frames(3)
-	_check(not board.call("is_dialog_open"), "level 29: once per level: the next try opens nothing")
+	_check(not board.call("is_dialog_open"), "level 38: once per level: the next try opens nothing")
 	await _free_board(board)
 	# 7. A win adds no fail; leaving for the menu adds no fail.
-	var fails_7: int = _saves.call("get_fails", 10)
-	board = _make_board({"level_number": 10})
+	var fails_7: int = _saves.call("get_fails", 19)
+	board = _make_board({"level_number": 19})
 	await _frames(3)
 	session = _session_of(board)
 	var guard: int = 0
@@ -4813,42 +5679,42 @@ func _test_start_policy() -> void:
 		board.call("play_solution_step")
 		board.call("start_pulse")
 		board.call("skip_replay")
-	_check(session.outcome == GameTypes.OUTCOME_WIN and _saves.call("get_fails", 10) == fails_7, "level 10: a win adds no fail")
+	_check(session.outcome == GameTypes.OUTCOME_WIN and _saves.call("get_fails", 19) == fails_7, "level 19: a win adds no fail")
 	await _free_board(board)
 	_navigations.clear()
-	board = _make_board({"level_number": 5})
+	board = _make_board({"level_number": 14})
 	await _frames(3)
 	session = _session_of(board)
 	board.call("place_operator_at", _free_cells(session, 1)[0], _stocked_type(session))
 	# The HUD's Menu button (Escape would first deselect the operator).
 	board.call("_on_menu_pressed")
 	await _frames(1)
-	_check(_navigations_to(&"level_select") == 1 and _saves.call("get_fails", 5) == 0, "level 5: leaving for the menu adds no fail")
+	_check(_navigations_to(&"level_select") == 1 and _saves.call("get_fails", 14) == 0, "level 14: leaving for the menu adds no fail")
 	await _free_board(board)
 	# 8. The Tutorial key.
-	board = _make_board({"level_number": 32})
+	board = _make_board({"level_number": 41})
 	await _frames(3)
-	_check(not board.call("is_dialog_open"), "level 32: opens on the board")
+	_check(not board.call("is_dialog_open"), "level 41: opens on the board")
 	_key(KEY_T)
 	await _frames(1)
-	_check(board.call("is_tutorial_open"), "level 32: T opens the tutorial")
+	_check(board.call("is_tutorial_open"), "level 41: T opens the tutorial")
 	log = board.call("get_action_log")
-	_check(log.has_player_action(), "level 32: opening it with T is a player action")
+	_check(log.has_player_action(), "level 41: opening it with T is a player action")
 	board.call("close_dialog")
 	board.call("show_hint")
-	_check(board.call("is_hint_visible"), "level 32: the hint chip shows")
+	_check(board.call("is_hint_visible"), "level 41: the hint chip shows")
 	_key(KEY_T)
 	await _frames(1)
-	_check(board.call("is_tutorial_open") and not board.call("is_hint_visible"), "level 32: T hides the hint and opens the tutorial")
+	_check(board.call("is_tutorial_open") and not board.call("is_hint_visible"), "level 41: T hides the hint and opens the tutorial")
 	board.call("close_dialog")
 	session = _session_of(board)
 	board.call("play_solution_step")
 	board.call("start_pulse")
-	_check(board.call("is_replaying"), "level 32: a wave is replayed")
+	_check(board.call("is_replaying"), "level 41: a wave is replayed")
 	var heard: int = _announcements
 	_key(KEY_T)
-	_check(not board.call("is_tutorial_open") and _status_label_of(board).text == "The tutorial opens while you plan a wave.", "level 32: T during a replay opens nothing and says why ('%s')" % _status_label_of(board).text)
-	_check(_announcements > heard and _last_announcement == "The tutorial opens while you plan a wave.", "level 32: screen readers hear the refusal too ('%s')" % _last_announcement)
+	_check(not board.call("is_tutorial_open") and _status_label_of(board).text == "The tutorial opens while you plan a wave.", "level 41: T during a replay opens nothing and says why ('%s')" % _status_label_of(board).text)
+	_check(_announcements > heard and _last_announcement == "The tutorial opens while you plan a wave.", "level 41: screen readers hear the refusal too ('%s')" % _last_announcement)
 	board.call("skip_replay")
 	await _frames(1)
 	# Through to the end banner: T keeps the outcome on the status line and
@@ -4860,14 +5726,14 @@ func _test_start_policy() -> void:
 		board.call("start_pulse")
 		board.call("skip_replay")
 	await _frames(1)
-	_check(session.is_finished and board.get("_ending"), "level 32: the level ends with its banner")
+	_check(session.is_finished and board.get("_ending"), "level 41: the level ends with its banner")
 	var outcome_line: String = _status_label_of(board).text
 	heard = _announcements
 	_key(KEY_T)
 	await _frames(1)
 	_check(not board.call("is_tutorial_open") and _status_label_of(board).text == outcome_line and outcome_line != "The tutorial opens while you plan a wave.",
-		"level 32: T during the end banner keeps the outcome line ('%s')" % _status_label_of(board).text)
-	_check(_announcements > heard and _last_announcement == "You can open the tutorial on your next try.", "level 32: and screen readers hear when it can open ('%s')" % _last_announcement)
+		"level 41: T during the end banner keeps the outcome line ('%s')" % _status_label_of(board).text)
+	_check(_announcements > heard and _last_announcement == "You can open the tutorial on your next try.", "level 41: and screen readers hear when it can open ('%s')" % _last_announcement)
 	_check_no_errors("in the tutorial start policy")
 	await _free_board(board)
 
@@ -4878,7 +5744,9 @@ func _test_start_policy() -> void:
 ## counted), the guide glow on the stored solution's first cell with the
 ## cursor on it, facing right again after a rotate and a restart, the glow
 ## put out by the first placement and back after a restart. Level 1's file
-## sets "guide"; level 5's (the next teaching level) does not.
+## sets "guide"; level 14's (the next teaching level) does not. Level 1 has
+## no countdown (first world Part A), so nothing holds a clock for the
+## guide: the guide hold is the countdown step's (level 14, test_wave_timing_smoke).
 func _test_guided_start() -> void:
 	print("")
 	print("--- the guided start (simpler start) on level 1 ---")
@@ -4905,10 +5773,11 @@ func _test_guided_start() -> void:
 	var guide: Vector2i = board.call("guide_cell")
 	_check(guide == target and guide != NO_CELL, "level 1: the guide glow is on the solution's first cell (%s, want %s)" % [guide, target])
 	_check(board.get("_cursor") == guide, "level 1: the cursor starts on the guide cell (%s)" % board.get("_cursor"))
-	# Spec 15.36: the clock is held until the first placement.
+	# First world Part A: level 1 has no countdown, so no guide hold (it
+	# moved to the countdown step, GameTypes.FIRST_COUNTDOWN_LEVEL).
 	var guide_pacer: WavePacer = board.get_node("WavePacer") as WavePacer
-	_check(bool(board.call("guide_hold")) and guide_pacer.hold_reason() == WavePacer.HOLD_GUIDE,
-		"level 1: the clock is held until the first placement ('%s')" % guide_pacer.hold_reason())
+	_check(not bool(board.call("guide_hold")) and guide_pacer.hold_reason() != WavePacer.HOLD_GUIDE and not (board.get("level") as LevelData).has_auto_pulse(),
+		"level 1: no countdown, so no guide hold ('%s')" % guide_pacer.hold_reason())
 	_check(_grid_has_focus(board) and root.gui_get_focus_owner() == (board.get("_cells") as Dictionary).get(guide), "level 1: the guide cell has the focus")
 	# The glow rises like every light: never 0 to full in under 0.5 s.
 	board.set_process(false)
@@ -4920,13 +5789,15 @@ func _test_guided_start() -> void:
 		"level 1: the glow rises over StageLight.RISE_SECONDS (%.2f after 0.25 s)" % half_way)
 	_check(_layer(board, "Overlay/GuideGlow").visible, "level 1: the GuideGlow halo shows at Full")
 	board.set_process(true)
-	# A rotate with the Kin armed turns the placement; a restart faces right again.
+	# THE TAP CYCLE (first world, Part C): a placement always faces right,
+	# so a rotate with the Kin armed and nothing to turn turns no placement;
+	# a restart faces right too.
 	board.call("_rotate_target")
-	_check(board.get("_place_dir") != GameTypes.DIR_RIGHT, "level 1: a rotate turns the armed Kin (%s)" % board.get("_place_dir"))
+	_check(board.call("place_facing") == GameTypes.DIR_RIGHT, "level 1: a rotate with the Kin armed does not turn the placement (%s)" % board.call("place_facing"))
 	_check(board.call("restart_level"), "level 1: restart_level()")
 	await _frames(2)
 	session = _session_of(board)
-	_check(board.get("_place_dir") == GameTypes.DIR_RIGHT, "level 1: a restart places facing right again (%s)" % board.get("_place_dir"))
+	_check(board.call("place_facing") == GameTypes.DIR_RIGHT, "level 1: a restart places facing right (%s)" % board.call("place_facing"))
 	_check(board.call("guide_cell") == target, "level 1: the glow is back after a restart")
 	_check(int(board.call("get_armed_operator")) == GameTypes.OpType.ADDER, "level 1: Kin is armed again after a restart")
 	# A tap on the already lit Kin tile keeps it armed (the player's choice
@@ -4957,7 +5828,7 @@ func _test_guided_start() -> void:
 	_check(board.call("guide_cell") == NO_CELL, "level 1: the first placement puts the glow out")
 	var placed_pacer: WavePacer = board.get_node("WavePacer") as WavePacer
 	_check(not bool(board.call("guide_hold")) and placed_pacer.hold_reason() != WavePacer.HOLD_GUIDE,
-		"level 1: the first placement releases the clock ('%s')" % placed_pacer.hold_reason())
+		"level 1: still no guide hold after the first placement ('%s')" % placed_pacer.hold_reason())
 	_check(_announcements > heard, "level 1: the placement itself is announced as always")
 	# Every operator in stock is placed on the first wave: the status says what to do.
 	for extra: Dictionary in HintPlanner.target_arrangement(level, 0):
@@ -4965,7 +5836,9 @@ func _test_guided_start() -> void:
 			board.call("place_operator_at", extra["pos"])
 	_check(session.operators_unused() == 0, "level 1: every Kin in stock is placed (%d left)" % session.operators_unused())
 	var status_text: String = _status_label_of(board).text
-	_check(_says_ready(board) and _status_label_of(board).accessibility_name == "Now Pulse, or tap the Observer.",
+	# No Pulse on level 1 (no countdown): the ready line names the Observer
+	# tap only, and its spoken form the key that fires it there.
+	_check(_says_ready(board) and status_text == "Now tap the Observer." and _status_label_of(board).accessibility_name == "Now tap the Observer, or press Enter on it.",
 		"level 1: the status line is the ready line once the Kin is placed, teaching the Observer tap ('%s' / '%s')" % [status_text, _status_label_of(board).accessibility_name])
 	# During the replay: plain words on screen, the step count for screen readers.
 	board.call("start_pulse")
@@ -4979,10 +5852,31 @@ func _test_guided_start() -> void:
 	session = _session_of(board)
 	_check(board.call("place_operator_at", target), "level 1: the Kin is placed again after the restart")
 	_check(_says_ready(board), "level 1: the ready line again once the one Kin is placed ('%s')" % _status_label_of(board).text)
-	# The cue suffix (spec 15.40): none before level CUE_SUFFIX_FROM (23).
+	# ONE MEANING OF READY (first world): the forecast wins.
+	_check(bool(board.call("board_ready")), "level 1: board_ready() once the Kin stands on the solution cell")
+	var ready_forecast: Array = board.call("forecast")
+	_check(ready_forecast.size() == 1 and ready_forecast[0]["state"] == GameTypes.ZONE_EXACT,
+		"level 1: the forecast says exact (%s)" % str(ready_forecast))
+	# Every winning layout is ready, not only the stored one: scan the Kin's cell and facing.
+	var ready_layouts: int = 0
+	var scan_agree: bool = true
+	board.call("remove_operator_at", target)
+	for gy: int in range(session.grid.size.y):
+		for gx: int in range(session.grid.size.x):
+			for dir_vec: Vector2i in GameTypes.DIRECTIONS:
+				if not bool(board.call("place_operator_at", Vector2i(gx, gy), GameTypes.OpType.ADDER, dir_vec)):
+					continue
+				var scanned: Array = board.call("forecast")
+				var wins: bool = scanned.size() == 1 and scanned[0]["state"] == GameTypes.ZONE_EXACT
+				ready_layouts += 1 if bool(board.call("board_ready")) else 0
+				scan_agree = scan_agree and (bool(board.call("board_ready")) == wins)
+				board.call("remove_operator_at", Vector2i(gx, gy))
+	_check(scan_agree and ready_layouts >= 1, "level 1: board_ready() is exactly 'every Observer exact', for every layout of one Kin (%d ready)" % ready_layouts)
+	board.call("place_operator_at", target, GameTypes.OpType.ADDER, GameTypes.DIR_RIGHT)
+	# The cue suffix (spec 15.40): none before level CUE_SUFFIX_FROM (32).
 	var board_script: GDScript = board.get_script()
-	_check(not board_script.call("cue_has_suffix", 1) and not board_script.call("cue_has_suffix", 22), "cue_has_suffix: false for levels 1 and 22")
-	_check(board_script.call("cue_has_suffix", 23) and board_script.call("cue_has_suffix", GameTypes.LEVEL_COUNT), "cue_has_suffix: true for levels 23 and %d" % GameTypes.LEVEL_COUNT)
+	_check(not board_script.call("cue_has_suffix", 1) and not board_script.call("cue_has_suffix", 31), "cue_has_suffix: false for levels 1 and 31")
+	_check(board_script.call("cue_has_suffix", 32) and board_script.call("cue_has_suffix", GameTypes.LEVEL_COUNT), "cue_has_suffix: true for levels 32 and %d" % GameTypes.LEVEL_COUNT)
 	# A removal does not light it again.
 	_check(board.call("remove_operator_at", target), "level 1: the Kin is removed again")
 	_check(board.call("guide_cell") == NO_CELL, "level 1: a removal does not light the glow again")
@@ -5015,10 +5909,11 @@ func _test_guided_start() -> void:
 	_check_no_errors("in the guided start")
 	await _free_board(board)
 	# A rewind to wave 1 does not light the glow again (wave 1's operators
-	# return). Level 1 has one wave (spec 15.38), so the first level with two
-	# is guided here for the pass, and unguided again after it.
+	# return). Levels 1-10 have one wave (spec 15.38, first world Part B), so
+	# the first level with two is guided here for the pass, and unguided
+	# again after it.
 	_levels.set("rewind_stamina", RewindStamina.new())
-	for n: int in range(1, 6):
+	for n: int in [1, 11, 12, 13, 14]:
 		board = _make_board({"level_number": n})
 		await _frames(3)
 		if int(_session_of(board).turns_total) < 2:
@@ -5037,15 +5932,304 @@ func _test_guided_start() -> void:
 		guided.guide = was_guided
 		await _free_board(board)
 		break
-	# Without the guide (level 5's file has none) no glow; its one type is
+	# Without the guide (level 14's file has none) no glow; its one type is
 	# still armed silently.
-	board = _make_board({"level_number": 5})
+	board = _make_board({"level_number": 14})
 	await _frames(3)
 	var level_4: LevelData = board.get("level")
-	_check(level_4 != null and not level_4.guide, "level 5: the loaded level is not guided")
-	_check(board.call("guide_cell") == NO_CELL, "level 5 unguided: no glow")
+	_check(level_4 != null and not level_4.guide, "level 14: the loaded level is not guided")
+	_check(board.call("guide_cell") == NO_CELL, "level 14 unguided: no glow")
 	_check(int(board.call("get_armed_operator")) == GameTypes.OpType.ADDER and not (board.call("get_action_log") as ActionLog).has_player_action(),
-		"level 5: its one type is armed silently (%d)" % int(board.call("get_armed_operator")))
+		"level 14: its one type is armed silently (%d)" % int(board.call("get_armed_operator")))
+	await _free_board(board)
+
+
+# ----------------------------------------------------------------------------
+# THE TAP CYCLE (first world, Part C; GameBoard INPUT)
+# ----------------------------------------------------------------------------
+
+## The tap-cycle passes run on level 1: one Kin in stock on a 3x3 board,
+## armed by itself (one stocked type), and no stream through TAP_CELL (the
+## Emitter drops down column 0), so an edit there changes no forecast and
+## its announcement is the edit's own sentence alone.
+const TAP_LEVEL: int = 1
+const TAP_CELL: Vector2i = Vector2i(1, 1)
+## An empty cell of level 1 away from TAP_CELL and every stream.
+const TAP_OTHER: Vector2i = Vector2i(2, 0)
+## The announcements of five taps on an empty TAP_CELL: placed facing right,
+## then down, left, up, and the tap after up takes it away.
+const TAP_SAID: Array[String] = [
+	"Kin placed on row 2, column 2, facing right. 0 left.",
+	"Kin facing down.",
+	"Kin facing left.",
+	"Kin facing up.",
+	"Cell cleared.",
+]
+## The facings after each of those taps (ZERO: the cell is empty again).
+const TAP_FACING: Array[Vector2i] = [GameTypes.DIR_RIGHT, GameTypes.DIR_DOWN, GameTypes.DIR_LEFT, GameTypes.DIR_UP, Vector2i.ZERO]
+
+
+## Level 1 with a won try in the scratch save (follow me shows nothing,
+## so every status line is the edit's own) and its tutorial seen, the
+## grid free.
+func _tap_board() -> Control:
+	_saves.call("mark_all_tutorials_seen")
+	_saves.call("note_attempt", TAP_LEVEL)
+	_saves.call("record_result", TAP_LEVEL, 120, 3)
+	var board: Control = _make_board({"level_number": TAP_LEVEL})
+	await _frames(3)
+	board.call("close_dialog")
+	await _frames(1)
+	return board
+
+
+## The announcements made since `_announced` held `from` texts.
+func _said_since(from: int) -> PackedStringArray:
+	return _announced.slice(from)
+
+
+## The five taps of TAP_SAID on TAP_CELL, each by `tap` (a Callable that
+## taps the cell once): the facing, the announcement, the current piece
+## and the stock after each, and the action log of the whole cycle.
+func _check_cycle(board: Control, tap: Callable, how: String) -> void:
+	var session: GameSession = _session_of(board)
+	var stock: int = session.stock_remaining(GameTypes.OpType.ADDER)
+	_check(stock == 1 and int(board.call("get_armed_operator")) == GameTypes.OpType.ADDER and session.get_operator(TAP_CELL) == null,
+		"%s: level 1 starts with its one Kin armed and in stock (%d), %s empty" % [how, stock, TAP_CELL])
+	var at: int = _log_size(board)
+	for index: int in TAP_SAID.size():
+		var from: int = _announced.size()
+		tap.call()
+		var op: OperatorBase = session.get_operator(TAP_CELL)
+		var said: PackedStringArray = _said_since(from)
+		var want: Vector2i = TAP_FACING[index]
+		var facing_ok: bool = op == null if want == Vector2i.ZERO else (op != null and op.type == GameTypes.OpType.ADDER and op.dir == want)
+		_check(facing_ok, "%s, tap %d: %s (%s)" % [how, index + 1, "cleared" if want == Vector2i.ZERO else "facing " + GameTypes.dir_word(want), str(op.dir) if op != null else "empty"])
+		_check(said.size() >= 1 and said[0] == TAP_SAID[index], "%s, tap %d: one announcement '%s' (%s)" % [how, index + 1, TAP_SAID[index], said])
+		if want != Vector2i.ZERO:
+			_check(board.call("get_selected_cell") == TAP_CELL, "%s, tap %d: the piece is the current one" % [how, index + 1])
+	_check(session.stock_remaining(GameTypes.OpType.ADDER) == 1, "%s: the stock is back to 1 (%d)" % [how, session.stock_remaining(GameTypes.OpType.ADDER)])
+	_check(int(board.call("get_armed_operator")) == GameTypes.OpType.ADDER, "%s: the Kin is still armed after the clear" % how)
+	var cell: Array = ActionLog.cell(TAP_CELL)
+	_check_added(board, at, [
+		["place", {"op": GameTypes.op_type_key(GameTypes.OpType.ADDER), "cell": cell, "dir": 1}],
+		["rotate", {"cell": cell, "dir": 2}], ["rotate", {"cell": cell, "dir": 3}], ["rotate", {"cell": cell, "dir": 0}],
+		["remove", {"cell": cell, "how": "cycle"}]],
+		"%s: the log is place, rotate x3, remove {how: cycle}, and no pick" % how)
+
+
+## Every tap-cycle pass (also alone with `-- --tap`).
+func _test_tap_cycle_passes() -> void:
+	await _test_tap_cycle()
+	await _test_enter_cycles()
+	await _test_r_wraps()
+	await _test_place_always_right()
+	await _test_out_of_stock_tap_is_refused_calmly()
+	await _test_no_pulse_lines()
+	await _test_par_counts_pieces_at_the_pulse()
+
+
+## PAR (Task 5.1): the chip counts the pieces on the board when a wave is
+## sent. On score level 30: place three, clear two by the tap cycle (four
+## more taps each), the chip says 1 and so does the session; pulse, plan a
+## second piece, pulse, then rewind: the chip and the session agree.
+func _test_par_counts_pieces_at_the_pulse() -> void:
+	print("")
+	print("--- the par chip counts pieces at the pulse ---")
+	var level_number: int = 30
+	_saves.call("mark_all_tutorials_seen")
+	_saves.call("note_attempt", level_number)
+	_saves.call("record_result", level_number, 120, 3)
+	var previous: Variant = _levels.get("rewind_stamina")
+	_levels.set("rewind_stamina", RewindStamina.new())
+	var board: Control = _make_board({"level_number": level_number})
+	await _frames(3)
+	board.call("close_dialog")
+	await _frames(1)
+	var session: GameSession = _session_of(board)
+	var free: Array[Vector2i] = []
+	for y: int in session.level.grid_size.y:
+		for x: int in session.level.grid_size.x:
+			if free.size() < 4 and session.grid.can_place(GameTypes.OpType.ADDER, Vector2i(x, y)) and (x + y) % 2 == 1:
+				free.append(Vector2i(x, y))
+	_check(free.size() == 4, "level %d: four free cells (%d)" % [level_number, free.size()])
+	if free.size() == 4:
+		for cell: Vector2i in free.slice(0, 3):
+			_click(_cell_center(board, cell))
+		_check(int(board.call("par_used")) == 3 and session.pieces_used() == 3, "three placed: the chip says %d" % int(board.call("par_used")))
+		for cell: Vector2i in free.slice(0, 2):
+			for i: int in 4:
+				_click(_cell_center(board, cell))
+		_check(session.operators_placed().size() == 1, "two cleared by the tap cycle (%d left)" % session.operators_placed().size())
+		_check(int(board.call("par_used")) == 1 and session.pieces_used() == 1, "cleared pieces do not count: the chip says %d" % int(board.call("par_used")))
+		_check(board.call("start_pulse"), "wave 1 sent")
+		board.call("skip_replay")
+		await _frames(1)
+		_check(not session.is_finished and session.turn_index == 1, "the try goes on to wave 2")
+		if not session.is_finished:
+			_click(_cell_center(board, free[3]))
+			_check(int(board.call("par_used")) == 2 and session.pieces_used() == 2, "a second piece placed in wave 2: %d" % int(board.call("par_used")))
+			_check(board.call("start_pulse"), "wave 2 sent")
+			board.call("skip_replay")
+			await _frames(1)
+			if not session.is_finished:
+				_check(board.call("rewind", false), "rewind(false)")
+				session = _session_of(board)
+				await _frames(1)
+				_check(int(board.call("par_used")) == session.pieces_used(), "after the rewind the chip (%d) agrees with the session (%d)" % [int(board.call("par_used")), session.pieces_used()])
+				_check(session.pieces_at_pulse == ([1] as Array[int]), "the rebuilt session sent one piece (%s)" % [session.pieces_at_pulse])
+	_check_no_errors("in the par check")
+	_levels.set("rewind_stamina", previous)
+	await _free_board(board)
+
+
+## THE TAP CYCLE by pointer: five clicks on one empty cell place a Kin
+## facing right, turn it down, left and up, and the fifth clears it
+## ("Cell cleared."); the stock is 1 again and the Kin stays armed.
+func _test_tap_cycle() -> void:
+	print("")
+	print("--- the tap cycle: five taps on one cell (first world, Part C) ---")
+	var board: Control = await _tap_board()
+	var center: Vector2 = _cell_center(board, TAP_CELL)
+	var click: Callable = func() -> void: _click(center)
+	_check_cycle(board, click, "click")
+	# A touch tap is the same gesture.
+	var touch: Callable = func() -> void:
+		_touch(true, center)
+		_touch(false, center)
+	_check_cycle(board, touch, "touch")
+	_check_no_errors("in the tap cycle")
+	await _free_board(board)
+
+
+## THE TAP CYCLE by keyboard: Confirm (Enter) on the cursor cell does what a
+## tap does.
+func _test_enter_cycles() -> void:
+	print("")
+	print("--- the tap cycle by Enter ---")
+	var board: Control = await _tap_board()
+	_grid_cell(board, TAP_CELL).grab_focus()
+	await _frames(1)
+	_check(root.gui_get_focus_owner() == _grid_cell(board, TAP_CELL), "Enter: the cursor is on %s" % TAP_CELL)
+	var enter: Callable = func() -> void: _key(KEY_ENTER)
+	_check_cycle(board, enter, "Enter")
+	_check_no_errors("in the Enter cycle")
+	await _free_board(board)
+
+
+## R and the Turn button wrap from up to right and never clear (only the tap
+## and Confirm take a piece away after up).
+func _test_r_wraps() -> void:
+	print("")
+	print("--- R and Turn wrap from up, never clear ---")
+	var board: Control = await _tap_board()
+	var session: GameSession = _session_of(board)
+	var center: Vector2 = _cell_center(board, TAP_CELL)
+	for i: int in 4:
+		_click(center)
+	var op: OperatorBase = session.get_operator(TAP_CELL)
+	_check(op != null and op.dir == GameTypes.DIR_UP, "R: the Kin faces up after four taps (%s)" % (str(op.dir) if op != null else "empty"))
+	_grid_cell(board, TAP_CELL).grab_focus()
+	var removed: int = _removed
+	_key(KEY_R)
+	op = session.get_operator(TAP_CELL)
+	_check(op != null and op.dir == GameTypes.DIR_RIGHT and _removed == removed, "R on a Kin facing up turns it right and does not clear it (%s)" % (str(op.dir) if op != null else "empty"))
+	for i: int in 3:
+		_click(center)
+	op = session.get_operator(TAP_CELL)
+	_check(op != null and op.dir == GameTypes.DIR_UP, "Turn: the Kin faces up again after three taps")
+	board.call("_on_rotate_pressed")
+	op = session.get_operator(TAP_CELL)
+	_check(op != null and op.dir == GameTypes.DIR_RIGHT and _removed == removed, "the Turn button on a Kin facing up turns it right and does not clear it")
+	_check(session.stock_remaining(GameTypes.OpType.ADDER) == 0, "R and Turn gave nothing back to the stock")
+	_check_no_errors("while R and Turn wrap")
+	await _free_board(board)
+
+
+## A placement always faces right: after a Kin was turned down (and R was
+## pressed with the Kin armed and nothing to turn), the next Kin faces right.
+func _test_place_always_right() -> void:
+	print("")
+	print("--- a new placement always faces right ---")
+	var board: Control = await _tap_board()
+	var session: GameSession = _session_of(board)
+	var center: Vector2 = _cell_center(board, TAP_CELL)
+	_check(board.call("place_facing") == GameTypes.DIR_RIGHT, "place_facing() is right")
+	_click(center)
+	_click(center)
+	var op: OperatorBase = session.get_operator(TAP_CELL)
+	_check(op != null and op.dir == GameTypes.DIR_DOWN, "the first Kin was turned down")
+	_grid_cell(board, TAP_CELL).grab_focus()
+	_key(KEY_X)
+	_check(session.get_operator(TAP_CELL) == null and session.stock_remaining(GameTypes.OpType.ADDER) == 1, "X took it back")
+	_check(board.call("place_facing") == GameTypes.DIR_RIGHT, "place_facing() is still right after a turn (%s)" % board.call("place_facing"))
+	# R with the Kin armed and nothing under the cursor turns no placement.
+	_key(KEY_R)
+	_check(board.call("place_facing") == GameTypes.DIR_RIGHT, "R with the Kin armed and an empty cursor cell turns no placement")
+	var other: Vector2 = _cell_center(board, TAP_OTHER)
+	_click(other)
+	op = session.get_operator(TAP_OTHER)
+	_check(op != null and op.dir == GameTypes.DIR_RIGHT, "the next Kin faces right (%s)" % (str(op.dir) if op != null else "empty"))
+	_check_no_errors("while placing facing right")
+	await _free_board(board)
+
+
+## RUNNING OUT on a touch phone's gesture: with the stock used up the Kin
+## stays armed and no placement ghost is drawn (no red); the placement of
+## the last Kin says the clear ("Tap it to turn; after up, a tap takes it
+## away.", final review R4); a tap on an empty cell raises the red refused
+## edge there and says "No Kin left. After up, a tap takes one away."
+## (spoken with the remove key), and the log has refuse {place, no_stock}.
+## Clearing a Kin by the cycle lets the next tap place.
+func _test_out_of_stock_tap_is_refused_calmly() -> void:
+	print("")
+	print("--- out of stock: a tap is refused calmly ---")
+	var board: Control = await _tap_board()
+	var session: GameSession = _session_of(board)
+	var hud: Node = board.get_node("HUD")
+	_grid_cell(board, TAP_OTHER).grab_focus()
+	await _frames(1)
+	var ghost: Dictionary = board.call("placement_ghost_now")
+	_check(ghost.get("cell", NO_CELL) == TAP_OTHER and bool(ghost.get("fits", false)), "with a Kin in stock the ghost stands on the cursor cell (%s)" % ghost)
+	var center: Vector2 = _cell_center(board, TAP_CELL)
+	_touch(true, center)
+	_touch(false, center)
+	_check(session.get_operator(TAP_CELL) != null and session.stock_remaining(GameTypes.OpType.ADDER) == 0, "a touch tap placed the one Kin")
+	var placed_line: String = str(hud.call("status_text"))
+	_check(placed_line.ends_with("to turn; after up, a tap takes it away.") and not placed_line.contains("rotate"),
+		"the last Kin's placement line says turn and the clear ('%s')" % placed_line)
+	_check(int(board.call("get_armed_operator")) == GameTypes.OpType.ADDER, "the Kin stays armed with none left")
+	_grid_cell(board, TAP_OTHER).grab_focus()
+	await _frames(1)
+	_check((board.call("placement_ghost_now") as Dictionary).is_empty(), "with none left no ghost is drawn on the cursor cell (%s)" % board.call("placement_ghost_now"))
+	var other: Vector2 = _cell_center(board, TAP_OTHER)
+	var rejected: int = _rejected
+	var from: int = _announced.size()
+	var at: int = _log_size(board)
+	_touch(true, other)
+	_touch(false, other)
+	_check(session.get_operator(TAP_OTHER) == null and _rejected == rejected + 1, "the tap on an empty cell is refused (placement_rejected)")
+	_check(str(hud.call("status_text")) == "No Kin left. After up, a tap takes one away.", "the status says how to go on ('%s')" % hud.call("status_text"))
+	var said: PackedStringArray = _said_since(from)
+	var remove_key: String = KeyBindings.active().label_for(KeyBindings.REMOVE)
+	_check(said.size() == 1 and said[0].begins_with("No Kin left. After up, a tap takes one away.") and said[0].contains(remove_key),
+		"it is said once, with the remove key (%s)" % [said])
+	_check_added(board, at, [["refuse", {"what": "place", "why": "no_stock", "cell": ActionLog.cell(TAP_OTHER), "via": "touch"}]], "the log: refuse {place, no_stock}")
+	_check((board.call("placement_ghost_now") as Dictionary).is_empty(), "still no ghost after the refusal")
+	# One frame of the cell's own clock, not the wall clock (final review BT-4).
+	var refused_cell: Control = _grid_cell(board, TAP_OTHER)
+	refused_cell.call("_process", 1.0 / 60.0)
+	_check(float(refused_cell.call("refused_level")) > 0.0, "the refused cell raises the red refused edge (%.2f)" % float(refused_cell.call("refused_level")))
+	# Take one back by the cycle (down, left, up, cleared), then place.
+	for i: int in 4:
+		_touch(true, center)
+		_touch(false, center)
+	_check(session.get_operator(TAP_CELL) == null and session.stock_remaining(GameTypes.OpType.ADDER) == 1, "four taps on the Kin cleared it")
+	_touch(true, other)
+	_touch(false, other)
+	var op: OperatorBase = session.get_operator(TAP_OTHER)
+	_check(op != null and op.dir == GameTypes.DIR_RIGHT, "after the clear the next tap places a Kin facing right")
+	_check_no_errors("while out of stock")
 	await _free_board(board)
 
 
@@ -5130,38 +6314,46 @@ func _follow_cell_text(board: Control, pos: Vector2i) -> String:
 	return _grid_cell(board, pos).accessibility_description
 
 
-## Follow me: the demo on levels 1-19 after a try that was not won, here on
-## the teaching levels 1, 5, 10 and 15 (levels 1-4 before spec 15.40). The
+## Follow me: the demo on levels 1-28 after a try that was not won, here on
+## the teaching levels 1, 14, 19 and 24 (levels 1-4 before spec 15.40). The
 ## header's "Follow me" paragraph lists the passes.
 func _test_follow_me() -> void:
 	print("")
-	print("--- follow me: the board plays the moves on levels 1-19 (spec 15.30, 15.40) ---")
+	print("--- follow me: the board plays the moves on levels 1-28 (spec 15.30, 15.40) ---")
 	var stamina_before: Variant = _levels.get("rewind_stamina")
 	_levels.set("rewind_stamina", RewindStamina.new())
-	var first: Vector2i = Vector2i(2, 2)
-	var second: Vector2i = Vector2i(2, 0)
-	var wave_1_line: String = "Follow me. Place the Kin on row 3, column 3, facing right. Place the Kin on row 1, column 3, facing down."
+	# THE TAP CYCLE (2026-12-17): every place faces right, so the steps keep
+	# the file's order: [2,0] first (turned down), then [2,2] (right).
+	var first: Vector2i = Vector2i(2, 0)
+	var second: Vector2i = Vector2i(2, 2)
+	var wave_1_line: String = "Follow me. Place the Kin on row 1, column 3, facing down. Place the Kin on row 3, column 3, facing right."
+
+	# Level 14 is the countdown step (first world Part A): until its first
+	# placement its wave 1 clock is held by the guide hold, which WavePacer
+	# asks before the demo's, so wave 1 reports HOLD_GUIDE while
+	# follow_hold() is true (wave 2 reports HOLD_FOLLOW; test_wave_timing_smoke
+	# checks HOLD_FOLLOW alone on level 16).
 
 	# 1. A level with a finished try that was won is past its first visit
 	# and has a star: no demo (the first visit itself is the first-visit
 	# pass, _test_follow_first_visit()).
-	_follow_save(5, 0)
-	_saves.call("note_attempt", 5)
-	_saves.call("record_result", 5, 100, 1)
+	_follow_save(14, 0)
+	_saves.call("note_attempt", 14)
+	_saves.call("record_result", 14, 100, 1)
 	var from: int = _announced.size()
-	var board: Control = await _follow_board(5)
+	var board: Control = await _follow_board(14)
 	_follow_tick(board, 0.5)
 	_check(not board.call("follow_active") and not board.call("follow_hold") and (board.call("follow_marks_now") as Array).is_empty(),
-		"level 5, won once: no demo, no hold, no marks")
+		"level 14, won once: no demo, no hold, no marks")
 	_check(_follow_said(from).is_empty() and not _follow_cell_text(board, first).contains("Follow me"),
-		"level 5, won once: nothing is said and no cell carries a note")
-	_check(not bool(board.get_node("HUD").call("pulse_ready")), "level 5, won once: Pulse is not lifted")
+		"level 14, won once: nothing is said and no cell carries a note")
+	_check(not bool(board.get_node("HUD").call("pulse_ready")), "level 14, won once: Pulse is not lifted")
 	await _free_board(board)
 
 	# 2. One try that was not won: the demo plays wave 1's moves.
-	_follow_save(5, 1)
+	_follow_save(14, 1)
 	from = _announced.size()
-	board = await _follow_board(5)
+	board = await _follow_board(14)
 	var session: GameSession = _session_of(board)
 	var level: LevelData = board.get("level")
 	var pacer: WavePacer = board.get_node("WavePacer") as WavePacer
@@ -5177,7 +6369,7 @@ func _test_follow_me() -> void:
 	var cue_spoken: String = board.call("cue_text", false)
 	var said_at_start: PackedStringArray = _announced.slice(from)
 	var last_at_start: String = _last_announcement
-	_check(not cue_spoken.is_empty() and said_at_start.has(cue_spoken) and said_at_start.size() >= 2 and said_at_start[0].begins_with("Level 5"),
+	_check(not cue_spoken.is_empty() and said_at_start.has(cue_spoken) and said_at_start.size() >= 2 and said_at_start[0].begins_with("Level 14"),
 		"one fail: the entry line and the cue were announced (%s)" % [said_at_start])
 	board.call("_process", FOLLOW_DT)
 	_check(not board.call("follow_hold") and _follow_said(from).is_empty() and _last_announcement == last_at_start and (board.call("follow_marks_now") as Array).is_empty(),
@@ -5188,23 +6380,23 @@ func _test_follow_me() -> void:
 	_follow_tick(board, GameBoardScript.FOLLOW_QUIET_SEC * 0.5, FOLLOW_DT)
 	board.call("_process", FOLLOW_DT)
 	var steps: Array = board.call("follow_steps_now")
-	_check(board.call("follow_hold") and pacer.hold_reason() == WavePacer.HOLD_FOLLOW,
-		"one fail: after the quiet time the animation starts and the clock is held for it ('%s')" % pacer.hold_reason())
-	_check(steps.size() == 2 and steps[0]["kind"] == FollowPlan.KIND_PLACE and steps[0]["pos"] == first and int(steps[0]["taps"]) == 0
-		and steps[1]["kind"] == FollowPlan.KIND_PLACE and steps[1]["pos"] == second and int(steps[1]["taps"]) == 1,
-		"one fail: two placements in the order of the fewest taps (%s)" % [steps])
+	_check(board.call("follow_hold") and pacer.hold_reason() == WavePacer.HOLD_GUIDE,
+		"one fail: after the quiet time the animation starts and the clock is held (the countdown step's guide hold first, '%s')" % pacer.hold_reason())
+	_check(steps.size() == 2 and steps[0]["kind"] == FollowPlan.KIND_PLACE and steps[0]["pos"] == first and int(steps[0]["taps"]) == 1
+		and steps[1]["kind"] == FollowPlan.KIND_PLACE and steps[1]["pos"] == second and int(steps[1]["taps"]) == 0,
+		"one fail: two placements in the file's order (%s)" % [steps])
 	var marks: Array = board.call("follow_marks_now")
 	_check(marks.size() == 2, "one fail: two marks (%d)" % marks.size())
 	var said: PackedStringArray = _follow_said(from)
 	_check(said.size() == 1 and said[0] == wave_1_line, "one fail: one announcement names both steps (%s)" % [said])
 	_check(board.call("is_cue_shown") and status.text == level.cue, "one fail: the cue is still on the status line ('%s')" % status.text)
-	_check(_follow_cell_text(board, first).ends_with("Follow me: place the Kin here, facing right.")
-		and _follow_cell_text(board, second).ends_with("Follow me: place the Kin here, facing down."),
+	_check(_follow_cell_text(board, first).ends_with("Follow me: place the Kin here, facing down.")
+		and _follow_cell_text(board, second).ends_with("Follow me: place the Kin here, facing right."),
 		"one fail: the two cells carry their notes ('%s' / '%s')" % [_follow_cell_text(board, first), _follow_cell_text(board, second)])
 	var seconds: float = FollowPlan.duration(steps)
 	_follow_tick(board, seconds * 0.5)
 	var pose: Dictionary = board.call("follow_pose")
-	_check(board.call("follow_hold") and not pose.is_empty() and pose.get("done") == false and pacer.hold_reason() == WavePacer.HOLD_FOLLOW,
+	_check(board.call("follow_hold") and not pose.is_empty() and pose.get("done") == false and pacer.hold_reason() == WavePacer.HOLD_GUIDE,
 		"one fail: half way through (%.2f s) it still plays and holds" % (seconds * 0.5))
 	# The overlay draws the played picture with no engine error.
 	var overlay: Control = _layer(board, "Overlay") as Control
@@ -5233,15 +6425,28 @@ func _test_follow_me() -> void:
 	_check(_kinds(_log_events(board)) == ["plan"] and not _log_of(board).has_player_action(),
 		"one fail: the demo adds nothing to the action log (%s)" % [_kinds(_log_events(board))])
 
-	# 3. The player repeats the moves: the ready line.
+	# 3. The player repeats the moves by THE TAP CYCLE: the ready line.
 	var log_from: int = _log_size(board)
-	_check(board.call("place_operator_at", first), "repeat: the first Kin is placed")
+	_check(board.call("place_operator_at", first), "repeat: the first Kin is placed (facing right)")
 	marks = board.call("follow_marks_now")
-	_check(marks.size() == 1 and not board.call("follow_ready") and not _says_ready(board) and not board.call("is_cue_shown"),
-		"repeat: one mark left, not ready yet ('%s')" % status.text)
+	_check(marks.size() == 2 and not board.call("follow_ready") and not _says_ready(board) and not board.call("is_cue_shown"),
+		"repeat: it is still to turn and the other cell to fill, not ready yet (%s, '%s')" % [marks, status.text])
+	_check(_follow_cell_text(board, first).ends_with("Follow me: turn it to face down."), "repeat: its cell says so ('%s')" % _follow_cell_text(board, first))
 	# THE GUIDE LINE: the status line writes the next step, short; screen
 	# readers hear it whole, with the cell named.
-	_check(status.text == "Follow me: tap the framed cell to place \u2066Kin\u00a0[+]\u2069." and status.accessibility_name == "Follow me. Place the Kin on row 1, column 3, facing down.",
+	var rotate_label: String = KeyBindings.active().label_for(KeyBindings.ROTATE)
+	_check(status.text == "Follow me: tap the framed \u2066Kin\u00a0[+]\u2069 or press %s until it faces down." % rotate_label
+		and status.accessibility_name == "Follow me. Turn the Kin on row 1, column 3 to face down. Tap it or press %s to turn." % rotate_label,
+		"repeat: the guide line says the turn, with its key ('%s' / '%s')" % [status.text, status.accessibility_name])
+	board.call("_process", FOLLOW_DT)
+	_check(board.call("follow_frame_cell") == first, "repeat: the frame stays on the cell to turn (%s)" % [board.call("follow_frame_cell")])
+	board.call("_activate_cell", first)
+	var turned: OperatorBase = _session_of(board).get_operator(first)
+	_check(turned != null and turned.dir == GameTypes.DIR_DOWN, "repeat: one tap turns it down")
+	marks = board.call("follow_marks_now")
+	_check(marks.size() == 1 and marks[0]["state"] == FollowPlan.STATE_EMPTY and marks[0]["pos"] == second and not board.call("follow_ready"),
+		"repeat: one mark left (%s)" % [marks])
+	_check(status.text == "Follow me: tap the framed cell to place \u2066Kin\u00a0[+]\u2069." and status.accessibility_name == "Follow me. Place the Kin on row 3, column 3, facing right.",
 		"repeat: the guide line names the next step ('%s' / '%s')" % [status.text, status.accessibility_name])
 	board.call("_process", FOLLOW_DT)
 	# THE NOW FRAME: the frame goes to the next step's cell; the keyboard
@@ -5250,20 +6455,15 @@ func _test_follow_me() -> void:
 		"repeat: the frame moves to the next step's cell (%s)" % [board.call("follow_frame_cell")])
 	_follow_tick(board, FollowMarks.FRAME_GLIDE_SEC + 0.05, FOLLOW_DT)
 	_check((board.call("follow_frame") as Dictionary)["at"] == Vector2(second), "repeat: and has glided there (%s)" % [(board.call("follow_frame") as Dictionary)["at"]])
-	_check(board.call("place_operator_at", second), "repeat: the second Kin is placed (facing right)")
-	marks = board.call("follow_marks_now")
-	_check(marks.size() == 1 and marks[0]["state"] == FollowPlan.STATE_TURN and marks[0]["pos"] == second and not board.call("follow_ready"),
-		"repeat: it is still to turn (%s)" % [marks])
-	_check(_follow_cell_text(board, second).ends_with("Follow me: turn it to face down."), "repeat: its cell says so ('%s')" % _follow_cell_text(board, second))
-	var rotate_label: String = KeyBindings.active().label_for(KeyBindings.ROTATE)
-	_check(status.text == "Follow me: tap the framed \u2066Kin\u00a0[+]\u2069 or press %s until it faces down." % rotate_label
-		and status.accessibility_name == "Follow me. Turn the Kin on row 1, column 3 to face down. Tap it or press %s to rotate." % rotate_label,
-		"repeat: the guide line says the turn, with its key ('%s' / '%s')" % [status.text, status.accessibility_name])
 	_check(not bool(hud.call("pulse_ready")), "repeat: Pulse is not lifted yet")
-	_check(board.call("rotate_operator_at", second), "repeat: one turn")
+	board.call("_activate_cell", second)
+	_check(_session_of(board).get_operator(second) != null, "repeat: a tap on the framed cell places the second Kin (facing right)")
 	_check(board.call("follow_ready") and (board.call("follow_marks_now") as Array).is_empty(), "repeat: the board matches the stored wave")
+	var wave_session: GameSession = _session_of(board)
+	_check(wave_session.turn_index + 1 < wave_session.turns_total and bool(board.call("follow_wave_moment")) and not bool(board.call("board_ready")) and _says_ready(board),
+		"repeat: on a wave before the last, follow-me's wave moment (not the forecast) lights the ready line")
 	_check(_says_ready(board), "repeat: the status line is the ready line ('%s')" % status.text)
-	_check(_last_announcement == "Kin on row 1, column 3 now faces down. Now Pulse, or tap the Observer.", "repeat: the edit's announcement ends with it ('%s')" % _last_announcement)
+	_check(_last_announcement.begins_with("Kin placed on row 3, column 3, facing right.") and _last_announcement.ends_with("Observer: 1 of 3 after the pulse. Now Pulse, or tap the Observer."), "repeat: the edit's announcement ends with it ('%s')" % _last_announcement)
 	_check(bool(hud.call("pulse_ready")), "repeat: the HUD lifts Pulse's halo")
 	# OBSERVER TAP: every Observer gets Pulse's ready halo, eased the same way,
 	# and the ready line names it.
@@ -5290,7 +6490,7 @@ func _test_follow_me() -> void:
 	_check(board.call("_cursor_ring_cell", second) == second, "repeat: with key hints the cursor ring is drawn")
 	_check(not _follow_cell_text(board, first).contains("Follow me") and not _follow_cell_text(board, second).contains("Follow me"), "repeat: no cell note is left")
 	_check(int(session.hints_used) == 0, "repeat: hints_used is 0 (%d)" % int(session.hints_used))
-	_check(_kinds(_log_since(board, log_from)) == ["place", "place", "rotate"], "repeat: the log holds the player's three actions only (%s)" % [_kinds(_log_since(board, log_from))])
+	_check(_kinds(_log_since(board, log_from)) == ["place", "rotate", "place"], "repeat: the log holds the player's three actions only (%s)" % [_kinds(_log_since(board, log_from))])
 	# OBSERVER TAP: hidden behind the tutorial the Observers' halo is not held
 	# lit: it falls to 0, and rises again over Pulse's ease when the tutorial
 	# closes (no pop). After the log check: the tutorial is logged.
@@ -5328,7 +6528,7 @@ func _test_follow_me() -> void:
 	board.call("_process", FOLLOW_DT)
 	steps = board.call("follow_steps_now")
 	_check(board.call("follow_hold") and pacer.hold_reason() == WavePacer.HOLD_FOLLOW, "wave 2: then the animation starts and holds the clock ('%s')" % pacer.hold_reason())
-	_check(steps.size() == 1 and steps[0]["kind"] == FollowPlan.KIND_MOVE and steps[0]["from"] == first and steps[0]["pos"] == Vector2i(3, 3) and int(steps[0]["taps"]) == 3,
+	_check(steps.size() == 1 and steps[0]["kind"] == FollowPlan.KIND_MOVE and steps[0]["from"] == second and steps[0]["pos"] == Vector2i(3, 3) and int(steps[0]["taps"]) == 3,
 		"wave 2: one move with three turns (%s)" % [steps])
 	_check(status.text == "Follow me: drag the framed \u2066Kin\u00a0[+]\u2069 along its arrow." and status.accessibility_name == "Follow me. Take the Kin from row 3, column 3 and place it on row 4, column 4.",
 		"wave 2: the demo's start writes the guide line ('%s' / '%s')" % [status.text, status.accessibility_name])
@@ -5344,34 +6544,35 @@ func _test_follow_me() -> void:
 	await _frames(2)
 	_check_no_errors("drawing the slide")
 	marks = board.call("follow_marks_now")
-	_check(marks.size() == 1 and marks[0]["state"] == FollowPlan.STATE_EMPTY and marks[0]["from"] == first and marks[0]["pos"] == Vector2i(3, 3),
+	_check(marks.size() == 1 and marks[0]["state"] == FollowPlan.STATE_EMPTY and marks[0]["from"] == second and marks[0]["pos"] == Vector2i(3, 3),
 		"wave 2: one mark, the Kin that moves (%s)" % [marks])
-	_check(_follow_cell_text(board, first).ends_with("Follow me: this Kin goes to row 4, column 4.")
+	_check(_follow_cell_text(board, second).ends_with("Follow me: this Kin goes to row 4, column 4.")
 		and _follow_cell_text(board, Vector2i(3, 3)).ends_with("Follow me: place the Kin here, facing up."),
-		"wave 2: both cells carry their notes ('%s' / '%s')" % [_follow_cell_text(board, first), _follow_cell_text(board, Vector2i(3, 3))])
-	_check(board.call("move_operator_to", first, Vector2i(3, 3)) and not board.call("follow_hold"), "wave 2: the player's move ends the animation and counts")
+		"wave 2: both cells carry their notes ('%s' / '%s')" % [_follow_cell_text(board, second), _follow_cell_text(board, Vector2i(3, 3))])
+	_check(board.call("move_operator_to", second, Vector2i(3, 3)) and not board.call("follow_hold"), "wave 2: the player's move ends the animation and counts")
 	for i: int in 3:
-		board.call("rotate_operator_at", Vector2i(3, 3))
-	_check(board.call("follow_ready") and _says_ready(board), "wave 2: moved and turned three times: the ready line ('%s')" % status.text)
+		board.call("_activate_cell", Vector2i(3, 3))
+	_check(board.call("follow_ready") and _says_ready(board), "wave 2: moved and tapped three times (down, left, up): the ready line ('%s')" % status.text)
+	_check(bool(board.call("board_ready")) and not bool(board.call("follow_wave_moment")), "wave 2 (the last): the forecast wins, so the ready line is board_ready()'s")
 	_check(board.call("start_pulse"), "wave 2: pulsed")
 	board.call("skip_replay")
 	_check(session.is_finished and session.outcome == GameTypes.OUTCOME_WIN and int(session.hints_used) == 0,
-		"level 5: following the demo wins, with no hint counted (%s)" % session.outcome)
-	_check(not board.call("follow_active") and not bool(hud.call("pulse_ready")), "level 5: nothing is shown once the level is over")
+		"level 14: following the demo wins, with no hint counted (%s)" % session.outcome)
+	_check(not board.call("follow_active") and not bool(hud.call("pulse_ready")), "level 14: nothing is shown once the level is over")
 	await _free_board(board)
 
 	# 5. A star: no demo any more, whatever the fails.
-	_check(int(_saves.call("get_stars", 5)) > 0 and int(_saves.call("get_fails", 5)) == 1, "level 5 now has a star and its one fail")
+	_check(int(_saves.call("get_stars", 14)) > 0 and int(_saves.call("get_fails", 14)) == 1, "level 14 now has a star and its one fail")
 	from = _announced.size()
-	board = await _follow_board(5)
+	board = await _follow_board(14)
 	_follow_tick(board, 0.5)
 	_check(not board.call("follow_active") and not board.call("follow_hold") and _follow_said(from).is_empty(), "a star: no demo")
 	await _free_board(board)
 
 	# 6. A restart plays wave 1's demo again; a press in the middle of it
 	# still places, and ends it.
-	_follow_save(5, 1)
-	board = await _follow_board(5)
+	_follow_save(14, 1)
+	board = await _follow_board(14)
 	session = _session_of(board)
 	pacer = board.get_node("WavePacer") as WavePacer
 	hud = board.get_node("HUD")
@@ -5390,15 +6591,15 @@ func _test_follow_me() -> void:
 	var before_long: Dictionary = board.call("follow_pose")
 	board.call("_process", 30.0)
 	pose = board.call("follow_pose")
-	_check(board.call("follow_hold") and not pose.is_empty() and pose.get("done") == false and pacer.hold_reason() == WavePacer.HOLD_FOLLOW,
+	_check(board.call("follow_hold") and not pose.is_empty() and pose.get("done") == false and pacer.hold_reason() == WavePacer.HOLD_GUIDE,
 		"a long frame: the animation is not over, the clock is still held ('%s')" % pacer.hold_reason())
 	_check(int(pose.get("done_steps", -1)) == int(before_long.get("done_steps", -2)) and float(board.get("_follow_time")) <= 2.0 * FOLLOW_DT + GameBoardScript.FOLLOW_MAX_FRAME_SEC + 0.001
 		and is_equal_approx(GameBoardScript.FOLLOW_MAX_FRAME_SEC, WavePacer.MAX_FRAME_SEC),
 		"a long frame: it moved on by at most %.2f s (%.3f s in)" % [GameBoardScript.FOLLOW_MAX_FRAME_SEC, float(board.get("_follow_time"))])
 	_follow_tick(board, 1.0)
-	_check(board.call("follow_hold") and session.get_operator(first) == null, "a press: the animation plays, the cell is empty")
-	_click(_cell_center(board, first))
-	var pressed: OperatorBase = session.get_operator(first)
+	_check(board.call("follow_hold") and session.get_operator(second) == null, "a press: the animation plays, the cell is empty")
+	_click(_cell_center(board, second))
+	var pressed: OperatorBase = session.get_operator(second)
 	_check(pressed != null and pressed.type == GameTypes.OpType.ADDER, "a press in the middle of the animation still places the Kin")
 	_check(not board.call("follow_hold") and (board.call("follow_pose") as Dictionary).is_empty() and pacer.hold_reason() != WavePacer.HOLD_FOLLOW,
 		"a press: it ends the animation at once ('%s')" % pacer.hold_reason())
@@ -5407,7 +6608,7 @@ func _test_follow_me() -> void:
 	# 7. Off the stored line the next wave is quiet; a rewind brings it back.
 	from = _announced.size()
 	var noted_before: Array[Vector2i] = _follow_noted(board)
-	_check(noted_before.size() == 1 and noted_before[0] == second, "off the line: before the pulse the unmatched cell carries its note (%s)" % [noted_before])
+	_check(noted_before.size() == 1 and noted_before[0] == first, "off the line: before the pulse the unmatched cell carries its note (%s)" % [noted_before])
 	_check(board.call("start_pulse"), "off the line: wave 1 is pulsed with one Kin only")
 	_check(board.call("is_replaying") and not board.call("follow_active") and (board.call("follow_marks_now") as Array).is_empty() and _follow_noted(board).is_empty(),
 		"off the line: the pulse takes the cells' notes away with the marks (still noted during the replay: %s)" % [_follow_noted(board)])
@@ -5432,7 +6633,7 @@ func _test_follow_me() -> void:
 	_follow_start(board)
 	steps = board.call("follow_steps_now")
 	said = _follow_said(from)
-	_check(board.call("follow_hold") and steps.size() == 1 and steps[0]["kind"] == FollowPlan.KIND_PLACE and steps[0]["pos"] == second and int(steps[0]["taps"]) == 1,
+	_check(board.call("follow_hold") and steps.size() == 1 and steps[0]["kind"] == FollowPlan.KIND_PLACE and steps[0]["pos"] == first and int(steps[0]["taps"]) == 1,
 		"rewind: it plays what is left of wave 1 (%s)" % [steps])
 	_check(said.size() == 1 and said[0] == "Follow me. Place the Kin on row 1, column 3, facing down.", "rewind: and says so (%s)" % [said])
 
@@ -5450,35 +6651,35 @@ func _test_follow_me() -> void:
 	session = _session_of(board)
 	_follow_start(board)
 	_follow_tick(board, 0.5)
-	_check(board.call("place_operator_at", first), "resume: one Kin is placed")
+	_check(board.call("place_operator_at", second), "resume: one Kin is placed (it matches at once)")
 	var resume: Dictionary = board.call("get_resume_state")
 	_check(resume.get("follow_shown") == 0, "resume: the state says wave 1's demo was shown (%s)" % str(resume.get("follow_shown")))
 	await _free_board(board)
 	from = _announced.size()
-	board = await _follow_board(5, resume)
+	board = await _follow_board(14, resume)
 	session = _session_of(board)
-	_check(session.get_operator(first) != null and board.call("follow_active") and (board.call("follow_marks_now") as Array).size() == 1,
+	_check(session.get_operator(second) != null and board.call("follow_active") and (board.call("follow_marks_now") as Array).size() == 1,
 		"resume: the board is back with its one mark at once")
 	_follow_tick(board, 0.5)
 	_check(not board.call("follow_hold") and (board.call("follow_pose") as Dictionary).is_empty() and (board.call("follow_steps_now") as Array).is_empty(),
 		"resume: no replay of the animation")
 	_check(_follow_said(from).is_empty(), "resume: no announcement (%s)" % [_follow_said(from)])
-	_check(_follow_cell_text(board, second).ends_with("Follow me: place the Kin here, facing right.") == false
-		and _follow_cell_text(board, second).ends_with("Follow me: place the Kin here, facing down."), "resume: the cell note is there ('%s')" % _follow_cell_text(board, second))
+	_check(_follow_cell_text(board, first).ends_with("Follow me: place the Kin here, facing right.") == false
+		and _follow_cell_text(board, first).ends_with("Follow me: place the Kin here, facing down."), "resume: the cell note is there ('%s')" % _follow_cell_text(board, first))
 
 	# 10. A visible hint hides the marks and the notes.
 	_check(int(board.call("show_hint")) != HintPlanner.TIER_NONE and board.call("is_hint_visible"), "hint: a hint shows")
-	_check((board.call("follow_marks_now") as Array).is_empty() and not _follow_cell_text(board, second).contains("Follow me"),
-		"hint: the follow marks and notes are hidden ('%s')" % _follow_cell_text(board, second))
+	_check((board.call("follow_marks_now") as Array).is_empty() and not _follow_cell_text(board, first).contains("Follow me"),
+		"hint: the follow marks and notes are hidden ('%s')" % _follow_cell_text(board, first))
 	_check(board.call("hide_hint", "player"), "hint: hidden again")
-	_check((board.call("follow_marks_now") as Array).size() == 1 and _follow_cell_text(board, second).contains("Follow me: place the Kin here"),
+	_check((board.call("follow_marks_now") as Array).size() == 1 and _follow_cell_text(board, first).contains("Follow me: place the Kin here"),
 		"hint: the mark and its note are back")
 	await _free_board(board)
 
 	# 11. Two fails: the tutorial opens first, the demo starts when it closes.
-	_follow_save(5, 2)
+	_follow_save(14, 2)
 	from = _announced.size()
-	board = await _follow_board(5)
+	board = await _follow_board(14)
 	pacer = board.get_node("WavePacer") as WavePacer
 	_check(board.call("is_tutorial_open") and board.call("follow_active"), "two fails: the tutorial opens first, the demo is due")
 	_follow_tick(board, 0.5)
@@ -5492,7 +6693,7 @@ func _test_follow_me() -> void:
 	_check(closed_line.begins_with("Tutorial closed.") and not board.call("follow_hold") and _last_announcement == closed_line,
 		"two fails: the tutorial's closing line is heard first ('%s')" % _last_announcement)
 	_follow_start(board)
-	_check(board.call("follow_hold") and pacer.hold_reason() == WavePacer.HOLD_FOLLOW and _follow_said(from).size() == 1 and (board.call("follow_marks_now") as Array).size() == 2,
+	_check(board.call("follow_hold") and pacer.hold_reason() == WavePacer.HOLD_GUIDE and _follow_said(from).size() == 1 and (board.call("follow_marks_now") as Array).size() == 2,
 		"two fails: then the demo starts ('%s', %s)" % [pacer.hold_reason(), _follow_said(from)])
 	# Opening the tutorial by hand in the middle of it ends the animation.
 	_check(board.call("request_tutorial", &"key") and board.call("is_tutorial_open"), "two fails: the tutorial is opened by hand")
@@ -5505,10 +6706,10 @@ func _test_follow_me() -> void:
 	await _free_board(board)
 
 	# 12. Reduced motion: no animation, so the clock is never held.
-	_follow_save(5, 1)
+	_follow_save(14, 1)
 	_set_setting("reduced_motion", &"reduced_motion", true)
 	from = _announced.size()
-	board = await _follow_board(5)
+	board = await _follow_board(14)
 	pacer = board.get_node("WavePacer") as WavePacer
 	_follow_start(board)
 	_check(not board.call("follow_hold") and pacer.hold_reason() != WavePacer.HOLD_FOLLOW and (board.call("follow_pose") as Dictionary).is_empty(),
@@ -5550,9 +6751,9 @@ func _test_follow_me() -> void:
 	_check(board.call("follow_form") == LookLevel.GHOST_GLASS, "normal contrast: glass again")
 	await _free_board(board)
 
-	# 14. Levels 10 and 15 play their own first step; level 20 (past
-	# TutorialPolicy.FOLLOW_LAST_LEVEL, 19) never.
-	var wants: Dictionary[int, Array] = {10: [Vector2i(3, 1), 2], 15: [Vector2i(2, 1), 3]}
+	# 14. Levels 19 and 24 play their own first step; level 29 (past
+	# TutorialPolicy.FOLLOW_LAST_LEVEL, 28) never.
+	var wants: Dictionary[int, Array] = {19: [Vector2i(3, 1), 2], 24: [Vector2i(2, 1), 3]}
 	for n: int in wants:
 		_follow_save(n, 1)
 		board = await _follow_board(n)
@@ -5562,16 +6763,17 @@ func _test_follow_me() -> void:
 		_check(board.call("follow_hold") and steps.size() == 1 and steps[0]["kind"] == FollowPlan.KIND_PLACE and steps[0]["pos"] == want[0] and int(steps[0]["taps"]) == int(want[1]),
 			"level %d with a fail: its first step plays (%s)" % [n, steps])
 		await _free_board(board)
-	_follow_save(20, 3)
+	_follow_save(29, 3)
 	from = _announced.size()
-	board = await _follow_board(20)
+	board = await _follow_board(29)
 	board.call("close_dialog")
 	_follow_tick(board, 0.5)
 	_check(not board.call("follow_active") and not board.call("follow_hold") and (board.call("follow_marks_now") as Array).is_empty() and _follow_said(from).is_empty(),
-		"level 20 with fails: no demo")
+		"level 29 with fails: no demo")
 	await _free_board(board)
 
-	# 15. Level 1 with a fail: the glow, the guide hold and the ready line as before.
+	# 15. Level 1 with a fail: the glow and the ready line as before; no
+	# countdown, so no guide hold (first world Part A): the demo's own hold.
 	_follow_save(1, 1)
 	from = _announced.size()
 	board = await _follow_board(1)
@@ -5580,31 +6782,35 @@ func _test_follow_me() -> void:
 	pacer = board.get_node("WavePacer") as WavePacer
 	status = _status_label_of(board)
 	var target: Vector2i = HintPlanner.target_arrangement(level, 0)[0]["pos"]
-	_check(board.call("guide_cell") == target and board.get("_cursor") == target and bool(board.call("guide_hold")), "level 1 with a fail: the glow's cell, the cursor and the guide hold are as before")
+	_check(board.call("guide_cell") == target and board.get("_cursor") == target and not bool(board.call("guide_hold")), "level 1 with a fail: the glow's cell and the cursor are as before, with no guide hold")
 	_follow_start(board)
 	steps = board.call("follow_steps_now")
 	_check(board.call("follow_hold") and steps.size() == 1 and steps[0]["pos"] == target and int(steps[0]["taps"]) == 0, "level 1 with a fail: the demo plays the one placement (%s)" % [steps])
-	_check(pacer.hold_reason() == WavePacer.HOLD_GUIDE, "level 1 with a fail: the clock's hold is still the guide's ('%s')" % pacer.hold_reason())
+	_check(pacer.hold_reason() == WavePacer.HOLD_FOLLOW, "level 1 with a fail: the hold is the demo's own ('%s')" % pacer.hold_reason())
 	said = _follow_said(from)
 	_check(said.size() == 1 and said[0] == "Follow me. Place the Kin on row 3, column 1, facing right.", "level 1 with a fail: the announcement (%s)" % [said])
 	_follow_tick(board, 0.6)
 	_check(is_equal_approx(float(board.call("guide_glow_level")), 1.0) and _layer(board, "Overlay/GuideGlow").visible, "level 1 with a fail: the glow shows")
 	_follow_tick(board, 3.0)
-	_check(not board.call("follow_hold") and pacer.hold_reason() == WavePacer.HOLD_GUIDE and board.call("guide_cell") == target,
-		"level 1 with a fail: after the animation the guide still holds the clock ('%s')" % pacer.hold_reason())
+	_check(not board.call("follow_hold") and pacer.hold_reason() != WavePacer.HOLD_GUIDE and pacer.hold_reason() != WavePacer.HOLD_FOLLOW and board.call("guide_cell") == target,
+		"level 1 with a fail: after the animation nothing holds and the glow stays ('%s')" % pacer.hold_reason())
 	_check(board.call("place_operator_at", target), "level 1 with a fail: the Kin is placed")
 	_check(board.call("guide_cell") == NO_CELL and not bool(board.call("guide_hold")) and pacer.hold_reason() != WavePacer.HOLD_GUIDE and pacer.hold_reason() != WavePacer.HOLD_FOLLOW,
-		"level 1 with a fail: the placement puts the glow out and releases the clock ('%s')" % pacer.hold_reason())
+		"level 1 with a fail: the placement puts the glow out, nothing holds ('%s')" % pacer.hold_reason())
 	_check(_says_ready(board) and board.call("follow_ready"), "level 1 with a fail: the ready line ('%s')" % status.text)
-	_check(_last_announcement.ends_with("Now Pulse, or tap the Observer.") and int(session.hints_used) == 0, "level 1 with a fail: the placement's announcement ends with it ('%s')" % _last_announcement)
+	_check(_last_announcement.ends_with("Observer: 2 of 2 after the pulse. Ready: tap the Observer, or press Enter on it.") and not _last_announcement.contains("Now Pulse") and int(session.hints_used) == 0, "level 1 with a fail: the placement says the forecast and the ready sentence once ('%s')" % _last_announcement)
+	# A rotate under the guide line says the forecast too.
+	board.call("rotate_operator_at", target)
+	_check(not bool(board.call("follow_ready")) and _last_announcement.contains("Observer: 0 of 2 after the pulse."),
+		"level 1 with a fail: a rotate under the guide line says the forecast ('%s')" % _last_announcement)
 	_check_no_errors("in the follow-me pass")
 	await _free_board(board)
 
 	# 16. The HUD's language popup: a due demo does not start behind it,
 	# and one that plays stands still until it is closed.
-	_follow_save(5, 1)
+	_follow_save(14, 1)
 	from = _announced.size()
-	board = await _follow_board(5)
+	board = await _follow_board(14)
 	pacer = board.get_node("WavePacer") as WavePacer
 	var picker: Node = board.get_node("HUD").get("language_picker")
 	_check(picker != null, "language popup: the HUD has its language picker")
@@ -5646,12 +6852,103 @@ func _test_follow_me() -> void:
 	_follow_done = true
 
 
-## Follow me on a first visit (spec 15.30 amended 2026-12-12, owner): on a
-## fresh save levels 1, 2 and the teaching levels 20 and 26 open their
-## tutorial, and when it closes the demo plays every wave; the pass repeats
-## each wave's steps with the board's own actions to the ready line, pulses
-## and wins with no hint. A practice level (5) shows no demo on its first
-## visit, and a teaching level with a finished try (13, won) none either.
+## NO PULSE (first world, Task 4.3): a board that shows no Pulse button (a
+## level with "auto_pulse": null, injected by taking the countdown out of the
+## loaded level; no shipped level has it yet) says nothing that names Pulse:
+## the plan status, the ready line with its short and tiny forms and its
+## spoken form, the replay's spoken text (names Enter) and a one-wave
+## board's spoken texts (no "Wave 1 of 1"). The key line keeps "P pulse".
+func _test_no_pulse_lines() -> void:
+	print("")
+	print("--- no Pulse: the lines that named it (first world, Task 4.3) ---")
+	_saves.call("reset_progress")
+	_saves.call("mark_all_tutorials_seen")
+	var board: Control = _make_board({"level_number": 1})
+	await _frames(3)
+	var level: LevelData = board.get("level") as LevelData
+	var session: GameSession = _session_of(board)
+	level.auto_pulse_seconds = 0
+	board.call("_refresh_hud")
+	board.call("_set_plan_status")
+	await _frames(3)
+	var hud: Control = board.get_node("HUD") as Control
+	_check(not (hud.get("pulse_button") as Control).visible and bool(board.call("_pulse_hidden")), "no Pulse: the level shows no Pulse button")
+	_check(Keycap.plain_text(str(hud.call("key_line_text"))).contains("P pulse"), "no Pulse: the key line keeps 'P pulse' (%s)" % str(hud.call("key_line_text")))
+	var status: Label = _status_label_of(board)
+	# Plan status (the follow demo's guide line, if any, is not what is tested).
+	_check(board.call("_no_pulse_plan_line", "") == "Place a Kin, then tap the Observer.", "no Pulse: plan status with a Kin to place ('%s')" % board.call("_no_pulse_plan_line", ""))
+	var status_now: String = str(board.call("_plan_status", true))
+	_check(not status_now.contains("Pulse"), "no Pulse: the plan status names no Pulse ('%s')" % status_now)
+	# Spoken, the plan line names the key that fires there (final review P3 /
+	# J3: a keyboard player is told where Enter sends the pulse).
+	_check(board.call("_with_fire_key", "Place a Kin, then tap the Observer.") == "Place a Kin, then tap the Observer. Pressing Enter on the Observer also sends the pulse.",
+		"no Pulse: the spoken plan line names Enter on the Observer ('%s')" % board.call("_with_fire_key", "Place a Kin, then tap the Observer."))
+	var ready_lines: Array[String] = [board.call("_ready_line", true), board.call("_ready_line", false), board.call("_ready_short", true), board.call("_ready_short", false), board.call("_ready_tiny", false)]
+	_check(ready_lines[0] == "Now tap the Observer." and ready_lines[1] == "Now tap the Observer, or press Enter on it.",
+		"no Pulse: the ready line, written and spoken (%s)" % [ready_lines])
+	_check(ready_lines[2] == "Tap the Observer." and ready_lines[3] == "Tap the Observer." and ready_lines[4] == "",
+		"no Pulse: the short form is 'Tap the Observer.' and there is no 'Tap the triangle.' (%s)" % [ready_lines])
+	_check(board.call("_follow_wave_line_for", true) == "Now tap the Observer to send this wave.", "no Pulse: follow-me's wave line names no Pulse")
+	# Nothing left to place: the whole stock on the board.
+	session.apply_actions(session.solution_actions_for_current_turn())
+	for op_type: int in 4:
+		for y: int in level.grid_size.y:
+			for x: int in level.grid_size.x:
+				if session.stock_remaining(op_type) > 0:
+					session.place_operator(op_type, Vector2i(x, y), GameTypes.DIR_RIGHT)
+	board.call("refresh_from_session")
+	_check(session.operators_unused() == 0 and board.call("_no_pulse_plan_line", "") == "Tap the Observer to send this wave.",
+		"no Pulse: with the stock used up the line is 'Tap the Observer to send this wave.' ('%s')" % board.call("_no_pulse_plan_line", ""))
+	board.call("_set_plan_status")
+	_check(_says_ready(board) and status.text.begins_with("Now tap") and not status.text.contains("Pulse"), "no Pulse: the ready line is on the status line once the board is ready ('%s')" % status.text)
+	_check(session.turns_total == 1, "level 1 is one wave")
+	board.call("start_pulse")
+	await _frames(2)
+	_check(not _last_announcement.contains("Wave 1 of 1") and _last_announcement.begins_with("Pulse started. "), "one wave: the pulse announcement has no 'Wave 1 of 1' ('%s')" % _last_announcement)
+	_check(status.accessibility_name.contains("Press Enter to skip."), "no Pulse: the replay's spoken text names Enter ('%s')" % status.accessibility_name)
+	_check_no_errors("in the no-Pulse lines")
+	await _free_board(board)
+	_saves.call("reset_progress")
+	_saves.call("mark_all_tutorials_seen")
+
+	# Several Observers: "an Observer" in the plan, ready and spoken lines.
+	var many_level: int = 0
+	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
+		if _levels.call("has_level", n):
+			var probe: LevelData = _levels.call("load_level", n) as LevelData
+			if probe != null and probe.collectors.size() > 1:
+				many_level = n
+				break
+	_check(many_level > 0, "a shipped level has more than one Observer (%d)" % many_level)
+	if many_level > 0:
+		board = _make_board({"level_number": many_level})
+		await _frames(3)
+		(board.get("level") as LevelData).auto_pulse_seconds = 0
+		board.call("_refresh_hud")
+		await _frames(3)
+		var plan: String = board.call("_no_pulse_plan_line", "")
+		_check(plan.ends_with("tap an Observer.") and not plan.contains("Pulse"), "several Observers, no Pulse: the plan line says 'an Observer' ('%s')" % plan)
+		_check(board.call("_ready_line", true) == "Now tap an Observer." and board.call("_ready_line", false) == "Now tap an Observer, or press Enter on one." and board.call("_ready_short", false) == "Tap an Observer.",
+			"several Observers, no Pulse: the ready lines say 'an Observer' ('%s' / '%s')" % [board.call("_ready_line", true), board.call("_ready_line", false)])
+		await _free_board(board)
+		_saves.call("reset_progress")
+		_saves.call("mark_all_tutorials_seen")
+
+	# With Pulse (the countdown step, the first level with one) the old
+	# lines are unchanged.
+	board = _make_board({"level_number": GameTypes.FIRST_COUNTDOWN_LEVEL})
+	await _frames(3)
+	_check(not bool(board.call("_pulse_hidden")) and board.call("_ready_line", false) == "Now Pulse, or tap the Observer." and board.call("_ready_tiny", false) == "Tap the triangle.",
+		"with Pulse the ready line is unchanged")
+	await _free_board(board)
+
+
+## Arms `op_type` from the tray as the player would, unless it is armed.
+func _follow_arm(board: Control, op_type: int) -> void:
+	if int(board.call("get_armed_operator")) != op_type:
+		board.call("arm_operator", op_type)
+
+
 ## THE GUIDE LINE's written form for `step` (FollowPlan.steps()) with key
 ## hints shown, as GameBoard._follow_guide() writes it: the operator as the
 ## tray shows it ("Kin [+]", GameBoard.signed_written()), the framed cell
@@ -5667,25 +6964,29 @@ func _guide_line(board: Control, step: Dictionary) -> String:
 	if kind == FollowPlan.KIND_MOVE:
 		return "Follow me: drag the framed %s along its arrow." % name
 	if kind == FollowPlan.KIND_REMOVE:
-		return "Follow me: hold the framed %s or press %s to remove it." % [name, KeyBindings.active().label_for(KeyBindings.REMOVE)]
+		return "Follow me: tap the framed %s until it is gone." % name
+	if FollowPlan.crosses_up(step["dir_from"], step["dir"]):
+		return "Follow me: tap the framed %s until it faces %s." % [name, GameTypes.dir_word(step["dir"])]
 	return "Follow me: tap the framed %s or press %s until it faces %s." % [name, KeyBindings.active().label_for(KeyBindings.ROTATE), GameTypes.dir_word(step["dir"])]
 
 
-## THE SWAP CELL and THE GUIDE LINE on level 23's first visit: a Tide put on
+## THE SWAP CELL and THE GUIDE LINE on level 32's first visit: a Tide put on
 ## the cell where the stored wave wants the Kin. The cell shows the Tide
 ## leaving first (the Kin's mark waits), its note says so, and the guide
-## line says to hold it; on a touch phone the line has no key, its spoken
-## form keeps it. A refusal shows its own line for FOLLOW_GUIDE_BACK_SEC,
-## then the guide line comes back. Removing, placing and turning ends on
-## the ready line.
+## line says to tap it until it is gone (THE TAP CYCLE, 2026-12-17: no key
+## in the written line, also with key hints; the spoken form keeps the
+## remove key). A refusal shows its own line for FOLLOW_GUIDE_BACK_SEC, then
+## the guide line comes back. Tapping the Tide until it is gone (right,
+## down, left, up, cleared: the line stays through the turns), placing the
+## Kin and tapping it down ends on the ready line.
 func _test_follow_swap() -> void:
 	print("")
-	print("--- follow me: the swap cell and the guide line (level 23) ---")
+	print("--- follow me: the swap cell and the guide line (level 32) ---")
 	var stamina_before: Variant = _levels.get("rewind_stamina")
 	_levels.set("rewind_stamina", RewindStamina.new())
 	_saves.call("reset_progress")
 	_saves.call("reset_tutorials")
-	var board: Control = await _follow_board(23)
+	var board: Control = await _follow_board(32)
 	var session: GameSession = _session_of(board)
 	var status: Label = _status_label_of(board)
 	board.call("close_dialog")
@@ -5694,8 +6995,8 @@ func _test_follow_swap() -> void:
 	var cell: Vector2i = Vector2i(3, 0)
 	var tide: int = GameTypes.OpType.SUBTRACTOR
 	var remove_label: String = KeyBindings.active().label_for(KeyBindings.REMOVE)
-	_check(board.call("follow_active") and not board.call("follow_hold"), "level 23: the demo has played")
-	_check(board.call("place_operator_at", cell, tide, Vector2i.RIGHT), "level 23: a Tide on the Kin's cell")
+	_check(board.call("follow_active") and not board.call("follow_hold"), "level 32: the demo has played")
+	_check(board.call("place_operator_at", cell, tide, Vector2i.RIGHT), "level 32: a Tide on the Kin's cell")
 	var marks: Array = board.call("follow_marks_now")
 	var waiting: int = 0
 	var extra: int = 0
@@ -5721,19 +7022,20 @@ func _test_follow_swap() -> void:
 	board.call("arm_operator", -1)
 	_check(_follow_cell_text(board, cell).ends_with("Follow me: remove this Tide first, then place the Kin here, facing down."),
 		"swap cell: the note says to remove the Tide first ('%s')" % _follow_cell_text(board, cell))
-	_check(status.text == "Follow me: hold the framed \u2066Tide\u00a0[-]\u2069 or press %s to remove it." % remove_label
-		and status.accessibility_name == "Follow me. Remove the Tide on row 1, column 4: hold it, or press %s." % remove_label,
-		"swap cell: the guide line says to hold the Tide ('%s' / '%s')" % [status.text, status.accessibility_name])
-	_check(String(board.get_node("HUD").get("_status_bare")) == "Hold the framed \u2066Tide\u00a0[-]\u2069 to remove it.",
+	var gone_line: String = "Follow me: tap the framed \u2066Tide\u00a0[-]\u2069 until it is gone."
+	var gone_said: String = "Follow me. Remove the Tide on row 1, column 4: tap it until it is gone, or press %s." % remove_label
+	_check(status.text == gone_line and status.accessibility_name == gone_said,
+		"swap cell: the guide line says to tap the Tide until it is gone ('%s' / '%s')" % [status.text, status.accessibility_name])
+	_check(String(board.get_node("HUD").get("_status_bare")) == "Tap the framed \u2066Tide\u00a0[-]\u2069 until it is gone.",
 		"swap cell: the guide line's short form is ready where the line would be cut ('%s')" % String(board.get_node("HUD").get("_status_bare")))
-	_check(String(board.get_node("HUD").get("_status_tiny")) == "Hold the frame.",
+	_check(String(board.get_node("HUD").get("_status_tiny")) == "Tap the frame.",
 		"swap cell: and its shortest form ('%s')" % String(board.get_node("HUD").get("_status_tiny")))
-	# A touch phone: the written line has no key, the spoken one keeps it.
+	# A touch phone: the written line is the same (it names no key), the
+	# spoken one keeps the key.
 	KeyHints.touch_override = 1
 	KeyHints.shared().reset()
 	board.call("_on_key_hints_changed")
-	_check(status.text == "Follow me: hold the framed \u2066Tide\u00a0[-]\u2069 to remove it."
-		and status.accessibility_name == "Follow me. Remove the Tide on row 1, column 4: hold it, or press %s." % remove_label,
+	_check(status.text == gone_line and status.accessibility_name == gone_said,
 		"swap cell, touch: no key in the written line ('%s' / '%s')" % [status.text, status.accessibility_name])
 	KeyHints.touch_override = -1
 	KeyHints.shared().reset()
@@ -5751,8 +7053,18 @@ func _test_follow_swap() -> void:
 		_check(board.call("follow_frame_cell") == cell and (board.call("follow_frame") as Dictionary)["cell"] == cell,
 			"a refusal: the frame stays on the next step's cell %s (%s)" % [cell, board.call("follow_frame_cell")])
 		_follow_tick(board, GameBoardScript.FOLLOW_GUIDE_BACK_SEC + 0.1)
-		_check(status.text.begins_with("Follow me: hold the framed \u2066Tide"), "a refusal: after %.1f s the guide line is back ('%s')" % [GameBoardScript.FOLLOW_GUIDE_BACK_SEC, status.text])
-	_check(board.call("remove_operator_at", cell), "swap cell: the Tide is removed")
+		_check(status.text == gone_line, "a refusal: after %.1f s the guide line is back ('%s')" % [GameBoardScript.FOLLOW_GUIDE_BACK_SEC, status.text])
+	# THE TAP CYCLE: right -> down -> left -> up, then the tap on up clears
+	# the cell; the guide line stays until the Tide has gone.
+	for i: int in 3:
+		board.call("_activate_cell", cell)
+		var still: OperatorBase = _session_of(board).get_operator(cell)
+		_check(still != null and still.type == tide and status.text == gone_line,
+			"swap cell: tap %d turns the Tide, the line stays ('%s')" % [i + 1, status.text])
+	var up_now: OperatorBase = _session_of(board).get_operator(cell)
+	_check(up_now != null and up_now.dir == GameTypes.DIR_UP, "swap cell: after three taps the Tide faces up")
+	board.call("_activate_cell", cell)
+	_check(_session_of(board).get_operator(cell) == null, "swap cell: the tap on up takes the Tide away")
 	marks = board.call("follow_marks_now")
 	var shown: bool = false
 	for mark: Dictionary in marks:
@@ -5761,23 +7073,37 @@ func _test_follow_swap() -> void:
 	_check(shown and _follow_cell_text(board, cell).ends_with("Follow me: place the Kin here, facing down."),
 		"swap cell: once empty the Kin's mark shows (%s, '%s')" % [marks, _follow_cell_text(board, cell)])
 	_check(status.text == "Follow me: tap \u2066Kin\u00a0[+]\u2069, then tap the framed cell." or status.text == "Follow me: tap the framed cell to place \u2066Kin\u00a0[+]\u2069.", "swap cell: the guide line moves on ('%s')" % status.text)
-	_check(board.call("place_operator_at", cell, GameTypes.OpType.ADDER), "swap cell: the Kin is placed")
-	var guard: int = 0
-	while not board.call("follow_ready") and guard < 4:
-		guard += 1
-		board.call("rotate_operator_at", cell)
-	_check(board.call("follow_ready") and _says_ready(board), "swap cell: turned to face down: the ready line ('%s')" % status.text)
+	_follow_arm(board, GameTypes.OpType.ADDER)
+	board.call("_activate_cell", cell)
+	var kin: OperatorBase = _session_of(board).get_operator(cell)
+	_check(kin != null and kin.type == GameTypes.OpType.ADDER and kin.dir == GameTypes.DIR_RIGHT, "swap cell: a tap places the Kin, facing right")
+	board.call("_activate_cell", cell)
+	_check(board.call("follow_ready") and _says_ready(board), "swap cell: one tap turns it down: the ready line ('%s')" % status.text)
 	_check_no_errors("the swap cell")
 	await _free_board(board)
 	_saves.call("reset_progress")
 	_levels.set("rewind_stamina", stamina_before)
 
 
+## Follow me on a first visit (spec 15.30 amended 2026-12-12, owner): on a
+## fresh save levels 1, 11, 13, the countdown step 14 and the teaching
+## levels 29 and 35 open their
+## tutorial, and when it closes the demo plays every wave; the pass repeats
+## each wave's steps as the player does, by THE TAP CYCLE (2026-12-17: a tap
+## on the framed cell places the armed type facing right, a drag moves, then
+## a tap per turn, the tap on up clearing the cell and the next placing it
+## again), to the ready line, pulses and wins with no hint. A practice
+## level (15) shows no demo on its first visit, and a teaching level with a
+## finished try (35, won) none either. The first stretch (2-10) has no
+## first-visit demo (Task 6.4): _test_follow_first_stretch() follows, run
+## at the end of this pass.
 func _test_follow_first_visit() -> void:
 	print("")
-	print("--- follow me on a first visit: levels 1-4 and the teaching levels (spec 15.30, 2026-12-12) ---")
+	print("--- follow me on a first visit: levels 1, 11-13 and the teaching levels (spec 15.30, 2026-12-12) ---")
 	var stamina_before: Variant = _levels.get("rewind_stamina")
-	for n: int in [1, 2, 4, 20, 26]:
+	# 1, 11 and 13 have no countdown and so no Pulse; 14 is the countdown
+	# step, whose guide hold comes first on wave 1 (first world Part A).
+	for n: int in [1, 11, 13, 14, 29, 35]:
 		_levels.set("rewind_stamina", RewindStamina.new())
 		_saves.call("reset_progress")
 		_saves.call("reset_tutorials")
@@ -5800,9 +7126,9 @@ func _test_follow_first_visit() -> void:
 			var from: int = _announced.size()
 			_follow_start(board)
 			var steps: Array = board.call("follow_steps_now")
-			# Level 1's guide hold comes first (WavePacer asks it before the
-			# demo's), until the first placement.
-			var held_by: StringName = WavePacer.HOLD_GUIDE if n == 1 and wave == 0 else WavePacer.HOLD_FOLLOW
+			# The countdown step's guide hold comes first (WavePacer asks it
+			# before the demo's), until the first placement.
+			var held_by: StringName = WavePacer.HOLD_GUIDE if n == GameTypes.FIRST_COUNTDOWN_LEVEL and wave == 0 else WavePacer.HOLD_FOLLOW
 			_check(board.call("follow_hold") and pacer.hold_reason() == held_by and not steps.is_empty() and _follow_said(from).size() == 1,
 				"level %d wave %d: the demo plays (%d steps), the clock is held ('%s') and it is announced once (%s)" % [n, wave + 1, steps.size(), pacer.hold_reason(), _follow_said(from)])
 			if n == 1 and wave == 0:
@@ -5810,13 +7136,20 @@ func _test_follow_first_visit() -> void:
 			_follow_tick(board, FollowPlan.duration(steps) + 0.1, FOLLOW_DT)
 			_check(not board.call("follow_hold"), "level %d wave %d: the animation ends and releases the clock" % [n, wave + 1])
 			if wave > 0:
-				# THE NOW FRAME does not need the focus: Pulse has it, and the
-				# frame the guide line names is drawn on the first step's cell.
+				# THE NOW FRAME does not need the focus: Pulse has it (or, with
+				# no Pulse, the Observer the player tapped), and the frame the
+				# guide line names is drawn on the first step's cell.
 				var pulse_now: Button = board.get_node("HUD").get("pulse_button") as Button
 				var owner_now: Control = board.get_viewport().gui_get_focus_owner()
 				var frame_now: Dictionary = board.call("follow_frame")
-				_check(owner_now == pulse_now and board.call("_focused_cell") == Vector2i(-1, -1) and frame_now["cell"] == steps[0]["from"] and float(frame_now["level"]) > 0.0,
-					"level %d wave %d: with Pulse focused the frame is on %s (%s, focus on %s)" % [n, wave + 1, steps[0]["from"], frame_now, _focus_name(board)])
+				if pulse_now != null and pulse_now.is_visible_in_tree():
+					_check(owner_now == pulse_now and board.call("_focused_cell") == Vector2i(-1, -1) and frame_now["cell"] == steps[0]["from"] and float(frame_now["level"]) > 0.0,
+						"level %d wave %d: with Pulse focused the frame is on %s (%s, focus on %s)" % [n, wave + 1, steps[0]["from"], frame_now, _focus_name(board)])
+				else:
+					# No Pulse: the player tapped the Observer, a grid cell, so
+					# the cursor (and the focus) starts on the wave's first step.
+					_check(board.call("_focused_cell") == steps[0]["from"] and frame_now["cell"] == steps[0]["from"] and float(frame_now["level"]) > 0.0,
+						"level %d wave %d: no Pulse, the cursor went from the tapped Observer to %s and the frame is on it (%s, focus on %s)" % [n, wave + 1, steps[0]["from"], frame_now, _focus_name(board)])
 			# THE CUE FIRST: a teaching level's cue stays while the demo plays
 			# and gives way to the guide line when it ends.
 			_check(not board.call("is_cue_shown"), "level %d wave %d: after the demo no cue is left on the status line ('%s')" % [n, wave + 1, status.text])
@@ -5838,113 +7171,239 @@ func _test_follow_first_visit() -> void:
 					var plate: Vector2 = badge["at"]
 					var touches: bool = Rect2(Vector2(step["from"]), Vector2.ONE).grow(0.01).has_point(plate)
 					_check(not touches, "level %d wave %d: no count plate on the framed cell %s (%s)" % [n, wave + 1, step["from"], plate])
+				# THE TAP CYCLE: a tap on an empty cell places the armed type,
+				# so the step's type is armed from the tray first (arm_operator()
+				# of the armed type would disarm it), also before the tap that
+				# places again after a clear.
 				if step["kind"] == FollowPlan.KIND_PLACE:
-					done = board.call("place_operator_at", pos, int(step["type"]))
-				elif step["kind"] == FollowPlan.KIND_REMOVE:
-					done = board.call("remove_operator_at", pos)
+					_follow_arm(board, int(step["type"]))
+					board.call("_activate_cell", pos)
+					done = _session_of(board).get_operator(pos) != null
 				elif step["kind"] == FollowPlan.KIND_MOVE:
 					done = board.call("move_operator_to", step["from"], pos)
 				for i: int in int(step["taps"]):
-					board.call("rotate_operator_at", pos)
-				_check(done, "level %d wave %d: the player repeats %s on %s" % [n, wave + 1, step["kind"], pos])
+					if _session_of(board).get_operator(pos) == null:
+						_follow_arm(board, int(step["type"]))
+					board.call("_activate_cell", pos)
+				var now_op: OperatorBase = _session_of(board).get_operator(pos)
+				if step["kind"] == FollowPlan.KIND_REMOVE:
+					done = done and now_op == null
+				else:
+					done = done and now_op != null and now_op.type == int(step["type"]) and now_op.dir == step["dir"]
+				_check(done, "level %d wave %d: the player repeats %s on %s with %d taps" % [n, wave + 1, step["kind"], pos, int(step["taps"])])
 			_check(board.call("follow_ready") and _says_ready(board),
 				"level %d wave %d: the board is the stored wave, the ready line ('%s')" % [n, wave + 1, status.text])
 			_check(board.call("start_pulse"), "level %d wave %d: pulsed" % [n, wave + 1])
 			_check(board.call("follow_frame_cell") == Vector2i(-1, -1), "level %d wave %d: no frame during the replay" % [n, wave + 1])
 			board.call("skip_replay")
-			# The player's tap was on Pulse: Pulse keeps the focus.
+			# The player's tap was on Pulse: Pulse keeps the focus. With no
+			# Pulse (no countdown) it was on the Observer's cell.
 			var pulse: Button = board.get_node("HUD").get("pulse_button") as Button
 			if pulse != null and pulse.is_visible_in_tree():
 				pulse.grab_focus()
+			else:
+				var tapped: Control = (board.get("_cells") as Dictionary).get((board.get("level") as LevelData).collectors[0].pos) as Control
+				if tapped != null:
+					tapped.grab_focus()
 			_follow_tick(board, 0.5)
 			wave += 1
 		_check(session.is_finished and session.outcome == &"win" and int(session.hints_used) == 0,
 			"level %d, first visit: won by following every wave (%s, %d waves, %d hints)" % [n, session.outcome, wave, int(session.hints_used)])
 		await _free_board(board)
-	# The first finished try ends the first visit: level 26 (just won,
-	# past level 19) shows no demo on its next visit.
-	_check(int(_saves.call("get_attempts", 26)) == 1, "level 26 has its one finished try")
+	# The first finished try ends the first visit: level 35 (just won,
+	# past level 28) shows no demo on its next visit.
+	_check(int(_saves.call("get_attempts", 35)) == 1, "level 35 has its one finished try")
 	_saves.call("mark_all_tutorials_seen")
-	var again: Control = await _follow_board(26)
+	var again: Control = await _follow_board(35)
 	_follow_start(again)
-	_check(not again.call("follow_active") and not again.call("follow_hold"), "level 26 after a finished try: no demo")
+	_check(not again.call("follow_active") and not again.call("follow_hold"), "level 35 after a finished try: no demo")
 	await _free_board(again)
 	# A practice level: its tutorial opens on the first visit, no demo.
 	_saves.call("reset_progress")
 	_saves.call("reset_tutorials")
-	var practice: Control = await _follow_board(6)
-	_check(practice.call("is_tutorial_open"), "level 6, first visit: the tutorial opens")
+	var practice: Control = await _follow_board(15)
+	_check(practice.call("is_tutorial_open"), "level 15, first visit: the tutorial opens")
 	practice.call("close_dialog")
 	_follow_start(practice)
 	_follow_tick(practice, 0.5)
 	_check(not practice.call("follow_active") and not practice.call("follow_hold") and (practice.call("follow_marks_now") as Array).is_empty(),
-		"level 6 (practice), first visit: no demo")
+		"level 15 (practice), first visit: no demo")
 	await _free_board(practice)
+	_saves.call("reset_progress")
+	_levels.set("rewind_stamina", stamina_before)
+	await _test_follow_first_stretch()
+
+
+## The first stretch's board for the pass below: level 3 (Full Circle, one
+## Kin, one wave, stars by pieces). The Kin on [2,0] facing down gives the
+## Observer 1 of the 2 it asks for: a miss.
+const STRETCH_LEVEL: int = 3
+const STRETCH_MISS_CELL: Vector2i = Vector2i(2, 0)
+
+
+## Plays one miss on the first stretch board `board` (the Kin facing down on
+## STRETCH_MISS_CELL, kept after a miss), then runs the end banner's time out.
+func _stretch_miss(board: Control) -> void:
+	if _session_of(board).get_operator(STRETCH_MISS_CELL) == null:
+		board.call("place_operator_at", STRETCH_MISS_CELL, GameTypes.OpType.ADDER, GameTypes.DIR_DOWN)
+	board.call("start_pulse")
+	board.call("skip_replay")
+	var guard: int = 0
+	while board.call("is_ending") and guard < 100:
+		guard += 1
+		board.call("_process", 0.05)
+
+
+## The first stretch (first world design Part I, Task 6.4) on level 3: the
+## first visit opens no tutorial and plays no demo (the demo plays the
+## stored best line, the 3-star answer), and the cue is on the status line.
+## One miss shows no demo; the second miss of the visit starts it once
+## (Task 5.4), also with a Restart between them, and the Tutorial pill
+## still opens the tutorial. The next fresh
+## start, with those two finished misses, opens the tutorial once (after
+## fails) and the demo follows (TutorialPolicy.FAILS_TO_FOLLOW_STRETCH);
+## with one finished miss a fresh start shows the cue and no demo.
+func _test_follow_first_stretch() -> void:
+	print("")
+	print("--- the first stretch: level %d opens on the board, help after misses (Task 6.4) ---" % STRETCH_LEVEL)
+	var stamina_before: Variant = _levels.get("rewind_stamina")
+	_levels.set("rewind_stamina", RewindStamina.new())
+	_saves.call("reset_progress")
+	_saves.call("reset_tutorials")
+	var n: int = STRETCH_LEVEL
+	_check(TutorialPolicyScript.is_first_stretch(n), "level %d is on the first stretch" % n)
+	var from: int = _announced.size()
+	var board: Control = await _follow_board(n)
+	var level: LevelData = board.get("level")
+	_check(not board.call("is_dialog_open") and not board.call("is_tutorial_open") and not _saves.call("tutorial_seen", n),
+		"level %d, first visit: no tutorial opens (and none is marked seen)" % n)
+	_check(level.has_cue() and board.call("is_cue_shown") and board.call("cue_text") == level.cue,
+		"level %d, first visit: the cue is on the status line ('%s')" % [n, board.call("cue_text")])
+	_follow_start(board)
+	_follow_tick(board, 0.5)
+	_check(not board.call("follow_active") and not board.call("follow_hold") and (board.call("follow_marks_now") as Array).is_empty() and _follow_said(from).is_empty(),
+		"level %d, first visit: no demo, no marks, nothing said" % n)
+	# One miss: no demo yet.
+	await _stretch_miss(board)
+	_check(int(board.call("misses_this_visit")) == 1 and int(_saves.call("get_fails", n)) == 1 and not board.call("follow_active"),
+		"level %d, one miss: no demo (%d misses, %d fails)" % [n, int(board.call("misses_this_visit")), int(_saves.call("get_fails", n))])
+	_check(_status_whole(board).begins_with("1 of 2: one short."), "level %d, one miss: the miss line ('%s')" % [n, _status_whole(board)])
+	# A Restart between the two misses keeps the visit's count (final review
+	# BT-3): the second miss after it still turns the demo on, once.
+	_check(board.call("restart_level") and int(board.call("misses_this_visit")) == 1 and not board.call("follow_active"),
+		"level %d, a Restart after one miss: still one miss this visit, no demo (%d)" % [n, int(board.call("misses_this_visit"))])
+	await _frames(1)
+	_check(_session_of(board).grid.operator_count() == 0 and not _status_whole(board).contains("short."),
+		"level %d, the Restart: an empty board, no miss line ('%s')" % [n, _status_whole(board)])
+	# The second miss of the visit: the demo starts, once.
+	from = _announced.size()
+	await _stretch_miss(board)
+	_check(int(board.call("misses_this_visit")) == 2 and board.call("follow_active"),
+		"level %d, two misses: the demo is on (%d misses)" % [n, int(board.call("misses_this_visit"))])
+	_follow_start(board)
+	var steps: Array = board.call("follow_steps_now")
+	_check(board.call("follow_hold") and not steps.is_empty() and _follow_said(from).size() == 1,
+		"level %d, two misses: the demo plays (%d steps) and is announced once (%s)" % [n, steps.size(), _follow_said(from)])
+	_follow_tick(board, FollowPlan.duration(steps) + 0.1, FOLLOW_DT)
+	_check(not board.call("follow_hold"), "level %d: the demo ends" % n)
+	_follow_tick(board, 2.0)
+	_check(not board.call("follow_hold") and _follow_said(from).size() == 1, "level %d: it plays once (%d announcements)" % [n, _follow_said(from).size()])
+	# The Tutorial pill still opens the tutorial on request.
+	var pill: Button = board.get_node("HUD").get("tutorial_button") as Button
+	_check(pill != null and pill.is_visible_in_tree() and not pill.disabled, "level %d: the Tutorial pill is there" % n)
+	if pill != null:
+		pill.emit_signal(&"pressed")
+		await _frames(1)
+	_check(board.call("is_tutorial_open") and _saves.call("tutorial_seen", n), "level %d: the Tutorial pill opens the tutorial" % n)
+	board.call("close_dialog")
+	_check_no_errors("in the first stretch pass, first visit")
+	await _free_board(board)
+	# The next fresh start after two finished misses: the tutorial opens once
+	# (after fails), and the demo follows it.
+	from = _announced.size()
+	board = await _follow_board(n)
+	_check(board.call("is_tutorial_open") and _saves.call("tutorial_popped", n) and _status_label_of(board).text == "Here is how this level works.",
+		"level %d, two fails: the next fresh start opens the tutorial once ('%s')" % [n, _status_label_of(board).text])
+	board.call("close_dialog")
+	_check(board.call("follow_active"), "level %d, two fails: the demo is on at the fresh start" % n)
+	_follow_start(board)
+	_check(board.call("follow_hold") and _follow_said(from).size() == 1, "level %d, two fails: the demo plays (%s)" % [n, _follow_said(from)])
+	await _free_board(board)
+	# One finished miss: the next fresh start shows the cue, no tutorial, no demo.
+	_follow_save(n, 1, false)
+	from = _announced.size()
+	board = await _follow_board(n)
+	_check(not board.call("is_dialog_open") and board.call("is_cue_shown") and not board.call("follow_active"),
+		"level %d, one fail: the fresh start shows the cue, no tutorial, no demo" % n)
+	_follow_start(board)
+	_check(not board.call("follow_hold") and _follow_said(from).is_empty(), "level %d, one fail: nothing plays" % n)
+	_check_no_errors("in the first stretch pass")
+	await _free_board(board)
 	_saves.call("reset_progress")
 	_levels.set("rewind_stamina", stamina_before)
 
 
 ## The HUD's Tutorial pill (spec 15.30): next to Hint, it opens the
-## tutorial while planning and is disabled during a replay; on level 48 it
+## tutorial while planning and is disabled during a replay; on level 57 it
 ## reaches the Waiting Observers step (5 of 6, the waiting_trail demo).
 func _test_tutorial_pill() -> void:
 	print("")
 	print("--- the Tutorial pill (spec 15.30) ---")
-	var board: Control = _make_board({"level_number": 32})
+	var board: Control = _make_board({"level_number": 41})
 	await _frames(3)
 	var hud: Control = board.get_node("HUD")
 	var pill: Button = hud.get("tutorial_button") as Button
 	var hint: Button = hud.get("hint_button") as Button
 	_check(pill != null and pill.name == "TutorialButton" and pill.is_visible_in_tree() and HudIcons.icon_of(pill) == &"tutorial" and pill.tooltip_text.begins_with("Tutorial: "),
-		"level 32: the HUD shows the Tutorial pill (an icon named in its tooltip)")
+		"level 41: the HUD shows the Tutorial pill (an icon named in its tooltip)")
 	if pill == null:
 		await _free_board(board)
 		return
 	_check(pill.get_parent() == hint.get_parent() and pill.get_index() == hint.get_index() + 1,
-		"level 32: the pill sits right after Hint in the control row (%s)" % pill.get_parent().name)
+		"level 41: the pill sits right after Hint in the control row (%s)" % pill.get_parent().name)
 	_check(not pill.disabled and pill.accessibility_description.contains("Shortcut: T."),
-		"level 32: the pill is enabled while planning and names its key ('%s')" % pill.accessibility_description)
-	_check(not board.call("is_dialog_open"), "level 32: no tutorial before the press")
+		"level 41: the pill is enabled while planning and names its key ('%s')" % pill.accessibility_description)
+	_check(not board.call("is_dialog_open"), "level 41: no tutorial before the press")
 	pill.emit_signal(&"pressed")
 	await _frames(1)
-	_check(board.call("is_tutorial_open"), "level 32: the pill opens the tutorial")
+	_check(board.call("is_tutorial_open"), "level 41: the pill opens the tutorial")
 	var log: ActionLog = board.call("get_action_log")
-	_check(log.has_player_action(), "level 32: opening it with the pill is a player action")
+	_check(log.has_player_action(), "level 41: opening it with the pill is a player action")
 	board.call("close_dialog")
 	await _frames(1)
 	board.call("play_solution_step")
 	board.call("start_pulse")
-	_check(board.call("is_replaying") and pill.disabled, "level 32: the pill is disabled during the replay")
+	_check(board.call("is_replaying") and pill.disabled, "level 41: the pill is disabled during the replay")
 	# A real click on the disabled pill (touch has no tooltip): the board says why.
 	_click(pill.get_global_rect().get_center())
 	await _frames(1)
-	_check(not board.call("is_tutorial_open"), "level 32: a click during the replay opens nothing")
+	_check(not board.call("is_tutorial_open"), "level 41: a click during the replay opens nothing")
 	_check(_status_label_of(board).text == "The tutorial opens while you plan a wave.",
-		"level 32: a click on the disabled pill says why ('%s')" % _status_label_of(board).text)
+		"level 41: a click on the disabled pill says why ('%s')" % _status_label_of(board).text)
 	board.call("skip_replay")
 	await _frames(1)
-	_check(not pill.disabled, "level 32: the pill is enabled again while the next wave is planned")
+	_check(not pill.disabled, "level 41: the pill is enabled again while the next wave is planned")
 	await _free_board(board)
-	# Level 48: the Waiting Observers step stays reachable.
-	board = _make_board({"level_number": 48})
+	# Level 57: the Waiting Observers step stays reachable.
+	board = _make_board({"level_number": 57})
 	await _frames(3)
 	hud = board.get_node("HUD")
 	pill = hud.get("tutorial_button") as Button
 	pill.emit_signal(&"pressed")
 	await _frames(1)
 	var player: Control = _tutorial_of(board)
-	_check(board.call("is_tutorial_open") and int(player.call("step_count")) == 6, "level 48: the pill opens the six-step tutorial")
+	_check(board.call("is_tutorial_open") and int(player.call("step_count")) == 6, "level 57: the pill opens the six-step tutorial")
 	for i: int in 4:
 		player.call("next")
 	await _frames(1)
 	var level: LevelData = board.get("level") as LevelData
 	var step: TutorialData.Step = level.tutorial.steps[4]
 	_check(int(player.call("step_index")) == 4 and step.demo != null and (step.demo.level as LevelData).has_waiting(),
-		"level 48: step 5 of 6 is the Waiting Observers demo")
+		"level 57: step 5 of 6 is the Waiting Observers demo")
 	board.call("close_dialog")
 	await _free_board(board)
 	# A level with an intro and no steps: the pill is there and opens the intro.
-	board = _make_board({"level_number": 32})
+	board = _make_board({"level_number": 41})
 	await _frames(3)
 	level = board.get("level") as LevelData
 	level.tutorial.steps.clear()
@@ -6119,7 +7578,9 @@ func _walk_tutorial(n: int, reduced: bool) -> void:
 	await _frames(3)
 	var session: GameSession = _session_of(board)
 	var player: Control = _tutorial_of(board)
-	var steps: int = session.level.tutorial.steps.size()
+	# The steps shown at the run's Standard timer (a step's "timer" mode,
+	# first world fix round 1 of Task 6.3; the Off list: _test_timer_off_texts()).
+	var steps: int = session.level.tutorial.steps_for(false).size()
 	# Spec 15.30: closed by default; the Tutorial key opens it.
 	await _open_tutorial_by_key(board)
 	_check(board.call("is_tutorial_open") and board.call("is_dialog_open"), "level %d: the Tutorial key opens it" % n)
@@ -6168,7 +7629,7 @@ func _walk_tutorial(n: int, reduced: bool) -> void:
 	_check(_grid_has_focus(board), "level %d: the grid has the focus afterwards" % n)
 	_check(session.phase == GameSession.PHASE_PLAN and session.turn_index == 0, "level %d: the level is ready to play" % n)
 	# Screen readers hear the intro sentence once and every step once.
-	var intro: String = KeyBindings.active().expand(session.level.intro.strip_edges())
+	var intro: String = KeyBindings.active().expand(session.level.intro_for(false).strip_edges())
 	var intro_times: int = 0
 	var step_times: PackedInt32Array = PackedInt32Array()
 	step_times.resize(steps)
@@ -6593,9 +8054,9 @@ func _log_size(board: Control) -> int:
 
 ## The level of the action log pass: three Kin in stock, so the moves, swaps
 ## and removals all have operators to work with, three tutorial steps, and
-## Remove on the HUD (HudReveal: from level 20). The teaching level that was
+## Remove on the HUD (HudReveal: from level 29). The teaching level that was
 ## level 5 before the practice levels (spec 15.40).
-const ACTION_LOG_LEVEL: int = 20
+const ACTION_LOG_LEVEL: int = 29
 
 
 ## Every board action goes into the ActionLog, each through the input path a
@@ -6684,15 +8145,15 @@ func _test_action_log() -> void:
 	_key(KEY_ESCAPE)
 	_check_added(board, at, [["clear", {"how": "back", "via": "key"}]], "Escape with an operator armed: clear {how: back}")
 
-	# Touch: pick, then rotate.
+	# Touch: THE TAP CYCLE has no select step, so each tap turns (no pick).
 	at = _log_size(board)
 	var c0_px: Vector2 = _cell_center(board, c0)
 	_touch(true, c0_px)
 	_touch(false, c0_px)
 	_touch(true, c0_px)
 	_touch(false, c0_px)
-	_check_added(board, at, [["pick", {"cell": ActionLog.cell(c0), "via": "touch"}], ["rotate", {"cell": ActionLog.cell(c0), "dir": 2, "via": "touch"}]],
-		"two touch taps on the operator: pick {via: touch}, rotate {cell, dir}")
+	_check_added(board, at, [["rotate", {"cell": ActionLog.cell(c0), "dir": 2, "via": "touch"}], ["rotate", {"cell": ActionLog.cell(c0), "dir": 3, "via": "touch"}]],
+		"two touch taps on the operator: rotate {cell, dir: 2}, rotate {dir: 3}, no pick")
 
 	# Drag: to a free cell, then off the grid.
 	at = _log_size(board)

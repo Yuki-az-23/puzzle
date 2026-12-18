@@ -173,7 +173,7 @@ func test_a_badge_with_no_free_edge_is_left_out() -> void:
 
 
 func test_a_moved_badge_never_lies_on_or_touches_a_piece() -> void:
-	# KEEP OFF (2026-12-12, level 13 wave 1): Emitter at (0,2) sends right,
+	# KEEP OFF (2026-12-12, level 22 wave 1; 13 before Task 6.1): Emitter at (0,2) sends right,
 	# the follow target at (1,2), the Observer at (3,2). Moved on, the badge
 	# would sit on the edge between (2,2) and the Observer's ring: no place
 	# for it, so it is left out (the Emitter's own plate keeps the count).

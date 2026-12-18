@@ -59,6 +59,11 @@ static func draw_pictogram(canvas: CanvasItem, p_kind: String, rect: Rect2, p_co
 			# A cup, a quarter full.
 			canvas.draw_polyline(PackedVector2Array([p.call(0.2, 0.2), p.call(0.25, 0.82), p.call(0.75, 0.82), p.call(0.8, 0.2)]), p_color, w)
 			canvas.draw_line(p.call(0.27, 0.66), p.call(0.73, 0.66), p_color, w)
+		"too_many":
+			# A cup filled to the brim, one bead above it.
+			canvas.draw_polyline(PackedVector2Array([p.call(0.2, 0.3), p.call(0.25, 0.86), p.call(0.75, 0.86), p.call(0.8, 0.3)]), p_color, w)
+			canvas.draw_line(p.call(0.27, 0.36), p.call(0.73, 0.36), p_color, w)
+			canvas.draw_circle(p.call(0.5, 0.14), s * 0.08, p_color)
 		"required_combo":
 			# A star with a padlock bar under it.
 			_star(canvas, p.call(0.5, 0.42), s * 0.34, p_color, w, false)

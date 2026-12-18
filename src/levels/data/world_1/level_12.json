@@ -1,25 +1,39 @@
 {
   "id": "level_12",
   "number": 12,
-  "name": "Crossroads",
+  "name": "Three Streams",
   "world": 1,
-  "intro": "One Kin [+] where two streams cross takes them both home.",
-  "hint": "Find the cell where a waking stream crosses the row of the Observer, and put a Kin there facing it.",
+  "intro": "Each wave the stream comes from somewhere new.",
+  "hint": "Each wave, move the Kin onto the live stream, in the Observer's row.",
   "tutorial": [
     {
-      "caption": "One [adder:Kin] where | two streams cross",
+      "caption": "From below too, | a [adder:Kin] turns them",
       "demo": {
-        "grid_size": [5, 3],
+        "grid_size": [4, 3],
+        "sources": [{"position": [1, 2], "type": "red", "direction": "up"}],
+        "collection_zones": [{"position": [3, 0], "accepts": ["red"]}],
+        "operators": [{"type": "adder", "pos": [1, 0], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "Next wave | move the [adder:Kin]",
+      "cue": "end",
+      "demo": {
+        "grid_size": [4, 3],
         "sources": [
-          {"position": [1, 1], "type": "red", "direction": "right"},
-          {"position": [3, 2], "type": "red", "direction": "up"}
+          {"position": [1, 2], "type": "red", "direction": "up", "wave": [1, 0]},
+          {"position": [0, 2], "type": "red", "direction": "up", "wave": [0, 1]}
         ],
-        "collection_zones": [{"position": [0, 1], "accepts": ["red"], "required": 2}],
-        "operators": [{"type": "adder", "pos": [3, 1], "dir": "left"}]
+        "collection_zones": [{"position": [3, 0], "accepts": ["red"], "required": 2}],
+        "operators": [{"type": "adder", "pos": [1, 0], "dir": "right"}],
+        "turns": [
+          {"actions": []},
+          {"actions": [{"op": "move", "from": [1, 0], "to": [0, 0]}]}
+        ]
       }
     }
   ],
-  "grid_size": [5, 5],
+  "grid_size": [4, 4],
   "operators_available": {
     "adder": 2,
     "subtractor": 0,
@@ -27,41 +41,38 @@
     "divider": 0
   },
   "sources": [
-    {"position": [1, 2], "type": "red", "direction": "right", "density": 1, "wave": [2, 2, 2]},
-    {"position": [2, 4], "type": "red", "direction": "up", "density": 1, "wave": [2, 0, 2]},
-    {"position": [3, 0], "type": "red", "direction": "down", "density": 1, "wave": [0, 3, 0]},
-    {"position": [4, 4], "type": "red", "direction": "up", "density": 1, "wave": [0, 0, 2]}
+    {"position": [1, 0], "type": "red", "direction": "down", "density": 1, "wave": [1, 0, 0]},
+    {"position": [2, 3], "type": "red", "direction": "up", "density": 1, "wave": [0, 2, 0]},
+    {"position": [0, 0], "type": "red", "direction": "down", "density": 1, "wave": [0, 0, 3]}
   ],
   "collection_zones": [
-    {"position": [0, 2], "accepts": ["red"], "required": 15}
+    {"position": [3, 1], "accepts": ["red"], "required": 6}
   ],
   "obstacles": [],
   "entropy": null,
   "turns": 3,
-  "auto_pulse": {"plan_seconds": 60},
+  "auto_pulse": null,
   "stars": {
-    "1_star": 160,
-    "2_star": 290,
-    "3_star": 450
+    "1_star": 150,
+    "2_star": 280,
+    "3_star": 410
   },
   "_design": {
-    "shape": "crossing on the Observer's row: 1 Kin moved right, then moved again and a second Kin at the first crossing",
-    "idea": "Second practice of 10 Together: a Kin where two streams cross serves both. One type, one Observer, the crossing moves along one row from wave to wave; in wave 3 two crossings are live at once.",
-    "board": "5x5. The Observer [0,2] asks for 15. Emitter A [1,2] sends 2 right along row 2, away from the Observer, every wave; a Kin on row 2 facing left sends it back through A's own Emitter cell. B [2,4] sends up column 2 (2, 0, 2), C [3,0] down column 3 (wave 2 only, 3), D [4,4] up column 4 (wave 3 only, 2). Each crosses row 2 in its own column. Stock 2 Kins, par 2.",
+    "shape": "one Kin moved along the Observer's row, twice",
+    "idea": "Practice of the waves step, 11 (until the first world, 2026-12-17, the second practice of 1 First Pulse): a Kin turns a stream its way, now from below as well as from above, over three waves on a bigger board. Still no turn (the Rotate button comes on level 14, level 5 in the 55-level numbering; the tap cycle could turn the Kin, but no wave asks for it): the Kin faces right all level and only moves.",
+    "board": "4x4. The Observer [3,1] on the right edge asks for 6. Wave 1: Emitter A [1,0] drops 1 down column 1. Wave 2: Emitter B [2,3] sends 2 UP column 2. Wave 3: Emitter C [0,0] drops 3 down column 0. Each live stream crosses row 1, the Observer's row, in a different column. Solution: a Kin at [1,1], then moved to [2,1], then to [0,1], always facing right. Stock 2, par 1.",
+    "trap": "Holding a Kin in place: each wave's stream misses it. Two Kins cover only two of the three columns, so no static layout wins.",
     "waves": [
-      "Wave 1: a Kin at [2,2] facing left takes A (step 1) and B (step 2).",
-      "Wave 2: B is silent and C wakes in column 3; move the Kin to [3,2], where A and C arrive together at step 2 and merge (density 5).",
-      "Wave 3: B and D both send; move the Kin on to [4,2] (D's crossing) and put the second Kin back at [2,2] (B's crossing). A stops at [2,2]; D's turned particle passes [3,2] and is turned again at [2,2]."
+      "Wave 1: a Kin at [1,1] turns A's stream into the Observer.",
+      "Wave 2: B comes up column 2; move the Kin to [2,1] (a Kin turns a stream from below too).",
+      "Wave 3: C falls down column 0; move the Kin to [0,1]: the stream runs along row 1 to the Observer."
     ],
-    "trap": "Each held board leaves a stream running off the edge: the wave-1 Kin held lets C fall through column 3, the wave-2 Kin held lets B rise through column 2 and D through column 4.",
-    "score": "Solution 15 collected, three perfect waves: 150 + 300 = 450 (no Kin left in stock). Stars 160 / 290 / 450 (3_star = the solution's score)."
+    "score": "verify_levels (2026-12-12): 110 + 120 + 180 (30 + 100 + 50 unused Kin) = 410. A two-Kin line = 360 = 2 stars. Stars 150 / 280 / 410.",
+    "slack": "level_slack (2026-12-12): all 1104 static layouts played, 0 win (best 91% of a win); one move before a later wave: 1444 lines, 1 win (360, 2 stars, two Kins). Stars 37% / 68% / 100% of best 410; sloppiest win 360 = 88%, 2 stars. hint_player and --scramble: WIN 3 stars."
   },
   "solution": [
-    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [2, 2], "dir": "left"}]},
-    {"turn": 1, "actions": [{"op": "move", "from": [2, 2], "to": [3, 2]}]},
-    {"turn": 2, "actions": [
-      {"op": "move", "from": [3, 2], "to": [4, 2]},
-      {"op": "place", "type": "adder", "pos": [2, 2], "dir": "left"}
-    ]}
+    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [1, 1], "dir": "right"}]},
+    {"turn": 1, "actions": [{"op": "move", "from": [1, 1], "to": [2, 1]}]},
+    {"turn": 2, "actions": [{"op": "move", "from": [2, 1], "to": [0, 1]}]}
   ]
 }

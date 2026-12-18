@@ -23,8 +23,8 @@ Paths are as the service sees them. The public URL adds `/api` in front, except 
 | `GET /public/totals.json` | edge secret | `{license: "CC0-1.0", columns: {name: description}, rows: [...]}`: the public totals (see "Retention and the public totals"). `Cache-Control: public, max-age=86400` |
 | `GET /public/totals.csv` | edge secret | the same rows as CSV, with the same cache header |
 | `GET /admin/testers` | admin bearer, Railway domain only | progress per tester |
-| `GET /admin/levels` | admin bearer, Railway domain only | funnel per level (always 55 rows) |
-| `GET /admin/counts` | admin bearer, Railway domain only | anonymous counts per level (always 55 rows); optional `?build=`, `?from=YYYY-MM-DD`, `?to=YYYY-MM-DD` (UTC days) |
+| `GET /admin/levels` | admin bearer, Railway domain only | funnel per level (always 64 rows) |
+| `GET /admin/counts` | admin bearer, Railway domain only | anonymous counts per level (always 64 rows); optional `?build=`, `?from=YYYY-MM-DD`, `?to=YYYY-MM-DD` (UTC days) |
 | `GET /admin/testers/:id/attempts` | admin bearer, Railway domain only | one tester's attempts (ids, level, outcome, stars, ...), newest first, at most 1000 |
 | `GET /admin/attempts/:id` | admin bearer, Railway domain only | one attempt and its turns; `:id` is the attempt id or the game's `client_id` |
 
@@ -58,7 +58,7 @@ The request shapes are in `src/schemas.js`; they follow the shared contract betw
 
 ## Tables
 
-The schema is in `migrations/` (`001_init.sql` to `007_levels_55.sql`; 006 let a count name levels 1-48 and 007 levels 1-55, spec 15.40). Migrations run on every start: each file that is not yet listed in `schema_migrations` runs inside a transaction. The files also use `IF NOT EXISTS`, so running one twice is harmless.
+The schema is in `migrations/` (`001_init.sql` to `008_levels_64.sql`; 006 let a count name levels 1-48, 007 levels 1-55 and 008 levels 1-64, spec 15.40). Migrations run on every start: each file that is not yet listed in `schema_migrations` runs inside a transaction. The files also use `IF NOT EXISTS`, so running one twice is harmless.
 
 - `signups`: contact, device, reader / motion / colour answers, `token_hash`, the linked `tester_id`.
 - `testers`: one row per game install (a random id the game keeps), first and last seen, platform, browser family (never the full user agent), the linked `signup_id`.
@@ -92,7 +92,7 @@ A month is summed on the day its first day turns 3 months old, while all of its 
 
 The columns: the key (`month`, `level`, `build`, `lang`, `via`, `form`), then the counters of the measures added up over the row's attempts: `attempts`, `wins`, `first_wins`, `waves_played`, `pulses`, `skips`, `ev_<k>` for each of the 24 event codes, `refuse_<why>`, `on_<on>`, `first_place_sum` and `first_place_n` (measure 1 is the first divided by the second), `hints_idle`, `hints_idle_closed`, `place_remove`, and `pulses_to_first_win`.
 
-`pulses_to_first_win` is a **within-month** sum: for each first win in the row, the pulses by the same tester on that level in the same month, up to and including the first win. Pulses of an earlier month, already summed and deleted, are not in it, so `pulses_to_first_win / first_wins` can be lower than `pulses_to_first_win_avg` of the measures export, which sees up to 3 months.
+`pulses_to_first_win` is a **within-month** sum: for each first win in the row, the pulses by the same tester, build and level in the same month, up to and including the first win (a level number means the board of the build that played it: 0.42.0 renumbered the levels, so one build's pulses never add to another's first win). Pulses of an earlier month, already summed and deleted, are not in it, so `pulses_to_first_win / first_wins` can be lower than `pulses_to_first_win_avg` of the measures export, which sees up to 3 months.
 
 **Deleting.** "Delete my play data" (`DELETE /testers/:id`) and leaving the test list (`DELETE /signup`) remove what is still stored under the tester id. They cannot take out what a summed month already holds, because nothing in a total says whose it was. An attempt deleted before its month is summed is in no total.
 
@@ -183,7 +183,7 @@ One row per build, language, input kind and form, over every attempt that has an
 | `hints_idle_closed` | 3 | those of `hints_idle` that the player closed before that pulse (`hint_close` with `by: player`) |
 | `on_<on>` | 4 | `press` and `refuse` events together by what was under the pointer: `empty`, `emitter`, `observer`, `barrier`, `operator`, `outside` (a `refuse` without `on` is not counted) |
 | `skips_per_attempt` | 5 | `skip` events divided by the attempts |
-| `pulses_to_first_win_avg` | 6 | per tester and level: the `pulse` events of that tester's attempts at that level, in the order `attempt_no` then `finished_at`, up to and including the first attempt with `first_win` true; averaged over the tester-and-level pairs whose winning attempt is in this group. Earlier attempts count whatever group they are in; an attempt without an `attempt_actions` row has no pulses to count |
+| `pulses_to_first_win_avg` | 6 | per tester, build and level: the `pulse` events of that tester's attempts at that level of that build, in the order `attempt_no` then `finished_at`, up to and including the first attempt with `first_win` true; averaged over the tester, build and level keys whose winning attempt is in this group. Earlier attempts count whatever group they are in; an attempt without an `attempt_actions` row has no pulses to count |
 | `place_remove` | | `remove` events at a cell that got an operator (a `place`, or a `move` to it) since the last `plan`: a sign of trial and error |
 
 An average is empty when there is nothing to divide by. The counting is in `src/measures.js` (`countersOf` for one attempt, `measureRows` for the groups).
@@ -200,8 +200,8 @@ curl -s -H "Authorization: Bearer $ADMIN_TOKEN" $API_URL/admin/attempts/<id>
 The admin limit is 10 calls a minute; list a tester's attempts with one call (`/admin/testers/<tester id>/attempts`, the tester ids come from `/admin/testers`) rather than opening attempts one by one.
 
 - `/admin/testers`: for each tester, `furthest_level_won`, `total_stars` (the best stars of each level, added up), `attempts`, `time_total` (seconds), the linked `contact` (or null), browser family, first and last seen.
-- `/admin/levels`: for each level 1 to 55, `attempts`, `testers`, `wins`, `win_rate` (null with no attempts), `outcomes` (`win`, `overload`, `stasis`, `incomplete`), `median_time_total`.
-- `/admin/counts`: for each level 1 to 55, `tries`, `wins`, `first_wins`, `outcomes` (`win`, `overload`, `stasis`, `incomplete`) and `stars` (`[n0, n1, n2, n3]`), summed over the days asked for. The counts come from every player, including those who share no results, so they are larger than `/admin/levels`.
+- `/admin/levels`: for each level 1 to 64, `attempts`, `testers`, `wins`, `win_rate` (null with no attempts), `outcomes` (`win`, `overload`, `stasis`, `incomplete`), `median_time_total`.
+- `/admin/counts`: for each level 1 to 64, `tries`, `wins`, `first_wins`, `outcomes` (`win`, `overload`, `stasis`, `incomplete`) and `stars` (`[n0, n1, n2, n3]`), summed over the days asked for. The counts come from every player, including those who share no results, so they are larger than `/admin/levels`.
 - `/admin/testers/:id/attempts`: `{tester_id, attempts}`, each with `id`, `client_id`, `level`, `attempt_no`, `outcome`, `stars`, `score`, turns played and total, `time_total`, `detail`, `finished_at`; newest first, at most 1000.
 - `/admin/attempts/:id`: the attempt row and its `turns`, ordered by wave. `:id` is the attempt's `id` or its `client_id`.
 

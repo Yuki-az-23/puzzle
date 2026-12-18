@@ -123,6 +123,33 @@ func test_invalid_input_gives_empty_result() -> void:
 # Losses, end to end on real sessions
 # ----------------------------------------------------------------------------
 
+## Exact rule (2026-12-17): an Observer that got 5 of 4 is named, calmly, as
+## too many (never "short"), costs the win and advises sending less.
+func test_too_many_note() -> void:
+	var attempt: Dictionary = _attempt([_record(1, {"zone_delivered": [5]})], {
+		"zones": [{"zone_index": 0, "pos": [6, 3], "delivered": 5, "required": 4, "waiting": 0, "need": 4}]})
+	var analysis: Dictionary = AttemptAnalysis.analyse(make_level(), attempt)
+	var row: Dictionary = _find(analysis, AttemptAnalysis.KIND_TOO_MANY)
+	assert_false(row.is_empty(), "a too_many row: %s" % str(_kinds(analysis)))
+	assert_true(_find(analysis, AttemptAnalysis.KIND_COLLECTOR).is_empty(), "never a short row for it")
+	assert_eq(row["cells"], [[6, 3]])
+	assert_eq(row["count"], 1)
+	assert_true(str(row["note"]).ends_with("O1 got 5 of 4: one more than it asks."), str(row["note"]))
+	assert_eq(row["try"], "Send one less.")
+	assert_eq(row["label"], "Observer got too many")
+	assert_eq(row["cost_text"], "Cost the win")
+	var more: Dictionary = AttemptAnalysis.analyse(make_level(), _attempt([_record(1)], {
+		"zones": [{"zone_index": 0, "pos": [6, 3], "delivered": 9, "required": 7, "waiting": 0, "need": 7}]}))
+	var many: Dictionary = _find(more, AttemptAnalysis.KIND_TOO_MANY)
+	assert_true(str(many["note"]).ends_with("O1 got 9 of 7: 2 more than it asks."), str(many["note"]))
+	assert_eq(many["try"], "Send 2 less.")
+	# Exactly what it asks is no mistake.
+	var exact: Dictionary = AttemptAnalysis.analyse(make_level(), _attempt([_record(1)], {
+		"zones": [{"zone_index": 0, "pos": [6, 3], "delivered": 4, "required": 4, "waiting": 0, "need": 4}]}))
+	assert_true(_find(exact, AttemptAnalysis.KIND_TOO_MANY).is_empty())
+	assert_true(_find(exact, AttemptAnalysis.KIND_COLLECTOR).is_empty())
+
+
 func test_exit_loss_from_a_real_session() -> void:
 	var session: GameSession = make_session({"collection_zones": [collector([6, 1], ["red"], 1)]})
 	session.resolve_pulse()
@@ -782,7 +809,7 @@ func _waiting_attempt(feed: Array, required: int) -> Dictionary:
 		main_wave.append(1)
 	var session: GameSession = make_session({
 		"sources": [source([0, 3], "red", "right", main_wave), source([0, 5], "red", "right", feed)],
-		"collection_zones": [collector([6, 3], ["red"], 1), waiting_zone],
+		"collection_zones": [collector([6, 3], ["red"], feed.size()), waiting_zone],
 		"operators_available": {},
 	})
 	while not session.is_finished:
@@ -849,3 +876,117 @@ func test_waves_marked_follows_rises_and_falls() -> void:
 	assert_eq(AttemptAnalysis._waves_marked(records, 1), [7], "the falls repaid waves 5, 2 and 1")
 	assert_eq(AttemptAnalysis._waves_marked(records, 0), [], "a zone with no marks")
 	assert_eq(AttemptAnalysis._waves_marked(records.slice(0, 5), 1), [1, 5], "wave 2's mark was paid back on wave 3")
+
+
+# ----------------------------------------------------------------------------
+# Final review fix wave (2026-12-18)
+# ----------------------------------------------------------------------------
+
+## Level 5's stored Kin plus one idle Kin at [2, 0]: a 2-star win on a level
+## that stars by pieces. Its analysis names nothing (R2): no notes, markers,
+## pattern or turn gap, and no point text anywhere.
+func test_pieces_win_below_three_stars_has_no_notes() -> void:
+	var level: LevelData = LevelData.load_from_file("res://src/levels/data/world_1/level_05.json")
+	assert_true(level.is_valid() and level.stars_by_pieces)
+	var session: GameSession = GameSession.create(level)
+	assert_true(session.apply_actions(level.solution_actions(0)))
+	assert_true(session.place_operator(GameTypes.OpType.ADDER, Vector2i(2, 0), Vector2i.RIGHT))
+	session.resolve_pulse()
+	assert_eq(session.outcome, &"win")
+	assert_eq(session.stars, 2, "one piece over the best: 2 stars")
+	var analysis: Dictionary = AttemptAnalysis.analyse_session(session)
+	assert_false(analysis["full_score"])
+	assert_eq((analysis["mistakes"] as Array).size(), 0, str(_kinds(analysis)))
+	assert_eq((analysis["markers"] as Array).size(), 0)
+	assert_eq((analysis["pattern"] as Dictionary).size(), 0)
+	assert_eq(analysis["turn_gap_text"], "")
+	assert_eq(analysis["star_line"], "")
+	var texts: PackedStringArray = PackedStringArray()
+	_strings_in(analysis, texts)
+	for text: String in texts:
+		assert_false(text.to_lower().contains("point"), "no point text: %s" % text)
+
+
+## An early end (an Observer over before the last wave) lists only what
+## ended it: the too_many row, never a short row for an Observer whose waves
+## never came, a required combo or the last turn's chaos (sim F2).
+func test_early_over_lists_only_too_many() -> void:
+	var level: LevelData = make_level({
+		"collection_zones": [collector([6, 3], ["red"], 2), collector([6, 5], ["red"], 3)],
+		"turns": 3, "required_combos": ["perfect_loop"], "entropy": entropy_dict(),
+		"sources": [source([0, 3], "red", "right", [3, 0, 0]), source([0, 5], "red", "right", [0, 1, 2])]})
+	var record: Dictionary = _record(0, {"zone_delivered": [3, 0], "chaos_after": 80.0, "in_equilibrium": false})
+	var attempt: Dictionary = _attempt([record], {
+		"turns_played": 1, "turns_total": 3, "entropy_enabled": true, "chaos": 80.0,
+		"zones": [
+			{"zone_index": 0, "pos": [6, 3], "delivered": 3, "required": 2, "waiting": 0, "need": 2},
+			{"zone_index": 1, "pos": [6, 5], "delivered": 0, "required": 3, "waiting": 0, "need": 3}]})
+	var analysis: Dictionary = AttemptAnalysis.analyse(level, attempt)
+	var kinds: Array[String] = _kinds(analysis)
+	assert_eq(kinds[0], AttemptAnalysis.KIND_TOO_MANY, str(kinds))
+	assert_false(kinds.has(AttemptAnalysis.KIND_COLLECTOR), "no short row: %s" % str(kinds))
+	assert_false(kinds.has(AttemptAnalysis.KIND_REQUIRED), "no required-combo row: %s" % str(kinds))
+	for mistake: Dictionary in analysis["mistakes"]:
+		if str(mistake["kind"]) == AttemptAnalysis.KIND_BALANCE:
+			assert_false(str(mistake["what"]).contains("The last turn"), "no final balance row: %s" % str(mistake["what"]))
+	# A cap row of a type that is short elsewhere does not cost the win then.
+	var capped: Dictionary = _record(0, {"zone_delivered": [3, 0],
+			"capped": [{"cell": [3, 3], "type": RED, "units": 2}]})
+	var cap_attempt: Dictionary = attempt.duplicate(true)
+	cap_attempt["turns"] = [capped]
+	cap_attempt["entropy_enabled"] = false
+	var cap_row: Dictionary = _find(AttemptAnalysis.analyse(level, cap_attempt), AttemptAnalysis.KIND_CAP)
+	assert_false(cap_row.is_empty(), "the cap row is listed")
+	assert_eq(int(cap_row.get("stars", -1)), 0, "a cap row does not cost the win after an early over")
+
+
+## On a won attempt every Observer is exact, so a lost stream is no mistake
+## (sending it in would make one over): no exit, wall, rejected or timeout row.
+func test_won_attempt_has_no_loss_rows() -> void:
+	var session: GameSession = make_session({
+		"sources": [source([0, 3], "red", "right", [1]), source([0, 5], "red", "right", [1])],
+		"collection_zones": [collector([6, 3], ["red"], 1)]})
+	session.resolve_pulse()
+	assert_eq(session.outcome, &"win")
+	var analysis: Dictionary = AttemptAnalysis.analyse_session(session)
+	if bool(analysis["full_score"]):
+		var attempt: Dictionary = session.get_attempt_record()
+		attempt["stars"] = 1
+		analysis = AttemptAnalysis.analyse(session.level, attempt)
+	for kind: String in [AttemptAnalysis.KIND_EXIT, AttemptAnalysis.KIND_WALL,
+			AttemptAnalysis.KIND_REJECTED, AttemptAnalysis.KIND_TIMEOUT]:
+		assert_true(_find(analysis, kind).is_empty(), "no %s row on a win: %s" % [kind, str(_kinds(analysis))])
+	# The same stream on a try that is not won is still a note.
+	var lost: GameSession = make_session({
+		"sources": [source([0, 3], "red", "right", [1]), source([0, 5], "red", "right", [1])],
+		"collection_zones": [collector([6, 3], ["red"], 2)]})
+	lost.resolve_pulse()
+	assert_false(_find(AttemptAnalysis.analyse_session(lost), AttemptAnalysis.KIND_EXIT).is_empty())
+
+
+## The result lead after an early end names the turn it ended on, and the
+## reasons name only the Observer that got too many: no chaos (chaos decides
+## only after the last turn, sim F5), no short Observer whose waves never
+## came, no required combo of an unplayed wave, no lost particles (final
+## review 2026-12-18; the generic path, with no analysis).
+func test_failure_lead_after_an_early_over() -> void:
+	var summary: Dictionary = {"turns_played": 2, "turns_total": 4, "chaos": 90.0, "entropy_enabled": true,
+		"lost_total": 3, "missing_required_combos": [&"perfect_loop"],
+		"zones": [{"pos": [6, 3], "delivered": 5, "required": 4, "need": 4, "state": &"over"},
+			{"pos": [6, 5], "delivered": 0, "required": 2, "need": 2, "state": &"short"}]}
+	var told: Dictionary = LevelComplete.explain_failure(GameTypes.OUTCOME_INCOMPLETE, summary)
+	assert_eq(told["lead"], "The try ended on turn 2 of 4: an Observer got too many.")
+	assert_eq(told["reasons"].size(), 1, "only the too-many reason: %s" % str(told["reasons"]))
+	assert_true(" ".join(told["reasons"]).contains("one more than it asks"), str(told["reasons"]))
+	for reason: String in told["reasons"]:
+		for word: String in ["Chaos ended", "0 of 2", "required combo", "lost"]:
+			assert_false(reason.contains(word), "no '%s' after an early end: %s" % [word, reason])
+	for tip: String in told["tips"]:
+		assert_false(tip.contains("Check that particles reach") or tip.contains("one particle has to pass"), tip)
+	summary["turns_played"] = 4
+	var played: Dictionary = LevelComplete.explain_failure(GameTypes.OUTCOME_INCOMPLETE, summary)
+	assert_eq(played["lead"], "All 4 turns were played, but not every goal was met.")
+	var reasons: String = " ".join(played["reasons"])
+	assert_true(reasons.contains("Chaos ended"), "after the last turn chaos is a reason")
+	for word: String in ["0 of 2", "required combo", "lost"]:
+		assert_true(reasons.contains(word), "after the last turn '%s' is a reason: %s" % [word, reasons])

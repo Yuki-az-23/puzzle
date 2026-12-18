@@ -1,0 +1,97 @@
+{
+  "id": "level_54",
+  "number": 54,
+  "name": "Note Shift",
+  "world": 4,
+  "intro": "The notes, the types of particle, cycle: Amplitude, Frequency, Resonance, Decay, Amplitude.",
+  "hint": "An Observer rejects other notes, so make the one it wants. Decay turns into Amplitude. Amplitude fires on wave 1, Decay on wave 2; each operator left in the tray scores 50.",
+  "cue": "New: notes move along a cycle.",
+  "tutorial": [
+    {
+      "caption": "[red:Amplitude] pieces | shift to [blue:Frequency]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 4}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red", "blue"], "required": 4}],
+        "operators": [{"type": "divider", "pos": [2, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "[blue:Frequency] to [green:Resonance], | [green:Resonance] to [yellow:Decay]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 0], "type": "blue", "direction": "right", "density": 4}, {"position": [0, 2], "type": "green", "direction": "right", "density": 4}],
+        "collection_zones": [{"position": [4, 0], "accepts": ["blue", "green"], "required": 4}, {"position": [4, 2], "accepts": ["green", "yellow"], "required": 4}],
+        "operators": [{"type": "divider", "pos": [2, 0], "dir": "right"}, {"type": "divider", "pos": [2, 2], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "[yellow:Decay] shifts | back to [red:Amplitude]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "yellow", "direction": "right", "density": 4}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["yellow", "red"], "required": 4}],
+        "operators": [{"type": "divider", "pos": [2, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "Make the note | the [collector:Observer] wants",
+      "cue": "collect",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "yellow", "direction": "right", "density": 4}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 2}],
+        "operators": [{"type": "divider", "pos": [2, 1], "dir": "right"}]
+      }
+    }
+  ],
+  "grid_size": [9, 9],
+  "operators_available": {
+    "adder": 2,
+    "subtractor": 0,
+    "multiplier": 0,
+    "divider": 2
+  },
+  "sources": [
+    {"position": [0, 2], "type": "red", "direction": "right", "density": 4, "wave": [1, 0]},
+    {"position": [0, 6], "type": "yellow", "direction": "right", "density": 4, "wave": [0, 2]}
+  ],
+  "collection_zones": [
+    {"position": [3, 0], "accepts": ["red"], "required": 4},
+    {"position": [6, 8], "accepts": ["blue"], "required": 2}
+  ],
+  "obstacles": [
+    {"position": [3, 4], "type": "wall"}
+  ],
+  "entropy": {
+    "equilibrium_min": 30,
+    "equilibrium_max": 70,
+    "overload_threshold": 95,
+    "stagnation_threshold": 5,
+    "start": 40
+  },
+  "turns": 2,
+  "auto_pulse": {"plan_seconds": 45},
+  "stars": {
+    "1_star": 60,
+    "2_star": 105,
+    "3_star": 145
+  },
+  "_design": "2026-12-17 exact rule: required set to the stored line's delivery (was 2); redesign in project 2. Colour cycle: red divides into red + blue, yellow into yellow + red, and each collector takes one colour, so neither source can feed the collector nearest to it. R1: one red d4 -> Divider [6,2] down sends its blue piece to [6,8] (the red piece is lost) -> 46. R2 (new: yellow wakes): two yellow d4 -> Divider [5,6] up, Adder [5,0] left gathers the two red pieces into one d4 for [3,0] -> 54. Every routing that serves both streams is static-winnable with two Dividers (110 points with one Adder, 60 with both, 2 or 1 star). The stored solution moves the one Divider from the red to the yellow stream before R2 and ends with an Adder and a Divider in the tray: 20 + 40 + 100 = 160. Chaos only climbs +6 to +8 a turn, far from both edges. Required 2 of 4 red and 2 of 2 blue; no route without a Divider delivers anything. Stars 60/105/145 = 38/66/91% of 160.",
+  "solution": [
+    {
+      "turn": 0,
+      "actions": [
+        {"op": "place", "type": "divider", "pos": [6, 2], "dir": "down"}
+      ]
+    },
+    {
+      "turn": 1,
+      "actions": [
+        {"op": "move", "from": [6, 2], "to": [5, 6]},
+        {"op": "rotate", "pos": [5, 6], "dir": "up"},
+        {"op": "place", "type": "adder", "pos": [5, 0], "dir": "left"}
+      ]
+    }
+  ]
+}

@@ -12,16 +12,16 @@ extends RefCounted
 ## ============================================================================
 ## LEVEL FILE FORMAT (JSON)  -  spec 11.4 + 15.8
 ## ============================================================================
-## Files live at res://src/levels/data/world_W/level_NN.json (W = 1-5, NN = 01-55,
-## W = GameTypes.world_of(NN): worlds of 22, 13, 6, 9 and 5 levels). Keys
+## Files live at res://src/levels/data/world_W/level_NN.json (W = 1-5, NN = 01-64,
+## W = GameTypes.world_of(NN): worlds of 31, 13, 6, 9 and 5 levels). Keys
 ## starting with "_" are ignored (use them for comments; a level number in a
-## "_design" text dated before 2026-12-12 is in an older numbering, spec
-## 15.40: 25 levels, then 48, now 55). Unknown keys produce a warning, not an error. JSON numbers that
+## "_design" text dated before 2026-12-17 is in an older numbering, spec
+## 15.40 and first world design Part A: 25 levels, then 48, then 55, now 64). Unknown keys produce a warning, not an error. JSON numbers that
 ## must be integers may be written as 3 or 3.0.
 ##
 ## {
 ##   "id": "level_07",              optional string, default "level_NN"
-##   "number": 7,                   REQUIRED int 1-55
+##   "number": 7,                   REQUIRED int 1-64
 ##   "name": "The Perfect Loop",    REQUIRED non-empty string
 ##   "world": 2,                    optional int 1-5; must equal GameTypes.world_of(number)
 ##   "intro": "Text shown at level start.",   optional string
@@ -50,7 +50,26 @@ extends RefCounted
 ##                                  tokens: the board adds "how to get more"
 ##                                  itself, with or without the key. Either
 ##                                  is a warning. Translated like "intro".
-##                                  "name", "intro", "hint", "cue" and the tutorial
+##   "cue_timer_off": "New: Pulse sends each wave.",
+##                                  optional string, the same rules as "cue"
+##                                  (the same warnings): the cue the board
+##                                  writes and speaks INSTEAD while the
+##                                  player's Auto-pulse timer setting is Off
+##                                  (cue_for()), for a level whose cue is not
+##                                  true then (the countdown step,
+##                                  GameTypes.FIRST_COUNTDOWN_LEVEL). Left
+##                                  out, the board uses "cue" at Off too. It
+##                                  replaces a cue: without a "cue" it is a
+##                                  warning and is not used.
+##   "intro_timer_off": "Your clock is off in Settings; ...",
+##                                  optional string: the "intro" while the
+##                                  timer setting is Off (intro_for()), in the
+##                                  intro panel and in the tutorial's spoken
+##                                  opening. Left out, "intro" at Off too;
+##                                  without an "intro" it is a warning and is
+##                                  not used.
+##                                  "name", "intro", "hint", "cue", the two
+##                                  "..._timer_off" texts and the tutorial
 ##                                  captions are the ENGLISH source texts: this
 ##                                  script keeps them as written, and every
 ##                                  place that shows one translates it with
@@ -105,7 +124,7 @@ extends RefCounted
 ##   ],
 ##
 ##   "entropy": null,               null or missing = no gauge and no entropy
-##                                  conditions (levels 1-25). Otherwise:
+##                                  conditions (levels 1-34). Otherwise:
 ##   "entropy": {
 ##     "equilibrium_min": 30,       optional, default 30
 ##     "equilibrium_max": 70,       optional, default 70
@@ -131,11 +150,22 @@ extends RefCounted
 ##                                  (display names such as "Perfect Loop" are
 ##                                  accepted too).
 ##
-##   "stars": {                     REQUIRED ints, 0 <= 1_star <= 2_star <= 3_star.
+##   "stars": {                     REQUIRED ints (optional with "stars_by": "pieces"),
+##                                  0 <= 1_star <= 2_star <= 3_star.
 ##     "1_star": 500,               Winning always gives 1 star, so "1_star" is
 ##     "2_star": 1200,              informational; 2_star and 3_star are score
 ##     "3_star": 2000               thresholds.
 ##   },
+##
+##   "stars_by": "score",           optional: "score" (default) or "pieces".
+##                                  Read into stars_by_pieces. Any other
+##                                  value is an error. With "pieces" the stars
+##                                  follow the pieces on the board when a wave
+##                                  is sent (GameSession.pieces_used(), best =
+##                                  ParCount.of_solution()), not the score, and
+##                                  "stars" is optional (star_1..3 stay 0 when
+##                                  it is left out; a "stars" that is given is
+##                                  still validated).
 ##
 ##   "allow_trivial": false,        optional. true tells the level verifier that
 ##                                  winning with no operators at all is intended.
@@ -186,7 +216,8 @@ extends RefCounted
 ##                                  step. "intro" stays the full sentence: it is
 ##                                  what screen readers hear, and what is shown
 ##                                  when there is no "tutorial". More than 8
-##                                  steps is a warning.
+##                                  steps is a warning. A step may be shown in
+##                                  one timer mode only ("timer" below).
 ## }
 ##
 ## A TUTORIAL STEP (parsed by src/levels/tutorial_data.gd into `tutorial`)
@@ -223,6 +254,20 @@ extends RefCounted
 ##                                  one, else the first placement, else the
 ##                                  end), start, place, spawn, turn, operate,
 ##                                  collect, lost, combo, end.
+##
+##   "timer": "on",                 optional: the step shows only while the
+##                                  player's Auto-pulse timer setting is in
+##                                  that mode: "on" (any countdown: Standard,
+##                                  Long, Very long) or "off" (Off). A step
+##                                  without it always shows. The tutorial
+##                                  player shows TutorialData.steps_for(
+##                                  timer_off), picked when it opens: its
+##                                  pips, "Step 2 of 3", Back / Next and the
+##                                  resumed step count over that list. An
+##                                  unknown value is a warning (the step then
+##                                  always shows), and so is a tutorial that
+##                                  leaves either mode with no step (the
+##                                  intro panel is shown there instead).
 ##
 ##   then ONE of the following, or neither for a caption on its own:
 ##
@@ -314,10 +359,11 @@ class CollectorDef:
 const CUE_MAX_CHARS: int = 40
 
 const KNOWN_KEYS: Array[String] = [
-	"id", "number", "name", "world", "intro", "hint", "cue", "grid_size",
+	"id", "number", "name", "world", "intro", "hint", "cue", "cue_timer_off",
+	"intro_timer_off", "grid_size",
 	"operators_available", "sources", "collection_zones", "obstacles", "entropy",
 	"turns", "required_combos", "stars", "allow_trivial", "solution", "tutorial",
-	"allow_static", "auto_pulse", "guide",
+	"allow_static", "auto_pulse", "guide", "stars_by",
 ]
 ## "auto_pulse".plan_seconds must be within this range (spec 15.12).
 const AUTO_PULSE_MIN_SECONDS: int = 10
@@ -333,7 +379,7 @@ var source_path: String = ""
 
 ## File id, e.g. "level_07" (defaults to "level_NN" from the number).
 var id: String = ""
-## Level number, 1-55.
+## Level number, 1-64.
 var number: int = 0
 ## Display name, e.g. "The Perfect Loop".
 var name: String = ""
@@ -345,6 +391,11 @@ var intro: String = ""
 ## Spec 15.30: the one-line cue of a level that brings something new ("" =
 ## none; see has_cue()). English source text, key-free.
 var cue: String = ""
+## The cue and the intro while the player's Auto-pulse timer setting is Off
+## ("" = the normal one there too; English source texts). Read them through
+## cue_for() / intro_for(), never directly.
+var cue_timer_off: String = ""
+var intro_timer_off: String = ""
 ## Text shown when the player asks for a hint.
 var hint: String = ""
 ## x = width (columns), y = height (rows).
@@ -384,6 +435,8 @@ var star_1: int = 0
 var star_2: int = 0
 ## Score needed for 3 stars.
 var star_3: int = 0
+## "stars_by": "pieces" (the stars follow the pieces used, not the score).
+var stars_by_pieces: bool = false
 ## The level may be won without placing any operator (verifier hint).
 var allow_trivial: bool = false
 ## Reaching 3 stars with the round-1 arrangement left in place is intended
@@ -456,6 +509,28 @@ func has_auto_pulse() -> bool:
 ## True when the level file has a cue (spec 15.30).
 func has_cue() -> bool:
 	return not cue.strip_edges().is_empty()
+
+
+## The cue the board writes and speaks (English source): "cue_timer_off"
+## while the player's Auto-pulse timer setting is Off (`timer_off`) and the
+## level has one, else "cue". "" when the level has no cue (has_cue()).
+func cue_for(timer_off: bool) -> String:
+	if not has_cue():
+		return ""
+	if timer_off and not cue_timer_off.strip_edges().is_empty():
+		return cue_timer_off
+	return cue
+
+
+## The intro the board and the tutorial show and speak (English source):
+## "intro_timer_off" while the timer setting is Off (`timer_off`) and the
+## level has one, else "intro" ("" when the level has no intro).
+func intro_for(timer_off: bool) -> String:
+	if intro.strip_edges().is_empty():
+		return ""
+	if timer_off and not intro_timer_off.strip_edges().is_empty():
+		return intro_timer_off
+	return intro
 
 
 ## True when any collection zone is a waiting Observer (spec 15.29).
@@ -558,6 +633,7 @@ func _parse(data: Dictionary) -> void:
 	_check_waiting()
 	_parse_entropy(data)
 	_parse_required_combos(data)
+	_parse_stars_by(data)
 	_parse_stars(data)
 	_parse_solution(data, occupied)
 	_parse_tutorial(data)
@@ -578,6 +654,18 @@ func _parse(data: Dictionary) -> void:
 		else:
 			warnings.append("guide: must be true or false")
 	_parse_auto_pulse(data)
+
+
+## "stars_by": missing / "score" (default) or "pieces".
+func _parse_stars_by(data: Dictionary) -> void:
+	stars_by_pieces = false
+	if not data.has("stars_by"):
+		return
+	var value: Variant = data["stars_by"]
+	if typeof(value) == TYPE_STRING and (value == "score" or value == "pieces"):
+		stars_by_pieces = value == "pieces"
+	else:
+		errors.append("stars_by: must be \"score\" or \"pieces\"")
 
 
 ## "auto_pulse": null / missing (off) or {"plan_seconds": int 10-300}.
@@ -646,10 +734,22 @@ func _parse_header(data: Dictionary) -> void:
 	intro = _optional_string(data, "intro")
 	hint = _optional_string(data, "hint")
 	cue = _optional_string(data, "cue")
-	if cue.length() > CUE_MAX_CHARS:
-		warnings.append("cue: %d characters, at most %d" % [cue.length(), CUE_MAX_CHARS])
-	if cue.contains("{key:") or cue.contains("{keys:"):
-		warnings.append("cue: write it without keys; the board adds the key")
+	_check_cue("cue", cue)
+	cue_timer_off = _optional_string(data, "cue_timer_off")
+	_check_cue("cue_timer_off", cue_timer_off)
+	if not cue_timer_off.strip_edges().is_empty() and not has_cue():
+		warnings.append("cue_timer_off: replaces the cue at Off, but the level has no \"cue\"; it is not used")
+	intro_timer_off = _optional_string(data, "intro_timer_off")
+	if not intro_timer_off.strip_edges().is_empty() and intro.strip_edges().is_empty():
+		warnings.append("intro_timer_off: replaces the intro at Off, but the level has no \"intro\"; it is not used")
+
+
+## The rules of a cue (spec 15.30), for "cue" and "cue_timer_off".
+func _check_cue(key: String, text: String) -> void:
+	if text.length() > CUE_MAX_CHARS:
+		warnings.append("%s: %d characters, at most %d" % [key, text.length(), CUE_MAX_CHARS])
+	if text.contains("{key:") or text.contains("{keys:"):
+		warnings.append("%s: write it without keys; the board adds the key" % key)
 
 
 func _optional_string(data: Dictionary, key: String) -> String:
@@ -1014,6 +1114,8 @@ func _parse_required_combos(data: Dictionary) -> void:
 
 
 func _parse_stars(data: Dictionary) -> void:
+	if stars_by_pieces and not data.has("stars"):
+		return
 	if typeof(data.get("stars")) != TYPE_DICTIONARY:
 		errors.append("stars: required object with 1_star, 2_star and 3_star")
 		return

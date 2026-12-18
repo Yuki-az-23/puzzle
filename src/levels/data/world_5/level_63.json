@@ -1,0 +1,71 @@
+{
+  "id": "level_63",
+  "number": 63,
+  "name": "The Gauntlet",
+  "world": 5,
+  "intro": "Three waves from three sides: rebuild between every wave.",
+  "hint": "Full Spectrum scores x5 but heats the gauge: keep it for the last wave. Give Frequency a cooler combo, an Echo straight into a Tide. Then move three and turn two.",
+  "_design": "2026-12-17 exact rule: required set to the stored line's delivery (was 34); redesign in project 2. Teaches rebuilding between waves under a chaos budget. Zone 40-60, start 49, overload 65. Each wave comes from a new source (red, then blue, then red and green). The Full Spectrum chain on column 9 held all level overloads on the blue wave (66). Best play (6580, ends 52, never above 52): red Divider, Adder, Subtractor on wave 1; add a Multiplier in front of the Subtractor for blue (Quantum Collapse cools); then rebuild the full chain down column 9 for the last wave. Lines with one or two changes win with 1 star (about 2-4 thousand points), and a few static routings win with 1 star, but no random layout wins. Required is 34 of 55 delivered by best play. Auto-pulse 70 s per wave (spec 15.36). The stored plans are 3 placements (wave 1), 1 placement (wave 2) and, for the last wave, 5 actions: 3 moves and 2 turns that rebuild the full chain down column 9. That last re-plan is the longest, and 70 s still fits it: the board holds only four operators, all already placed, so each action is one pick-and-drop or one turn key on a known piece (a few seconds each), the plan is known before the wave starts (the hint and the tutorial name the chain), and the 2 s break plus the wave preview show the green source first. Five deliberate actions plus reading the board take well under a minute, so 70 s is still more than that; level 21 keeps the longest World 5 time (90 s) because its first wave asks for five placements from an empty board. Stars amended 2026-12-01 (owner): 3_star raised from 5900 to 6580, the stored solution's score (6580) rounded down to 10, so par and the stars agree (spec 15.38); 1_star and 2_star unchanged, and a line above that says 3 stars with a lower score now gives 2.",
+  "tutorial": [
+    {
+      "caption": "Three waves, | each one harder",
+      "point": "wave"
+    },
+    {
+      "caption": "[divider:Prism], [adder:Kin], [multiplier:Echo], [subtractor:Tide]: | [combo:Full Spectrum x5]",
+      "demo": {
+        "grid_size": [7, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [6]}],
+        "collection_zones": [{"position": [6, 1], "accepts": ["red"], "required": 6}],
+        "operators": [{"type": "divider", "pos": [1, 1], "dir": "right"}, {"type": "adder", "pos": [2, 1], "dir": "right"}, {"type": "multiplier", "pos": [3, 1], "dir": "right"}, {"type": "subtractor", "pos": [5, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "The full chain | pushes [chaos:chaos] up",
+      "cue": "end",
+      "demo": {
+        "grid_size": [7, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 9, "wave": [2]}],
+        "collection_zones": [{"position": [6, 1], "accepts": ["red", "blue"], "required": 18}],
+        "operators": [{"type": "divider", "pos": [1, 1], "dir": "right"}, {"type": "adder", "pos": [2, 1], "dir": "right"}, {"type": "multiplier", "pos": [3, 1], "dir": "right"}, {"type": "subtractor", "pos": [5, 1], "dir": "right"}],
+        "entropy": {"start": 45}
+      }
+    },
+    {
+      "caption": "One of each: | rebuild every wave",
+      "point": "tray"
+    }
+  ],
+  "grid_size": [12, 10],
+  "operators_available": {"adder": 1, "subtractor": 1, "multiplier": 1, "divider": 1},
+  "sources": [
+    {"position": [0, 4], "type": "red", "direction": "right", "density": 1, "wave": [8, 0, 8]},
+    {"position": [6, 0], "type": "blue", "direction": "down", "density": 9, "wave": [0, 3, 0]},
+    {"position": [11, 7], "type": "green", "direction": "left", "density": 6, "wave": [0, 0, 3]}
+  ],
+  "collection_zones": [
+    {"position": [9, 9], "accepts": ["red", "blue", "green", "yellow"], "required": 55}
+  ],
+  "obstacles": [],
+  "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 65, "stagnation_threshold": 28, "start": 49},
+  "turns": 3,
+  "auto_pulse": {"plan_seconds": 70},
+  "stars": {"1_star": 2600, "2_star": 4400, "3_star": 6580},
+  "solution": [
+    {"turn": 0, "actions": [
+      {"op": "place", "type": "divider", "pos": [3, 4], "dir": "right"},
+      {"op": "place", "type": "adder", "pos": [5, 4], "dir": "right"},
+      {"op": "place", "type": "subtractor", "pos": [9, 4], "dir": "down"}
+    ]},
+    {"turn": 1, "actions": [
+      {"op": "place", "type": "multiplier", "pos": [6, 4], "dir": "right"}
+    ]},
+    {"turn": 2, "actions": [
+      {"op": "move", "from": [9, 4], "to": [9, 8]},
+      {"op": "move", "from": [5, 4], "to": [9, 4]},
+      {"op": "rotate", "pos": [9, 4], "dir": "down"},
+      {"op": "move", "from": [6, 4], "to": [9, 7]},
+      {"op": "rotate", "pos": [9, 7], "dir": "down"}
+    ]}
+  ]
+}

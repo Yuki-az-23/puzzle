@@ -1,0 +1,75 @@
+{
+  "id": "level_62",
+  "number": 62,
+  "name": "Three Proofs",
+  "world": 5,
+  "intro": "Particles arriving together form one group, for one combo only.",
+  "hint": "Trigger Perfect Loop, Quantum Collapse and Fragment-Gather-Resolve. Each ends on a Tide; if two streams reach one Tide in the same step, give one its own Tide.",
+  "_design": "2026-12-17 exact rule: required set to the stored line's delivery (was 24); redesign in project 2. Teaches the three ending combos together (all required) and the same-step grouping rule. Zone 40-60, start 50; red wave grows from 4 to 5. Obvious build: red Adder turning down onto a shared Subtractor on row 3, blue Multiplier at its source turning right into it, green Divider then Adder turning up into it. The shared Subtractor on column 4, 8 or 9 wins as it is (3770, 2 stars, ends 49); on columns 5-7 two streams arrive together and Quantum Collapse is lost, which the second Subtractor fixes when placed right after the Multiplier (3720, 2 stars). 3 stars needs one move: start with the green-path Adder on the blue column at [3,7] (Full Spectrum on wave 1, 2575), then move it to [8,7] for wave 2 (4440, ends 52, 12 and 8 inside the edges). Random layouts never trigger all three combos. Required is 24 of about 30 delivered. Auto-pulse 80 s per wave (spec 15.36): only two waves, each worth a careful look at the same-step grouping. Stars amended 2026-12-01 (owner): 3_star raised from 3950 to 4440, the stored solution's score (4440) rounded down to 10, so par and the stars agree (spec 15.38); 1_star and 2_star unchanged, and a line above that says 3 stars with a lower score now gives 2.",
+  "tutorial": [
+    {
+      "caption": "[adder:Kin], [subtractor:Tide]: | [combo:Perfect Loop]",
+      "demo": {
+        "grid_size": [6, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [4]}],
+        "collection_zones": [{"position": [5, 1], "accepts": ["red"], "required": 4}],
+        "operators": [{"type": "adder", "pos": [2, 1], "dir": "right"}, {"type": "subtractor", "pos": [4, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "[multiplier:Echo], [subtractor:Tide]: | [combo:Quantum Collapse]",
+      "demo": {
+        "grid_size": [6, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 9}],
+        "collection_zones": [{"position": [5, 1], "accepts": ["red"], "required": 9}],
+        "operators": [{"type": "multiplier", "pos": [2, 1], "dir": "right"}, {"type": "subtractor", "pos": [4, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "[divider:Prism], [adder:Kin], [subtractor:Tide]: | [combo:Fragment-Gather-Resolve]",
+      "demo": {
+        "grid_size": [7, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 8}],
+        "collection_zones": [{"position": [6, 1], "accepts": ["red", "blue"], "required": 8}],
+        "operators": [{"type": "divider", "pos": [2, 1], "dir": "right"}, {"type": "adder", "pos": [4, 1], "dir": "right"}, {"type": "subtractor", "pos": [5, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "Same step, one group: | one [combo:combo] only",
+      "demo": {
+        "grid_size": [7, 4],
+        "sources": [{"position": [1, 3], "type": "red", "direction": "right", "wave": [4]}, {"position": [4, 0], "type": "blue", "direction": "down", "density": 9}],
+        "collection_zones": [{"position": [6, 3], "accepts": ["red", "blue"], "required": 13}],
+        "operators": [{"type": "adder", "pos": [3, 3], "dir": "right"}, {"type": "multiplier", "pos": [4, 2], "dir": "down"}, {"type": "subtractor", "pos": [4, 3], "dir": "right"}]
+      }
+    }
+  ],
+  "grid_size": [12, 10],
+  "operators_available": {"adder": 2, "subtractor": 2, "multiplier": 1, "divider": 1},
+  "sources": [
+    {"position": [0, 1], "type": "red", "direction": "right", "density": 1, "wave": [4, 5]},
+    {"position": [3, 9], "type": "blue", "direction": "up", "density": 9, "wave": [1, 1]},
+    {"position": [11, 7], "type": "green", "direction": "left", "density": 6, "wave": [1, 1]}
+  ],
+  "collection_zones": [
+    {"position": [11, 3], "accepts": ["red", "blue", "green", "yellow"], "required": 29}
+  ],
+  "obstacles": [],
+  "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 72, "stagnation_threshold": 28, "start": 50},
+  "turns": 2,
+  "auto_pulse": {"plan_seconds": 80},
+  "required_combos": ["perfect_loop", "quantum_collapse", "fragment_gather_resolve"],
+  "stars": {"1_star": 1700, "2_star": 2900, "3_star": 4440},
+  "solution": [
+    {"turn": 0, "actions": [
+      {"op": "place", "type": "adder", "pos": [8, 1], "dir": "down"},
+      {"op": "place", "type": "multiplier", "pos": [3, 3], "dir": "right"},
+      {"op": "place", "type": "subtractor", "pos": [8, 3], "dir": "right"},
+      {"op": "place", "type": "adder", "pos": [3, 7], "dir": "up"},
+      {"op": "place", "type": "divider", "pos": [10, 7], "dir": "left"}
+    ]},
+    {"turn": 1, "actions": [
+      {"op": "move", "from": [3, 7], "to": [8, 7]}
+    ]}
+  ]
+}

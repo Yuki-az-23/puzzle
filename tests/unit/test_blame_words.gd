@@ -5,8 +5,9 @@ extends "res://tests/test_base.gd"
 ##
 ## It reads every English key the game shows, as the catalog tool finds them
 ## (tests/i18n_catalog.gd: every I18n.t() / tn() text of src/ outside
-## src/debug/, plus each level file's name, intro, hint, cue and every
-## tutorial caption, caption_touch and alt), plural singulars too, and fails:
+## src/debug/, plus each level file's name, intro, hint, cue, cue_timer_off,
+## intro_timer_off and every tutorial caption, caption_touch and alt),
+## plural singulars too, and fails:
 ##   - a BLAME word anywhere (wrong, mistake(s), fail / fails / failed /
 ##     failing / failure(s), blame, bad), once the tutorial tag kinds are
 ##     taken off: "[bad:miss]" is the "bad" colour of a caption, the player
@@ -46,15 +47,23 @@ const PARTICLE_SENSE: Dictionary = {
 	# (reduced motion, in place of the lost-particle effect).
 	"lost": "floated over the particle itself",
 	# game_board.gd: the spoken wave summary counts particles collected and lost.
+	"Wave finished. %d collected, %d lost.": "a count of particles",
+	"Wave %d of %d finished. %d collected, %d lost.": "a count of particles",
 	"Wave %d of %d finished. %d collected, %d lost. Minus %d points.": "a count of particles",
 	"Wave %d of %d finished. %d collected, %d lost. Minus %d point.": "a count of particles",
 	"Wave %d of %d finished. %d collected, %d lost. Plus %d points, combo multiplier %d.": "a count of particles",
 	"Wave %d of %d finished. %d collected, %d lost. Plus %d point, combo multiplier %d.": "a count of particles",
 	"Wave %d of %d finished. %d collected, %d lost. Plus %d points.": "a count of particles",
 	"Wave %d of %d finished. %d collected, %d lost. Plus %d point.": "a count of particles",
+	"Wave finished. %d collected, %d lost. Minus %d points.": "a count of particles",
+	"Wave finished. %d collected, %d lost. Minus %d point.": "a count of particles",
+	"Wave finished. %d collected, %d lost. Plus %d points, combo multiplier %d.": "a count of particles",
+	"Wave finished. %d collected, %d lost. Plus %d point, combo multiplier %d.": "a count of particles",
+	"Wave finished. %d collected, %d lost. Plus %d points.": "a count of particles",
+	"Wave finished. %d collected, %d lost. Plus %d point.": "a count of particles",
 	# attempt_analysis.gd: the chaos tip, after notes about lost particles.
 	"Lower chaos: collect more, lose fewer, and merge with %s or resolve with %s.": "fewer particles",
-	# Level 5: the density over 9 is lost (the level's new limit).
+	# Level 29: the density over 9 is lost (the level's new limit).
 	"New: at most 9; the rest is lost.": "the density over 9",
 	"Over 9, the rest is lost: give one stream its own road. Rewind takes back a wave.": "the density over 9",
 }

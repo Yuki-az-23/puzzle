@@ -1,0 +1,94 @@
+{
+  "id": "level_40",
+  "number": 40,
+  "name": "Round Trip",
+  "world": 2,
+  "intro": "Take the Kin and the Tide to the busy stream.",
+  "hint": "Read the plates: put the Kin where the busy stream's particles meet, and the Tide after it on their way to the Observer. A Tide on a stream of small particles shatters them.",
+  "tutorial": [
+    {
+      "caption": "[adder:Kin], then [subtractor:Tide]: | [combo:Perfect Loop]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [3]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
+        "operators": [
+          {"type": "adder", "pos": [1, 1], "dir": "right"},
+          {"type": "subtractor", "pos": [3, 1], "dir": "right"}
+        ]
+      }
+    },
+    {
+      "caption": "The [subtractor:Tide] | [bad:shatters] small particles",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [3]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
+        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}]
+      }
+    }
+  ],
+  "grid_size": [6, 6],
+  "operators_available": {
+    "adder": 2,
+    "subtractor": 1,
+    "multiplier": 0,
+    "divider": 0
+  },
+  "sources": [
+    {"position": [0, 3], "type": "red", "direction": "right", "density": 1, "wave": [4, 1, 0, 3]},
+    {"position": [5, 0], "type": "red", "direction": "down", "density": 1, "wave": [1, 4, 1, 0]},
+    {"position": [3, 5], "type": "red", "direction": "up", "density": 1, "wave": [0, 0, 4, 0]},
+    {"position": [1, 0], "type": "red", "direction": "down", "density": 1, "wave": [0, 0, 0, 3]}
+  ],
+  "collection_zones": [
+    {"position": [5, 3], "accepts": ["red"], "required": 21}
+  ],
+  "obstacles": [{"position": [5, 4], "type": "wall"}],
+  "entropy": {
+    "equilibrium_min": 40,
+    "equilibrium_max": 60,
+    "overload_threshold": 70,
+    "stagnation_threshold": 25,
+    "start": 41
+  },
+  "turns": 4,
+  "auto_pulse": {"plan_seconds": 55},
+  "required_combos": ["perfect_loop"],
+  "stars": {
+    "1_star": 700,
+    "2_star": 1230,
+    "3_star": 1840
+  },
+  "_design": {
+    "shape": "Round trip: the pair goes to the busy stream's side and back, then the Kin moves on alone",
+    "idea": "Practice of 29 Wave Collapse, a bit harder: 6x6, four waves, the Kin and the Tide both move. The Perfect Loop is required once and doubles every wave it is made; a Tide on a stream of lone small particles shatters them.",
+    "board": "6x6, Barrier [5,4]; one Observer [5,3] asking for 21 (all of it), entered from the left (row 3) or from above (column 5). Single-Amplitude Emitters: A [0,3] right along row 3 (4, 1, 0, 3); B [5,0] down column 5 (1, 4, 1, 0); D [3,5] up column 3 (0, 0, 4, 0), which crosses row 3 at [3,3]; E [1,0] down column 1 (0, 0, 0, 3), which crosses row 3 at [1,3]. Wave 1: Kin [1,3] right, Tide [4,3] right (B's lone single comes in from above, untouched). Wave 2: both to column 5 (Kin [5,1] down, Tide [5,2] down); A's lone single comes in along row 3. Wave 3: Kin [3,3] right where D meets row 3, Tide back to [4,3]; B's lone single from above. Wave 4: the Kin to [1,3], where E meets row 3 (A's three and E's three are merged at different steps). Zone 40-60, Overlord 70, Basis 25, start 41. Stock 2 Kins + 1 Tide; one Kin is the spare (+50).",
+    "trap": "The pair left on row 3 in wave 2: A's lone single is shattered and B's four come in unmerged, Overlord. The Tide left on column 5 in wave 3: B's lone single is shattered, incomplete. A draft with B sending 5 in wave 2 (halved to 3) let lines that kept B unrefined end near the top edge with the near-miss bonus and match the solution.",
+    "trap_trace": "verify_levels --trace-file (2026-12-12): wave-1 board held in wave 2: overload (71), 1020. Tide kept on column 5 in wave 3: incomplete, 1120.",
+    "trace": "Chaos 41 -> 44 -> 47 -> 50 -> 52.",
+    "score": "Solution 410 + 410 + 410 + 610 = 1840 (includes the spare Kin, +50). Stars 700 / 1230 / 1840 (38% / 67% / 100%).",
+    "slack": "level_slack -- 24 --one-move (2026-12-12): ends 12 above the zone minimum and 8 below its maximum (ok), 18 from Overlord, 19 from Basis (ok); static: 0 of 6000 sampled + 2 of 3000 searched + 0 near-stored win (1040, 1 star); 5547 one-move lines: 31 win, best 1120 (1 star)."
+  },
+  "solution": [
+    {"turn": 0, "actions": [
+      {"op": "place", "type": "adder", "pos": [1, 3], "dir": "right"},
+      {"op": "place", "type": "subtractor", "pos": [4, 3], "dir": "right"}
+    ]},
+    {"turn": 1, "actions": [
+      {"op": "move", "from": [1, 3], "to": [5, 1]},
+      {"op": "rotate", "pos": [5, 1], "dir": "down"},
+      {"op": "move", "from": [4, 3], "to": [5, 2]},
+      {"op": "rotate", "pos": [5, 2], "dir": "down"}
+    ]},
+    {"turn": 2, "actions": [
+      {"op": "move", "from": [5, 1], "to": [3, 3]},
+      {"op": "rotate", "pos": [3, 3], "dir": "right"},
+      {"op": "move", "from": [5, 2], "to": [4, 3]},
+      {"op": "rotate", "pos": [4, 3], "dir": "right"}
+    ]},
+    {"turn": 3, "actions": [
+      {"op": "move", "from": [3, 3], "to": [1, 3]}
+    ]}
+  ]
+}

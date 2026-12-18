@@ -1,6 +1,7 @@
 extends "res://tests/test_base.gd"
 ## WavePacer.hold_reason() for the two holds the board answers by method
-## name (spec 15.36): the guide hold of level 1 (guide_hold()) and the
+## name (spec 15.36): the guide hold of the countdown step (guide_hold(),
+## GameTypes.FIRST_COUNTDOWN_LEVEL since the first world, Part A) and the
 ## follow-me demo's hold while its animation plays (follow_hold(), amended
 ## 2026-12-11). The guide is asked first, a host without follow_hold() is
 ## never held by it, and the clock does not move while either holds. The
@@ -63,7 +64,7 @@ func test_guide_is_asked_before_follow() -> void:
 	var pacer: WavePacer = _pacer(host)
 	host.guide = true
 	host.follow = true
-	assert_eq(pacer.hold_reason(), WavePacer.HOLD_GUIDE, "level 1 keeps reporting the guide hold")
+	assert_eq(pacer.hold_reason(), WavePacer.HOLD_GUIDE, "the countdown step keeps reporting the guide hold")
 	host.guide = false
 	assert_eq(pacer.hold_reason(), WavePacer.HOLD_FOLLOW, "after the first placement the demo's hold shows")
 	host.tutorial = true

@@ -1,0 +1,87 @@
+{
+  "id": "level_51",
+  "number": 51,
+  "name": "Break It Down",
+  "world": 4,
+  "intro": "Prism [/] breaks a particle into 2s; every second piece shifts type.",
+  "hint": "Extra pieces add chaos, and this board starts too calm. Turn each cluster to the Observer on its side of the Barrier; move the Prism to where the next cluster comes.",
+  "cue": "New: Prism [/].",
+  "tutorial": [
+    {
+      "caption": "The [divider:Prism] | breaks it into 2s",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red", "blue"], "required": 6}],
+        "operators": [{"type": "divider", "pos": [2, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "Every second piece | shifts to [blue:Frequency]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 4}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red", "blue"], "required": 4}],
+        "operators": [{"type": "divider", "pos": [2, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "Too calm? | Pieces add [chaos:chaos]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 9}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red", "blue"], "required": 9}],
+        "operators": [{"type": "divider", "pos": [2, 1], "dir": "right"}],
+        "entropy": {"equilibrium_min": 40, "equilibrium_max": 70, "start": 36}
+      }
+    }
+  ],
+  "grid_size": [9, 9],
+  "operators_available": {"adder": 2, "subtractor": 0, "multiplier": 0, "divider": 1},
+  "sources": [
+    {"position": [0, 1], "type": "red", "direction": "right", "density": 9, "wave": [1, 0, 1]},
+    {"position": [8, 7], "type": "red", "direction": "left", "density": 9, "wave": [0, 1, 1]},
+    {"position": [0, 7], "type": "red", "direction": "right", "density": 1, "wave": [0, 0, 3]}
+  ],
+  "collection_zones": [
+    {"position": [6, 3], "accepts": ["red", "blue"], "required": 18},
+    {"position": [4, 5], "accepts": ["red", "blue"], "required": 21}
+  ],
+  "obstacles": [
+    {"position": [0, 4], "type": "wall"},
+    {"position": [1, 4], "type": "wall"},
+    {"position": [2, 4], "type": "wall"},
+    {"position": [3, 4], "type": "wall"},
+    {"position": [4, 4], "type": "wall"},
+    {"position": [5, 4], "type": "wall"},
+    {"position": [6, 4], "type": "wall"},
+    {"position": [7, 4], "type": "wall"},
+    {"position": [8, 4], "type": "wall"}
+  ],
+  "entropy": {"equilibrium_min": 35, "equilibrium_max": 70, "overload_threshold": 95, "stagnation_threshold": 5, "start": 26},
+  "turns": 3,
+  "auto_pulse": {"plan_seconds": 45},
+  "stars": {"1_star": 250, "2_star": 430, "3_star": 640},
+  "_design": "2026-12-17 exact rule: required set to the stored line's delivery (was 16, 18); redesign in project 2. Divider basics: a density-9 cluster divided into five pieces costs +5 chaos (emit +3, four extra pieces +12, five collects -10), collected whole only +1. The grid starts at 26, below the 35-70 zone, and only dividing warms it. A wall splits the grid; one Divider, two Adders. A (top) emits in R1 and R3, B (bottom) in R2 and R3, and three loose red d1 from C reach [4,7] in the same step as B in R3. Every routing that holds the Divider on one cluster all level ends at 41 (+15): e.g. Divider [4,7] up + Adder [6,1] down, 540 points, 2 stars; an Adder at [4,7] merges B with the loose d1 and loses 3 density, which the bottom collector (18 of 21) forgives. Two Adders and no Divider end at 33 (too cold, Incomplete). The stored solution moves the Divider once to break both clusters: R1 Divider [6,1] -> 31, R2 move it to [4,7] -> 36 (perfect), R3 Adder [6,1] -> 45 (perfect); 90 + 190 + 360 = 640. Slack search: static winners about 1 in 30 near-sensible layouts, none of 6000 random ones; stars 250/430/640 = 39/67/100% of 640, so a static win gets 2 stars and 3 stars needs the move. Stars amended 2026-12-01 (owner): 3_star raised from 580 to 640, the stored solution's score (640) rounded down to 10, so par and the stars agree (spec 15.38); 1_star and 2_star unchanged, and a line above that says 3 stars with a lower score now gives 2.",
+  "solution": [
+    {
+      "turn": 0,
+      "actions": [
+        {"op": "place", "type": "divider", "pos": [6, 1], "dir": "down"}
+      ]
+    },
+    {
+      "turn": 1,
+      "actions": [
+        {"op": "remove", "pos": [6, 1]},
+        {"op": "place", "type": "divider", "pos": [4, 7], "dir": "up"}
+      ]
+    },
+    {
+      "turn": 2,
+      "actions": [
+        {"op": "place", "type": "adder", "pos": [6, 1], "dir": "down"}
+      ]
+    }
+  ]
+}

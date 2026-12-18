@@ -18,8 +18,10 @@ func _mark(state: StringName, pos: Vector2i, dir: Vector2i, have_dir: Vector2i, 
 	return {"state": state, "type": KIN, "pos": pos, "dir": dir, "have_dir": have_dir, "from": from}
 
 
+## A step as FollowPlan.steps() gives it, its taps by THE TAP CYCLE.
 func _step(kind: StringName, pos: Vector2i, from: Vector2i, dir_from: Vector2i, dir: Vector2i) -> Dictionary:
-	return {"kind": kind, "type": KIN, "pos": pos, "from": from, "dir_from": dir_from, "dir": dir, "taps": FollowPlan.cw_taps(dir_from, dir)}
+	var taps: int = FollowPlan.clear_taps(dir_from) if kind == FollowPlan.KIND_REMOVE else FollowPlan.cycle_taps(dir_from, dir)
+	return {"kind": kind, "type": KIN, "pos": pos, "from": from, "dir_from": dir_from, "dir": dir, "taps": taps}
 
 
 func test_cell_rect_maps_cells_like_the_board() -> void:
@@ -83,7 +85,7 @@ func test_the_hand_over_eases_onto_the_still_marks() -> void:
 		{"type": KIN, "pos": Vector2i(0, 0), "dir": Vector2i.DOWN, "order": 2},
 		{"type": KIN, "pos": Vector2i(2, 2), "dir": Vector2i.RIGHT, "order": 3},
 	]
-	var steps: Array[Dictionary] = FollowPlan.steps(held, target, null, Vector2i.RIGHT)
+	var steps: Array[Dictionary] = FollowPlan.steps(held, target, null)
 	var still: Array[Dictionary] = FollowPlan.marks(held, target, null)
 	var plan: Dictionary = FollowMarks.hand_over(steps, steps.size(), still)
 	var faded: Array[Vector2i] = []
@@ -156,7 +158,7 @@ func test_played_steps_end_on_the_plans_marks() -> void:
 	var by_cell: Dictionary = {}
 	for mark: Dictionary in FollowPlan.marks(current, target, null):
 		by_cell[mark["pos"]] = mark
-	var steps: Array[Dictionary] = FollowPlan.steps(current, target, null, Vector2i.RIGHT)
+	var steps: Array[Dictionary] = FollowPlan.steps(current, target, null)
 	assert_eq(steps.size(), 3)
 	for step: Dictionary in steps:
 		var left: Dictionary = FollowMarks.mark_of_step(step)
@@ -250,7 +252,7 @@ func test_the_played_ghost_rises_no_faster_than_the_light_rule() -> void:
 ## (draw_pose() skips it), and no part of it is red or text.
 func test_a_removal_marks_the_operator_that_goes() -> void:
 	var step: Dictionary = _step(FollowPlan.KIND_REMOVE, Vector2i(2, 2), Vector2i(2, 2), Vector2i.LEFT, Vector2i.LEFT)
-	assert_eq(step["taps"], 0)
+	assert_eq(step["taps"], 2, "left, up, cleared")
 	var mark: Dictionary = FollowMarks.mark_of_step(step)
 	assert_eq(mark["state"], FollowPlan.STATE_EXTRA)
 	assert_eq(mark["pos"], Vector2i(2, 2))
@@ -264,11 +266,13 @@ func test_a_removal_marks_the_operator_that_goes() -> void:
 	assert_eq(FollowMarks.mark_parts(marks[0]), FollowMarks.mark_parts(mark))
 
 
-## The removal's ghost and its hold ring fall from whole to nothing over
-## REMOVE_FADE_SEC together, in either form, no faster than the light rule.
-func test_a_removal_fades_with_its_ring() -> void:
+## The removal's ghost falls from whole to nothing over REMOVE_FADE_SEC
+## after the tap on up (THE TAP CYCLE: tap rings, no hold ring), in either
+## form, no faster than the light rule, and no ring shows while it falls.
+func test_a_removal_fades_after_its_last_tap() -> void:
 	var steps: Array = [_step(FollowPlan.KIND_REMOVE, Vector2i(1, 1), Vector2i(1, 1), Vector2i.UP, Vector2i.UP)]
-	var fade_from: float = FollowPlan.LEAD_SEC + FollowPlan.APPEAR_SEC + FollowPlan.REMOVE_HOLD_SEC
+	assert_eq(steps[0]["taps"], 1, "up: one tap clears it")
+	var fade_from: float = FollowPlan.LEAD_SEC + FollowPlan.APPEAR_SEC + FollowPlan.TAP_SEC
 	for form: StringName in LookLevel.FOLLOW_GHOSTS:
 		var whole_until: float = -1.0
 		var dark_from: float = -1.0
@@ -277,9 +281,9 @@ func test_a_removal_fades_with_its_ring() -> void:
 			var pose: Dictionary = FollowPlan.pose_at(steps, t)
 			var ghost: Dictionary = pose["ghost"]
 			var line: float = FollowMarks.line_alpha(form, float(ghost.get("alpha", 0.0)), true)
-			var hold: Dictionary = pose["hold"]
-			if not hold.is_empty():
-				assert_near(float(hold["alpha"]) * FollowPlan.PLAY_ALPHA, float(ghost["alpha"]), "%s: the ring leaves with the ghost" % form)
+			assert_false(pose.has("hold"), "no hold ring")
+			if t > fade_from + 0.001:
+				assert_true((pose["tap"] as Dictionary).is_empty(), "%s: the ring has gone with its beat" % form)
 			if line >= FollowMarks.line_alpha(form, FollowPlan.PLAY_ALPHA, true) - 0.0001:
 				whole_until = t
 			elif line <= 0.0001 and dark_from < 0.0:

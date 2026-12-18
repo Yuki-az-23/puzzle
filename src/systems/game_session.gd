@@ -46,9 +46,17 @@ extends RefCounted
 ## overload or stasis), next_waiting() takes one mark away from a fed
 ## Observer and adds one to an unfed Observer whose accepted type was emitted
 ## that wave and that has not reached its need. The need is required + marks
-## (zone_need()); the win check asks every Observer for its need. Each mark
-## gained costs GameTypes.CARE_POINTS and each mark lost gives them back
-## (TurnResult.care_points, added to the turn's points after the multiplier,
+## (zone_need()); the win check asks every Observer for exactly its need.
+## PROGRESS (first world): every Observer is judged exactly, state short /
+## exact / over (GameTypes.zone_state()). A wave after which any Observer is
+## over its need (delivered > required + marks after the wave) ends the level
+## as OUTCOME_INCOMPLETE, also before the last wave; the win needs every
+## Observer exact. A fed waiting Observer never gains a mark, and loses one
+## only down to what it holds over its required amount (next_waiting():
+## marks after = max(marks - 1, min(marks, delivered_after - required)),
+## clamped to 0..WAITING_CAP), so an Observer that is over stays over.
+## Each mark gained costs GameTypes.CARE_POINTS and each mark lost gives
+## them back (TurnResult.care_points, added to the turn's points after the multiplier,
 ## never floored per turn: the running `score` may dip below 0). Once the
 ## level has ended, `score` (and the ending turn's score_after) is the final
 ## score, floored at 0. A preview predicts the marks and changes none.
@@ -73,6 +81,7 @@ const GridManager := preload("res://src/grid/grid_manager.gd")
 const OperatorBase := preload("res://src/operators/operator_base.gd")
 const EntropyManager := preload("res://src/systems/entropy_manager.gd")
 const ScoreManager := preload("res://src/systems/score_manager.gd")
+const ParCount := preload("res://src/systems/par_count.gd")
 const CascadeResolver := preload("res://src/systems/cascade_resolver.gd")
 const TurnResult := preload("res://src/systems/turn_result.gd")
 const Self := preload("res://src/systems/game_session.gd")
@@ -106,6 +115,21 @@ var is_finished: bool = false
 var outcome: StringName = GameTypes.OUTCOME_NONE
 ## Stars earned (0 while playing and on any failure; 1-3 on a win).
 var stars: int = 0
+## PIECE STARS ("stars_by": "pieces"): the operators on the board at each
+## committed pulse, one entry per resolved turn. A piece placed and cleared
+## before a pulse never shows here.
+var pieces_at_pulse: Array[int] = []
+## The most pieces at a pulse of the stored solution (ParCount.of_solution()),
+## worked out on first use (0 on a level with no solution), so sessions that
+## never read it do not pay for it.
+var par_best: int:
+	get:
+		if not _par_best_known:
+			_par_best = ParCount.of_solution(level)
+			_par_best_known = true
+		return _par_best
+var _par_best: int = 0
+var _par_best_known: bool = false
 ## Display names of every combo triggered so far, in order, repeats included.
 var combos_triggered: Array[String] = []
 ## Ids (GameTypes.COMBO_*) of the same combos, same order.
@@ -458,10 +482,12 @@ func begin_plan() -> bool:
 
 ## Delivered vs needed per collector. One Dictionary per collection zone:
 ## {zone_index: int, pos: Vector2i, accepts: Array[int] (ParticleType),
-##  delivered: int, required: int, waiting: int, need: int, met: bool}.
-## `required` is the base amount from the level file, `waiting` the current
-## marks (spec 15.29; 0 unless the zone is waiting), `need` = required +
-## waiting, and `met` is delivered >= need. Amounts are DENSITY UNITS.
+##  delivered: int, required: int, waiting: int, need: int, state: StringName,
+##  met: bool}. `required` is the base amount from the level file, `waiting`
+## the current marks (spec 15.29; 0 unless the zone is waiting), `need` =
+## required + waiting, `state` is GameTypes.ZONE_SHORT / ZONE_EXACT /
+## ZONE_OVER (delivered below, equal to, above need) and `met` is
+## state == ZONE_EXACT. Amounts are DENSITY UNITS.
 func zone_progress() -> Array[Dictionary]:
 	var progress: Array[Dictionary] = []
 	for collector: LevelData.CollectorDef in level.collectors:
@@ -475,7 +501,8 @@ func zone_progress() -> Array[Dictionary]:
 			"required": collector.required,
 			"waiting": _waiting[collector.index],
 			"need": need,
-			"met": delivered >= need,
+			"state": GameTypes.zone_state(delivered, need),
+			"met": delivered == need,
 		})
 	return progress
 
@@ -503,7 +530,45 @@ func zone_need(zone_index: int) -> int:
 	return level.collectors[zone_index].required + zone_waiting(zone_index)
 
 
-## True when every collector has received its need (required + waiting marks).
+## What each Observer will hold once `preview` (from preview_pulse()) is
+## played, short / exact / over. One Dictionary per collection zone:
+## {zone_index, delivered_now, delivered_after, need_after, state}.
+## `delivered_after` = delivered so far + the preview's turn delivery;
+## `need_after` = required + the preview's waiting marks (zone_need() when the
+## preview carries none); `state` is GameTypes.zone_state(). Changes nothing.
+## Returns [] for a null preview.
+func fill_after(preview: TurnResult) -> Array[Dictionary]:
+	var forecast: Array[Dictionary] = []
+	if preview == null:
+		return forecast
+	for collector: LevelData.CollectorDef in level.collectors:
+		var i: int = collector.index
+		var now: int = _delivered[i]
+		var after: int = now
+		if i < preview.zone_delivered.size():
+			after += preview.zone_delivered[i]
+		var need: int = zone_need(i)
+		if i < preview.waiting_after.size():
+			need = collector.required + preview.waiting_after[i]
+		forecast.append({
+			"zone_index": i,
+			"delivered_now": now,
+			"delivered_after": after,
+			"need_after": need,
+			"state": GameTypes.zone_state(after, need),
+		})
+	return forecast
+
+
+## True when playing `preview` (from preview_pulse()) would end the level in a
+## win. Only possible on the last wave: an Observer over or short ends it
+## incomplete. False for a null preview.
+func would_win(preview: TurnResult) -> bool:
+	return preview != null and preview.outcome == GameTypes.OUTCOME_WIN
+
+
+## True when every collector has received exactly its need (required + waiting
+## marks): too few and too many both miss.
 func all_zones_met() -> bool:
 	return _zones_met(_delivered, _waiting)
 
@@ -525,6 +590,13 @@ func missing_required_combos() -> Array[StringName]:
 ## Turns left to play (0 once the last turn has been resolved).
 func turns_remaining() -> int:
 	return maxi(0, turns_total - turn_index)
+
+
+## Pieces used, as piece stars count them: the most operators on the board at
+## any committed pulse, or the count on the board now while nothing is
+## committed (ParCount.used_so_far()).
+func pieces_used() -> int:
+	return ParCount.used_so_far(pieces_at_pulse, grid.operator_count())
 
 
 ## Operators left in stock right now, summed over all types (what the tray
@@ -712,9 +784,17 @@ func _build_spawns(turn: int) -> Array[Dictionary]:
 
 func _zones_met(delivered: PackedInt32Array, waiting: PackedInt32Array) -> bool:
 	for collector: LevelData.CollectorDef in level.collectors:
-		if delivered[collector.index] < collector.required + waiting[collector.index]:
+		if delivered[collector.index] != collector.required + waiting[collector.index]:
 			return false
 	return true
+
+
+## True when some Observer holds more than its need (required + marks).
+func _any_zone_over(delivered: PackedInt32Array, waiting: PackedInt32Array) -> bool:
+	for collector: LevelData.CollectorDef in level.collectors:
+		if delivered[collector.index] > collector.required + waiting[collector.index]:
+			return true
+	return false
 
 
 ## The waiting marks after one wave (spec 15.29 sections 2 and 4.3; pure).
@@ -722,8 +802,12 @@ func _zones_met(delivered: PackedInt32Array, waiting: PackedInt32Array) -> bool:
 ## density delivered over the level including this wave, `wave_delivered` the
 ## density of this wave alone, `spawns` the wave's spawns (make_spawn()
 ## entries, before any operator acts). Per waiting collector: fed this wave
-## -> one mark less; not fed, an accepted type among the spawns and its need
-## (required + marks) not reached -> one mark more; otherwise unchanged.
+## -> one mark less, but never below what it holds over its required amount
+## and never more than it had (marks = max(marks - 1, min(marks,
+## delivered_after - required)): a fed Observer never gains a mark, so one
+## that is over stays over); not fed, an accepted type among the spawns and
+## its need (required + marks) not reached -> one mark more; otherwise
+## unchanged.
 ## Clamped to 0..GameTypes.WAITING_CAP. Collectors that are not waiting stay
 ## 0. The inputs are not changed. The caller skips it after the last wave.
 static func next_waiting(p_level: LevelData, waiting: PackedInt32Array, delivered_after: PackedInt32Array,
@@ -737,7 +821,7 @@ static func next_waiting(p_level: LevelData, waiting: PackedInt32Array, delivere
 			continue
 		var marks: int = waiting[i]
 		if wave_delivered[i] > 0:
-			marks -= 1
+			marks = maxi(marks - 1, mini(marks, delivered_after[i] - collector.required))
 		elif delivered_after[i] < collector.required + marks and _spawns_accepted(collector, spawns):
 			marks += 1
 		next[i] = clampi(marks, 0, GameTypes.WAITING_CAP)
@@ -756,6 +840,8 @@ static func _spawns_accepted(collector: LevelData.CollectorDef, spawns: Array[Di
 func _simulate(commit: bool) -> TurnResult:
 	var working_entropy: EntropyManager = entropy if commit else entropy.clone()
 	var spawns: Array[Dictionary] = _build_spawns(turn_index)
+	if commit:
+		pieces_at_pulse.append(grid.operator_count())
 	var result: TurnResult = CascadeResolver.resolve(grid, spawns, working_entropy)
 	result.turn = turn_index
 	result.is_preview = not commit
@@ -796,7 +882,11 @@ func _simulate(commit: bool) -> TurnResult:
 	combo_ids.append_array(result.combo_ids)
 
 	# The entropy outcome, then the win check after the last turn (15.7).
+	# A wave that leaves any Observer over its need ends the try, also before
+	# the last wave (first world: too many misses like too few).
 	var turn_outcome: StringName = entropy_outcome
+	if not god_mode and turn_outcome == GameTypes.OUTCOME_NONE and _any_zone_over(delivered, waiting):
+		turn_outcome = GameTypes.OUTCOME_INCOMPLETE
 	if not god_mode:
 		if turn_outcome == GameTypes.OUTCOME_NONE and turn_index + 1 >= turns_total:
 			var won: bool = _zones_met(delivered, waiting) and working_entropy.in_equilibrium()
@@ -818,8 +908,13 @@ func _simulate(commit: bool) -> TurnResult:
 	if turn_outcome != GameTypes.OUTCOME_NONE:
 		# The final score is floored at 0 (15.29); only the running one dips.
 		result.score_after = maxi(0, result.score_after)
-	result.stars = ScoreManager.stars_for_score(
-		result.score_after, turn_outcome == GameTypes.OUTCOME_WIN, level.star_2, level.star_3)
+	if level.stars_by_pieces:
+		# This pulse's pieces count too; only a commit records them.
+		result.stars = ScoreManager.stars_for_pieces(
+			turn_outcome == GameTypes.OUTCOME_WIN, pieces_used(), par_best)
+	else:
+		result.stars = ScoreManager.stars_for_score(
+			result.score_after, turn_outcome == GameTypes.OUTCOME_WIN, level.star_2, level.star_3)
 
 	if not commit:
 		return result

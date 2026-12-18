@@ -10,7 +10,9 @@ extends RefCounted
 ##   1. the file validates with zero errors and says the expected level number;
 ##   2. playing the stored "solution" wins the level, and every solution action
 ##      can be applied (legal cell, operator in stock, level not over yet);
-##   3. the solution's score reaches the level's 3_star threshold;
+##   3. the solution's score reaches the level's 3_star threshold (not on a
+##      level that stars by pieces: its stars follow the pieces, and the
+##      stored line's own count is the best, so it always earns 3);
 ##   4. playing with NO operators at all does not win
 ##      (unless the level sets "allow_trivial": true);
 ##   5. every demo of the level's "tutorial" plays through the real simulation
@@ -19,16 +21,36 @@ extends RefCounted
 ##   6. ESCALATION (spec 15.12): keeping the stored solution's round-1
 ##      arrangement unchanged for every round (static play, play_static())
 ##      must NOT reach 3 stars, unless the level sets "allow_static": true
-##      (level 1 only);
-##   7. PAR (spec 15.38, never a failure): a level that shows the par chip
-##      (from level 5) has its 3_star above the solution's score - 50
+##      (level 1 only). Skipped on a one-wave level ("turns": 1; first-world
+##      design Part B): there the round-1 arrangement IS the solution, so
+##      "allow_static" changes nothing and draws no warning either way
+##      (report["static_skipped"]);
+##   7. PAR (spec 15.38, never a failure): a score level that shows the par
+##      chip (from level 14) has its 3_star above the solution's score - 50
 ##      (par_star_warning()). A warning on every level that shows par
-##      (5-55; owner, 2026-12-01: stars fit par everywhere, so a full run
-##      prints none);
+##      (14-64; owner, 2026-12-01: stars fit par everywhere, so a full run
+##      prints none). Not on a level that stars by pieces: there the stars
+##      are the par itself, and check 10 holds its best true instead;
+##   9. EXACT DEMOS (2026-12-17, first world): a tutorial demo that ends with
+##      any Observer holding more than its "required" fails
+##      (demo_over_problems()); a demo shows what an Observer asks, exactly.
 ##   8. EVERY WAVE ASKS FOR A MOVE (spec 15.12, amended 2026-12-02): for each
 ##      round after the first, holding the round before's arrangement for it
 ##      (every other round as the solution) must NOT reach 3 stars
 ##      (idle_rounds(); no exception, "allow_static" does not excuse it).
+##  10. FEWEST PIECES (first-world design Part G): on a level with
+##      "stars_by": "pieces", no layout with fewer pieces than the stored
+##      solution's best (ParCount.of_solution()) wins, proven by an exhaustive
+##      search (tests/piece_prover.gd, PieceProver.DEADLINE_MS = 60 s per
+##      level). A winner found, a time-out, more than one wave or no stored
+##      solution (its best would be 0) fails the level (pieces_problems());
+##      the report line is "fewest pieces: best N proven (...)".
+##  11. SHARED KINS (first world, Task 6.2): on a level with "stars_by":
+##      "pieces", no Kin of the stored solution's run is reached by the
+##      streams of two or more Emitters (shared_kin_cells() is empty;
+##      report["shared_kins"]). Sharing one Kin is the lesson of level 19
+##      ("Together"); a board before it keeps sharing from being shorter, and
+##      its stored line never shares.
 ## Things that look wrong but do not fail the level are in report["warnings"].
 ## Plain information is in report["notes"] ("note: ..."; never a failure, never
 ## a warning, no exit code): a waiting collector (spec 15.29) that never holds
@@ -59,7 +81,8 @@ extends RefCounted
 ##                      score, stars. 3 stars = FAILURE (unless allow_static);
 ##                      a static win below 3 stars = warning. Every other
 ##                      arrangement the solution uses is also held from
-##                      round 1; one that reaches 3 stars = warning.
+##                      round 1; one that reaches 3 stars = warning. Not
+##                      measured on a one-wave level ("skipped (one wave)").
 ##   re-planned rounds  rounds of the stored solution whose arrangement differs
 ##                      from the round before (count_replans()).
 ##   idle rounds        rounds whose move can be skipped at 3 stars
@@ -74,13 +97,14 @@ const TurnResult := preload("res://src/systems/turn_result.gd")
 const OperatorBase := preload("res://src/operators/operator_base.gd")
 const HudReveal := preload("res://src/systems/hud_reveal.gd")
 const ParCount := preload("res://src/systems/par_count.gd")
+const PieceProver := preload("res://tests/piece_prover.gd")
 
-## Spec 15.6 (renumbered by spec 15.40, 55 levels): levels 1-25 have
-## "entropy": null (Hum and Clean Cut 23-25); the gauge starts at 26
-## (Pressure).
-const LAST_LEVEL_WITHOUT_ENTROPY: int = 25
+## Spec 15.6 (renumbered by spec 15.40 and the first world design, Part A,
+## 64 levels): levels 1-34 have "entropy": null (Hum and Clean Cut 32-34);
+## the gauge starts at 35 (Pressure).
+const LAST_LEVEL_WITHOUT_ENTROPY: int = 34
 ## Spec 15.12: "allow_static" is meant for level 1 only (amended 2026-12-02:
-## levels 2 and 3 ask for a move in every wave too). It excuses only the
+## levels 2 and 3, now 11 and 12, ask for a move in every wave too). It excuses only the
 ## static-play check: idle_rounds() has no exception.
 const LAST_LEVEL_ALLOWED_STATIC: int = 1
 
@@ -104,6 +128,33 @@ static func verify_file(path: String, expected_number: int = 0) -> Dictionary:
 	return verify_level(LevelData.load_from_file(path), expected_number)
 
 
+## Levels whose stored solution may only place facing right.
+const RIGHT_ONLY_LAST: int = 13
+
+
+## The tap cycle (first-world design Part B): the first levels place facing
+## right only; a facing other than right is taught by the tap cycle later
+## (levels 1-13 since the first world's renumbering, Part A: level 14, the
+## old 5 "Turn", now "On the Clock", the countdown step, keeps that board and
+## its stored solution places facing down; the design's "levels 1-14 place facing right" is the rule for their
+## tutorial DEMOS, which tests/unit/test_tutorial.gd holds). Run by
+## verify_levels.gd on the shipped files, not by
+## verify_level(), whose test fixtures place facing down at level number 1.
+## Problems for a level up to RIGHT_ONLY_LAST whose solution places an
+## operator facing anything but right.
+static func right_only_problems(level: LevelData) -> PackedStringArray:
+	var out: PackedStringArray = PackedStringArray()
+	if level.number < 1 or level.number > RIGHT_ONLY_LAST:
+		return out
+	for turn: int in level.turns:
+		for entry: Variant in level.solution_actions(turn):
+			var action: Dictionary = entry
+			if str(action.get("op", "")) == "place" and str(action.get("dir", "right")) != "right":
+				out.append("turn %d: places %s facing %s; levels 1-%d place facing right only (tap cycle)" % [
+					turn, str(action.get("type")), str(action.get("dir")), RIGHT_ONLY_LAST])
+	return out
+
+
 ## Runs every check on a loaded level. Returns
 ## {name: String, number: int, problems: PackedStringArray,
 ##  warnings: PackedStringArray, notes: PackedStringArray (information only),
@@ -114,9 +165,14 @@ static func verify_file(path: String, expected_number: int = 0) -> Dictionary:
 ##  and the escalation measurement (filled in when played is true):
 ##  demand: Array[Dictionary] (demand_profile(), with "verdict" per round),
 ##  flat_rounds: int, static_outcome: StringName, static_score: int,
-##  static_stars: int, replans: int (re-planned rounds of the solution),
-##  replan_rounds: int (rounds after the first that the solution played),
-##  idle_rounds: Array[int] (1-based rounds that ask for no move)}.
+##  static_stars: int, static_skipped: bool (a one-wave level: no static
+##  play, the static keys stay empty), replans: int (re-planned rounds of the
+##  solution), replan_rounds: int (rounds after the first that the solution
+##  played), idle_rounds: Array[int] (1-based rounds that ask for no move),
+##  proof: Dictionary (PieceProver.prove_minimum() on a level that stars by
+##  pieces and has a stored solution; empty otherwise),
+##  shared_kins: Array[Vector2i] (shared_kin_cells() on a level that stars by
+##  pieces; empty otherwise)}.
 static func verify_level(level: LevelData, expected_number: int = 0) -> Dictionary:
 	var problems: PackedStringArray = PackedStringArray()
 	var warnings: PackedStringArray = PackedStringArray()
@@ -126,7 +182,8 @@ static func verify_level(level: LevelData, expected_number: int = 0) -> Dictiona
 		"outcome": &"", "score": 0, "stars": 0, "star_2": 0, "star_3": 0,
 		"turn_scores": [], "chaos": "-", "used": "", "trivial_outcome": &"", "trivial_score": 0,
 		"demand": [], "flat_rounds": 0, "static_outcome": &"", "static_score": 0, "static_stars": 0,
-		"replans": 0, "replan_rounds": 0, "idle_rounds": [],
+		"static_skipped": false, "replans": 0, "replan_rounds": 0, "idle_rounds": [], "proof": {},
+		"shared_kins": [] as Array[Vector2i],
 	}
 	if level == null:
 		problems.append("validation: no level")
@@ -167,7 +224,11 @@ static func verify_level(level: LevelData, expected_number: int = 0) -> Dictiona
 
 	# 2. The stored solution must win.
 	if not level.has_solution:
-		problems.append("no \"solution\" in the level file")
+		if level.stars_by_pieces:
+			# Its best (ParCount.of_solution()) would be 0: check 10 cannot run.
+			problems.append("no \"solution\" in the level file; a level with \"stars_by\": \"pieces\" needs one: its best count is the solution's, and without it the best is 0, so no win with a piece on the board gets 3 stars")
+		else:
+			problems.append("no \"solution\" in the level file")
 		return report
 	var run: Dictionary = play(level, true)
 	var run_outcome: StringName = run["outcome"]
@@ -191,8 +252,11 @@ static func verify_level(level: LevelData, expected_number: int = 0) -> Dictiona
 
 	if run_outcome != GameTypes.OUTCOME_WIN:
 		problems.append("the solution does not win: outcome is '%s'%s" % [run_outcome, str(run["why"])])
-	# 3. ... with a 3-star score.
-	elif run_score < level.star_3:
+	# 3. ... with a 3-star score. Not on a level that stars by pieces: its
+	# stars follow the pieces on the board, not the score (a "stars" block kept
+	# there is never read for stars), and the stored line's own count is the
+	# best (ParCount.of_solution()), so a winning solution always earns 3.
+	elif not level.stars_by_pieces and run_score < level.star_3:
 		problems.append("the solution scores %d, below the 3_star threshold %d (per-turn scores %s)" % [
 			run_score, level.star_3, str(run["turn_scores"]),
 		])
@@ -205,15 +269,126 @@ static func verify_level(level: LevelData, expected_number: int = 0) -> Dictiona
 
 	# 6. Escalation (spec 15.12).
 	_check_escalation(level, run, report)
+
+	# 9. Tutorial demos deliver exactly what their Observers ask.
+	for problem: String in demo_over_problems(level):
+		problems.append(problem)
+
+	# 10. Fewest pieces: nothing with fewer pieces than the stored line wins.
+	if level.stars_by_pieces:
+		var proof: Dictionary = PieceProver.prove_minimum(level, PieceProver.DEADLINE_MS)
+		report["proof"] = proof
+		for problem: String in pieces_problems(proof):
+			problems.append(problem)
+		# 11. Shared Kins: each Kin of the stored line serves one stream.
+		var shared: Array[Vector2i] = shared_kin_cells(level)
+		report["shared_kins"] = shared
+		for cell: Vector2i in shared:
+			problems.append("shared Kins: the stored solution's Kin at %s is reached by the streams of more than one Emitter; a level that stars by pieces keeps each Kin to one stream, so its best never asks for a shared Kin (first world, Task 6.2)" % _pos(cell))
 	return report
 
 
-## PAR (spec 15.38): the warning for a level that shows the par chip
-## (HudReveal, from level 5) and whose 3_star is at or under the solution's
+## SHARED KINS: the cells (sorted by row, then column) where one operator of
+## the stored solution's run is reached by particles that came from two or
+## more Emitters, in any wave. A particle carries the Emitters it came from
+## (its "spawn" event's source_index); a particle an operator makes carries
+## those of the particles that went into it (the operate event's actions).
+## Empty with no stored solution.
+static func shared_kin_cells(level: LevelData) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if level == null or not level.has_solution:
+		return out
+	var reached: Dictionary = {}  # Vector2i -> {source_index: true}
+	for result_value: Variant in play(level, true)["results"]:
+		var result: TurnResult = result_value
+		var origins: Dictionary = {}  # particle id -> {source_index: true}
+		for step: Array in result.steps:
+			for event: Dictionary in step:
+				var kind: StringName = event["t"]
+				if kind == &"spawn":
+					origins[int(event["id"])] = {int(event["source_index"]): true}
+				elif kind == &"operate":
+					var pos: Vector2i = event["pos"]
+					var here: Dictionary = reached.get(pos, {})
+					for input: Variant in event["inputs"]:
+						here.merge(origins.get(int(input), {}))
+					reached[pos] = here
+					for action: Dictionary in event["actions"]:
+						var made: Dictionary = {}
+						for input: Variant in action["inputs"]:
+							made.merge(origins.get(int(input), {}))
+						for output: Variant in action["outputs"]:
+							if not origins.has(int(output)):
+								origins[int(output)] = made.duplicate()
+	for cell: Vector2i in reached:
+		if (reached[cell] as Dictionary).size() >= 2:
+			out.append(cell)
+	out.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y or (a.y == b.y and a.x < b.x))
+	return out
+
+
+## FEWEST PIECES: the problem lines for a PieceProver.prove_minimum() result
+## (none when it is proven, or for an empty Dictionary: not a pieces level).
+static func pieces_problems(proof: Dictionary) -> PackedStringArray:
+	var out: PackedStringArray = PackedStringArray()
+	if proof.is_empty() or bool(proof.get("proven", false)):
+		return out
+	var best: int = int(proof.get("best", 0))
+	if bool(proof.get("found", false)):
+		var counterexample: Array = proof.get("counterexample", [])
+		var wins: String = "no piece at all also wins"
+		if not counterexample.is_empty():
+			var parts: PackedStringArray = PackedStringArray()
+			for action: Variant in counterexample:
+				parts.append(_actions_text([action]))
+			wins = "%d also wins: %s" % [counterexample.size(), ", ".join(parts)]
+		out.append("fewest pieces: the stored solution uses %d, but %s; store that line, or change the board so it no longer wins (first-world design Part G)" % [best, wins])
+	elif bool(proof.get("timed_out", false)):
+		out.append("fewest pieces: the proof that %d is the fewest timed out after %d ms (%d layouts played); make the board or the stock smaller (first-world design Part G)" % [
+			best, int(proof.get("ms", 0)), int(proof.get("searched", 0)),
+		])
+	else:
+		out.append("fewest pieces: not proven: %s" % str(proof.get("why", "")))
+	return out
+
+
+## EXACT DEMOS: one problem line per tutorial demo whose last beat leaves an
+## Observer with more density delivered than its "required".
+static func demo_over_problems(level: LevelData) -> PackedStringArray:
+	var out: PackedStringArray = PackedStringArray()
+	if level.tutorial == null:
+		return out
+	for step_index: int in level.tutorial.steps.size():
+		var step: TutorialData.Step = level.tutorial.steps[step_index]
+		if step.demo == null:
+			continue
+		var run: TutorialDemo = TutorialDemo.run(step.demo, step.cue)
+		if run.beats.is_empty():
+			continue
+		var delivered: PackedInt32Array = run.beats[run.beats.size() - 1].delivered_after
+		var mini: LevelData = run.level
+		for zone: int in mini.collectors.size():
+			if zone < delivered.size() and delivered[zone] > mini.collectors[zone].required:
+				out.append("tutorial step %d: the demo delivers %d to Observer %d, which asks %d (set its \"required\" to what it delivers)" % [
+					step_index + 1, delivered[zone], zone + 1, mini.collectors[zone].required,
+				])
+	return out
+
+
+## PAR (spec 15.38): the warning for a score level that shows the par chip
+## (HudReveal, from level 14) and whose 3_star is at or under the solution's
 ## score - PAR_STAR_MARGIN, because then par and the stars could disagree
-## ("" when there is nothing to say).
+## ("" when there is nothing to say). Never on a level that stars by pieces:
+## there the stars ARE the par (ScoreManager.stars_for_pieces() against
+## ParCount.of_solution()), and the fewest-pieces proof (check 10,
+## tests/piece_prover.gd) holds the par's best true in its place.
 static func par_star_warning(level: LevelData, solution_score: int) -> String:
-	if level == null or not HudReveal.shown(&"ParChip", level):
+	if level == null or level.stars_by_pieces:
+		return ""
+	# The chip as a player who has won the level sees it: show_all off, the
+	# timer on, won_before true (won_before changes only a pieces level's
+	# chip, and those returned above).
+	if not HudReveal.shown(&"ParChip", level, false, false, true):
 		return ""
 	if level.star_3 > solution_score - PAR_STAR_MARGIN:
 		return ""
@@ -261,7 +436,13 @@ static func _check_escalation(level: LevelData, run: Dictionary, report: Diction
 			round_number, round_number - 1,
 		])
 
-	# Static play: the round-1 arrangement held for every round.
+	# Static play: the round-1 arrangement held for every round. Not on a
+	# one-wave level (first-world design Part B): there the round-1
+	# arrangement IS the solution, so the check would only repeat it, and
+	# "allow_static" means nothing there (no warning either way).
+	if level.turns == 1:
+		report["static_skipped"] = true
+		return
 	var first: Array = arrangements[0] if not arrangements.is_empty() else []
 	var static_run: Dictionary = play_static(level, first)
 	var static_outcome: StringName = static_run["outcome"]
@@ -621,7 +802,12 @@ static func escalation_summary_line(label: String, report: Dictionary) -> String
 	var static_stars: int = report["static_stars"]
 	var static_outcome: StringName = report["static_outcome"]
 	var verdict: String = "ok"
-	if static_stars >= 3:
+	var static_text: String = "%s %d star%s (%d)" % [
+		str(static_outcome), static_stars, "" if static_stars == 1 else "s", int(report["static_score"]),
+	]
+	if bool(report.get("static_skipped", false)):
+		static_text = "skipped (one wave)"
+	elif static_stars >= 3:
 		verdict = "STATIC 3 STARS"
 	elif static_outcome == GameTypes.OUTCOME_WIN:
 		verdict = "static wins"
@@ -630,9 +816,9 @@ static func escalation_summary_line(label: String, report: Dictionary) -> String
 		verdict = "IDLE ROUNDS" if verdict == "ok" else "%s, IDLE ROUNDS" % verdict
 	if int(report["flat_rounds"]) > 0:
 		verdict += ", flat rounds"
-	return "%s  rounds %d  flat %d  re-planned %d/%d  idle %d  static: %s %d star%s (%d)  %s" % [
+	return "%s  rounds %d  flat %d  re-planned %d/%d  idle %d  static: %s  %s" % [
 		label, demand.size(), int(report["flat_rounds"]), int(report["replans"]), int(report["replan_rounds"]), idle.size(),
-		str(static_outcome), static_stars, "" if static_stars == 1 else "s", int(report["static_score"]), verdict,
+		static_text, verdict,
 	]
 
 
@@ -654,15 +840,27 @@ static func report_lines(report: Dictionary) -> PackedStringArray:
 			round_parts.append(round_text(entry))
 		lines.append("    demand per round (particles/density/sources/colours[/chaos after pulse]): %s" % " | ".join(round_parts))
 		var static_stars: int = report["static_stars"]
-		lines.append("    static play (round-1 arrangement kept): %s, score %d, %d star%s   re-planned rounds: %d of %d" % [
-			str(report["static_outcome"]), int(report["static_score"]), static_stars, "" if static_stars == 1 else "s",
-			int(report["replans"]), int(report["replan_rounds"]),
-		])
+		if bool(report.get("static_skipped", false)):
+			lines.append("    static play: skipped (one wave: the round-1 arrangement is the solution)   re-planned rounds: %d of %d" % [
+				int(report["replans"]), int(report["replan_rounds"]),
+			])
+		else:
+			lines.append("    static play (round-1 arrangement kept): %s, score %d, %d star%s   re-planned rounds: %d of %d" % [
+				str(report["static_outcome"]), int(report["static_score"]), static_stars, "" if static_stars == 1 else "s",
+				int(report["replans"]), int(report["replan_rounds"]),
+			])
 		var idle: Array = report.get("idle_rounds", [])
 		var idle_parts: PackedStringArray = PackedStringArray()
 		for round_number: Variant in idle:
 			idle_parts.append("r%d" % int(round_number))
 		lines.append("    every wave asks for a move: %s" % ("yes" if idle.is_empty() else "no, idle %s" % ", ".join(idle_parts)))
+		var proof: Dictionary = report.get("proof", {})
+		if not proof.is_empty():
+			var searched: int = int(proof.get("searched", 0))
+			lines.append("    fewest pieces: best %d %s (%d layout%s of fewer pieces played, %d ms)" % [
+				int(proof.get("best", 0)), "proven" if bool(proof.get("proven", false)) else "NOT proven",
+				searched, "" if searched == 1 else "s", int(proof.get("ms", 0)),
+			])
 	var warnings: PackedStringArray = report["warnings"]
 	for warning: String in warnings:
 		lines.append("    warning: %s" % warning)
@@ -695,14 +893,15 @@ static func why_not_won(session: GameSession) -> String:
 		])
 	if session.outcome == GameTypes.OUTCOME_INCOMPLETE:
 		for zone: Dictionary in session.zone_progress():
-			if not zone["met"]:
+			if zone["state"] != GameTypes.ZONE_EXACT:
 				var pos: Vector2i = zone["pos"]
 				var marks: int = int(zone["waiting"])
 				var marks_text: String = ""
 				if marks > 0:
 					marks_text = " (%d waiting mark%s)" % [marks, "" if marks == 1 else "s"]
-				reasons.append("collector %d at [%d, %d] got %d of %s density%s" % [
-					int(zone["zone_index"]), pos.x, pos.y, int(zone["delivered"]), need_text(session.level, zone), marks_text,
+				var verdict: String = " (too many: more than it asks)" if zone["state"] == GameTypes.ZONE_OVER else ""
+				reasons.append("collector %d at [%d, %d] got %d of %s density%s%s" % [
+					int(zone["zone_index"]), pos.x, pos.y, int(zone["delivered"]), need_text(session.level, zone), marks_text, verdict,
 				])
 		for combo_id: StringName in session.missing_required_combos():
 			reasons.append("required combo '%s' was never triggered" % combo_id)

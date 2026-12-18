@@ -1084,6 +1084,12 @@ func _draw() -> void:
 # Playback
 # ----------------------------------------------------------------------------
 
+## One tap ring per tap of the tap cycle that does a shown action (a turn of
+## two steps is two rings, a removal is the taps until the cell is empty).
+static func tap_count(action: Dictionary) -> int:
+	return maxi(1, int(action.get("taps", 1)))
+
+
 func _begin_playback(lead: float) -> void:
 	_queue.clear()
 	_cue_done = _run.cue_beat < 0
@@ -1095,7 +1101,8 @@ func _begin_playback(lead: float) -> void:
 			var action: Dictionary = beat.actions[index]
 			var op: String = action["op"]
 			var tap_cell: Vector2i = action["from"] if op == "move" else action["cell"]
-			_queue.append({"k": &"tap", "cell": tap_cell, "s": TAP_SECONDS})
+			for _tap: int in tap_count(action):
+				_queue.append({"k": &"tap", "cell": tap_cell, "s": TAP_SECONDS})
 			_queue.append({"k": &"act", "beat": beat.index, "action": index, "s": ACTION_SECONDS})
 		if beat.result != null:
 			for step_index: int in beat.result.steps.size():

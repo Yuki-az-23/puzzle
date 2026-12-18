@@ -379,3 +379,19 @@ static func box_faults(id: StringName) -> PackedStringArray:
 	if extent < EXTENT_MIN - 0.0001 or extent > EXTENT_MAX + 0.0001:
 		faults.append("its longer side is %.3f (%.2f to %.2f)" % [extent, EXTENT_MIN, EXTENT_MAX])
 	return faults
+
+
+## ink_box() (the Observer's ready triangle reuses the play strokes, GridCell
+## READY): the box round an icon's centre lines and dots, placed like
+## strokes(); Rect2() for an unknown id.
+func test_ink_box_holds_the_strokes_and_dots() -> void:
+	var rect: Rect2 = Rect2(10.0, 20.0, 50.0, 50.0)
+	var play: Rect2 = HudIcons.ink_box(&"play", rect)
+	for line: PackedVector2Array in HudIcons.strokes(&"play", rect):
+		for point: Vector2 in line:
+			assert_true(play.grow(0.001).has_point(point), "the box holds %s" % point)
+	assert_true(play.position.is_equal_approx(Vector2(10.0 + 0.27 * 50.0, 20.0 + 0.2 * 50.0)), "the triangle's top left (%s)" % play.position)
+	assert_true(play.end.is_equal_approx(Vector2(10.0 + 0.79 * 50.0, 20.0 + 0.8 * 50.0)), "and its tip and foot (%s)" % play.end)
+	var levels: Rect2 = HudIcons.ink_box(&"levels", Rect2(0.0, 0.0, 100.0, 100.0))
+	assert_true(levels.is_equal_approx(Rect2(21.0, 21.0, 58.0, 58.0)), "dots count as their discs (%s)" % levels)
+	assert_eq(HudIcons.ink_box(&"nothing", rect), Rect2(), "an unknown id has no ink")

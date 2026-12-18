@@ -1,191 +1,90 @@
 {
   "id": "level_14",
   "number": 14,
-  "name": "Head On",
+  "name": "On the Clock",
   "world": 1,
-  "intro": "Two streams that run into each other can share one Kin [+].",
-  "hint": "Put the Kin where the streams meet, facing up; next wave, move it to the new meeting cell.",
+  "intro": "Each wave has a clock on Pulse; at 0:00 it pulses by itself.",
+  "hint": "Put a Kin before the corner and tap it to face down, then a second Kin facing the Observer.",
+  "cue": "New: each wave has a clock.",
+  "intro_timer_off": "Your clock is off in Settings; tap Pulse to send each wave.",
+  "cue_timer_off": "New: Pulse sends each wave.",
   "tutorial": [
     {
-      "caption": "Streams meet head on | at one [adder:Kin]",
-      "demo": {
-        "grid_size": [
-          5,
-          3
-        ],
-        "sources": [
-          {
-            "position": [
-              0,
-              2
-            ],
-            "type": "red",
-            "direction": "right"
-          },
-          {
-            "position": [
-              4,
-              2
-            ],
-            "type": "red",
-            "direction": "left"
-          }
-        ],
-        "collection_zones": [
-          {
-            "position": [
-              2,
-              0
-            ],
-            "accepts": [
-              "red"
-            ],
-            "required": 2
-          }
-        ],
-        "operators": [
-          {
-            "type": "adder",
-            "pos": [
-              2,
-              2
-            ],
-            "dir": "up"
-          }
-        ]
-      }
+      "caption": "Each wave has a clock | on [good:Pulse]",
+      "point": "pulse",
+      "timer": "on"
+    },
+    {
+      "caption": "At 0:00 | it pulses by itself",
+      "point": "pulse",
+      "timer": "on"
+    },
+    {
+      "caption": "Tap [good:Pulse], or {key:start_pulse}, | to go sooner",
+      "caption_touch": "Tap [good:Pulse] | to go sooner",
+      "point": "pulse",
+      "timer": "on"
+    },
+    {
+      "caption": "Your clock is off | in Settings",
+      "point": "pulse",
+      "timer": "off"
+    },
+    {
+      "caption": "[good:Pulse], or {key:start_pulse}, | sends each wave",
+      "caption_touch": "[good:Pulse] | sends each wave",
+      "point": "pulse",
+      "timer": "off"
     }
   ],
-  "grid_size": [
-    5,
-    4
-  ],
+  "grid_size": [4, 4],
   "operators_available": {
-    "adder": 2,
+    "adder": 3,
     "subtractor": 0,
     "multiplier": 0,
     "divider": 0
   },
   "sources": [
-    {
-      "position": [
-        0,
-        3
-      ],
-      "type": "red",
-      "direction": "right",
-      "density": 1,
-      "wave": [
-        1,
-        0
-      ]
-    },
-    {
-      "position": [
-        4,
-        3
-      ],
-      "type": "red",
-      "direction": "left",
-      "density": 1,
-      "wave": [
-        1,
-        0
-      ]
-    },
-    {
-      "position": [
-        1,
-        1
-      ],
-      "type": "red",
-      "direction": "right",
-      "density": 1,
-      "wave": [
-        0,
-        2
-      ]
-    },
-    {
-      "position": [
-        3,
-        1
-      ],
-      "type": "red",
-      "direction": "left",
-      "density": 1,
-      "wave": [
-        0,
-        2
-      ]
-    }
+    {"position": [0, 0], "type": "red", "direction": "right", "density": 1, "wave": [1, 0]},
+    {"position": [0, 3], "type": "red", "direction": "right", "density": 1, "wave": [0, 2]}
   ],
   "collection_zones": [
-    {
-      "position": [
-        2,
-        0
-      ],
-      "accepts": [
-        "red"
-      ],
-      "required": 6
-    }
+    {"position": [3, 2], "accepts": ["red"], "required": 3}
   ],
-  "obstacles": [],
+  "obstacles": [
+    {"position": [3, 0], "type": "wall"}
+  ],
   "entropy": null,
   "turns": 2,
-  "auto_pulse": {
-    "plan_seconds": 60
-  },
+  "auto_pulse": {"plan_seconds": 60},
   "stars": {
-    "1_star": 110,
-    "2_star": 200,
-    "3_star": 310
+    "1_star": 100,
+    "2_star": 185,
+    "3_star": 280
   },
   "_design": {
-    "shape": "T-shaped head-on merge under a top-edge Observer: 1 Kin facing up, moved two cells up its column",
-    "idea": "Practice of 10 Together (spec 15.40): two streams that reach one Kin in the same step leave it as one particle. Here the two streams run into each other head on instead of crossing. One type, one Observer, Kin only, no Barrier, no turn after the first placement.",
-    "board": "5x4. The Observer sits in the middle of the top edge [2,0] and asks for 6. Wave 1: Emitters P [0,3] and Q [4,3] in the bottom corners send 1 each toward each other along row 3; they run into each other at [2,3] at step 2. Wave 2: P and Q are silent and Emitters R [1,1] and S [3,1], right under the Observer's row on both sides of column 2, send 2 each toward each other; they meet at [2,1] at step 1. A Kin facing up sends the merged particle up column 2 into the Observer. Stock 2, par 1.",
-    "differs": "Levels 10, 11 and 12 merge two streams that cross at a right angle, and in each one stream already runs straight along the Observer's line (10 and 12: an Emitter on the Observer's row sending away from it; 11: a stream falling into the Observer). Here no stream is on the Observer's line: both pairs run head on across column 2, the merged particle makes a T and rises into the Observer from below, a side no level of the rule uses, with the Observer on the top edge. The key cell is the meeting point halfway between two Emitters, not where a stream crosses a row; it jumps from the bottom row to the row under the Observer. Same size as the rule's levels (4x4 to 5x5), 2 waves, 2 Emitters awake per wave like level 10, one placement then one move.",
+    "shape": "Z, then one Kin moved to the bottom corner and turned up",
+    "idea": "The countdown step (first world design Part A, 2026-12-17): the first level with a wave countdown (60 s per wave), cue and tutorial rewritten; wave 1's clock starts at the first placement (GameTypes.FIRST_COUNTDOWN_LEVEL, the guide hold that was level 1's). The board is the old Turn's and is practice now: facing is taught on level 2, Barriers on level 4.",
+    "timer_off": "With the Auto-pulse timer set to Off (Settings) there is no clock, so the cue, the intro and the tutorial would not be true: the level has cue_timer_off and intro_timer_off, and its tutorial shows the three clock steps (timer on) or the two Off steps (timer off: the clock is off in Settings, Pulse sends each wave; Pulse shows its word with no time at Off). The guide hold does not hold at Off (GameBoard.guide_hold()). Fix round 1 of Task 6.3, 2026-12-17. Task 6.4 (controller ruling, 2026-12-17): at Off the one new thing on this level is the Pulse button (levels 1-13 have no Pulse), so cue_timer_off is \"New: Pulse sends each wave.\" (it was \"New: Settings can give waves a clock.\").",
+    "idea_before_2026_12_17": "Facing (spec 15.38, Part E row 2): a Kin can face any way. The Barrier is shown, not named, on the board; the path preview shows the stream stopping, and the first tutorial step names it.",
+    "board": "4x4. Wave 1: the Emitter at [0,0] sends 1 Amplitude right along row 0; the Barrier holds [3,0], the corner where row 0 meets the Observer's column. Wave 2: that Emitter is silent and a second Emitter at [0,3] sends 2 Amplitude right along row 3, under the Observer. The Observer at [3,2] asks for all 3. Solution: wave 1 a Kin at [2,0] turned down and a Kin at [2,2] facing right (a Z); wave 2 the Kin from [2,2] moved to [3,3] and turned up. Stock 3, par 2: one spare.",
+    "trap": "The corner the eye picks is taken by the Barrier, so the first Kin goes on [2,0], and a new Kin faces right: straight into the Barrier. In wave 2 the easy fix is a third Kin on the new row; moving the Kin that wave 1 no longer needs keeps the spare and the third star.",
+    "trap_trace": "verify_levels --trace-file, one Kin at [2,0] facing right: 'lost #1 @[3,0] (wall)' in wave 1, outcome incomplete, 0 points (2026-12-01).",
     "waves": [
-      "Wave 1: place a Kin at [2,3] facing up; P's and Q's particles arrive together and leave as density 2.",
-      "Wave 2: P and Q are silent, R and S wake; move the Kin to [2,1], still facing up, where R's two and S's two arrive together (density 4)."
+      "Wave 1: place two Kins, the first turned down before the Barrier, the second facing the Observer (the Z).",
+      "Wave 2: the top Emitter goes quiet and the bottom one sends 2 along row 3, which runs under the Observer and off the board; the Z does not touch that row, so a Kin must stand at [3,3] facing up (the Kin from [2,2] moved and turned, or a third Kin for 2 stars)."
     ],
-    "trap": "Held for wave 2, the Kin at [2,3] catches nothing: R's and S's particles run through each other at [2,1] and off both side edges (2 of 6, incomplete, 120).",
-    "score": "Solution 120 + 190 (40 + 100 + 50 unused Kin) = 310. Two Kins at [2,1] and [2,3] facing up all level: 260, 2 stars. Stars 110 / 200 / 310 (3_star = the best reachable score).",
-    "checks": "Scratch check 2026-12-12: verify_level valid, no warnings, win 310, 3 stars, doing nothing incomplete (0), static play (wave-1 Kin held) incomplete 120, 0 stars, every wave asks for a move (re-planned 1 of 1). level_slack --file --one-move: all 1740 static layouts played, 1 win (two Kins in column 2, 260, 2 stars); 625 one-move lines, best 310. Exhaustive two-wave search (all 1741 wave-1 boards; every wave-2 board from the 40 best): best 310, so 3_star 310 is the best line. Hint follower WIN 3 stars 310, also --scramble seeds 1, 7 and 13. Follow me: one step a wave, 3.25 s (place and turn) and 2.60 s (move), max 6.0, each reaches the stored wave. Tutorial demo plays: head-on merge of 2 into density 2, sent up, collected."
+    "score": "Solution 110 + 120 + 50 (one Kin left in stock) = 280. Any 3-Kin route (a third Kin added in wave 2, or all three placed in wave 1 for both rows) = 230. Stars 100 / 185 / 280; 3_star 280 > 280 - 50, so a 3-Kin win earns 2 stars.",
+    "slack": "level_slack (2026-12-02): all 15184 static layouts played, 6 win, all 230 = 2 stars (three Kins serving both rows); the stored wave-1 arrangement held: incomplete, 110, 0 stars. Stars 36% / 66% / 100% of best 280; sloppiest win 230 = 82%, 2 stars."
   },
   "solution": [
-    {
-      "turn": 0,
-      "actions": [
-        {
-          "op": "place",
-          "type": "adder",
-          "pos": [
-            2,
-            3
-          ],
-          "dir": "up"
-        }
-      ]
-    },
-    {
-      "turn": 1,
-      "actions": [
-        {
-          "op": "move",
-          "from": [
-            2,
-            3
-          ],
-          "to": [
-            2,
-            1
-          ]
-        }
-      ]
-    }
+    {"turn": 0, "actions": [
+      {"op": "place", "type": "adder", "pos": [2, 0], "dir": "down"},
+      {"op": "place", "type": "adder", "pos": [2, 2], "dir": "right"}
+    ]},
+    {"turn": 1, "actions": [
+      {"op": "move", "from": [2, 2], "to": [3, 3]},
+      {"op": "rotate", "pos": [3, 3], "dir": "up"}
+    ]}
   ]
 }

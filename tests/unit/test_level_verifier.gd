@@ -8,10 +8,11 @@ const SAMPLE_PATH: String = "res://src/levels/data/world_1/level_01.json"
 
 ## A level that needs one Adder: red goes right along row 3, the collector is
 ## at the bottom of column 3. The solution scores 10 + 100 (perfect) = 110.
-## It has ONE round, so its round-1 arrangement is the whole solution and
-## static play (spec 15.12) reaches 3 stars by definition: "allow_static" keeps
-## these checks about the other rules (tests/unit/test_level_escalation.gd
-## covers the escalation check).
+## It has ONE round, so its round-1 arrangement is the whole solution and the
+## verifier skips static play there (first-world design: it would be the
+## solution itself). "allow_static" stays set for the variants below that add
+## rounds, so they keep checking the other rules
+## (tests/unit/test_level_escalation.gd covers the escalation check).
 func _level(overrides: Dictionary = {}) -> Dictionary:
 	var data: Dictionary = level_dict({
 		"intro": "Intro",
@@ -59,7 +60,7 @@ func test_good_level_passes() -> void:
 	assert_eq(lines[1], "    per-turn score: [110]")
 	assert_eq(lines[2], "    final chaos: off   operators used: + 1/1   no-operator run: incomplete (score 0)")
 	assert_eq(lines[3], "    demand per round (particles/density/sources/colours[/chaos after pulse]): r1 1/1/1/1")
-	assert_eq(lines[4], "    static play (round-1 arrangement kept): win, score 110, 3 stars   re-planned rounds: 0 of 0")
+	assert_eq(lines[4], "    static play: skipped (one wave: the round-1 arrangement is the solution)   re-planned rounds: 0 of 0")
 	assert_eq(lines[5], "    every wave asks for a move: yes")
 
 
@@ -172,21 +173,21 @@ func test_solution_with_an_illegal_action() -> void:
 func test_overload_before_the_last_turn() -> void:
 	# Turn 0 loses the particle: 90 + 3 + 2 = 95 = overload.
 	var problems: PackedStringArray = _problems({
-		"number": 26,
+		"number": 35,
 		"sources": [source([0, 3], "red", "right", [1, 1])],
 		"entropy": entropy_dict({"start": 90}),
 		"solution": [{"turn": 1, "actions": [{"op": "place", "type": "adder", "pos": [3, 3], "dir": "down"}]}],
 	})
 	assert_eq(problems.size(), 3)
-	assert_eq(problems[0], "validation: the file is level_01.json but \"number\" is 26")
+	assert_eq(problems[0], "validation: the file is level_01.json but \"number\" is 35")
 	assert_eq(problems[1], "solution turn 1 was never reached (the level ended after turn 0)")
 	assert_eq(problems[2], "the solution does not win: outcome is 'overload' - after turn 0 of 2 chaos was 95 (overload at >= 95, stasis at <= 5)")
 
 
 func test_chaos_outside_the_equilibrium_zone() -> void:
 	var report: Dictionary = LevelVerifier.verify_level(LevelData.from_dict(_level({
-		"number": 26, "entropy": entropy_dict({"start": 75}),
-	})), 26)
+		"number": 35, "entropy": entropy_dict({"start": 75}),
+	})), 35)
 	assert_eq(report["problems"], PackedStringArray([
 		"the solution does not win: outcome is 'incomplete' - chaos ended at 76, outside the equilibrium zone 30-70",
 	]))
@@ -222,7 +223,7 @@ func _waiting_level(feed: Array, required: int = 1) -> Dictionary:
 		"turns": 3,
 		"operators_available": {},
 		"sources": [source([0, 3], "red", "right", [1, 1, 1]), source([0, 5], "red", "right", feed)],
-		"collection_zones": [collector([6, 3], ["red"], 1), waiting_zone],
+		"collection_zones": [collector([6, 3], ["red"], 3), waiting_zone],
 		"solution": [],
 		"stars": {"1_star": 0, "2_star": 5, "3_star": 10},
 	}
@@ -232,8 +233,8 @@ func test_waiting_shortfall_reason() -> void:
 	var problems: PackedStringArray = _problems(_waiting_level([0, 0, 1]))
 	assert_any_contains(problems, "the solution does not win: outcome is 'incomplete' - collector 1 at [6, 5] got 1 of 1+2 density (2 waiting marks)")
 	var lines: PackedStringArray = LevelVerifier.trace_lines(LevelData.from_dict(_level(_waiting_level([0, 0, 1]))))
-	assert_true(lines.has("       progress: zone 0 1/1, zone 1 0/1+1"), "\n".join(lines))
-	assert_true(lines.has("       progress: zone 0 3/1, zone 1 1/1+2"), "\n".join(lines))
+	assert_true(lines.has("       progress: zone 0 1/3, zone 1 0/1+1"), "\n".join(lines))
+	assert_true(lines.has("       progress: zone 0 3/3, zone 1 1/1+2"), "\n".join(lines))
 	# Fed on wave 1, passed by on wave 2 while still short: one mark.
 	var one: PackedStringArray = _problems(_waiting_level([1, 0, 0], 2))
 	assert_any_contains(one, "collector 1 at [6, 5] got 1 of 2+1 density (1 waiting mark)")
@@ -245,7 +246,7 @@ func test_waiting_shortfall_reason() -> void:
 ## fails the level and is printed as "note: ...".
 func test_waiting_never_marked_is_a_note() -> void:
 	var expected: String = "collector 1 is waiting but never holds a waiting mark in the solution"
-	var report: Dictionary = _verify(_waiting_level([1, 1, 1]))
+	var report: Dictionary = _verify(_waiting_level([1, 1, 1], 3))
 	assert_eq(report["outcome"], &"win")
 	assert_any_contains(report["notes"], expected)
 	for problem: String in report["problems"]:
@@ -257,9 +258,9 @@ func test_waiting_never_marked_is_a_note() -> void:
 	for line: String in lines:
 		assert_false(line.begins_with("    warning:") and line.contains("is waiting but"), line)
 	# Unfed only on the last wave, which adds no mark (spec 4.2): still never shows.
-	var last_unfed: Dictionary = _verify(_waiting_level([1, 1, 0]))
+	var last_unfed: Dictionary = _verify(_waiting_level([1, 1, 0], 2))
 	assert_any_contains(last_unfed["notes"], expected)
-	var late: Dictionary = _verify(_waiting_level([0, 1, 1]))
+	var late: Dictionary = _verify(_waiting_level([0, 1, 0]))
 	assert_eq(late["notes"], PackedStringArray())
 	# A level with no waiting collector has no notes.
 	assert_eq(_verify()["notes"], PackedStringArray())
@@ -270,14 +271,14 @@ func test_warnings_do_not_fail_the_level() -> void:
 	assert_eq(early_gauge["problems"], PackedStringArray())
 	var warnings: PackedStringArray = early_gauge["warnings"]
 	assert_any_contains(warnings, "unknown key 'bogus'")
-	assert_any_contains(warnings, "levels 1-25 should have \"entropy\": null")
+	assert_any_contains(warnings, "levels 1-34 should have \"entropy\": null")
 	assert_any_contains(warnings, "\"intro\" is empty")
 	assert_any_contains(warnings, "\"hint\" is empty")
 	assert_any_contains(LevelVerifier.report_lines(early_gauge), "    warning: \"hint\" is empty")
 
-	var late_no_gauge: Dictionary = LevelVerifier.verify_level(LevelData.from_dict(_level({"number": 26})), 26)
+	var late_no_gauge: Dictionary = LevelVerifier.verify_level(LevelData.from_dict(_level({"number": 35})), 35)
 	assert_eq(late_no_gauge["problems"], PackedStringArray())
-	assert_any_contains(late_no_gauge["warnings"], "levels after 25 should have an entropy gauge")
+	assert_any_contains(late_no_gauge["warnings"], "levels after 34 should have an entropy gauge")
 
 
 func test_cut_off_cascade_is_a_warning() -> void:
@@ -298,7 +299,7 @@ func test_cut_off_cascade_is_a_warning() -> void:
 
 func test_trace_lists_every_step() -> void:
 	var level: LevelData = LevelData.from_dict(_level({
-		"number": 26,
+		"number": 35,
 		"operators_available": {"adder": 2, "subtractor": 1},
 		"sources": [source([0, 3], "red", "right", [3])],
 		"collection_zones": [collector([3, 6], ["red"], 3)],
@@ -310,7 +311,7 @@ func test_trace_lists_every_step() -> void:
 	}))
 	var lines: PackedStringArray = LevelVerifier.trace_lines(level)
 	var expected: Array[String] = [
-		"--- trace of level 26 \"Test Level\" ---",
+		"--- trace of level 35 \"Test Level\" ---",
 		"  TURN 0   actions: place adder [3,3] down; place subtractor [3,4] down",
 		"      S..+...",
 		"      ...-...",
@@ -359,20 +360,20 @@ func test_trace_of_an_invalid_level() -> void:
 ## warning, never a problem.
 func test_par_three_star_warning() -> void:
 	var at_limit: Dictionary = LevelVerifier.verify_level(LevelData.from_dict(_level({
-		"number": 5, "stars": {"1_star": 0, "2_star": 50, "3_star": 60}})), 5)
+		"number": 14, "stars": {"1_star": 0, "2_star": 50, "3_star": 60}})), 14)
 	assert_eq(at_limit["problems"], PackedStringArray())
 	assert_any_contains(at_limit["warnings"], "3_star 60 is not above the solution's score 110 - 50")
 	var above: Dictionary = LevelVerifier.verify_level(LevelData.from_dict(_level({
-		"number": 5, "stars": {"1_star": 0, "2_star": 50, "3_star": 61}})), 5)
+		"number": 14, "stars": {"1_star": 0, "2_star": 50, "3_star": 61}})), 14)
 	for warning: String in above["warnings"]:
 		assert_false(warning.contains("3_star"), "no par warning at solution - 49: %s" % warning)
 	# Level 1 shows no par chip: no warning.
 	var level_one: Dictionary = _verify({"stars": {"1_star": 0, "2_star": 50, "3_star": 60}})
 	for warning: String in level_one["warnings"]:
 		assert_false(warning.contains("3_star"), "no par chip, no par warning: %s" % warning)
-	# Owner, 2026-12-01: stars fit par on levels 5-55 (2-25, then 4-48, before spec 15.40 and its amendment), so the gap is a
+	# Owner, 2026-12-01: stars fit par on levels 14-64 (2-25, then 4-48, then 5-55, before spec 15.40, its amendment and the first world), so the gap is a
 	# warning on the later levels too, never a note.
-	for number: int in [36, 55]:
+	for number: int in [45, 64]:
 		var late: Dictionary = LevelVerifier.verify_level(LevelData.from_dict(_level({
 			"number": number, "stars": {"1_star": 0, "2_star": 50, "3_star": 60}})), number)
 		assert_eq(late["problems"], PackedStringArray())
@@ -382,15 +383,205 @@ func test_par_three_star_warning() -> void:
 
 
 ## Spec 15.38 on the shipped levels: a full verify_levels run prints no par
-## warning. Each of the 55 level files plays its stored solution, and its
+## warning. Each of the 64 level files plays its stored solution, and its
 ## 3_star stays above that score - PAR_STAR_MARGIN wherever par is shown.
 func test_shipped_levels_have_no_par_warning() -> void:
-	for number: int in range(1, GameTypes.LEVEL_COUNT + 1):
-		var path: String = "res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(number), number]
-		var level: LevelData = LevelData.load_from_file(path)
+	for number: int in shipped_levels():
+		var level: LevelData = LevelData.load_from_file(level_path(number))
 		assert_true(level.is_valid(), "level %d loads" % number)
 		if not level.is_valid():
 			continue
 		var run: Dictionary = LevelVerifier.play(level, true)
 		var score: int = run["score"]
 		assert_eq(LevelVerifier.par_star_warning(level, score), "", "level %d (solution %d, 3_star %d)" % [number, score, level.star_3])
+
+
+# ----------------------------------------------------------------------------
+# One wave: no static play (first-world design Part B)
+# ----------------------------------------------------------------------------
+
+## On a one-wave level the round-1 arrangement IS the solution, so static
+## play is not checked: no failure without "allow_static", no stale
+## "allow_static" warning with it, and the re-planned count stays 0 of 0.
+func test_one_wave_level_skips_static_play() -> void:
+	var data: Dictionary = _level()
+	data.erase("allow_static")
+	var report: Dictionary = LevelVerifier.verify_level(LevelData.from_dict(data), 1)
+	assert_eq(report["problems"], PackedStringArray())
+	assert_eq(report["warnings"], PackedStringArray())
+	assert_true(report["static_skipped"])
+	assert_eq(report["static_outcome"], &"")
+	assert_eq(report["static_stars"], 0)
+	assert_eq(report["replans"], 0)
+	assert_eq(report["replan_rounds"], 0)
+	assert_eq(LevelVerifier.escalation_summary_line("level 01", report),
+		"level 01  rounds 1  flat 0  re-planned 0/0  idle 0  static: skipped (one wave)  ok")
+	for number: int in [1, 2]:
+		var allowed: Dictionary = _verify({"number": number}, number)
+		assert_eq(allowed["problems"], PackedStringArray(), "level %d" % number)
+		assert_eq(allowed["warnings"], PackedStringArray(), "level %d: allow_static is silent on one wave" % number)
+
+
+## A level with more waves still plays static.
+func test_two_waves_still_play_static() -> void:
+	var report: Dictionary = _verify({
+		"sources": [source([0, 3], "red", "right", [1, 1])],
+		"collection_zones": [collector([3, 6], ["red"], 2)],
+	})
+	assert_false(report["static_skipped"])
+	assert_eq(report["static_outcome"], &"win")
+
+
+# ----------------------------------------------------------------------------
+# Stars by pieces: the fewest-pieces proof (first-world design Part G)
+# ----------------------------------------------------------------------------
+
+## _level() as a pieces level: one Kin at [3, 3] facing down is the best.
+func _pieces(overrides: Dictionary = {}) -> Dictionary:
+	var data: Dictionary = _level({"stars_by": "pieces"})
+	data.erase("stars")
+	for key: Variant in overrides:
+		data[key] = overrides[key]
+	return data
+
+
+func _place(pos: Array, dir: String) -> Dictionary:
+	return {"op": "place", "type": "adder", "pos": pos, "dir": dir}
+
+
+func test_pieces_level_with_a_proven_best_passes() -> void:
+	var report: Dictionary = LevelVerifier.verify_level(LevelData.from_dict(_pieces()), 1)
+	assert_eq(report["problems"], PackedStringArray())
+	var proof: Dictionary = report["proof"]
+	assert_eq(proof["best"], 1)
+	assert_true(proof["proven"])
+	assert_any_contains(LevelVerifier.report_lines(report), "    fewest pieces: best 1 proven (1 layout of fewer pieces played, ")
+
+
+## The stored line turns down at [1, 3] and right at [1, 6] (2 Kins), but
+## the one Kin at [3, 3] facing down wins too.
+func test_pieces_level_with_a_shorter_win_fails() -> void:
+	var report: Dictionary = LevelVerifier.verify_level(LevelData.from_dict(_pieces({
+		"operators_available": {"adder": 2},
+		"solution": [{"turn": 0, "actions": [_place([1, 3], "down"), _place([1, 6], "right")]}],
+	})), 1)
+	assert_eq(report["outcome"], &"win", "the stored line of two wins")
+	assert_eq(report["problems"], PackedStringArray([
+		"fewest pieces: the stored solution uses 2, but 1 also wins: place adder [3,3] down; store that line, or change the board so it no longer wins (first-world design Part G)",
+	]))
+	assert_any_contains(LevelVerifier.report_lines(report), "    fewest pieces: best 2 NOT proven (")
+
+
+## Without a stored line a pieces level has best 0, so every win would get
+## fewer than 3 stars: it fails, and the proof is not run.
+func test_pieces_level_without_a_solution_fails() -> void:
+	var data: Dictionary = _pieces()
+	data.erase("solution")
+	var report: Dictionary = LevelVerifier.verify_level(LevelData.from_dict(data), 1)
+	assert_eq(report["problems"], PackedStringArray([
+		"no \"solution\" in the level file; a level with \"stars_by\": \"pieces\" needs one: its best count is the solution's, and without it the best is 0, so no win with a piece on the board gets 3 stars",
+	]))
+	assert_eq(report["proof"], {})
+
+
+func test_pieces_level_with_more_waves_fails() -> void:
+	var report: Dictionary = LevelVerifier.verify_level(LevelData.from_dict(_pieces({
+		"sources": [source([0, 3], "red", "right", [1, 1])],
+		"collection_zones": [collector([3, 6], ["red"], 2)],
+	})), 1)
+	assert_eq(report["outcome"], &"win")
+	assert_any_contains(report["problems"], "fewest pieces: not proven: the level has 2 waves")
+
+
+## SHARED KINS (first world, Task 6.2): two Emitters, red along row 3 and
+## red down column 3 from `top`, with an Observer at the bottom of column 3
+## asking 2. The stored Kin at [3, 3] facing down takes both streams.
+func _shared(top: Array) -> Dictionary:
+	return _pieces({
+		"sources": [source([0, 3], "red", "right", [1]), source(top, "red", "down", [1])],
+		"collection_zones": [collector([3, 6], ["red"], 2)],
+	})
+
+
+func test_shared_kin_cells_of_one_stream_per_kin() -> void:
+	assert_eq(LevelVerifier.shared_kin_cells(LevelData.from_dict(_pieces())), [] as Array[Vector2i], "one Emitter")
+	# Two Emitters, each turned by its own Kin.
+	var apart: LevelData = LevelData.from_dict(_pieces({
+		"sources": [source([0, 3], "red", "right", [1]), source([0, 5], "red", "right", [1])],
+		"collection_zones": [collector([3, 6], ["red"], 1), collector([5, 6], ["red"], 1)],
+		"operators_available": {"adder": 2},
+		"solution": [{"turn": 0, "actions": [_place([3, 3], "down"), _place([5, 5], "down")]}],
+	}))
+	assert_eq(LevelVerifier.shared_kin_cells(apart), [] as Array[Vector2i], "two Kins, one stream each")
+
+
+## Both streams reach the Kin: arriving in the same step (they merge) and in
+## different steps (each passes on its own).
+func test_shared_kin_cells_lists_a_kin_of_two_emitters() -> void:
+	var merging: LevelData = LevelData.from_dict(_shared([3, 0]))
+	assert_eq(LevelVerifier.play(merging, true)["outcome"], &"win")
+	assert_eq(LevelVerifier.shared_kin_cells(merging), [Vector2i(3, 3)] as Array[Vector2i], "merged in one step")
+	var passing: LevelData = LevelData.from_dict(_shared([3, 1]))
+	assert_eq(LevelVerifier.shared_kin_cells(passing), [Vector2i(3, 3)] as Array[Vector2i], "one after the other")
+	var report: Dictionary = LevelVerifier.verify_level(merging, 1)
+	assert_eq(report["shared_kins"], [Vector2i(3, 3)] as Array[Vector2i])
+	assert_eq(report["problems"], PackedStringArray([
+		"shared Kins: the stored solution's Kin at [3,3] is reached by the streams of more than one Emitter; a level that stars by pieces keeps each Kin to one stream, so its best never asks for a shared Kin (first world, Task 6.2)",
+	]))
+
+
+## The check is on levels that star by pieces only.
+func test_shared_kin_cells_not_checked_on_a_score_level() -> void:
+	var data: Dictionary = _shared([3, 0])
+	data.erase("stars_by")
+	data["stars"] = {"1_star": 0, "2_star": 50, "3_star": 100}
+	var report: Dictionary = LevelVerifier.verify_level(LevelData.from_dict(data), 1)
+	assert_eq(report["shared_kins"], [] as Array[Vector2i])
+	assert_eq(report["problems"], PackedStringArray())
+
+
+func test_pieces_problem_texts() -> void:
+	var timed_out: Dictionary = {
+		"best": 4, "proven": false, "found": false, "searched": 81234, "ms": 60001, "counterexample": [], "timed_out": true, "why": "timed out",
+	}
+	assert_eq(LevelVerifier.pieces_problems(timed_out), PackedStringArray([
+		"fewest pieces: the proof that 4 is the fewest timed out after 60001 ms (81234 layouts played); make the board or the stock smaller (first-world design Part G)",
+	]))
+	var nothing: Dictionary = {
+		"best": 1, "proven": false, "found": true, "searched": 1, "ms": 0, "counterexample": [], "timed_out": false, "why": "a layout of 0 pieces wins",
+	}
+	assert_eq(LevelVerifier.pieces_problems(nothing), PackedStringArray([
+		"fewest pieces: the stored solution uses 1, but no piece at all also wins; store that line, or change the board so it no longer wins (first-world design Part G)",
+	]))
+	var proven: Dictionary = {
+		"best": 1, "proven": true, "found": false, "searched": 1, "ms": 0, "counterexample": [], "timed_out": false, "why": "",
+	}
+	assert_eq(LevelVerifier.pieces_problems(proven), PackedStringArray())
+	assert_eq(LevelVerifier.pieces_problems({}), PackedStringArray(), "not a pieces level")
+
+
+## The par check (3_star above the solution's score - 50) is about score
+## stars; on a pieces level the stars ARE the par, and the proof holds the
+## best true instead. A score level keeps the warning.
+func test_no_par_warning_on_a_pieces_level() -> void:
+	var low: Dictionary = {"number": 14, "stars": {"1_star": 0, "2_star": 50, "3_star": 60}}
+	var score_level: LevelData = LevelData.from_dict(_level(low))
+	assert_ne(LevelVerifier.par_star_warning(score_level, 110), "")
+	var data: Dictionary = _level(low)
+	data["stars_by"] = "pieces"
+	var pieces_level: LevelData = LevelData.from_dict(data)
+	assert_true(pieces_level.stars_by_pieces)
+	assert_eq(LevelVerifier.par_star_warning(pieces_level, 110), "")
+
+
+## Check 3 (the solution's score reaches 3_star) is about score stars. A
+## pieces level that keeps a "stars" block is not held to it: its stars follow
+## the pieces, and the stored line's own count is the best, so it earns 3.
+func test_pieces_level_is_not_held_to_a_score_threshold() -> void:
+	var high: Dictionary = {"stars": {"1_star": 0, "2_star": 50, "3_star": 111}}
+	assert_eq(_problems(high), PackedStringArray([
+		"the solution scores 110, below the 3_star threshold 111 (per-turn scores [110])",
+	]), "a score level still fails")
+	var report: Dictionary = LevelVerifier.verify_level(LevelData.from_dict(_pieces(high)), 1)
+	assert_eq(report["problems"], PackedStringArray())
+	assert_eq(report["stars"], 3, "3 stars by pieces")

@@ -7,7 +7,7 @@ extends Control
 ##
 ##     ◎ 1/2        Observers satisfied / all (text_for())
 ##
-## THE WAIT CHIP (spec 15.29, levels 48-50). A cell under WAIT_CHIP_BELOW
+## THE WAIT CHIP (spec 15.29, levels 57-59). A cell under WAIT_CHIP_BELOW
 ## (GridCell.MARKS_MIN_EXTENT, 48 px) draws no waiting marks, so on a waiting
 ## level the HUD sets the chip form there (chip_form_for(zones, cell)); while
 ## an Observer holds marks the readout then shows "O2 waits ◔◔" in place of
@@ -30,7 +30,7 @@ extends Control
 ## again.
 ##
 ## LINES. Where that one line is wider than the room (two waiting Observers
-## in a narrow wing, level 50 at 960x540), the chips wrap, whole, onto more
+## in a narrow wing, level 59 at 960x540), the chips wrap, whole, onto more
 ## lines (chip_lines(), a greedy flow CHIP_GAP apart), never cut and never
 ## smaller than 12 px: strip_size(max_width) gives the wrapped width and
 ## height, and the HUD sets that width as custom_minimum_size.x. The height
@@ -110,7 +110,8 @@ static func text_for(satisfied_count: int, total: int) -> String:
 	return "%s %d/%d" % [RING_SIGN, satisfied_count, total]
 
 
-## How many of `zones` are satisfied (their `met`, else delivered >= need).
+## How many of `zones` are satisfied: exactly met (their `state`, else
+## GameTypes.zone_state() of delivered and need). Too many is not satisfied.
 static func satisfied(zones: Array[Dictionary]) -> int:
 	var count: int = 0
 	for zone: Dictionary in zones:
@@ -131,7 +132,8 @@ static func spoken_for(zones: Array[Dictionary]) -> String:
 	return I18n.t_noted("%s: %s. (HUD delivery list: its heading, each one's progress)") % [Names.OBSERVERS, "; ".join(parts)]
 
 
-## "Observer 1 for Amplitude, 3 of 6 delivered" (of its need).
+## "Observer 1 for Amplitude, 3 of 6 delivered" (of its need); an Observer
+## with too many says "Observer 1 got 9 of 7: 2 more than it asks".
 static func progress_text(zone: Dictionary) -> String:
 	var index: int = zone.get("zone_index", 0)
 	var delivered: int = zone.get("delivered", 0)
@@ -142,6 +144,12 @@ static func progress_text(zone: Dictionary) -> String:
 	var accepts_text: String = I18n.t("any type")
 	if not names.is_empty() and names.size() < GameTypes.PARTICLE_TYPE_COUNT:
 		accepts_text = I18n.join_list(names)
+	if GameTypes.zone_state(delivered, _need(zone)) == GameTypes.ZONE_OVER:
+		# Too many is said in words, calmly (the catalog key of the board's reason).
+		var over: int = delivered - _need(zone)
+		return I18n.fill_over(
+			I18n.tn("%s got %d of %d: one more than it asks", "%s got %d of %d: %d more than it asks", over),
+			["%s %d" % [Names.OBSERVER, index + 1], delivered, _need(zone)], over)
 	return I18n.t("%s %d for %s, %d of %d delivered") % [Names.OBSERVER, index + 1, accepts_text, delivered, _need(zone)]
 
 
@@ -203,9 +211,10 @@ static func _marks(zone: Dictionary) -> int:
 
 
 static func _is_met(zone: Dictionary) -> bool:
-	if zone.has("met"):
-		return bool(zone["met"])
-	return int(zone.get("delivered", 0)) >= _need(zone)
+	var state: StringName = StringName(zone.get("state", &""))
+	if state == &"":
+		state = GameTypes.zone_state(int(zone.get("delivered", 0)), _need(zone))
+	return state == GameTypes.ZONE_EXACT
 
 
 static func _accepts(zone: Dictionary) -> Array[int]:

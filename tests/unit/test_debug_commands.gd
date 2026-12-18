@@ -151,7 +151,7 @@ func _fixture() -> GameSession:
 		"grid_size": [6, 6],
 		"operators_available": {"adder": 2, "subtractor": 0, "multiplier": 0, "divider": 0},
 		"sources": [source([0, 1], "red", "right", [2, 3, 4])],
-		"collection_zones": [collector([0, 4], ["red"], 7)],
+		"collection_zones": [collector([0, 4], ["red"], 9)],
 		"turns": 3,
 		"stars": {"1_star": 100, "2_star": 250, "3_star": 380},
 	})
@@ -476,7 +476,7 @@ func test_level_without_a_file_is_refused() -> void:
 	assert_eq(_navigations.size(), 0)
 	assert_eq(_run("level 1", ctx), "loading level 1")
 	assert_eq(_navigations.size(), 1)
-	_has(_run("level 56", ctx), "levels 1-55")
+	_has(_run("level 65", ctx), "levels 1-64")
 	_has(_run("level", ctx), "usage: level")
 
 
@@ -582,7 +582,7 @@ func test_status() -> void:
 	_has(text, "level 1 'First Pulse': turn 1 of 3, plan, score 0")
 	_has(text, "+ 0/2")
 	_has(text, "on the board: 2")
-	_has(text, "collector 0 at 0,4: 0 of 7 density")
+	_has(text, "collector 0 at 0,4: 0 of 9 density")
 	session.resolve_pulse()
 	session.resolve_pulse()
 	session.resolve_pulse()
@@ -608,7 +608,7 @@ func test_cell_inspector() -> void:
 	_has(source_text, "source 0: red density 1 moving right; emits 2 on the next pulse")
 	_has(source_text, "next pulse: 2 particles predicted to pass")
 	var collector_text: String = _run("cell 0,4", ctx)
-	_has(collector_text, "collector 0: accepts red; 0 of 7 density delivered")
+	_has(collector_text, "collector 0: accepts red; 0 of 9 density delivered")
 	_has(collector_text, "next pulse: 1 particle predicted to pass")
 	var operator_text: String = _run("cell 4,1", ctx)
 	_has(operator_text, "operator: Adder [+] facing down")
@@ -619,7 +619,7 @@ func test_cell_inspector() -> void:
 	assert_eq(session.turn_index, 0, "inspecting changes nothing")
 
 	_run("skip", ctx)
-	_has(_run("cell 0,4", ctx), "collector 0: accepts red; 2 of 7 density delivered")
+	_has(_run("cell 0,4", ctx), "collector 0: accepts red; 2 of 9 density delivered")
 	_has(_run("cell 2,1", ctx), "last turn: 2 passed (#1 #2)")
 	_has(_run("cell 2,4", ctx), "last turn: 1 passed (#3)")
 	_has(_run("cell 5,5", ctx), "last turn: nothing passed here")
@@ -669,20 +669,20 @@ func test_unlock() -> void:
 func test_stars() -> void:
 	var save: Node = _save()
 	var ctx: DebugCommands.Context = DebugCommands.make_context(null, null, save)
-	_has(_run("stars", ctx), "0 of 165 stars")
+	_has(_run("stars", ctx), "0 of 192 stars")
 	_has(_run("stars", ctx), "nothing played yet")
-	assert_eq(_run("stars 3 2", ctx), "level 3 now has 2 stars")
-	assert_eq(save.call(&"get_stars", 3), 2)
-	_has(_run("stars 3 1", ctx), "level 3 already has 2 stars")
-	assert_eq(save.call(&"get_stars", 3), 2, "stars never go down")
-	assert_eq(_run("stars 3 3", ctx), "level 3 now has 3 stars")
+	assert_eq(_run("stars 12 2", ctx), "level 12 now has 2 stars")
+	assert_eq(save.call(&"get_stars", 12), 2)
+	_has(_run("stars 12 1", ctx), "level 12 already has 2 stars")
+	assert_eq(save.call(&"get_stars", 12), 2, "stars never go down")
+	assert_eq(_run("stars 12 3", ctx), "level 12 now has 3 stars")
 	assert_eq(_run("stars 1 1", ctx), "level 1 now has 1 star")
 	var listing: String = _run("stars", ctx)
-	_has(listing, "4 of 165 stars")
-	_has(listing, "level 3: 3 stars, best 0")
+	_has(listing, "4 of 192 stars")
+	_has(listing, "level 12: 3 stars, best 0")
 	_has(listing, "level 1: 1 star, best 0")
-	_has(listing, "highest unlocked level 4")
-	_has(_run("stars 3 9", ctx), "usage: stars")
+	_has(listing, "highest unlocked level 13")
+	_has(_run("stars 12 9", ctx), "usage: stars")
 	assert_eq(_run("stars reset", ctx), "all stars and best scores forgotten")
 	assert_eq(save.call(&"total_stars"), 0)
 

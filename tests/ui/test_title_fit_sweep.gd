@@ -10,7 +10,7 @@ extends SceneTree
 ## sideways, upright) x font scale 0.8 / 1.0 / 1.5 / 2.0 x both contrast
 ## modes x English / Hebrew x key hints shown / hidden (a touch phone) x a
 ## fresh save (no Levels button, no stars row) / progress (records on levels
-## 1-36: Levels and the stars shown, Play's subline names level 37). The
+## 1 and 11-45: Levels and the stars shown, Play's subline names level 46). The
 ## phones held sideways of PHONE_SIZES (spec 15.35, amended 2026-12-03: the
 ## title is laid out at the phone's own size there) are in the matrix with
 ## the key hints hidden only, because only a touch phone is that form (a
@@ -45,6 +45,7 @@ extends SceneTree
 ## SaveManager and SettingsManager are pointed at scratch files; everything
 ## is put back at the end. Exit code = number of failed checks (99 = hung).
 
+const GameTypes := preload("res://src/systems/game_types.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
@@ -329,10 +330,14 @@ func _run() -> void:
 
 	for progress: bool in [false, true]:
 		if progress:
-			# Levels 1-36 (spec 15.40's numbers for the old 1-11), so Play's
-			# subline names level 37, "Double Time", the level it named before.
-			for n: int in range(1, 37):
-				_save.call(&"record_result", n, 900, 2 + n % 2)
+			# Levels 1 and 11-45 (the first world's numbers, Task 6.1, for
+			# spec 15.40's 1-36 and the old 1-11), so Play's subline names
+			# level 46, "Double Time", the level it named before. The stars
+			# follow the 55-level number, so the total is as before. (The
+			# first stretch 2-10 is left without records.)
+			for old: int in range(1, 37):
+				var n: int = old if old == 1 else old + GameTypes.LEVEL_OFFSET_V5
+				_save.call(&"record_result", n, 900, 2 + old % 2)
 		for language: String in [I18n.ENGLISH, "he"]:
 			_settings.call(&"set_language", language)
 			await _frames(4)

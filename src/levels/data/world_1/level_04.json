@@ -1,269 +1,71 @@
 {
   "id": "level_04",
   "number": 4,
-  "name": "Top Shelf",
+  "name": "Detour",
   "world": 1,
-  "intro": "The streams rise; the Observer waits at the top.",
-  "hint": "Each wave, put the Kin in the top row, right where the stream rises.",
+  "intro": "A Barrier stops every particle that hits it.",
+  "hint": "Turn the stream along the row above the Barrier, then down into the Observer.",
+  "cue": "New: a Barrier stops a stream.",
   "tutorial": [
     {
-      "caption": "[red:Particles] rise | a [adder:Kin] turns them",
+      "caption": "A [wall:Barrier] | [bad:stops] a stream",
       "demo": {
-        "grid_size": [
-          5,
-          3
-        ],
-        "sources": [
-          {
-            "position": [
-              2,
-              2
-            ],
-            "type": "red",
-            "direction": "up"
-          }
-        ],
-        "collection_zones": [
-          {
-            "position": [
-              4,
-              0
-            ],
-            "accepts": [
-              "red"
-            ]
-          }
-        ],
-        "operators": [
-          {
-            "type": "adder",
-            "pos": [
-              2,
-              0
-            ],
-            "dir": "right"
-          }
-        ]
+        "grid_size": [3, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "down"}],
+        "collection_zones": [{"position": [2, 2], "accepts": ["red"]}],
+        "obstacles": [{"position": [1, 2], "type": "wall"}],
+        "turns": [{"actions": [{"op": "place", "type": "adder", "pos": [0, 2], "dir": "right"}]}]
       }
     },
     {
-      "caption": "A new stream | slide the [adder:Kin] over",
-      "cue": "end",
+      "caption": "Go [good:round] it",
       "demo": {
-        "grid_size": [
-          5,
-          3
-        ],
-        "sources": [
-          {
-            "position": [
-              2,
-              2
-            ],
-            "type": "red",
-            "direction": "up",
-            "wave": [
-              1,
-              0
-            ]
-          },
-          {
-            "position": [
-              0,
-              2
-            ],
-            "type": "red",
-            "direction": "up",
-            "wave": [
-              0,
-              1
-            ]
-          }
-        ],
-        "collection_zones": [
-          {
-            "position": [
-              4,
-              0
-            ],
-            "accepts": [
-              "red"
-            ],
-            "required": 2
-          }
-        ],
-        "operators": [
-          {
-            "type": "adder",
-            "pos": [
-              2,
-              0
-            ],
-            "dir": "right"
-          }
-        ],
+        "grid_size": [3, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "down"}],
+        "collection_zones": [{"position": [2, 2], "accepts": ["red"]}],
+        "obstacles": [{"position": [1, 2], "type": "wall"}],
         "turns": [
           {
-            "actions": []
-          },
-          {
             "actions": [
-              {
-                "op": "move",
-                "from": [
-                  2,
-                  0
-                ],
-                "to": [
-                  0,
-                  0
-                ]
-              }
+              {"op": "place", "type": "adder", "pos": [0, 1], "dir": "right"},
+              {"op": "place", "type": "adder", "pos": [2, 1], "dir": "right"},
+              {"op": "rotate", "pos": [2, 1], "dir": "down"}
             ]
           }
         ]
       }
     }
   ],
-  "grid_size": [
-    5,
-    3
-  ],
+  "grid_size": [4, 4],
   "operators_available": {
-    "adder": 2,
+    "adder": 3,
     "subtractor": 0,
     "multiplier": 0,
     "divider": 0
   },
   "sources": [
-    {
-      "position": [
-        2,
-        2
-      ],
-      "type": "red",
-      "direction": "up",
-      "density": 1,
-      "wave": [
-        1,
-        0,
-        0
-      ]
-    },
-    {
-      "position": [
-        0,
-        2
-      ],
-      "type": "red",
-      "direction": "up",
-      "density": 1,
-      "wave": [
-        0,
-        2,
-        0
-      ]
-    },
-    {
-      "position": [
-        3,
-        2
-      ],
-      "type": "red",
-      "direction": "up",
-      "density": 1,
-      "wave": [
-        0,
-        0,
-        3
-      ]
-    }
+    {"position": [0, 0], "type": "red", "direction": "down", "density": 1, "wave": [2]}
   ],
   "collection_zones": [
-    {
-      "position": [
-        4,
-        0
-      ],
-      "accepts": [
-        "red"
-      ],
-      "required": 6
-    }
+    {"position": [3, 3], "accepts": ["red"], "required": 2}
   ],
-  "obstacles": [],
+  "obstacles": [
+    {"position": [2, 3], "type": "wall"}
+  ],
   "entropy": null,
-  "turns": 3,
-  "auto_pulse": {
-    "plan_seconds": 60
-  },
-  "stars": {
-    "1_star": 150,
-    "2_star": 280,
-    "3_star": 410
-  },
+  "turns": 1,
+  "auto_pulse": null,
+  "stars_by": "pieces",
   "_design": {
-    "shape": "one Kin hopping along the TOP row: middle, far left, then past its first cell; every stream rises",
-    "idea": "Practice of 1 First Pulse (spec 15.40, 2026-12-12): a Kin turns a stream its way. No new rule and no new trick: one Emitter per wave, each stream turned 90 degrees by one Kin into the one Observer. Before Rotate: every Kin faces right, the facing a new Kin has; a move keeps it. No merging, no stream sent back, no Barrier.",
-    "board": "5x3 (wide, three rows), no Barrier. The Observer [4,0] sits in the TOP right corner and asks for 6. All three Emitters stand on the bottom edge and send UP: A [2,2] 1 in wave 1, B [0,2] 2 in wave 2, C [3,2] 3 in wave 3 (their plates show x0 until their wave). Stock 2, par 1: one spare.",
-    "solution_shape": "Wave 1: the Kin at [2,0] facing right, where A's stream reaches the top row; 2 cells to the Observer. Wave 2: moved to [0,0], the far left top corner; B's stream runs the whole top row (4 cells) to the Observer. Wave 3: moved to [3,0], past its wave-1 cell, next to the Observer.",
-    "differs": "Levels 1 and 2: the Observer in the bottom corner, falling streams, the Kin in the bottom row of a 3x3, one or two waves. Level 3: the Observer on the right edge in row 1 of a 4x4, streams from above and below. Here the Observer is in the TOP row, every stream comes from the bottom edge, the board is 5 wide so the turned stream can run 2 to 4 cells, and the Kin's three cells are not in order (middle, far end, then past the start). Level 8 (Upstream) has rising streams too, but its Observer is inside the board and it needs a turn; level 14's Observer is top middle, fed by a Kin facing up where two streams meet. No reversal (an earlier draft of this level) and one Observer (not the unused second rule-1 draft).",
-    "trap": "Holding the Kin in place: each wave's stream rises in a new column, past the top row, and off the top edge. Two Kins cover only two of the three columns, so no static layout wins; a line with a second Kin wins for 360 = 2 stars (no unused-Kin bonus).",
-    "waves": [
-      "Wave 1: A sends 1 up column 2; a Kin at [2,0] turns it to the Observer.",
-      "Wave 2: B sends 2 up column 0; move the Kin to [0,0], the stream runs along the whole top row.",
-      "Wave 3: C sends 3 up column 3; move the Kin to [3,0]."
-    ],
-    "score": "verify_levels-style check (2026-12-12): 110 + 120 + 180 (30 + 100 perfect + 50 unused Kin) = 410, 3 stars. Stars 150 / 280 / 410 (37% / 68% / 100%), as level 3; 3_star = the best reachable score.",
-    "slack": "Per-wave search (designs_check/best_r1a_v2.gd: every arrangement of 0-2 Kins, any facing, 925 per wave, the best 3 lines per delivered count carried to the next wave): best win 410 (one Kin in the last wave), every other win 360. Nothing beats 3_star. Static play: incomplete, 110, 0 stars.",
-    "checks": "2026-12-12 scratch check (designs_check/check_r1a.gd): valid, no warnings; the solution wins 3 stars (410); no-operator run incomplete (0); static play incomplete (110, 0 stars); re-planned rounds 2 of 2; every wave asks for a move: yes; hint follower WIN 3 stars plain and with --scramble seeds 1, 7 and 13; follow-me: wave 1 one place step 1.9 s, waves 2 and 3 one move step 2.6 s each, all reach the target (MAX_SEC 6.0). Tutorial: 2 steps, 6 and 7 words, both demos play and win."
+    "shape": "a step round a Barrier on the Observer's row: right one row up, then down",
+    "idea": "Barriers (Part B row 4): the straight line along the bottom row is blocked; two Kins route round it. The first board that needs two Kins.",
+    "board": "4x4. The Emitter in the top left corner drops 2 Amplitude down column 0; the Observer is in the bottom right corner and the Barrier [2,3] stands between them on the bottom row. Best: [0,2] facing right, [3,2] facing down (or the same one row higher).",
+    "trap": "The one-Kin line, [0,3] facing right, runs into the Barrier. Every layout of up to 3 Kins played (2026-12-17): 2 winning layouts of 2 Kins (rows 1 and 2) and 70 of 3; in 6 of the 70 every Kin meets a particle, the other 64 hold a Kin no particle reaches.",
+    "best": "2 Kins (board lab: no layout of 1 piece wins).",
+    "proof": "verify_levels: fewest pieces, best 2 proven in under 2 ms.",
+    "slack": "level_slack (2026-12-17): 71 winners found (sampled 49 of 2887, search 21 of 1022, near the stored 1 of 53), 2 at 3 stars (2 Kins), 69 at 2 stars (3 Kins); sloppiest win 2 stars. hint_player: WIN 3 stars."
   },
   "solution": [
-    {
-      "turn": 0,
-      "actions": [
-        {
-          "op": "place",
-          "type": "adder",
-          "pos": [
-            2,
-            0
-          ],
-          "dir": "right"
-        }
-      ]
-    },
-    {
-      "turn": 1,
-      "actions": [
-        {
-          "op": "move",
-          "from": [
-            2,
-            0
-          ],
-          "to": [
-            0,
-            0
-          ]
-        }
-      ]
-    },
-    {
-      "turn": 2,
-      "actions": [
-        {
-          "op": "move",
-          "from": [
-            0,
-            0
-          ],
-          "to": [
-            3,
-            0
-          ]
-        }
-      ]
-    }
+    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [0, 2], "dir": "right"}, {"op": "place", "type": "adder", "pos": [3, 2], "dir": "right"}, {"op": "rotate", "pos": [3, 2], "dir": "down"}]}
   ]
 }

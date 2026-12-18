@@ -344,6 +344,28 @@ describe("measureRows", () => {
     expect(rows[0].pulses_to_first_win_avg).toBe((4 + 2 + 3 + 1) / 2);
   });
 
+  it("measure 6 is per build: an older build's first win at the same level number never hides a newer one", async () => {
+    const { pool, send } = await database();
+    const [first, ...others] = testers(5);
+    // On 0.41.1 old level 2 is won at once (attempt 1); on 0.42.0 the new
+    // level 2 is missed once and then won (attempts 1 and 2).
+    await send(first, [attempt({ level: 2, attempt_no: 1, outcome: "win", stars: 2, first_win: true, events: viaEvents("touch", 4) })], { build: "0.41.1" });
+    await send(first, [
+      attempt({ level: 2, attempt_no: 1, events: viaEvents("touch", 1) }),
+      attempt({ level: 2, attempt_no: 2, outcome: "win", stars: 3, first_win: true, events: viaEvents("touch", 1) }),
+    ], { build: "0.42.0" });
+    for (const t of others) {
+      await send(t, [attempt({ level: 2 })], { build: "0.41.1" });
+      await send(t, [attempt({ level: 2 })], { build: "0.42.0" });
+    }
+
+    const rows = await measureRows(pool);
+    const fresh = rows.find((r) => r.build === "0.42.0");
+    const old = rows.find((r) => r.build === "0.41.1");
+    expect(old.pulses_to_first_win_avg).toBe(4);
+    expect(fresh.pulses_to_first_win_avg).toBe(1 + 1);
+  });
+
   it("leaves out groups under 5 testers", async () => {
     const { pool, send } = await database();
     for (const t of testers(5)) await send(t, [attempt()]);

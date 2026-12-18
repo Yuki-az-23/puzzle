@@ -942,7 +942,7 @@ func _test_play_data() -> void:
 	# nothing goes out under a number before it), then Reset progress renews it.
 	_settings.call(&"set_play_data_age_ok", true)
 	_check(recorder.requests.size() == 1, "the answer alone sends nothing here (%s)" % str(recorder.requests))
-	telemetry.record({"level_number": 3, "outcome": &"win", "stars": 2, "score": 300,
+	telemetry.record({"level_number": 12, "outcome": &"win", "stars": 2, "score": 300,
 		"turns_played": 1, "turns_total": 1, "entropy_enabled": false,
 		"timing": {"total": 12.0, "plan_total": 10.0, "replay_total": 2.0},
 		"attempt_no": 1, "rewinds_used": 0, "attempt_record": {"turns": []}})

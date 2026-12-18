@@ -9,6 +9,8 @@ extends RefCounted
 ## - Turn score: collected points x turn multiplier + combo bonuses
 ##   (+100 for a perfect turn).
 ## - End of a WON level: +50 per operator left in stock, +200 near-miss bonus.
+## - Pieces levels ("stars_by": "pieces"): stars_for_pieces() counts the most
+##   pieces on the board at a pulse against the stored solution's.
 ## - Stars: 0 unless the level was won; a win is always at least 1 star;
 ##   score >= 2_star gives 2; score >= 3_star gives 3.
 
@@ -63,6 +65,18 @@ static func stars_for_score(final_score: int, won: bool, two_star: int, three_st
 	if final_score >= three_star:
 		return 3
 	if final_score >= two_star:
+		return 2
+	return 1
+
+
+## Stars on a "stars_by": "pieces" level: 0 unless won; 3 for `used` at or
+## under `best`, 2 for one more, else 1.
+static func stars_for_pieces(won: bool, used: int, best: int) -> int:
+	if not won:
+		return 0
+	if used <= best:
+		return 3
+	if used == best + 1:
 		return 2
 	return 1
 

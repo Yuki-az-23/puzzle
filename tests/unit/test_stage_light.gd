@@ -85,7 +85,7 @@ func test_envelope_rises_and_falls_slowly() -> void:
 func test_observer_fill() -> void:
 	assert_eq(StageLight.observer_fill(0, 4), 0.0)
 	assert_eq(StageLight.observer_fill(2, 4), 0.5)
-	assert_eq(StageLight.observer_fill(9, 4), 1.0)
+	assert_eq(StageLight.observer_fill(9, 4), 1.0, "too many stays clamped at full; the cell, not the fill, keeps it calm")
 	assert_eq(StageLight.observer_fill(0, 0), 1.0)
 
 
@@ -125,3 +125,30 @@ func test_particle_rings_keep_the_minimum_ease() -> void:
 		assert_true(ParticleRings.rise_seconds(state) >= UiStyle.LIGHT_EASE_MIN, "state %d rises over %.2f s" % [state, ParticleRings.rise_seconds(state)])
 	assert_true(ParticleRings.BIRTH_SECONDS >= UiStyle.LIGHT_EASE_MIN, "a new bead's rings come in over the minimum ease")
 	assert_near(ParticleRings.alpha(0.3, 0.0), 0.0, "and start dark")
+
+
+## A held light (the Observer's forecast ghost, GridCell FORECAST): toward()
+## rises over RISE_SECONDS while on, holds full, falls over FALL_SECONDS
+## while off, and no frame rate makes it faster.
+func test_toward_holds_rises_and_falls() -> void:
+	assert_near(StageLight.toward(0.0, true, 0.25), 0.5, "half way up after 0.25 s", 0.0001)
+	assert_near(StageLight.toward(0.0, true, 0.5), 1.0, "full after 0.5 s", 0.0001)
+	assert_eq(StageLight.toward(1.0, true, 5.0), 1.0, "held full while on")
+	assert_near(StageLight.toward(1.0, false, 0.4), 0.5, "half way down after 0.4 s", 0.0001)
+	assert_eq(StageLight.toward(1.0, false, 0.8), 0.0, "dark after 0.8 s")
+	assert_eq(StageLight.toward(0.0, false, 1.0), 0.0, "stays dark while off")
+	assert_eq(StageLight.toward(0.3, true, 0.0), 0.3, "no time, no change")
+	assert_eq(StageLight.toward(0.3, true, -1.0), 0.3, "nor a negative step")
+	for dt: float in [1.0 / 30.0, 1.0 / 60.0, 1.0 / 144.0, 0.3]:
+		var level: float = 0.0
+		var t: float = 0.0
+		while level < 1.0 and t < 3.0:
+			level = StageLight.toward(level, true, dt)
+			t += dt
+		assert_true(t >= StageLight.RISE_SECONDS - dt - 0.0001, "the rise takes at least RISE_SECONDS at dt %f (%.3f)" % [dt, t])
+		assert_true(t >= UiStyle.LIGHT_EASE_MIN - dt - 0.0001, "and the minimum ease at dt %f" % dt)
+		t = 0.0
+		while level > 0.0 and t < 3.0:
+			level = StageLight.toward(level, false, dt)
+			t += dt
+		assert_true(t >= StageLight.FALL_SECONDS - dt - 0.0001, "the fall takes at least FALL_SECONDS at dt %f (%.3f)" % [dt, t])

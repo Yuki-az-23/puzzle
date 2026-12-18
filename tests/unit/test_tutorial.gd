@@ -22,9 +22,10 @@ const Names := preload("res://src/systems/names.gd")
 const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
 const Particle := preload("res://src/particles/particle.gd")
 
-## Levels whose captions are held to 2-7 words here. World 5 (21-25) is
+## Levels whose captions are held to 2-7 words here: 1-29 (64-level
+## numbering, first world Task 6.1; the 55-level 1-20). Later levels are
 ## written separately; the parser still warns there above MAX_CAPTION_WORDS.
-const SHORT_CAPTION_LEVELS: int = 20
+const SHORT_CAPTION_LEVELS: int = 29
 
 
 func _path(n: int) -> String:
@@ -226,8 +227,8 @@ func test_every_key_caption_has_a_key_free_touch_caption() -> void:
 			var touch: String = str(entry.get("caption_touch", ""))
 			assert_false(touch.strip_edges().is_empty(), "level %d step %d names a key and needs a caption_touch" % [n, i + 1])
 			assert_false(touch.contains("{key:") or touch.contains("{keys:"), "level %d step %d: caption_touch names no key" % [n, i + 1])
-	# Levels 2 (turn) and 5 (remove) and one later level name a key today.
-	assert_true(checked >= 3, "the key captions of levels 2, 5 and later are checked (%d)" % checked)
+	# Level 14 (Pulse), 15-17 (turn) and 24 name a key today.
+	assert_true(checked >= 3, "the key captions of levels 14, 24 and others are checked (%d)" % checked)
 
 
 func test_point_step() -> void:
@@ -389,6 +390,69 @@ func test_warning_gauge_on_a_level_without_entropy() -> void:
 
 
 # ----------------------------------------------------------------------------
+# TIMER MODES (first world, fix round 1 of Task 6.3): a step's "timer"
+# ----------------------------------------------------------------------------
+
+## "timer": "on" / "off" keeps a step to one Auto-pulse timer mode;
+## steps_for() is the list a player shows, in order; a step without the key
+## is in both; Step.index stays the place in `steps`.
+func test_timer_steps_are_filtered_by_mode() -> void:
+	var level: LevelData = _level_with([
+		{"caption": "Every time", "point": "pulse"},
+		{"caption": "A clock | on Pulse", "point": "pulse", "timer": "on"},
+		{"caption": "Clock is off", "point": "pulse", "timer": "OFF"},
+		{"caption": "Also a clock", "timer": "on"},
+	])
+	assert_true(level.is_valid(), str(level.errors))
+	assert_eq(level.warnings, PackedStringArray(), "known modes, both modes have steps")
+	assert_eq(level.tutorial.steps.size(), 4, "every valid step is kept")
+	var on: Array[TutorialData.Step] = level.tutorial.steps_for(false)
+	var off: Array[TutorialData.Step] = level.tutorial.steps_for(true)
+	assert_eq(on.size(), 3, "with a countdown: the plain step and the two on steps")
+	assert_eq(off.size(), 2, "at Off: the plain step and the off step")
+	assert_eq(on[0].caption, "Every time")
+	assert_eq(on[1].caption, "A clock | on Pulse")
+	assert_eq(on[2].caption, "Also a clock")
+	assert_eq(off[0].caption, "Every time")
+	assert_eq(off[1].caption, "Clock is off")
+	assert_eq(off[1].timer, TutorialData.TIMER_OFF, "the mode is read case-blind")
+	assert_eq(off[1].index, 2, "Step.index stays the place in the whole list")
+	assert_eq(level.tutorial.steps[0].timer, &"", "no key: both modes")
+	assert_true(level.tutorial.steps[0].shows_at(true) and level.tutorial.steps[0].shows_at(false))
+	assert_true(on[1].shows_at(false) and not on[1].shows_at(true))
+	# A tutorial with no timer step shows the same steps in both modes.
+	var plain: LevelData = _level_with([{"caption": "One"}, {"caption": "Two"}])
+	assert_eq(plain.tutorial.steps_for(true).size(), 2)
+	assert_eq(plain.tutorial.steps_for(false).size(), 2)
+
+
+## step_in() clamps a requested or resumed step into the shown list, so a
+## step index taken in one mode stays valid in the other.
+func test_timer_step_index_is_clamped_into_the_shown_list() -> void:
+	assert_eq(TutorialData.step_in(0, 3), 0)
+	assert_eq(TutorialData.step_in(2, 3), 2)
+	assert_eq(TutorialData.step_in(4, 2), 1, "step 5 of the on list is the last of two at Off")
+	assert_eq(TutorialData.step_in(-3, 2), 0)
+	assert_eq(TutorialData.step_in(0, 0), -1, "no step to show")
+
+
+func test_warning_unknown_timer_mode() -> void:
+	_expect_warning([{"caption": "x", "timer": "sometimes"}], "tutorial[0].timer: unknown mode 'sometimes' (use on, off); the step always shows")
+	_expect_warning([{"caption": "x", "timer": 1}], "tutorial[0].timer: unknown mode '1'")
+	var level: LevelData = _level_with([{"caption": "x", "timer": "never"}])
+	assert_eq(level.tutorial.steps.size(), 1, "the step is kept")
+	assert_eq(level.tutorial.steps_for(true).size(), 1, "and shows in both modes")
+	assert_eq(level.tutorial.steps_for(false).size(), 1)
+
+
+func test_warning_a_timer_mode_with_no_step() -> void:
+	_expect_warning([{"caption": "On only", "timer": "on"}], "tutorial: no step shows while the Auto-pulse timer is off")
+	_expect_warning([{"caption": "Off only", "timer": "off"}], "tutorial: no step shows while the Auto-pulse timer is on")
+	var both: LevelData = _level_with([{"caption": "On", "timer": "on"}, {"caption": "Off", "timer": "off"}])
+	assert_eq(both.warnings, PackedStringArray(), "one step for each mode is enough")
+
+
+# ----------------------------------------------------------------------------
 # Demos played by the real simulation
 # ----------------------------------------------------------------------------
 
@@ -457,6 +521,42 @@ func test_demo_shown_actions_and_no_pulse() -> void:
 	assert_eq(run.cue_action, 0)
 	assert_false(run.frame().pulsed)
 	assert_eq(run.describe(), "The Kin on row 2, column 3 is turned to face down.")
+
+
+## THE TAP CYCLE: one tap ring per tap of the cycle for every action of the
+## tutorials of levels 1-14 (the 55-level 1-5 are 1 and 11-14 since the
+## first world's renumbering, Task 6.1; a place is one tap facing right, a
+## turn the taps from its facing, a removal the taps until the cell is
+## empty).
+func test_demo_taps_follow_the_cycle() -> void:
+	var checked: int = 0
+	for n: int in shipped_levels():
+		if n > 14:
+			break
+		var level: LevelData = LevelData.load_from_file(_path(n))
+		assert_true(level.is_valid(), "level %d loads" % n)
+		for i: int in level.tutorial.steps.size():
+			var step: TutorialData.Step = level.tutorial.steps[i]
+			if step.demo == null:
+				continue
+			var run: TutorialDemo = TutorialDemo.run(step.demo, step.cue)
+			assert_true(run.is_ok(), "level %d step %d: %s" % [n, i, str(run.problems)])
+			for beat: TutorialDemo.Beat in run.beats:
+				for action: Dictionary in beat.actions:
+					var dir: Vector2i = action["dir"]
+					if action["op"] == "place":
+						assert_eq(dir, GameTypes.DIR_RIGHT, "level %d step %d places facing right" % [n, i])
+						assert_eq(TutorialStage.tap_count(action), 1, "a place is one tap")
+					assert_true(TutorialStage.tap_count(action) >= 1)
+					checked += 1
+	assert_true(checked > 0, "some action was checked")
+	# The cycle itself, on shown actions.
+	assert_eq(TutorialDemo._cycle_taps("place", Vector2i.ZERO, GameTypes.DIR_RIGHT), 1)
+	assert_eq(TutorialDemo._cycle_taps("place", Vector2i.ZERO, GameTypes.DIR_DOWN), 2)
+	assert_eq(TutorialDemo._cycle_taps("rotate", GameTypes.DIR_RIGHT, GameTypes.DIR_LEFT), 2, "a turn of two steps is two rings")
+	assert_eq(TutorialDemo._cycle_taps("rotate", GameTypes.DIR_UP, GameTypes.DIR_RIGHT), 2, "through the clear: tap up, tap to place again")
+	assert_eq(TutorialDemo._cycle_taps("remove", GameTypes.DIR_RIGHT, GameTypes.DIR_RIGHT), 4)
+	assert_eq(TutorialDemo._cycle_taps("remove", GameTypes.DIR_UP, GameTypes.DIR_UP), 1)
 
 
 func test_demo_two_pulses() -> void:
@@ -680,7 +780,7 @@ func test_turning_an_operator_in_a_demo_does_not_light_it() -> void:
 
 
 ## The waiting step (spec 15.29 section 7): the lowest level with a waiting
-## Observer (48, the old 19) teaches it with one 3-turn demo of 2 Observers, one of them
+## Observer (57, the old 19) teaches it with one 3-turn demo of 2 Observers, one of them
 ## waiting and served late, so its mark appears and then shrinks. The run
 ## keeps the marks per beat, screen readers hear both changes, and the
 ## stage draws the mark after the wave's replay and takes it away again.
@@ -690,13 +790,13 @@ func test_waiting_step_shows_a_mark_that_shrinks() -> void:
 		if FileAccess.file_exists(_path(n)) and LevelData.load_from_file(_path(n)).has_waiting():
 			lowest = n
 			break
-	assert_eq(lowest, 48, "the lowest level with a waiting Observer")
-	var level: LevelData = LevelData.load_from_file(_path(48))
+	assert_eq(lowest, 57, "the lowest level with a waiting Observer")
+	var level: LevelData = LevelData.load_from_file(_path(57))
 	var found: Array[TutorialData.Step] = []
 	for step: TutorialData.Step in level.tutorial.steps:
 		if step.demo != null and step.demo.level != null and step.demo.level.has_waiting():
 			found.append(step)
-	assert_eq(found.size(), 1, "level 48 has one waiting step")
+	assert_eq(found.size(), 1, "level 57 has one waiting step")
 	if found.is_empty():
 		return
 	var step: TutorialData.Step = found[0]
@@ -876,7 +976,7 @@ func test_stage_and_board_drive_the_same_looks() -> void:
 
 ## Spec 15.39 (Part F): a demo that ends in Overlord or Basis tells screen
 ## readers that the level ends, never that it is lost. Every shipped step
-## that ends a miniature level is checked (level 48, the old 19, has both endings).
+## that ends a miniature level is checked (level 57, the old 19, has both endings).
 func test_demo_endings_say_the_level_ends() -> void:
 	var endings: Dictionary = {}
 	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):

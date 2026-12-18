@@ -8,7 +8,7 @@ extends SceneTree
 ## the shared shell smoke test does not: the UiStyle type variations on the
 ## title and the cards, the keycap key hint and the panel trace on the title,
 ## the LED star pips and the lock pip on the cards, that no card clips its
-## focus ring (clip_contents), the 55 levels in five worlds of uneven size
+## focus ring (clip_contents), the 64 levels in five worlds of uneven size
 ## (spec 15.40: each world holds its own levels in rows of at most five that
 ## line up, the star total counts 144), that the world list scrolls at
 ## 1280x720 and at 1280x960 (a 4:3 tablet, where FILL in level_select.gd
@@ -66,7 +66,7 @@ extends SceneTree
 ## further; the same walk in Hebrew with Left/Right mirrored; a flip
 ## reopens the level select with the focus on a card (focus_default()).
 ## Landscape walks the rows of five too: Down from level 1 to level 6, Up
-## to Back, from world 1's last row (21-22) into world 2 (23-27).
+## to Back, from world 1's last row (31) into world 2 (32-36).
 ## The play data cards (choices, age, terms) and the browser note in the
 ## Dark Stage look (entry menu plan 1.6), at 1280x720 and 960x540 in both
 ## contrast modes and on every portrait pass: the scrim is calm.shade, the
@@ -88,6 +88,11 @@ extends SceneTree
 ## five, its list scrolls, Back stays on screen and the focused card is in
 ## view on entry; Down from level 1 reaches level 6 and Up from level 1
 ## reaches Back.
+## The first stretch lead (first world design Part L): a save of the
+## 55-level build (version 4) with stars past level 1 is migrated with no
+## star on the new levels 2-10; Play's subline, description and target name
+## level 2, Downstream, the lead, over the highest open level; a pick in
+## level select ends the lead, and Play names the highest open level again.
 ## Any engine or script error logged on the way fails the run.
 ##
 ## SaveManager and SettingsManager are pointed at scratch files, and the
@@ -122,9 +127,9 @@ const SCRATCH_SAVE: String = "user://test_menus_smoke_save.cfg"
 const SCRATCH_SETTINGS: String = "user://test_menus_smoke_settings.cfg"
 const WATCHDOG_SEC: float = 420.0
 ## Levels in the game and the levels of each world (spec 15.40 as amended
-## 2026-12-12: 55 levels, worlds of 22, 13, 6, 9 and 5).
-const LEVELS: int = 55
-const WORLD_SIZES: Array[int] = [22, 13, 6, 9, 5]
+## 2026-12-12 and the first world, Task 6.1: 64 levels, worlds of 31, 13, 6, 9 and 5).
+const LEVELS: int = 64
+const WORLD_SIZES: Array[int] = [31, 13, 6, 9, 5]
 
 
 class ErrorCatcher:
@@ -245,6 +250,7 @@ func _run() -> void:
 	if not only_sideways:
 		await _test_title()
 		await _test_title_progress()
+		await _test_title_lead()
 		await _test_consent_look()
 		await _test_consent_not_now()
 		await _test_level_select()
@@ -325,21 +331,22 @@ func _test_title() -> void:
 ## One Play with the next level under it and the icon row (spec "simpler
 ## start", the title; Review Focus 5). A fresh save: Levels and the stars
 ## hidden, Play focused, its subline "Level 1 · First Pulse". A save with
-## old records on levels 1-3: Levels and the stars shown, the subline names
-## level 4. Both at 1280x720, 960x540 and 390x664. Progress is reset after.
+## old records on levels 1, 11 and 12: Levels and the stars shown, the
+## subline names level 13. Both at 1280x720, 960x540 and 390x664. Progress
+## is reset after. (11 and 12 are the 55-level 2 and 3.)
 func _test_title_progress() -> void:
 	_section("title: Play, its subline and the icon row by progress")
 	_save.call(&"reset_progress")
 	for seeded: bool in [false, true]:
 		if seeded:
-			for n: int in [1, 2, 3]:
+			for n: int in [1, 11, 12]:
 				_save.call(&"record_result", n, 500 + n, 2)
 		for frame: Vector2i in [Vector2i(1280, 720), Vector2i(960, 540), Vector2i(390, 664)]:
 			root.size = frame
 			await _frames(4)
 			await _navigate(&"title")
 			await _frames(2)
-			var where: String = "%dx%d %s" % [frame.x, frame.y, "old records on 1-3" if seeded else "fresh save"]
+			var where: String = "%dx%d %s" % [frame.x, frame.y, "old records on 1, 11-12" if seeded else "fresh save"]
 			var screen: Node = _screen()
 			var play: Button = _find("PlayButton") as Button
 			var levels: Button = _find("LevelSelectButton") as Button
@@ -349,7 +356,7 @@ func _test_title_progress() -> void:
 				_check(false, "%s: the title is open with its menu" % where)
 				continue
 			_check(play.text == "Play" and play.has_focus(), "%s: Play reads Play and has the focus (%s)" % [where, play.text])
-			var wanted: String = "Level 4 · Top Shelf" if seeded else "Level 1 · First Pulse"
+			var wanted: String = "Level 13 · Top Shelf" if seeded else "Level 1 · First Pulse"
 			_check(String(screen.call(&"play_subline")) == wanted, "%s: Play's subline is %s (%s)" % [where, wanted, screen.call(&"play_subline")])
 			var subline: Control = _find("PlaySubline") as Control
 			_check(subline != null and subline.is_visible_in_tree() and subline.get_global_rect().position.y >= play.get_global_rect().end.y - 0.5,
@@ -382,7 +389,7 @@ func _test_title_progress() -> void:
 			var below: Node = play.get_node_or_null(play.focus_neighbor_bottom)
 			_check(below == (levels if seeded else settings), "%s: Down from Play goes to %s (%s)" % [where, "Levels" if seeded else "Settings", below.name if below != null else "none"])
 			if seeded:
-				_check(String(screen.call(&"entry_announcement")).contains("Starts level 4, Top Shelf."), "%s: the announcement names level 4" % where)
+				_check(String(screen.call(&"entry_announcement")).contains("Starts level 13, Top Shelf."), "%s: the announcement names level 13" % where)
 			var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
 			var bar: VScrollBar = scroll.get_v_scroll_bar() if scroll != null else null
 			_check(bar != null and bar.max_value - bar.page <= 0.5, "%s: the title fits without scrolling" % where)
@@ -391,6 +398,62 @@ func _test_title_progress() -> void:
 	root.size = Vector2i(1280, 720)
 	await _frames(4)
 	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
+	await _navigate(&"title")
+
+
+## The first stretch lead (first world design Part L): a save written by the
+## 55-level build (meta/levels_version 4) with stars on its levels 1, 2 and
+## 3 is migrated on load (2 and 3 become 11 and 12, SaveManager.RENUMBER),
+## which sets the lead, so Play leads to level 2, the lowest open level of
+## the new first stretch with no star, not to level 13, the highest open
+## level. Play opens level 2. A pick in level select (an open card) ends the
+## lead for good: back on the title, Play names level 13 again. Progress is
+## reset after.
+func _test_title_lead() -> void:
+	_section("title: the first stretch lead of a migrated save")
+	_save.call(&"flush")
+	var old: ConfigFile = ConfigFile.new()
+	old.set_value("meta", "levels_version", 4)
+	for key: String in ["stars_1", "stars_2", "stars_3"]:
+		old.set_value("progress", key, 2)
+	_check(old.save(SCRATCH_SAVE) == OK, "lead: the version 4 save is written to the scratch file")
+	_save.call(&"load_from_disk")
+	var lead: int = int(_save.call(&"first_stretch_lead", Callable()))
+	_check(lead == 2 and int(_save.call(&"get_stars", 11)) == 2 and bool(_save.call(&"is_unlocked", 13)),
+		"lead: the migrated save leads to level 2 (%d), its old level 2 is 11 and 13 is open" % lead)
+	await _navigate(&"title")
+	await _frames(2)
+	var screen: Node = _screen()
+	var play: Button = _find("PlayButton") as Button
+	if screen == null or play == null:
+		_check(false, "lead: the title is open with Play")
+	else:
+		_check(String(screen.call(&"play_subline")) == "Level 2 · Downstream",
+			"lead: Play's subline names the lead, level 2 ('%s')" % screen.call(&"play_subline"))
+		_check(play.accessibility_description == "Starts level 2, Downstream.",
+			"lead: Play's description names level 2 ('%s')" % play.accessibility_description)
+		play.pressed.emit()
+		await _frames(4)
+		var board: Node = _screen()
+		_check(board != null and _main.get(&"current_screen_id") == &"game" and int(board.get(&"level_number")) == 2,
+			"lead: Play opens level 2 (%s)" % (str(board.get(&"level_number")) if board != null else "no screen"))
+	await _navigate(&"level_select")
+	var select: Node = _screen()
+	var card: Button = select.call(&"card_for", 11) as Button if select != null else null
+	if card == null:
+		_check(false, "lead: level select shows the card of level 11")
+	else:
+		card.pressed.emit()
+		await _frames(4)
+		_check(int(_save.call(&"first_stretch_lead", Callable())) == 0, "lead: a pick in level select ends the lead")
+		var picked: Node = _screen()
+		_check(picked != null and int(picked.get(&"level_number")) == 11, "lead: the pick opens level 11")
+	await _navigate(&"title")
+	await _frames(2)
+	screen = _screen()
+	_check(screen != null and String(screen.call(&"play_subline")) == "Level 13 · Top Shelf",
+		"lead: after the pick Play names the highest open level again ('%s')" % (screen.call(&"play_subline") if screen != null else "no title"))
+	_save.call(&"reset_progress")
 	await _navigate(&"title")
 
 
@@ -491,11 +554,13 @@ func _lit_after(pills: Array[Control], seconds: float) -> Array[int]:
 
 func _test_level_select() -> void:
 	_section("level select")
-	# Levels whose files exist whatever practice files are written yet
-	# (spec 15.40): 1 open with stars, 30 open without (29 has a star),
-	# 31 locked (30 has none).
+	# 1 open with stars, 39 open without (38 has a star), 40 locked (39 has
+	# none); 10 (the first stretch's last board) won, so 11, a score level,
+	# is open for the Best line below; 5 stars in all.
 	_save.call(&"record_result", 1, 390, 2)
-	_save.call(&"record_result", 29, 410, 1)
+	_save.call(&"record_result", 38, 410, 1)
+	_save.call(&"record_result", 10, 230, 1)
+	_save.call(&"record_result", 11, 410, 1)
 	await _navigate(&"level_select")
 	var screen: Node = _screen()
 	_check(screen != null and String(screen.name) == "LevelSelect", "the level select is open")
@@ -515,11 +580,20 @@ func _test_level_select() -> void:
 	_check(clipped.is_empty(), "no card clips its focus ring %s" % str(clipped))
 	_check(too_short.is_empty(), "every card is at least %d px tall %s" % [UiStyle.SIZE_TARGET, str(too_short)])
 	_check(_variation("Level_01") == UiStyle.BUTTON_CARD, "an open level is a card")
-	_check(_variation("Level_31") == UiStyle.BUTTON_CARD_DIM, "a locked level is a dim card")
+	# Level 1 stars by pieces (Task 5.3): its card shows stars, never a best
+	# score; level 11 (a score level) still does.
+	var piece_card: Button = _find("Level_01") as Button
+	var piece_best: Label = piece_card.find_child("Best", true, false) as Label if piece_card != null else null
+	_check(piece_best != null and piece_best.text == "", "level 1's card has no Best line")
+	_check(piece_card != null and not piece_card.accessibility_description.contains("390"), "level 1's card does not say a best score")
+	var score_card: Button = _find("Level_11") as Button
+	var score_best: Label = score_card.find_child("Best", true, false) as Label if score_card != null else null
+	_check(score_best != null and score_best.text.contains("410"), "a score level's card still shows its best score")
+	_check(_variation("Level_40") == UiStyle.BUTTON_CARD_DIM, "a locked level is a dim card")
 	# Style spec 3.4 / 4.2: open and locked cards draw a 2 px line.control
 	# edge at rest, cut 12.
 	var edges: PackedStringArray = PackedStringArray()
-	for card_name: String in ["Level_01", "Level_31"]:
+	for card_name: String in ["Level_01", "Level_40"]:
 		var card_box: StyleBox = (_find(card_name) as Button).get_theme_stylebox(&"normal")
 		var width: int = int(card_box.get(&"border_width"))
 		var cut: float = float(card_box.get(&"cut"))
@@ -528,22 +602,22 @@ func _test_level_select() -> void:
 			edges.append("%s %d px cut %.0f" % [card_name, width, cut])
 	_check(edges.is_empty(), "cards have a 2 px line.control edge at rest, cut 12 %s" % str(edges))
 	var pip1: Control = screen.call(&"pip_for", 1)
-	var pip2: Control = screen.call(&"pip_for", 30)
-	var pip3: Control = screen.call(&"pip_for", 31)
+	var pip2: Control = screen.call(&"pip_for", 39)
+	var pip3: Control = screen.call(&"pip_for", 40)
 	_check(pip1 != null and pip1.call(&"lit"), "a level with stars has a lit LED")
 	_check(pip2 != null and pip2.visible and not pip2.call(&"lit"), "an open level without stars has a dark LED")
 	_check(pip3 != null and pip3.visible and int(pip3.get(&"mode")) == 3, "a locked level shows the lock")
-	var status3: Label = (_find("Level_31") as Node).find_child("Status", true, false) as Label
+	var status3: Label = (_find("Level_40") as Node).find_child("Status", true, false) as Label
 	_check(status3 != null and not status3.visible, "a locked card has no 'Locked' word on it")
-	_check(String((_find("Level_31") as Button).accessibility_name).contains("locked"), "the accessible name still says locked")
-	var lock3: Label = (_find("Level_31") as Node).find_child("LockCaption", true, false) as Label
-	_check(lock3 != null and lock3.is_visible_in_tree() and lock3.text == "Earn at least one star on level 30 to unlock it.", "a locked card shows the unlock caption for its level (%s)" % (lock3.text if lock3 != null else "missing"))
+	_check(String((_find("Level_40") as Button).accessibility_name).contains("locked"), "the accessible name still says locked")
+	var lock3: Label = (_find("Level_40") as Node).find_child("LockCaption", true, false) as Label
+	_check(lock3 != null and lock3.is_visible_in_tree() and lock3.text == "Earn at least one star on level 39 to unlock it.", "a locked card shows the unlock caption for its level (%s)" % (lock3.text if lock3 != null else "missing"))
 	_check(lock3 != null and lock3.size.x >= 120.0, "the caption has room to read (%.0f px wide)" % (lock3.size.x if lock3 != null else 0.0))
 	var lock1: Label = (_find("Level_01") as Node).find_child("LockCaption", true, false) as Label
 	_check(lock1 != null and not lock1.visible, "an open card shows no unlock caption")
 	var stars1: Control = screen.call(&"stars_for", 1)
 	_check(stars1 != null and int(stars1.get(&"earned")) == 2 and int(stars1.get(&"total")) == 3, "level 1 shows 2 of 3 star LEDs")
-	var stars3: Control = screen.call(&"stars_for", 31)
+	var stars3: Control = screen.call(&"stars_for", 40)
 	_check(stars3 != null and stars3.visible and int(stars3.get(&"earned")) == 0, "a locked level shows three empty star sockets")
 	var card1_h: float = (_find("Level_01") as Control).size.y
 	var card25_h: float = (_find("Level_%02d" % LEVELS) as Control).size.y
@@ -553,18 +627,18 @@ func _test_level_select() -> void:
 	var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
 	var bar: VScrollBar = scroll.get_v_scroll_bar() if scroll != null else null
 	var overflow: float = (bar.max_value - bar.page) if bar != null else 999.0
-	# 55 cards do not fit one screen (spec 15.40): the list scrolls, and on
+	# 64 cards do not fit one screen (spec 15.40, 15.41): the list scrolls, and on
 	# entry the focused card, the highest open level, is in view with its
 	# ring and its world's heading when it is in the world's first row.
 	_check(scroll != null and overflow > 0.5, "1280x720: the world list scrolls (overflow %.0f px)" % overflow)
-	await _check_select_entry(screen, "1280x720", 30)
+	await _check_select_entry(screen, "1280x720", 39)
 	_check_world_rows(screen, "1280x720")
 	var total: Label = _find("TotalStars") as Label
-	_check(total != null and total.text == "3 of %d stars" % (LEVELS * 3), "the star total counts every level (%s)" % (total.text if total != null else "missing"))
+	_check(total != null and total.text == "5 of %d stars" % (LEVELS * 3), "the star total counts every level (%s)" % (total.text if total != null else "missing"))
 	_check(screen.is_processing(), "lit LEDs breathe with motion on")
 	var fill_720: Vector2i = screen.call(&"fill_extra")
 	# FILL (level_select.gd): a 4:3 tablet (laid out at 1280x960) has no
-	# spare height with 55 levels: the list scrolls and nothing is shared;
+	# spare height with 64 levels: the list scrolls and nothing is shared;
 	# the focused card is in view.
 	root.size = Vector2i(1280, 960)
 	await _frames(4)
@@ -574,7 +648,7 @@ func _test_level_select() -> void:
 	var tall_scroll: ScrollContainer = _find("Scroll") as ScrollContainer
 	var tall_bar: VScrollBar = tall_scroll.get_v_scroll_bar()
 	_check(tall.call(&"fill_extra") == Vector2i.ZERO and tall_bar.max_value - tall_bar.page > 0.5, "1280x960: the list scrolls and nothing is shared (%s)" % str(tall.call(&"fill_extra")))
-	await _check_select_entry(tall, "1280x960", 30)
+	await _check_select_entry(tall, "1280x960", 39)
 	_check(is_equal_approx((_find("Level_01") as Control).size.y, (_find("Level_%02d" % LEVELS) as Control).size.y), "1280x960: every card is one size")
 	root.size = Vector2i(1280, 720)
 	await _frames(4)
@@ -582,12 +656,12 @@ func _test_level_select() -> void:
 	await _frames(4)
 	screen = _screen()
 	_check(screen.call(&"fill_extra") == fill_720, "back at 1280x720 the list is as before (%s)" % str(screen.call(&"fill_extra")))
-	await _check_walk(screen, 21, KEY_DOWN, 23, "landscape: Down from level 21 (world 1's last row) reaches level 23 (world 2)")
-	await _check_walk(screen, 23, KEY_UP, 21, "landscape: Up from level 23 reaches level 21")
-	await _check_walk(screen, 22, KEY_DOWN, 24, "landscape: Down from level 22 reaches level 24")
-	await _check_walk(screen, 16, KEY_DOWN, 21, "landscape: Down from level 16 reaches level 21 (world 1's short last row)")
-	await _check_walk(screen, 55, KEY_DOWN, 55, "landscape: Down from level 55 stays")
-	await _check_walk(screen, 53, KEY_UP, 49, "landscape: Up from level 53 reaches level 49 (world 4's last row)")
+	await _check_walk(screen, 31, KEY_DOWN, 32, "landscape: Down from level 31 (world 1's last row) reaches level 32 (world 2)")
+	await _check_walk(screen, 32, KEY_UP, 31, "landscape: Up from level 32 reaches level 31")
+	await _check_walk(screen, 43, KEY_DOWN, 46, "landscape: Down from level 43 (world 2's short last row) reaches level 46")
+	await _check_walk(screen, 26, KEY_DOWN, 31, "landscape: Down from level 26 reaches level 31 (world 1's short last row)")
+	await _check_walk(screen, 64, KEY_DOWN, 64, "landscape: Down from level 64 stays")
+	await _check_walk(screen, 62, KEY_UP, 58, "landscape: Up from level 62 reaches level 58 (world 4's last row)")
 	await _check_walk(screen, 1, KEY_DOWN, 6, "landscape: Down from level 1 reaches level 6")
 	await _check_walk(screen, 6, KEY_UP, 1, "landscape: Up from level 6 reaches level 1")
 	await _check_walk(screen, 1, KEY_RIGHT, 2, "landscape: Right from level 1 reaches level 2")
@@ -659,7 +733,7 @@ func _test_card_fit() -> void:
 	root.size = Vector2i(960, 540)
 	await _frames(3)
 	# A long best score: the widest bottom row a card can have here.
-	_save.call(&"record_result", 2, 123456, 3)
+	_save.call(&"record_result", 11, 123456, 3)
 	var runs: Array[Array] = [[0.8, false], [1.0, false], [1.25, false], [1.5, false], [2.0, false], [2.0, true]]
 	for run: Array in runs:
 		var scale: float = run[0]
@@ -1497,7 +1571,7 @@ func _check_select_portrait(where: String, view: Rect2, expect_two: bool) -> voi
 
 
 ## The arrow keys walk the visual rows at 390x664 (two columns; world 1
-## of 22: rows 1-2, 3-4, ..., 21-22; world 2 of 13 from 23-24 to 33-34, 35). Left/Right
+## of 31: rows 1-2, 3-4, ..., 29-30, 31; world 2 of 13 from 32-33 to 42-43, 44). Left/Right
 ## are what is drawn there.
 func _check_portrait_walk(where: String) -> void:
 	var screen: Node = _screen()
@@ -1506,10 +1580,10 @@ func _check_portrait_walk(where: String) -> void:
 	var toward_one: Key = KEY_RIGHT if rtl else KEY_LEFT
 	await _check_walk(screen, 1, KEY_DOWN, 3, "%s: Down from level 1 reaches level 3" % where)
 	await _check_walk(screen, 3, KEY_DOWN, 5, "%s: Down from level 3 reaches level 5" % where)
-	await _check_walk(screen, 19, KEY_DOWN, 21, "%s: Down from level 19 reaches level 21" % where)
-	await _check_walk(screen, 21, KEY_DOWN, 23, "%s: Down from the world's last row reaches level 23" % where)
-	await _check_walk(screen, 34, KEY_DOWN, 35, "%s: Down from level 34 reaches level 35" % where)
-	await _check_walk(screen, 23, KEY_UP, 21, "%s: Up from level 23 reaches level 21" % where)
+	await _check_walk(screen, 29, KEY_DOWN, 31, "%s: Down from level 29 reaches level 31" % where)
+	await _check_walk(screen, 31, KEY_DOWN, 32, "%s: Down from the world's last row reaches level 32" % where)
+	await _check_walk(screen, 43, KEY_DOWN, 44, "%s: Down from level 43 reaches level 44" % where)
+	await _check_walk(screen, 32, KEY_UP, 31, "%s: Up from level 32 reaches level 31" % where)
 	await _check_walk(screen, 3, KEY_UP, 1, "%s: Up from level 3 reaches level 1" % where)
 	await _check_walk(screen, 4, KEY_UP, 2, "%s: Up from level 4 reaches level 2" % where)
 	await _check_walk(screen, 1, KEY_UP, 0, "%s: Up from level 1 reaches Back" % where)

@@ -1,26 +1,40 @@
 {
   "id": "level_11",
   "number": 11,
-  "name": "Meeting Point",
+  "name": "Next Column",
   "world": 1,
-  "intro": "One Kin [+] can take two streams that meet.",
-  "hint": "Put the Kin where two streams arrive together, facing the Observer; next wave, find the new meeting cell.",
+  "intro": "Move the Kin [+] after the stream.",
+  "hint": "Put the Kin where the stream falls, level with the Observer; next wave, move it under the new stream.",
+  "cue": "New: each wave comes from elsewhere.",
   "tutorial": [
     {
-      "caption": "Streams that meet | leave as one",
-      "cue": "operate",
+      "caption": "A [adder:Kin] | turns them its way",
       "demo": {
-        "grid_size": [5, 4],
+        "grid_size": [4, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "down"}],
+        "collection_zones": [{"position": [3, 2], "accepts": ["red"]}],
+        "operators": [{"type": "adder", "pos": [0, 2], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "Next wave | move the [adder:Kin]",
+      "cue": "end",
+      "demo": {
+        "grid_size": [4, 3],
         "sources": [
-          {"position": [0, 1], "type": "red", "direction": "right"},
-          {"position": [2, 3], "type": "red", "direction": "up"}
+          {"position": [0, 0], "type": "red", "direction": "down", "wave": [1, 0]},
+          {"position": [1, 0], "type": "red", "direction": "down", "wave": [0, 1]}
         ],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 2}],
-        "operators": [{"type": "adder", "pos": [2, 1], "dir": "right"}]
+        "collection_zones": [{"position": [3, 2], "accepts": ["red"], "required": 2}],
+        "operators": [{"type": "adder", "pos": [0, 2], "dir": "right"}],
+        "turns": [
+          {"actions": []},
+          {"actions": [{"op": "move", "from": [0, 2], "to": [1, 2]}]}
+        ]
       }
     }
   ],
-  "grid_size": [4, 4],
+  "grid_size": [3, 3],
   "operators_available": {
     "adder": 2,
     "subtractor": 0,
@@ -28,36 +42,36 @@
     "divider": 0
   },
   "sources": [
-    {"position": [0, 2], "type": "red", "direction": "right", "density": 1, "wave": [1, 0]},
-    {"position": [2, 0], "type": "red", "direction": "down", "density": 1, "wave": [1, 2]},
-    {"position": [3, 1], "type": "red", "direction": "left", "density": 1, "wave": [0, 2]}
+    {"position": [0, 0], "type": "red", "direction": "down", "density": 1, "wave": [1, 0]},
+    {"position": [1, 0], "type": "red", "direction": "down", "density": 1, "wave": [0, 2]}
   ],
   "collection_zones": [
-    {"position": [2, 3], "accepts": ["red"], "required": 6}
+    {"position": [2, 2], "accepts": ["red"], "required": 3}
   ],
   "obstacles": [],
   "entropy": null,
   "turns": 2,
-  "auto_pulse": {"plan_seconds": 60},
+  "auto_pulse": null,
   "stars": {
-    "1_star": 110,
-    "2_star": 200,
-    "3_star": 310
+    "1_star": 100,
+    "2_star": 185,
+    "3_star": 280
   },
   "_design": {
-    "shape": "crossing merge, 1 Kin moved up one cell to the new crossing",
-    "idea": "First practice of 10 Together: two streams that reach one Kin in the same step leave it as one particle. The crossing moves between waves, so the Kin follows it. One type, one Observer.",
-    "board": "4x4. The Observer [2,3] at the bottom of column 2 asks for 6. Emitter A [0,2] sends 1 right along row 2 in wave 1; Emitter B [2,0] drops 1, then 2, down column 2; Emitter H [3,1] sends 2 left along row 1 in wave 2. Wave 1: A and B both reach [2,2] at step 2. Wave 2: B and H both reach [2,1] at step 1. Solution: a Kin at [2,2] facing down, then moved to [2,1] (still facing down). Stock 2, par 1.",
-    "trap": "B alone reaches the Observer with no Kin (doing nothing scores 30 but is incomplete); the Kin is for the stream that crosses it. In wave 2 the wave-1 Kin still takes B, but H's stream runs along row 1 above it and off the left edge.",
+    "shape": "L, 1 Kin moved one column",
+    "step": "The waves step (first world design Part A, 2026-12-17): the first level with more than one wave, cue 'New: each wave comes from elsewhere.' (each wave's stream starts from another Emitter: wave 1 from [0,0], wave 2 from [1,0]); no countdown and no Pulse button (the Observer fires each wave), as on 12 and 13.",
+    "idea": "The waves step (see step; until the first world, 2026-12-17, a practice level of 1 First Pulse with no new rule, practice levels 2026-12-12): a Kin turns a stream its way, and the one new thing on the board is that the live stream changes column between waves, so the one Kin moves after it. Before the Rotate button (level 14, level 5 in the 55-level numbering): every Kin of the stored line faces right, the facing a new Kin has; a move keeps it (the tap cycle can turn a Kin from level 2 on, but no wave here asks for it).",
+    "board": "3x3, the size of level 1. Emitter A [0,0] drops 1 Amplitude down column 0 in wave 1; Emitter B [1,0] drops 2 down column 1 in wave 2 (its plate shows x0, then x2). The Observer [2,2] in the bottom right corner asks for 3. Solution: wave 1 a Kin at [0,2] facing right (level 1's cell); wave 2 the Kin moved to [1,2]. Stock 2, par 1: one spare.",
+    "trap": "The wave-1 Kin held into wave 2: B's stream runs down column 1 past it and off the bottom. The easy fix, a second Kin at [1,2], wins for 2 stars.",
     "waves": [
-      "Wave 1: a Kin at [2,2] facing down merges A's and B's particles into density 2.",
-      "Wave 2: A is silent and H wakes; move the Kin up to [2,1], where B's two and H's two arrive together (density 4)."
+      "Wave 1: one Kin at [0,2], as on level 1.",
+      "Wave 2: A is silent, B wakes one column over; move the Kin to [1,2] (or add the spare Kin there for 2 stars)."
     ],
-    "score": "verify_levels (2026-12-12): 120 + 190 (40 + 100 + 50 unused Kin) = 310. Two Kins at [2,1] and [2,2] facing down all level = 260 = 2 stars. Stars 110 / 200 / 310 (3_star = the solution's score).",
-    "slack": "level_slack (2026-12-12): all 1104 static layouts played, 1 win (the two-Kin column, 260, 2 stars); the stored wave-1 board held: incomplete, 140. Stars 35% / 65% / 100% of best 310; sloppiest win 260 = 84%. hint_player and --scramble: WIN 3 stars."
+    "score": "verify_levels (2026-12-12): 110 + 170 (20 + 100 perfect + 50 unused Kin) = 280. Two Kins on [0,2] and [1,2] all level = 230 = 2 stars. Stars 100 / 185 / 280 (3_star = the solution's score).",
+    "slack": "level_slack (2026-12-12): all 264 static layouts played, 1 win (two Kins, 230, 2 stars); the stored wave-1 board held: incomplete, 110. Stars 36% / 66% / 100% of best 280; sloppiest win 230 = 82%, 2 stars. hint_player and --scramble: WIN 3 stars."
   },
   "solution": [
-    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [2, 2], "dir": "down"}]},
-    {"turn": 1, "actions": [{"op": "move", "from": [2, 2], "to": [2, 1]}]}
+    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [0, 2], "dir": "right"}]},
+    {"turn": 1, "actions": [{"op": "move", "from": [0, 2], "to": [1, 2]}]}
   ]
 }

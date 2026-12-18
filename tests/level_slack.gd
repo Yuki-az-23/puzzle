@@ -7,12 +7,12 @@ extends SceneTree
 ##   godot --headless --path . --script res://tests/level_slack.gd -- 10
 ##   godot --headless --path . --script res://tests/level_slack.gd -- world_2
 ##   godot --headless --path . --script res://tests/level_slack.gd -- 10 --samples 20000 --seconds 55
-##   godot --headless --path . --script res://tests/level_slack.gd -- --no-search          (all 55, solution slack only: 1 s)
+##   godot --headless --path . --script res://tests/level_slack.gd -- --no-search          (all 64, solution slack only: 1 s)
 ##   godot --headless --path . --script res://tests/level_slack.gd -- --file user://draft.json
 ##
 ## Arguments after "--":
-##   world_N, N, level_NN, --file PATH   which levels (default: all 55; a full
-##                    search of all 55 takes a few minutes, so run one world
+##   world_N, N, level_NN, --file PATH   which levels (default: all 64; a full
+##                    search of all 64 takes a few minutes, so run one world
 ##                    or one level at a time)
 ##   --samples N      layouts sampled per level (default 6000). The local
 ##                    search then plays half as many again, a quarter as many

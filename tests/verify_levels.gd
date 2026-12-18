@@ -10,28 +10,36 @@ extends SceneTree
 ##   godot --headless --path . --script res://tests/verify_levels.gd -- --file user://draft.json
 ##
 ## Arguments after "--":
-##   world_N            check the five levels of world N (1-5)
-##   N                  check level N (1-55; "level_07" is accepted too)
+##   world_N            check the levels of world N (1-5)
+##   N                  check level N (1-64; "level_07" is accepted too)
 ##   --trace N          check level N and print the full event log of its solution
 ##   --strict           a missing level file always counts as a failure
 ##   --file PATH        check a level file anywhere (res://, user:// or absolute)
 ##   --trace-file PATH  the same, and print the full event log of its solution
-## With no level arguments all 55 levels are checked.
+## With no level arguments all 64 levels are checked.
 ##
 ## For every level file it checks (see tests/level_verifier.gd):
 ##   1. the file validates with zero errors (and says the right level number);
 ##   2. playing the stored "solution" wins the level, every action being legal
 ##      (empty cell, operator in stock);
-##   3. the solution's score reaches the level's 3_star threshold;
+##   3. the solution's score reaches the level's 3_star threshold (not on a
+##      level with "stars_by": "pieces", whose stars follow the pieces);
 ##   4. playing with NO operators at all does not win
 ##      (unless the level sets "allow_trivial": true);
 ##   5. ESCALATION (spec 15.12): keeping the solution's round-1 arrangement for
 ##      every round does not reach 3 stars (unless "allow_static": true,
-##      level 1 only);
+##      level 1 only); skipped on a one-wave level, where that arrangement is
+##      the solution ("static play: skipped (one wave)");
 ##   6. EVERY WAVE ASKS FOR A MOVE (spec 15.12, amended 2026-12-02): skipping
 ##      the solution's move before any one round (holding the round before's
 ##      arrangement for it) does not reach 3 stars. Printed as "every wave
-##      asks for a move: yes" or "no, idle r2, r3"; "idle N" in the summary.
+##      asks for a move: yes" or "no, idle r2, r3"; "idle N" in the summary;
+##   7. FEWEST PIECES (first-world design Part G): on a level with
+##      "stars_by": "pieces", an exhaustive search (tests/piece_prover.gd,
+##      at most 60 s a level) finds no win with fewer pieces than the stored
+##      solution uses. Printed as "fewest pieces: best N proven (...)"; a
+##      winner (printed as place actions), a time-out, more than one wave or
+##      no stored solution is a FAILURE.
 ## It prints outcome, score, stars, per-turn scores and final chaos, every
 ## warning, every note ("note: ...", information only, such as a waiting
 ## Observer the stored solution never leaves with a mark, spec 15.29; a note
@@ -48,6 +56,7 @@ extends SceneTree
 ##     more than the round before: a warning). See tests/level_verifier.gd.
 ##   static play (round-1 arrangement kept): incomplete, score 230, 0 stars   re-planned rounds: 2 of 2
 ##     3 stars there is a FAILURE; a static win below 3 stars is a warning.
+##     A one-wave level prints "static play: skipped (one wave: ...)".
 ## After all levels an "escalation summary" table repeats this, one line each.
 ##
 ## Exit code = number of failing levels (capped at 100; bad arguments = 100).
@@ -151,6 +160,8 @@ func _initialize() -> void:
 			continue
 		var level: LevelData = LevelData.load_from_file(path)
 		var report: Dictionary = LevelVerifier.verify_level(level, n)
+		var report_problems: PackedStringArray = report["problems"]
+		report_problems.append_array(LevelVerifier.right_only_problems(level))
 		summary.append(LevelVerifier.escalation_summary_line("level %02d" % n, report))
 		if _print_report("level %02d" % n, report):
 			passed += 1
@@ -209,7 +220,7 @@ func _print_lines(lines: PackedStringArray) -> void:
 		print(line)
 
 
-## "7", "07", "level_07" -> 7. Returns 0 when it is not a level number 1-55.
+## "7", "07", "level_07" -> 7. Returns 0 when it is not a level number 1-64.
 func _level_number_from(text: String) -> int:
 	var digits: String = text.trim_prefix("level_")
 	if not digits.is_valid_int():

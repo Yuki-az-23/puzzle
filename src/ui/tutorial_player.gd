@@ -37,8 +37,8 @@ extends Control
 ## ACCESSIBILITY (spec 14)
 ##   - Reduced motion: every step is the static illustration with the whole
 ##     caption; nothing moves and Replay is off.
-##   - Screen readers: opening announces the level's full `intro` sentence
-##     once; every step announces "Step 2 of 5", its caption as a sentence and
+##   - Screen readers: opening announces the level's full intro sentence
+##     (LevelData.intro_for(), TIMER MODES) once; every step announces "Step 2 of 5", its caption as a sentence and
 ##     a description of the picture (the step's "alt", or what the demo's
 ##     simulation did). The same text is the description of the Next button.
 ##   - Font scale, high contrast and the colour-blind palettes are followed;
@@ -51,6 +51,17 @@ extends Control
 ## is pinned left to right, but the panel's content follows the language:
 ## right to left (Hebrew) the caption, title, pips and buttons are mirrored;
 ## the miniature grid (Stage) stays left to right.
+##
+## TIMER MODES (first world, fix round 1 of Task 6.3): open() is told
+## whether the player's Auto-pulse timer setting is Off and shows only the
+## steps of that mode (TutorialData.steps_for(); a step's "timer" key). The
+## pips, "Step 2 of 3", Back / Next, step_index(), step_count() and the
+## board's resumed "tutorial_step" all count over that list, a requested step
+## is clamped into it (TutorialData.step_in()), and the spoken opening reads
+## LevelData.intro_for(timer_off). The list is kept while the tutorial is
+## open: a setting changed meanwhile takes effect on the next open or
+## reload. A mode with no step does not open (open() returns false; the
+## board shows the intro panel instead).
 ##
 ## TOUCH PHONES (spec 15.23): while key hints are hidden (KeyHints) the
 ## buttons show no keycap, the tooltips leave "Shortcut:" out, and a step
@@ -160,6 +171,10 @@ var bottom_margin: float = 0.0:
 
 var _level: LevelData = null
 var _tutorial: TutorialData = null
+## TIMER MODES: the steps shown since the last open() (kept after close, see
+## opened_step_count()) and whether that open() was for the timer Off.
+var _steps: Array[TutorialData.Step] = []
+var _timer_off: bool = false
 var _targets: Dictionary[StringName, Control] = {}
 var _runs: Dictionary[int, TutorialDemo] = {}
 var _open: bool = false
@@ -204,7 +219,7 @@ var _buttons: HFlowContainer = null
 var _dim: Control = null
 var _panel: PanelContainer = null
 var _title: Label = null
-## The header's two forms (_fit_title()): "Level 5: At Most Nine", and the
+## The header's two forms (_fit_title()): "Level 29: At Most Nine", and the
 ## level number alone for a header too narrow for the whole line (a phone
 ## upright at a large font scale), so the title is never cut with "...".
 var _title_full: String = ""
@@ -266,13 +281,21 @@ func _notification(what: int) -> void:
 
 ## Opens the tutorial of `level` at `start_step`. `targets` maps the names a
 ## step can point at (TutorialData.POINT_TARGETS) to the controls that are
-## highlighted; a missing or hidden one is simply not highlighted. Returns
-## false, and stays closed, when the level has no tutorial.
-func open(level: LevelData, targets: Dictionary[StringName, Control] = {}, start_step: int = 0) -> bool:
+## highlighted; a missing or hidden one is simply not highlighted.
+## `timer_off`: the player's Auto-pulse timer setting is Off (TIMER MODES in
+## the header): only that mode's steps are shown, and `start_step` counts
+## over them (clamped). Returns false, and stays closed, when the level has
+## no tutorial or none for that mode.
+func open(level: LevelData, targets: Dictionary[StringName, Control] = {}, start_step: int = 0, timer_off: bool = false) -> bool:
 	if level == null or level.tutorial == null or not level.tutorial.has_steps() or _panel == null:
+		return false
+	var shown: Array[TutorialData.Step] = level.tutorial.steps_for(timer_off)
+	if shown.is_empty():
 		return false
 	_level = level
 	_tutorial = level.tutorial
+	_steps = shown
+	_timer_off = timer_off
 	_targets = targets
 	_runs.clear()
 	_open = true
@@ -285,7 +308,7 @@ func open(level: LevelData, targets: Dictionary[StringName, Control] = {}, start
 	_fit_title()
 	_refresh_key_hints()
 	_layout_panel()
-	_show_step(clampi(start_step, 0, _tutorial.steps.size() - 1), true)
+	_show_step(TutorialData.step_in(start_step, _steps.size()), true)
 	_focus_next()
 	return true
 
@@ -317,7 +340,7 @@ func is_open() -> bool:
 func next() -> void:
 	if not _open:
 		return
-	if _index >= _tutorial.steps.size() - 1:
+	if _index >= _steps.size() - 1:
 		close()
 		return
 	_show_step(_index + 1, true)
@@ -340,9 +363,16 @@ func step_index() -> int:
 	return _index
 
 
-## Number of steps of the open tutorial (0 when closed).
+## Number of steps of the open tutorial (0 when closed): the steps of the
+## timer mode it was opened for (TIMER MODES).
 func step_count() -> int:
-	return _tutorial.steps.size() if _open and _tutorial != null else 0
+	return _steps.size() if _open and _tutorial != null else 0
+
+
+## The number of steps of the last opening, kept after it closed (the
+## board's action log tells a skip from a finish with it; 0 before any).
+func opened_step_count() -> int:
+	return _steps.size()
 
 
 ## True while words are still appearing or the demo is still moving.
@@ -413,7 +443,7 @@ func state() -> Dictionary:
 func current_step() -> TutorialData.Step:
 	if not _open or _tutorial == null:
 		return null
-	return _tutorial.steps[_index]
+	return _steps[_index]
 
 
 ## The picture (for tests).
@@ -597,7 +627,7 @@ func _apply_density(level: int) -> void:
 	_header.visible = level < 2
 	_caption.max_lines = 2 if level >= 2 else TutorialCaption.MAX_LINES
 	# Upright and on a sideways phone, density 3 also lets a long caption
-	# (nl, rm at font scale 2.0 on 360x560; level 25 at 568x270) shrink
+	# (nl, rm at font scale 2.0 on 360x560; level 64, then 25, at 568x270) shrink
 	# further, to the text floor.
 	_caption.min_shrink = TutorialCaption.MIN_SHRINK_DEEP if level >= 3 and (UiStyle.portrait_form() or _side_by_side) else TutorialCaption.MIN_SHRINK
 	_progress.tight = level >= 3
@@ -729,7 +759,7 @@ func _layout_panel_in(width: float, top: float = 0.0, bottom: float = 0.0) -> vo
 	if _tutorial != null:
 		var inner: float = _caption_width(wanted.x)
 		var tallest: float = 0.0
-		for step: TutorialData.Step in _tutorial.steps:
+		for step: TutorialData.Step in _steps:
 			if _density < 2 or step == current_step():
 				tallest = maxf(tallest, _caption.height_for(step.shown_words(_touch_caption()), inner))
 		_caption.reserve_height = tallest
@@ -945,15 +975,15 @@ static func _shortcut_tokens(action: StringName) -> String:
 
 func _run_for(index: int) -> TutorialDemo:
 	if not _runs.has(index):
-		var step: TutorialData.Step = _tutorial.steps[index]
+		var step: TutorialData.Step = _steps[index]
 		_runs[index] = TutorialDemo.run(step.demo, step.cue)
 	return _runs[index]
 
 
 func _show_step(index: int, announce_it: bool) -> void:
 	_index = index
-	var step: TutorialData.Step = _tutorial.steps[index]
-	var total: int = _tutorial.steps.size()
+	var step: TutorialData.Step = _steps[index]
+	var total: int = _steps.size()
 	var last: bool = index >= total - 1
 	var animate: bool = not ThemePalette.reduced_motion()
 	_progress.show_step(index, total)
@@ -1013,22 +1043,24 @@ func _show_step(index: int, announce_it: bool) -> void:
 ## What a screen reader is told for a step: once per opening the level's full
 ## intro sentence and how to move on, then the step itself.
 func _step_speech(step: TutorialData.Step) -> String:
-	var total: int = _tutorial.steps.size()
+	var total: int = _steps.size()
+	# The step's place in the shown list (TIMER MODES), not Step.index.
+	var place: int = _steps.find(step)
 	var parts: PackedStringArray = PackedStringArray()
 	var first_time: bool = not _intro_said
 	if first_time:
 		_intro_said = true
 		parts.append(I18n.tn("Tutorial for level %d, %s: %d step.", "Tutorial for level %d, %s: %d steps.", total) % [
 			_level.number, I18n.t_data(_level.name), total])
-		var intro: String = KeyBindings.active().expand(I18n.t_data(_level.intro).strip_edges())
+		var intro: String = KeyBindings.active().expand(I18n.t_data(_level.intro_for(_timer_off)).strip_edges())
 		if not intro.is_empty():
 			parts.append(intro)
-	parts.append(I18n.t("Step %d of %d: %s") % [step.index + 1, total, step.plain_caption()])
+	parts.append(I18n.t("Step %d of %d: %s") % [place + 1, total, step.plain_caption()])
 	var picture: String = KeyBindings.active().expand(I18n.t_data(step.alt).strip_edges())
 	if picture.is_empty():
 		match step.kind():
 			TutorialData.KIND_DEMO:
-				picture = _run_for(step.index).describe()
+				picture = _run_for(place).describe()
 			TutorialData.KIND_POINT:
 				picture = I18n.t(str(POINT_SENTENCES[step.point])) if POINT_SENTENCES.has(step.point) else ""
 				if POINT_PIECES.has(step.point) and not picture.is_empty():
@@ -1180,7 +1212,7 @@ func _on_panel_gui_input(event: InputEvent) -> void:
 ## A pip of the step progress was pressed (click, tap, or Confirm on it):
 ## show that step (the current one plays again). The focus stays on the pip.
 func _on_pip_chosen(index: int) -> void:
-	if not _open or _tutorial == null or index < 0 or index >= _tutorial.steps.size():
+	if not _open or _tutorial == null or index < 0 or index >= _steps.size():
 		return
 	var events: GameEventsScript = _events()
 	if events != null:

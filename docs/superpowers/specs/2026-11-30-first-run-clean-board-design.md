@@ -51,6 +51,10 @@ and unify every spec of this conversation into one full implementation plan.
   control row; three corners. No rail, no strip, no panel, no box.
 - Every level has a wave countdown carried by the Pulse button. Pulse can be
   pressed any time.
+  *Amendment (2026-12-17, owner):* from level 14 on (the countdown step) only.
+  Levels 1-13 (level 1, the first stretch 2-10 and the waves step 11-13) have
+  no countdown and no Pulse button; there a tap on an Observer, Enter on it or
+  P fires the pulse (main spec 15.36 as amended, 15.41).
 - Levels 1-10: one new idea per level, a different solution shape each time,
   the obvious move wrong from level 2 on, tiny boards.
 - Words of relief, not blame, wherever a try ends or a move is refused.
@@ -251,6 +255,15 @@ after level 1; "Not now"; the attempt number is game state) and 15.22 (the
 language bar's first show moves, spec line 958).
 
 ### Part B — The clean board
+
+*Amendment (2026-12-17, owner): the control row without Pulse.* On a level
+with no countdown (levels 1-13 since the first world, main spec 15.41) there
+is no Pulse button: the control row is the tray, Hint, Tutorial and Restart
+(Rewind from level 29), measured at the whole inner width (`BoardLayout`, NO
+PULSE), and upright and in the wings the other parts take Pulse's room. The
+Observer is the on-screen pulse control there, and the key line keeps "P
+pulse". Everything below holds for the levels with Pulse (14 on). Main spec
+15.34 and 15.35 as amended 2026-12-17.
 
 The mock is the target. Where the mock and the text proposal shown before it
 differ, the mock wins, because it is what the owner looked at: the flag stays
@@ -654,7 +667,17 @@ band, `LAYOUT_FALLBACKS`), on one level of each grid size (1, 5, 9, 13, 18,
 - Unit (`test_ui_style.gd`, `test_board_layout.gd`): the base and the plan for
   every size above.
 
-### Part D — A countdown on every level
+### Part D — A countdown on every level (from level 14 since 2026-12-17)
+
+*Amendment (2026-12-17, owner): a countdown from the countdown step.* Levels
+1-13 set `"auto_pulse": null` (removed in the data, so `WavePacer` cannot fire
+a countdown nobody sees); every level from 14 (`GameTypes.FIRST_COUNTDOWN_LEVEL`,
+"On the Clock", cue "New: each wave has a clock.") keeps the table below,
+renumbered: 60 s on 14-31, 55 on 32-44, 50 on 45-50, 45 on 51-59, and 90, 85,
+80, 70, 60 on 60-64. The level 1 clock rule below (`HOLD_GUIDE`, wave 1's
+countdown waits for the first placement) moved to level 14; level 1 has no
+countdown. Level numbers below are this design's own (25 levels). Main spec
+15.36 as amended, 15.41.
 
 **Owner:** "the timmer of the time should not be inifnty the puls can be
 trigger or it will be triggerd automticly"; "60 s, shorter later".
@@ -1097,7 +1120,7 @@ case under 44 px targets and 12 px text. A phone is "small"
 (cell floor 24) when it is under 360 wide or 600 tall. The page behind the
 canvas is the stage's colour; the canvas stays inside the safe area.
 
-### 15.36 A countdown on every level
+### 15.36 A countdown on every level (as proposed here; from level 14 since 2026-12-17, see Part D's amendment)
 
 An addition (2026-11-30, Part D; values decided by the owner 2026-12-01).
 Overrides 5.1's "unlimited time", 15.12's

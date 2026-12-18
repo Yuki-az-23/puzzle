@@ -23,30 +23,44 @@ extends SceneTree
 ## settings_progress_reset_confirm, settings_progress_age_confirm,
 ## settings_progress_delete_confirm (only
 ## where the button is shown), game_missing_level (the "Level not available"
-## panel), and for each of BOARD_LEVELS (1, 19, 22, 31, 44):
-## game_level_NN_tutorial_step_K (every step, for TUTORIAL_LEVELS 1, 19, 44),
+## panel), and for each of BOARD_LEVELS (1, 35, 38, 47, 60):
+## game_level_NN_tutorial_step_K (every step, for TUTORIAL_LEVELS 1, 35, 60),
 ## game_level_NN_cue (spec 15.30: a level with a cue, just opened: the cue
 ## on the status line and its announcement), game_level_NN_plan,
 ## game_level_NN_tutorial_pill (the HUD's Tutorial pill focused),
 ## game_level_NN_hint_K (the hint panel, each press),
-## game_level_NN_replaying (level 29: sampled while the replay runs),
+## game_level_NN_replaying (level 38: sampled while the replay runs),
 ## game_level_NN_after_pulse (the first wave's replay finished),
-## game_level_44_rewound; hud_language_popup (the HUD picker opened);
-## Waiting Observers (spec 15.29) on WAITING_LEVEL (41):
-## game_level_41_tutorial_step_K (every step; one shows a mark come and go),
+## game_level_60_rewound; hud_language_popup (the HUD picker opened);
+## Waiting Observers (spec 15.29) on WAITING_LEVEL (57):
+## game_level_57_tutorial_step_K (every step; one shows a mark come and go),
 ## game_waiting_unfed (after a wave that left the waiting Observer unfed:
 ## its mark, need and waiting sentence, "Waiting: -50", the wave-end line)
 ## and game_waiting_back (the next wave feeds it: "Care: +50", "You came
 ## back to ...");
 ## follow me (spec 15.30 as amended 2026-12-11; its own visit of
-## FOLLOW_LEVEL (4) after every other state, on a save with one try of that
-## level that was not won and no star): game_level_04_follow (the demo's
+## FOLLOW_LEVEL (14) after the results, on a save with one try of that
+## level that was not won and no star): game_level_14_follow (the demo's
 ## announcement and the cells' notes: place here, then turn it and not
-## needed), game_level_04_follow_ready (the last edit's announcement that
-## ends with the ready line and the status line) and game_level_04_follow_wave_2
+## needed), game_level_14_follow_ready (the last edit's announcement that
+## ends with the ready line and the status line) and game_level_14_follow_wave_2
 ## (the move: its announcement and the "goes to" note);
-## for the attempts fail (level 20, nothing placed), win (the first level whose
-## first-turn layout left in place wins below 3 stars) and win3 (level 20's
+## then the first world (Task 6.3) on FIRST_WORLD_LEVELS, a first
+## stretch board (9, 6x6, one wave) and the waves step (11, two waves), both
+## with no countdown and so no Pulse, each after a finished try with no star
+## (no follow-me demo): game_level_NN_cue, game_level_NN_plan,
+## game_level_NN_ready (the stored wave placed: the no-Pulse ready line on 9,
+## "Tap the Observer to send this wave." on 11) and game_level_11_after_pulse
+## (wave 2 planned);
+## and last (Task 7.2; keep it last, it adds a try to the run's save), a miss
+## on the first stretch (RETRY in game_board.gd, spec 15.41) on MISS_LEVEL
+## (5): game_level_05_miss (MISS_LAYOUT sends 5 of 3, the pulse a tap on the
+## Observer, the replay and the end banner cut short; the board plans again
+## with the pieces kept: the miss line "5 of 3: 2 too many. Change the board,
+## then tap the Observer." on the status line and announced, and the
+## Observer's cell ends its description with how it missed);
+## for the attempts fail (level 29, nothing placed), win (the first level whose
+## first-turn layout left in place wins below 3 stars) and win3 (level 29's
 ## solution), each played on the real board: board_ending_<tag>,
 ## result_<tag>_summary, result_<tag>_mistakes, result_<tag>_card_open (the
 ## first card turned to its advice), and game_retry_mistakes (Retry and show
@@ -116,15 +130,25 @@ const WATCHDOG_SEC: float = 240.0
 const OPEN: String = "‹"
 const CLOSE: String = "›"
 const SETTINGS_TABS: Array[StringName] = [&"display", &"motion", &"sound", &"screen_reader", &"controls", &"progress"]
-## Levels opened on the board (spec 15.40 numbers): plain (1), chaos (19),
-## required combos (22), a later world (31), timed World 5 (44).
-const BOARD_LEVELS: Array[int] = [1, 26, 29, 38, 51]
+## Levels opened on the board (64-level numbers, first world Task 6.1):
+## plain (1), chaos (35), required combos (38), a later world (47), timed
+## World 5 (60).
+const BOARD_LEVELS: Array[int] = [1, 35, 38, 47, 60]
+## The first world (Task 6.3), visited after the follow visit: a first
+## stretch board (9, 6x6) and the waves step (11), both with no Pulse.
+const FIRST_WORLD_LEVELS: Array[int] = [9, 11]
+## A miss on the first stretch (RETRY in game_board.gd, spec 15.41), visited
+## last: level 5 (one Observer that asks 3) with both streams sent to its
+## Observer, a Kin facing right on the first stream (2) and one facing up on
+## the second (3): 5 of 3, too many. The pulse is a tap on the Observer.
+const MISS_LEVEL: int = 5
+const MISS_LAYOUT: Array = [[Vector2i(0, 2), Vector2i(1, 0)], [Vector2i(3, 3), Vector2i(0, -1)]]
 ## Levels whose tutorial is stepped through.
-const TUTORIAL_LEVELS: Array[int] = [1, 26, 51]
+const TUTORIAL_LEVELS: Array[int] = [1, 35, 60]
 ## The level whose replay is sampled while it runs.
-const REPLAY_LEVEL: int = 29
+const REPLAY_LEVEL: int = 38
 ## The level that is rewound after its first wave (timed World 5).
-const REWIND_LEVEL: int = 51
+const REWIND_LEVEL: int = 60
 const REPLAY_SAMPLE_SEC: float = 0.15
 const REPLAY_MAX_SEC: float = 8.0
 const HINT_PRESSES: int = 3
@@ -134,13 +158,13 @@ const HINT_PRESSES: int = 3
 ## it again in wave 2 (a Prism on that stream: 7 Amplitude delivered, the
 ## mark taken off, chaos 57; the Echo there would carry 7 Amplitude to an
 ## overload, which ends the level).
-const WAITING_LEVEL: int = 48
+const WAITING_LEVEL: int = 57
 const WAITING_UNFED: Array = [{"op": "remove", "pos": [4, 7]}]
 const WAITING_FED: Array = [{"op": "place", "type": "divider", "pos": [4, 7], "dir": "up"}]
 ## Follow me (spec 15.30 as amended 2026-12-11): the level, the two cells of
 ## its stored wave 1 in the order the demo plays them, and a free cell for a
 ## third Kin the stored wave does not need.
-const FOLLOW_LEVEL: int = 5
+const FOLLOW_LEVEL: int = 14
 const FOLLOW_FIRST: Vector2i = Vector2i(2, 2)
 const FOLLOW_SECOND: Vector2i = Vector2i(2, 0)
 const FOLLOW_SPARE: Vector2i = Vector2i(1, 1)
@@ -276,10 +300,11 @@ func _run() -> void:
 	_saves.set(&"save_path", SCRATCH_SAVE)
 	_saves.call(&"load_from_disk")
 	_saves.call(&"reset_progress")
-	# Levels 1 (3 stars) and 2 (2 stars) won, level 3 open: scores inside
-	# their own star bands.
+	# Levels 1 (3 stars) and 11 (2 stars) won, level 12 open: scores inside
+	# their own star bands. (Level 11 is the 55-level 2; the first stretch
+	# 2-10 has no record.)
 	_saves.call(&"record_result", 1, 230, 3)
-	_saves.call(&"record_result", 2, 170, 2)
+	_saves.call(&"record_result", 11, 170, 2)
 	# Every tutorial seen (spec 15.40): no board opens one for a first visit;
 	# the tutorial states open it on request.
 	_saves.call(&"mark_all_tutorials_seen")
@@ -317,6 +342,8 @@ func _run() -> void:
 	await _visit_waiting()
 	await _visit_results()
 	await _visit_follow()
+	await _visit_first_world()
+	await _visit_miss()
 
 	_main.queue_free()
 	await _frames(2)
@@ -728,7 +755,7 @@ func _visit_follow() -> void:
 		await _visit_follow_board(board, prefix)
 	_saves.call(&"reset_progress")
 	_saves.call(&"record_result", 1, 230, 3)
-	_saves.call(&"record_result", 2, 170, 2)
+	_saves.call(&"record_result", 11, 170, 2)
 	_saves.call(&"mark_all_tutorials_seen")
 
 
@@ -778,6 +805,103 @@ func _visit_follow_board(board: Control, prefix: String) -> void:
 		_scan()
 
 
+## The first world (Task 6.3): FIRST_WORLD_LEVELS with no countdown and so
+## no Pulse (levels 1-13). A finished try is noted first, with no star, so no
+## follow-me demo stands in front of the plain lines. Runs after the follow
+## visit has put the run's save back.
+func _visit_first_world() -> void:
+	for n: int in FIRST_WORLD_LEVELS:
+		var prefix: String = "game_level_%02d" % n
+		var states: PackedStringArray = PackedStringArray([prefix + "_cue", prefix + "_plan", prefix + "_ready", prefix + "_after_pulse"])
+		if not _any_wanted(states):
+			continue
+		_saves.call(&"note_attempt", n)
+		_begin(prefix + "_open")
+		var board: Control = await _open_board(n)
+		if board == null:
+			print("  could not open level %d" % n)
+			continue
+		var opened: LevelData = board.get(&"level") as LevelData
+		if opened != null and opened.has_auto_pulse():
+			_missed(prefix + "|countdown", "%s | - | countdown | level %d has a countdown; the first world gives it none" % [prefix, n])
+		# Its cue on the status line, as announced when the board opened.
+		if _wanted(prefix + "_cue") and opened != null and opened.has_cue():
+			_state = prefix + "_cue"
+			await _frames(2)
+			if not bool(board.call(&"is_cue_shown")):
+				_missed(prefix + "|cue", "%s_cue | - | cue | the level's cue is not on the status line" % prefix)
+			_scan()
+		board.call(&"close_dialog")
+		await _frames(2)
+		if _wanted(prefix + "_plan"):
+			_begin(prefix + "_plan")
+			board.call(&"refresh_from_session")
+			await _frames(2)
+			_scan()
+		# The stored wave placed: the ready line (one wave) or the line that
+		# sends the wave (a wave before the last).
+		_begin(prefix + "_ready")
+		board.call(&"play_solution_step")
+		await _frames(2)
+		if _wanted(prefix + "_ready"):
+			_scan()
+		var session: GameSession = board.get(&"session") as GameSession
+		if session == null or session.turns_total < 2 or not _wanted(prefix + "_after_pulse"):
+			continue
+		_begin(prefix + "_after_pulse")
+		board.call(&"start_pulse")
+		board.call(&"skip_replay")
+		await _frames(3)
+		_scan()
+
+
+## A miss on the first stretch (RETRY in game_board.gd, spec 15.41; Task
+## 7.2): MISS_LEVEL on its first visit (no try, no star: the cue only, no
+## tutorial and no demo), MISS_LAYOUT placed, the pulse a tap on the
+## Observer, the replay and the end banner cut short (each as the player's
+## skip). The board then plans again with the pieces kept and the miss line
+## on the status line ("5 of 3: 2 too many. Change the board, then tap the
+## Observer."), announced, and the Observer's cell ends its description
+## with how it missed: game_level_05_miss. Runs last: it adds a finished
+## try that was not won to the run's save, which no state after it reads.
+func _visit_miss() -> void:
+	var state: String = "game_level_%02d_miss" % MISS_LEVEL
+	if not _wanted(state):
+		return
+	_begin(state + "_open")
+	var board: Control = await _open_board(MISS_LEVEL)
+	if board == null:
+		_missed(state + "|open", "%s | - | miss | could not open level %d" % [state, MISS_LEVEL])
+		return
+	board.call(&"close_dialog")
+	await _frames(2)
+	var session: GameSession = board.get(&"session") as GameSession
+	if session == null or session.grid.collectors.is_empty():
+		_missed(state + "|session", "%s | - | miss | level %d has no session or no Observer" % [state, MISS_LEVEL])
+		return
+	for placed: Array in MISS_LAYOUT:
+		board.call(&"place_operator_at", placed[0], GameTypes.OpType.ADDER, placed[1])
+	await _frames(2)
+	if bool(board.call(&"board_ready")):
+		_missed(state + "|layout", "%s | - | miss | MISS_LAYOUT wins level %d; it must miss" % [state, MISS_LEVEL])
+		return
+	_begin(state)
+	var observer: Vector2i = session.grid.collectors[0].pos
+	board.call(&"_activate_cell", observer)
+	board.call(&"skip_replay")
+	await _frames(2)
+	if not session.is_finished or session.outcome == GameTypes.OUTCOME_WIN or not bool(board.call(&"is_ending")):
+		_missed(state + "|pulse", "%s | - | miss | the Observer tap did not end the try in a miss (%s)" % [state, session.outcome])
+		return
+	# The end banner cut short, as Escape, a tap or Pulse does: the retry.
+	board.call(&"skip_replay")
+	await _frames(3)
+	if _screen_id() != &"game" or bool(board.call(&"is_ending")) or int(board.call(&"misses_this_visit")) != 1 or not bool(board.get(&"_miss_shown")):
+		_missed(state + "|retry", "%s | - | miss | the board did not plan again with the miss line" % state)
+		return
+	_scan()
+
+
 func _visit_tutorial(board: Control, prefix: String) -> void:
 	if not board.call(&"is_tutorial_open"):
 		if not bool(board.call(&"open_tutorial", 0)):
@@ -803,8 +927,8 @@ func _visit_tutorial(board: Control, prefix: String) -> void:
 
 
 ## Level 1 is guided and a one-move board: the failure and the 3-star win are
-## played on level 20 (Barriers, three waves, a cap) instead.
-const ATTEMPT_LEVEL: int = 20
+## played on level 29 (Barriers, three waves, a cap) instead.
+const ATTEMPT_LEVEL: int = 29
 
 
 ## The attempts, played on the real board: [tag, level, plan] with plan

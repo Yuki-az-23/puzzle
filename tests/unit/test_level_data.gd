@@ -16,8 +16,8 @@ func _expect_error(overrides: Dictionary, fragment: String) -> void:
 
 func _full_dict() -> Dictionary:
 	return level_dict({
-		"id": "level_26",
-		"number": 26,
+		"id": "level_35",
+		"number": 35,
 		"name": "The Perfect Loop",
 		"world": 2,
 		"intro": "Intro text",
@@ -76,8 +76,8 @@ func test_minimal_level_is_valid_with_defaults() -> void:
 func test_full_level_parses_every_field() -> void:
 	var level: LevelData = LevelData.from_dict(_full_dict())
 	assert_eq(level.errors, PackedStringArray())
-	assert_eq(level.id, "level_26")
-	assert_eq(level.number, 26)
+	assert_eq(level.id, "level_35")
+	assert_eq(level.number, 35)
 	assert_eq(level.name, "The Perfect Loop")
 	assert_eq(level.world, 2)
 	assert_eq(level.intro, "Intro text")
@@ -226,6 +226,55 @@ func test_cue_parses_and_warns() -> void:
 	_expect_error({"cue": 7}, "cue: must be a string")
 
 
+## First world, fix round 1 of Task 6.3: "cue_timer_off" and
+## "intro_timer_off" replace the cue and the intro while the player's
+## Auto-pulse timer setting is Off (cue_for() / intro_for()); a level
+## without them falls back to the normal texts. cue_timer_off keeps a cue's
+## rules (the same warnings), and each warns without the text it replaces.
+func test_timer_off_cue_and_intro() -> void:
+	var both: LevelData = LevelData.from_dict(level_dict({
+		"intro": "Each wave has a clock.", "intro_timer_off": "Your clock is off.",
+		"cue": "New: a clock.", "cue_timer_off": "New: Settings can give a clock.",
+	}))
+	assert_true(both.is_valid(), str(both.errors))
+	assert_eq(both.warnings, PackedStringArray(), "both off texts are known keys and fine")
+	assert_eq(both.cue_for(false), "New: a clock.", "with a countdown: the cue")
+	assert_eq(both.cue_for(true), "New: Settings can give a clock.", "at Off: cue_timer_off")
+	assert_eq(both.intro_for(false), "Each wave has a clock.")
+	assert_eq(both.intro_for(true), "Your clock is off.")
+	assert_eq(both.cue, "New: a clock.", "the cue itself is kept as written")
+	# A level without the off keys uses its normal texts at Off too.
+	var plain: LevelData = LevelData.from_dict(level_dict({"intro": "Plain intro.", "cue": "New: plain."}))
+	assert_eq(plain.cue_for(true), "New: plain.", "no cue_timer_off: the cue at Off")
+	assert_eq(plain.intro_for(true), "Plain intro.", "no intro_timer_off: the intro at Off")
+	var none: LevelData = LevelData.from_dict(level_dict({}))
+	assert_eq(none.cue_for(true), "")
+	assert_eq(none.intro_for(true), "")
+	# A blank off text is no off text.
+	var blank: LevelData = LevelData.from_dict(level_dict({"cue": "New: x.", "cue_timer_off": "  ", "intro": "I.", "intro_timer_off": " "}))
+	assert_eq(blank.cue_for(true), "New: x.")
+	assert_eq(blank.intro_for(true), "I.")
+	# cue_timer_off keeps the cue's rules.
+	var long: LevelData = LevelData.from_dict(level_dict({"cue": "New: x.", "cue_timer_off": "x".repeat(LevelData.CUE_MAX_CHARS + 1)}))
+	assert_true(long.is_valid(), "a long cue_timer_off is a warning, not an error")
+	assert_eq(long.warnings.size(), 1)
+	assert_any_contains(long.warnings, "cue_timer_off: %d characters" % (LevelData.CUE_MAX_CHARS + 1))
+	var keyed: LevelData = LevelData.from_dict(level_dict({"cue": "New: x.", "cue_timer_off": "Press {key:show_hint}."}))
+	assert_eq(keyed.warnings.size(), 1, "a key token in cue_timer_off is a warning")
+	assert_any_contains(keyed.warnings, "cue_timer_off: write it without keys")
+	# Each replaces a text: without that text it warns and is not used.
+	var orphan: LevelData = LevelData.from_dict(level_dict({"cue_timer_off": "New: alone.", "intro_timer_off": "Alone."}))
+	assert_true(orphan.is_valid())
+	assert_eq(orphan.warnings.size(), 2)
+	assert_any_contains(orphan.warnings, "cue_timer_off: replaces the cue at Off, but the level has no \"cue\"")
+	assert_any_contains(orphan.warnings, "intro_timer_off: replaces the intro at Off, but the level has no \"intro\"")
+	assert_false(orphan.has_cue())
+	assert_eq(orphan.cue_for(true), "")
+	assert_eq(orphan.intro_for(true), "")
+	_expect_error({"cue": "New: x.", "cue_timer_off": 7}, "cue_timer_off: must be a string")
+	_expect_error({"intro_timer_off": []}, "intro_timer_off: must be a string")
+
+
 func test_sample_level_file_loads() -> void:
 	var level: LevelData = LevelData.load_from_file(SAMPLE_PATH)
 	assert_eq(level.errors, PackedStringArray())
@@ -264,15 +313,15 @@ func test_number_is_required_and_bounded() -> void:
 	data.erase("number")
 	assert_any_contains(LevelData.from_dict(data).errors, "number")
 	_expect_error({"number": 0}, "number")
-	_expect_error({"number": 56}, "number")
-	assert_true(LevelData.from_dict(level_dict({"number": 55, "world": 5})).is_valid(), "55 is the last level")
+	_expect_error({"number": 65}, "number")
+	assert_true(LevelData.from_dict(level_dict({"number": 64, "world": 5})).is_valid(), "64 is the last level")
 	_expect_error({"number": 2.5}, "number")
 
 
 func test_world_must_match_number() -> void:
-	_expect_error({"number": 26, "world": 1}, "world")
+	_expect_error({"number": 35, "world": 1}, "world")
 	_expect_error({"world": 9}, "world")
-	assert_true(LevelData.from_dict(level_dict({"number": 26, "world": 2})).is_valid())
+	assert_true(LevelData.from_dict(level_dict({"number": 35, "world": 2})).is_valid())
 
 
 func test_name_is_required() -> void:
