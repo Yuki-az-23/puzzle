@@ -208,7 +208,7 @@ const REMOVE_FADE_SEC: float = 0.5
 ## a move whose turn crosses up, four taps, with two fades and three appears
 ## THE FIT never changes) lasts 6.31 s at MIN_TEMPO, and the wave's
 ## countdown is held while the demo plays, so the longer demo costs the
-## player nothing. Owner: confirm or retune.
+## player nothing. Confirmed by the owner on 2026-12-20.
 const MAX_SEC: float = 6.5
 ## A wave longer than this plays its lead, slides, taps and rests faster
 ## (THE FIT): it then lasts this long. Under MAX_SEC.

@@ -111,7 +111,10 @@ numbering.
 - **Seven languages.** Every new text is in all six translations. They are
   drafts; a native speaker has not checked them.
 
-## 3. Calls made under "finish the task" (waiting for your yes)
+## 3. Calls made under "finish the task"
+
+The owner accepted all of them on 2026-12-20 (the 6.5 s demo cap, level
+14's Off texts and design section 7 by name).
 
 You asked to finish without stopping for questions. These are the calls that
 would have been your questions. Each is small and easy to reverse.
@@ -171,7 +174,8 @@ above are six of them); read them there.
 
 ## 4. Not checked yet
 
-- **Screen reader on the web build.** Nobody has run VoiceOver on the 0.42.0
+- **Screen reader on the web build.** Closed by the owner on 2026-12-20 on
+  the browser check below; 0.42.0 went live that day. Nobody has run VoiceOver on the 0.42.0
   web export. Three things to check by hand: on level 1, the ready Observer's
   announcement says how to fire; Enter on the Observer fires; P fires. The
   spoken texts and the Enter path are covered by tests, but not a real screen

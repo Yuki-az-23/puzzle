@@ -686,6 +686,8 @@ exact rule (step 1).
 
 ### My calls (check these while reading)
 
+The owner accepted every call below on 2026-12-20.
+
 1. **Nine new boards**, so new 1-10 is the first stretch and the offset is 9.
    The board intents in Part B are mine. The owner sees the boards before
    their tutorials are written.
