@@ -4,7 +4,7 @@
   "name": "Add Up",
   "world": 1,
   "intro": "Two streams can add up in one Observer.",
-  "hint": "Turn both streams into the Observer, one from each side.",
+  "hint": "Put one Kin on each stream, in the Observer's row, both facing the Observer.",
   "cue": "New: two streams can add up.",
   "tutorial": [
     {

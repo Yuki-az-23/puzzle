@@ -13,6 +13,7 @@ extends "res://tests/test_base.gd"
 ## the radius rule equals Particle.radius_for(); and that the file is pure.
 
 const StackLine := preload("res://src/particles/stack_line.gd")
+const BeadNumbers := preload("res://src/particles/bead_numbers.gd")
 const Particle := preload("res://src/particles/particle.gd")
 
 const CELL: float = 64.0
@@ -273,12 +274,13 @@ func test_digits_of_a_string_with_two_densities() -> void:
 	assert_true(digits[0])
 	for index: int in range(1, 12):
 		assert_false(digits[index], "bead %d: no room for a digit" % index)
-	# Eight on the same cell have the room (a digit is about 0.09 cell wide,
-	# so a string of up to nine can show a second number).
-	var eight: Array[int] = [1, 1, 1, 1, 2, 2, 2, 2]
-	digits = _digits(StackLine.slots(_dirs(RIGHT, 8), eight, CELL, 0.62))
-	for index: int in 8:
-		assert_eq(digits[index], index == 0 or index == 4, "bead %d of eight" % index)
+	# Seven on the same cell have the room: a digit is never under 12 px high
+	# (7.4 px wide), so a string of up to seven can show a second number here
+	# (before the phone audit eight could, with a digit of 8 px).
+	var seven: Array[int] = [1, 1, 1, 1, 2, 2, 2]
+	digits = _digits(StackLine.slots(_dirs(RIGHT, 7), seven, CELL, 0.62))
+	for index: int in 7:
+		assert_eq(digits[index], index == 0 or index == 4, "bead %d of seven" % index)
 
 
 func test_draw_order_leaves_the_lead_whole() -> void:
@@ -310,11 +312,13 @@ func test_radius_rule_is_the_particles() -> void:
 		for cell: float in [18.0, 32.0, 64.0]:
 			assert_near(StackLine.radius(density, cell, 1.0), Particle.radius_for(density, cell), "density %d, cell %d" % [density, cell])
 	assert_near(StackLine.radius(4, 64.0, 0.5), Particle.radius_for(4, 64.0) * 0.5)
-	# The digit: Particle.draw_labels() writes it max(8, r x 1.15) px high.
-	var source: String = FileAccess.get_file_as_string("res://src/particles/particle.gd")
-	assert_true(source.contains("maxi(8, roundi(icon_radius * 1.15))"), "the digit's size rule moved: update StackLine.digit_width()")
-	assert_near(StackLine.digit_width(1, 64.0, 1.0), 13.0 * StackLine.DIGIT_ASPECT, "density 1 at 64 px: a 13 px digit")
-	assert_near(StackLine.digit_width(1, 24.0, 0.5), 8.0 * StackLine.DIGIT_ASPECT * 0.5, "the 8 px floor, then the stack's scale")
+	# The digit's size is BeadNumbers.text_px(), as it is drawn: at least
+	# 12 px whatever the stack's scale (before the phone audit 8 px times it).
+	for density: int in range(1, 10):
+		for cell: float in [24.0, 34.0, 64.0, 96.0]:
+			for scale: float in [1.0, 0.62]:
+				var drawn: float = StackLine.radius(density, cell, scale)
+				assert_near(StackLine.digit_width(density, cell, scale), float(BeadNumbers.text_px(drawn)) * StackLine.DIGIT_ASPECT, "density %d, cell %d, x%.2f" % [density, cell, scale])
 
 
 func test_the_rules_are_pure() -> void:

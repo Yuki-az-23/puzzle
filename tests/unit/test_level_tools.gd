@@ -124,7 +124,7 @@ func test_play_respects_the_stock_and_the_cells() -> void:
 	assert_true(miss["valid"] and not miss["won"], "one cell further it does not")
 	assert_true(float(miss["fitness"]) < 1.0 and float(miss["fitness"]) >= 0.0)
 	assert_false(SlackAnalyzer.play(level, _layout([[0, 1, 0, FACE_DOWN], [0, 1, 1, FACE_DOWN]]))["valid"], "two Adders with one in stock")
-	assert_false(SlackAnalyzer.play(level, _layout([[0, 0, 0, FACE_DOWN]]))["valid"], "an operator on the source")
+	assert_false(SlackAnalyzer.play(level, _layout([[0, 0, 0, FACE_DOWN]]))["valid"], "a piece on the source")
 	assert_eq(SlackAnalyzer.stored_layout(level, 0), _layout([[0, 1, 0, FACE_DOWN]]), "the stored arrangement as a layout")
 	# A change before the second wave: the Adder turned away loses that wave.
 	var changed: Dictionary = SlackAnalyzer.play(level, _layout([[0, 1, 0, FACE_DOWN]]), 1, _layout([[0, 1, 0, FACE_UP]]))
@@ -195,7 +195,7 @@ func test_a_large_space_is_sampled_and_the_search_finds_the_winner() -> void:
 	assert_false(found["exact"], "sampled, not enumerated")
 	assert_true(float(found["space"]) > 1.0e6)
 	assert_true(int(found["sampled"]) > 0 and int(found["sampled"]) <= 300, "at most `samples` layouts are sampled (%d)" % int(found["sampled"]))
-	assert_true(int(found["winners"]) > 0, "an operator on the path, facing the collector, is found")
+	assert_true(int(found["winners"]) > 0, "a piece on the path, facing the collector, is found")
 	assert_true(int(found["near"]) > 0 and int(found["near"]) <= 75, "a quarter as many layouts near the stored arrangement (%d)" % int(found["near"]))
 	assert_eq(int(found["sampled_wins"]) + int(found["climbed_wins"]) + int(found["near_wins"]), int(found["winners"]), "the three parts add up")
 	var examples: Array = found["examples"]

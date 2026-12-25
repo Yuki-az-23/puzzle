@@ -10,6 +10,15 @@ extends SceneTree
 ##   ... -- --tab     the Tab walk alone
 ##   ... -- --sideways-tutorial   SIDEWAYS TUTORIAL alone
 ##   ... -- --tutorial-fit        the tutorial fit passes alone
+##   IN PARTS (each with its own HOME, side by side; together the whole run):
+##   ... -- --matrix              CLEAN BOARD and THE MATRIX alone
+##   ... -- --matrix --sizes 390x664,752x290   only at those window sizes;
+##       LAYOUT_FALLBACKS is then checked for those sizes only
+##   ... -- --matrix --print-fallbacks   also prints LAYOUT_FALLBACKS as the
+##       plans came out ("PIN" lines, for the sizes that ran)
+##   ... -- --rest                everything but THE MATRIX
+##   ... -- --waiting             THE WAITING CHIP'S ROOM alone
+##   ... -- --whole-lines         WHOLE LINES ON A SMALL PHONE alone
 ##
 ## Passes:
 ##  - CLEAN BOARD and THE MATRIX (_test_clean_board(), spec 15.34 / 15.35,
@@ -22,16 +31,22 @@ extends SceneTree
 ##    through every wave (planning, replay, after the replay). _check_clean():
 ##    no node named Panel, ControlPanel, InfoStrip, StripFlow or TrayLine in
 ##    the HUD; every visible button at least 44 x 44; every visible text at
-##    least 12 px (568x270 excepted in CSS px, see SIDEWAYS_CLEAN_SIZES); the
-##    Levels button in the top leading corner and Settings in the top
-##    trailing corner within 16 px (10 upright; times the font scale above
-##    1.0); the grid centred in the width when stacked; Pulse in the bottom
-##    trailing corner upright; each part exactly in its plan rect (1 px for
-##    the floor / ceil of _put()); no part overlaps another (the plan's
-##    rects and the wings' parts); every part inside the view unless the plan
-##    took page_scroll; the Tutorial pill right after Hint. Every give-way
-##    step past key_line and gaps must be a LAYOUT_FALLBACKS line, and every
-##    line must be taken (both ways, _check_fallbacks()).
+##    least 12 px (568x270 excepted in CSS px, see SIDEWAYS_CLEAN_SIZES);
+##    THE HELP SENTENCE IS WHOLE (E3 of the mobile audit design 2026-12-22):
+##    every line of it is drawn, in planning, in the replay and after it, and
+##    its box holds two lines at font scale 1.0; LINE BREAKS (_check_line_breaks()):
+##    a name on two lines breaks after its colon, the sentence's last word is
+##    alone on a line only where no wrap helps; the Levels button in the top
+##    leading corner and Settings in the top trailing corner,
+##    BoardLayout.edge_of() from them; the grid centred in the width when
+##    stacked; Pulse in the bottom trailing corner upright; each part exactly
+##    in its plan rect (1 px for the floor / ceil of _put()); no part
+##    overlaps another (the plan's rects and the wings' parts); every part
+##    inside the view, what scrolls inside its pane, and nothing pressed in
+##    that pane; the Tutorial pill right after Hint; the par chip wherever
+##    HudReveal shows it, with its word. Every give-way step past key_line
+##    and gaps must be a LAYOUT_FALLBACKS line, and every line must be taken
+##    (both ways, _check_fallbacks()).
 ##  - NO PULSE (first world design Part H, BoardLayout NO PULSE): levels
 ##    1-13 have no countdown (GameTypes.FIRST_COUNTDOWN_LEVEL), so the
 ##    matrix's levels 1, 9 and 11 show no Pulse: no Pulse rect, each stacked
@@ -44,8 +59,19 @@ extends SceneTree
 ##    all controls", the mistakes toggle, the replay in every language: the
 ##    same _check_clean() rules.
 ##  - Every tutorial step fits 960x540 and both phones at font scale 1.0 and
-##    2.0, its grid, gauge and gauge note inside the picture (`-- --tutorial-fit`
-##    runs these alone); the dialog and the HUD language popup upright.
+##    2.0, its grid, gauge and gauge note inside the picture, and keeps the
+##    rules of the card (tests/tutorial_card.gd: the frame of a control it
+##    names is round the control's place on this board and off the card, or
+##    the card shows its small picture) (`-- --tutorial-fit` runs these
+##    alone); the dialog upright; the HUD's language list upright and
+##    sideways (_test_portrait_popup(), _sideways_lists(), what it must be:
+##    language_list_checks.gd).
+##  - THE HELP SENTENCE NEVER CUT (_long_sentences(), E3): long sentences of
+##    the board, in English and Russian, on touch phones upright and
+##    sideways at font scale 1.0, 1.5 and 2.0 (`-- --help-whole` alone).
+##  - WORDS UNDER THE ICONS (_row_words(), E5): level 35 at 390x664, 402x679
+##    and 412x795 on a touch phone has a word under every round icon, in all
+##    seven languages, in English also beside Notes (`-- --words` alone).
 ##  - SIDEWAYS TUTORIAL (_test_sideways_tutorial(), spec 15.35): every step
 ##    of every level's tutorial on a touch phone held sideways, at each of
 ##    Shots.SIDEWAYS_TUTORIAL_SIZES, font scale 1.0 and 2.0, in English:
@@ -54,19 +80,27 @@ extends SceneTree
 ##    region and node name), every pin must still be taken, and the panel
 ##    and its buttons must lie inside the window.
 ##  - Waiting Observers (spec 15.29) and REVEAL (HudReveal).
+##  - THE WAITING CHIP'S ROOM (_waiting_rooms(); `-- --waiting` alone): on
+##    levels 57 and 58, whose header keeps room for one waiting chip from the
+##    first wave, the count line is on every upright phone, at font scale 1.0
+##    and 2.0, as low as where nobody waits, the score stands over the fold of
+##    the scrolling readouts, and no mark moves anything in that line; on the
+##    small iPhones in every language. (Level 59 keeps room for two chips, a
+##    row of their own.)
 ##  - TAB ORDER (_test_tab_walk()): levels 1, 29 and 57 (and 29 with the
 ##    Notes toggle) at 1280x720 and 390x664, and 752x290 sideways on a touch
 ##    phone (spec 15.35, the wings; every stop must also lie inside the
-##    window, a scrolling wing brings it there), in English and Hebrew: Tab from
+##    window, scrolling readouts bring it there), in English and Hebrew: Tab from
 ##    Levels visits exactly the expected stops and returns to Levels,
 ##    Shift+Tab walks them backwards, every focused control is on screen
 ##    and every readout on the walk has a description.
-##  - WINGS (design B.2, _test_wings()): levels 62 and 64 at 960x540 and
-##    1024x600 take the wings (Hud.arrangement()) with cells of at least 44;
-##    every wing part lies in its wing and none over the board; the tray
-##    two tiles a line; Pulse at the bottom of the right wing; in Hebrew
-##    the wings swap sides and the grid stays left to right. _check_clean()
-##    compares the wings' parts with the plan's wing_parts.
+##  - WINGS (E2, _test_wings()): levels 62 and 64 at 960x540 and 1024x600
+##    take the wings (Hud.arrangement()) with cells of at least 44, and at
+##    752x290 on a touch phone; what is read lies in the leading wing, what is
+##    pressed in the trailing one, none over the board; the tiles in one row;
+##    Pulse at the trailing wing's bottom; in Hebrew the wings swap sides and
+##    the grid stays left to right. _check_clean() compares the wings' parts
+##    with the plan's wing_parts.
 ##
 ## Exit code: number of failed checks (capped at 100). The player's save and
 ## settings are never written: both point at scratch files for the run.
@@ -80,16 +114,21 @@ const ScoreDisplay := preload("res://src/ui/score_display.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const LanguagePicker := preload("res://src/ui/language_picker.gd")
+const LanguageListChecks := preload("res://tests/ui/language_list_checks.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
 const HudIcons := preload("res://src/ui/hud_icons.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
 const Hud := preload("res://src/ui/hud.gd")
+const BalancedText := preload("res://src/ui/balanced_text.gd")
+const Finger := preload("res://tests/ui/finger.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const HudReveal := preload("res://src/systems/hud_reveal.gd")
 const BoardLayout := preload("res://src/ui/board_layout.gd")
 const ObserversReadout := preload("res://src/ui/observers_readout.gd")
 const Shots := preload("res://screens/shots.gd")
+const TutorialCard := preload("res://tests/tutorial_card.gd")
+const TutorialPlayer := preload("res://src/ui/tutorial_player.gd")
 ## TAB ORDER: the levels of the exact Tab walk (one with neither score nor
 ## Remove, one with every control of the first levels, one with waiting
 ## Observers and a gauge).
@@ -145,388 +184,109 @@ const MATRIX_HEBREW_SIZES: Array[Vector2] = [Vector2(320.0, 460.0), Vector2(752.
 const SWEEP_SIZES: Array[Vector2] = [Vector2(1280.0, 720.0), Vector2(960.0, 540.0)]
 ## The nodes of the side panel and the info strip, which are gone.
 const GONE: Array[String] = ["Panel", "ControlPanel", "InfoStrip", "StripFlow", "TrayLine"]
-## Where the plan gives way past key_line and gaps (spec 15.34, B.2):
-## "size levels step reason". The size is the window's, with "@1.5" /
-## "@2.0" at that font scale and "/he" in Hebrew (_fallback_size()); the
-## levels a comma list. Recorded at font 1.0 with key hints, on sideways
-## phones (touch, key hints hidden), and in THE MATRIX at font 1.5 / 2.0 and
-## in Hebrew. The pass fails when the steps the plans took differ from this
-## list either way (_check_fallbacks()). Font 2.0 on a phone held sideways
-## refuses the wings in every case (wings_refused): two 372 px wings leave
-## no 256 px column for the board. Since spec 15.34's amendment of
-## 2026-12-03 a landscape plan that would take a stacked step past gaps
-## takes the wings instead when they give a clearly larger cell (at least
-## BoardLayout.WINGS_STEP_GAIN, 1.15x), so the stacked steps left here in
-## landscape are those of plans whose wings were refused, no larger, or
-## larger by less than that gain (1024x768 level 62: 48 against 45).
-## PAR CHIP (spec 15.38, ruling Task 24): the chip gives way inside the
-## count line (full, "2 · best 1", "2/1", at the end or after an earlier
-## part) and never adds a line: where the other parts fill one whole line
-## it is put away at that size (Hud.par_chip_put_away()). "size levels
-## reason", recorded like LAYOUT_FALLBACKS and checked both ways
-## (_check_par_lines()). None on a phone at font 1.0.
-const PAR_CHIP_AWAY: PackedStringArray = [
-	"673x841 41,55,62 upright tablet: wave readout, score and Observers fill the one count line",
-	"1024x600@2.0 29,45 font 2.0 stacked: the count line is one full line at font 2.0",
-	"1024x768@2.0 29,45 font 2.0 stacked: the count line is one full line at font 2.0",
-	"568x270@2.0 47 font 2.0 sideways wing: wave readout, Observers and score fill the one count line",
-]
-## PAR CHIP under gain_under (the upright rescue, BoardLayout RESCUE): the
-## gain goes under the score and the chip stays on the count line in the
-## form named here ("full", "counts" or "short"; owner 2026-12-01: the short
-## form "2/1" is accepted there). "size levels form reason", checked both
-## ways (_check_par_lines()); the chip is never put away there. Empty since
-## the score went last on the count line (owner 2026-12-02): no size takes
-## gain_under any more.
-const PAR_CHIP_GAIN_UNDER: PackedStringArray = [
-]
-const PAR_FORM_NAMES: Array[String] = ["full", "counts", "short"]
+## Where the plan gives way past key_line and gaps (GIVE-WAY in
+## BoardLayout's header): "sizes levels step reason", the sizes and the
+## levels comma lists. A size is the window's, with "@1.5" / "@2.0" at that
+## font scale and "/he" in Hebrew (_fallback_size()). Recorded at font 1.0
+## with key hints, on sideways phones (touch, key hints hidden), and in THE
+## MATRIX at font 1.5 / 2.0 and in Hebrew. The pass fails when the steps the
+## plans took differ from this list either way (_check_fallbacks()).
+## `-- --matrix --print-fallbacks` prints the list as it is now: a change of
+## the plan that takes a step more, or fewer, changes these lines, and a
+## line more needs its reason.
 const LAYOUT_FALLBACKS: PackedStringArray = [
-	"320x460 1,9,11,29,41,45,47,55,62,64 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
-	"320x460 1,9,11,29,41,45,47,55,62,64 help_one_line upright: the help sentence keeps one line before the board shrinks",
-	"320x460 1,9,11,29,41,45,47,55,62,64 board_margins upright: the board's margins give way before the cell shrinks",
-	"320x460 29,41,45,47,55,62,64 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"320x460 47,55,62,64 page_scroll upright: the floor does not fit under the header and rows; the page scrolls",
-	"344x780 62,64 tray_words upright: four tiles and Pulse need more than the width; the tiles drop their words",
-	"344x780 62,64 tray_row upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
-	"344x780 64 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
-	"344x780 64 help_one_line upright: the help sentence keeps one line before the board shrinks",
-	"360x560 62,64 tray_words upright: four tiles and Pulse need more than the width; the tiles drop their words",
-	"360x560 62,64 tray_row upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
-	"360x560 1,9,11,29,41,45,47,55,62,64 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
-	"360x560 1,9,11,29,41,45,47,55,62,64 help_one_line upright: the help sentence keeps one line before the board shrinks",
-	"360x560 11,29,41,45,47,55,62,64 board_margins upright: the board's margins give way before the cell shrinks",
-	"360x560 29,41,45,47,55,62,64 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"360x560 47 tight_lines upright rescue: the header's line gaps and the rows' gap go to 6 px",
-	"360x560 55,62,64 page_scroll upright: the floor does not fit under the header and rows, also after the rescue steps; the page scrolls",
-	"360x664 62,64 tray_words upright: four tiles and Pulse need more than the width; the tiles drop their words",
-	"360x664 29,41,45,47,55,62,64 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
-	"360x664 29,41,45,47,55,62,64 help_one_line upright: the help sentence keeps one line before the board shrinks",
-	"360x664 29,41,45,47,55,62,64 board_margins upright: the board's margins give way before the cell shrinks",
-	"360x664 47,55,62,64 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"360x664 62,64 tray_beside_pulse upright rescue: the tray's own row would make the page scroll; the bare tiles (53 px floor) go beside Pulse with an 8 px gap (tray_row is undone)",
-	"360x664 64 tight_lines upright rescue: the header's line gaps and the rows' gap go to 6 px",
-	"360x664 64 combo_in_corners upright rescue: the combo goals join the corner row beside Levels (Tab: right after Levels)",
-	"360x712 62,64 tray_words upright: four tiles and Pulse need more than the width; the tiles drop their words",
-	"360x712 41,45,47,55,62,64 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
-	"360x712 47,55,62,64 help_one_line upright: the help sentence keeps one line before the board shrinks",
-	"360x712 55,62,64 board_margins upright: the board's margins give way before the cell shrinks",
-	"360x712 62,64 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"360x712 62,64 tray_beside_pulse upright rescue: the tray's own row would make the page scroll; the bare tiles (53 px floor) go beside Pulse with an 8 px gap (tray_row is undone); 27 px cell, 10 px left at the edge",
-	"375x553 62,64 tray_words upright: four tiles and Pulse need more than the width; the tiles drop their words",
-	"375x553 62,64 tray_row upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
-	"375x553 1,9,11,29,41,45,47,55,62,64 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
-	"375x553 1,9,11,29,41,45,47,55,62,64 help_one_line upright: the help sentence keeps one line before the board shrinks",
-	"375x553 1,9,11,29,41,45,47,55,62,64 board_margins upright: the board's margins give way before the cell shrinks",
-	"375x553 29,41,45,47,55,62,64 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"375x553 47 tight_lines upright rescue: the header's line gaps and the rows' gap go to 6 px; 24 px cell, 10 px left at the edge",
-	"375x553 55,62,64 page_scroll upright: the floor does not fit under the header and rows, also after the rescue steps; the page scrolls",
-	"375x635 62,64 tray_words upright: four tiles and Pulse need more than the width; the tiles drop their words",
-	"375x635 29,41,45,47,55,62,64 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
-	"375x635 29,41,45,47,55,62,64 help_one_line upright: the help sentence keeps one line before the board shrinks",
-	"375x635 29,41,45,47,55,62,64 board_margins upright: the board's margins give way before the cell shrinks",
-	"375x635 45,47,55,62,64 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"375x635 62,64 tray_beside_pulse upright rescue: the tray's own row would make the page scroll; the bare tiles (53 px floor) go beside Pulse with an 8 px gap (tray_row is undone)",
-	"375x635 45,55,62,64 tight_lines upright rescue: the header's line gaps and the rows' gap go to 6 px",
-	"375x635 64 combo_in_corners upright rescue: the combo goals join the corner row beside Levels (Tab: right after Levels)",
-	"375x635 45,55,62,64 gauge_thin upright rescue: the gauge goes to 10 px and the top and bottom edges to 8 px (the sides keep 10); L29 keeps its 42 px width cell, L39 28 px, 8 px left at the edge",
-	"375x635 62,64 cell_to_least upright rescue, late level: the cell goes under the 28 px floor, to 24-25 px: L46 26 px, L48 25 px, 8 px left at the edge",
-	"390x664 29,41,45,47,55,62,64 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
-	"390x664 29,41,45,47,55,62,64 help_one_line upright: the help sentence keeps one line before the board shrinks",
-	"390x664 29,41,45,47,55,62,64 board_margins upright: the board's margins give way before the cell shrinks",
-	"390x664 47,55,64 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"390x664 64 tight_lines upright rescue: the header's line gaps and the rows' gap go to 6 px",
-	"390x664 64 combo_in_corners upright rescue: the combo goals join the corner row beside Levels (Tab: right after Levels)",
-	"390x664 64 gauge_thin upright rescue: the gauge goes to 10 px and the top and bottom edges to 8 px (the sides keep 10); 28 px cell, 8 px left at the edge",
-	"390x750 41,45,47,55,64 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
-	"390x750 47,55,64 help_one_line upright: the help sentence keeps one line before the board shrinks",
-	"390x750 55,64 board_margins upright: the board's margins give way before the cell shrinks",
-	"402x679 29,41,45,47,55,62,64 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
-	"402x679 29,41,45,47,55,62,64 help_one_line upright: the help sentence keeps one line before the board shrinks",
-	"402x679 29,41,45,47,55,62,64 board_margins upright: the board's margins give way before the cell shrinks",
-	"402x679 47,55,64 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"402x679 64 tight_lines upright rescue: the header's line gaps and the rows' gap go to 6 px",
-	"402x679 64 combo_in_corners upright rescue: the combo goals join the corner row beside Levels (Tab: right after Levels); 28 px cell, 10 px left at the edge",
-	"412x795 55 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
-	"412x795 55 help_one_line upright: the help sentence keeps one line before the board shrinks",
-	"430x740 29,41,45,47,55,62,64 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
-	"430x740 29,41,45,47,55,64 help_one_line upright: the help sentence keeps one line before the board shrinks",
-	"430x740 41,45,47,55,64 board_margins upright: the board's margins give way before the cell shrinks",
-	"430x740 55 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"568x270 29,41,45,47,55,62,64 help_one_line sideways wings: the help sentence keeps one line",
-	"568x270 29,41,45,47,55,62,64 tray_44 sideways wings: the tray tiles go to 44 px",
-	"568x270 29,41,45,47,55,62,64 combo_icons sideways wings: the combo goals show their icons",
-	"568x270 45,47,55,62,64 cell_to_width sideways: the column between the wings sets the cell under 24 px (F7, width; ratified 2026-12-01)",
-	"568x270 29,41,45,47,55,62,64 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
-	"667x325 29,41,45,47,55,62,64 help_one_line sideways wings: the help sentence keeps one line",
-	"667x325 29,41,45,47,55,62,64 tray_44 sideways wings: the tray tiles go to 44 px",
-	"667x325 41,45,47,55,62,64 combo_icons sideways wings: the combo goals show their icons",
-	"667x325 62,64 cell_to_width sideways: the column between the wings sets the cell under 24 px (F7, width; ratified 2026-12-01)",
-	"667x325 47,55,62,64 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
-	"673x841 9,29,41,45,47,55,62,64 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
-	"673x841 9,29,41,45,47,55,62,64 help_one_line upright: the help sentence keeps one line before the board shrinks",
-	"673x841 9,29,41,45,47,55,62,64 board_margins upright: the board's margins give way before the cell shrinks",
-	"673x841 41,45,47,55,62,64 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"750x340 29,41,45,47,55,62,64 help_one_line sideways wings: the help sentence keeps one line",
-	"750x340 41,45,47,55,62,64 tray_44 sideways wings: the tray tiles go to 44 px",
-	"750x340 47,55,62,64 combo_icons sideways wings: the combo goals show their icons",
-	"750x340 47,55,62,64 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
-	"752x290 29,41,45,47,55,62,64 help_one_line sideways wings: the help sentence keeps one line",
-	"752x290 29,41,45,47,55,62,64 tray_44 sideways wings: the tray tiles go to 44 px",
-	"752x290 29,41,45,47,55,62,64 combo_icons sideways wings: the combo goals show their icons",
-	"752x290 64 cell_to_fit sideways: 12 rows do not fit at 24 px, the cell that fits (F7)",
-	"752x290 41,45,47,55,62,64 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
-	"768x1024 9,41,45,47,55,62,64 level_line_in_corners upright: the level line joins the corner row before the board shrinks",
-	"768x1024 41,45,47,55,62,64 help_one_line upright: the help sentence keeps one line before the board shrinks",
-	"768x1024 41,45,47,55,64 board_margins upright: the board's margins give way before the cell shrinks",
-	"768x1024 47,55,64 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"800x360 41,45,47,55,62,64 help_one_line sideways wings: the help sentence keeps one line",
-	"800x360 47,55,62,64 tray_44 sideways wings: the tray tiles go to 44 px",
-	"800x360 47,55,62,64 combo_icons sideways wings: the combo goals show their icons",
-	"800x360 47,55,62,64 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
-	"844x390 47,55,62,64 help_one_line sideways wings: the help sentence keeps one line",
-	"844x390 47,55,62,64 tray_44 sideways wings: the tray tiles go to 44 px",
-	"844x390 55,62,64 combo_icons sideways wings: the combo goals show their icons",
-	"844x390 55,62,64 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
-	"870x350 41,45,47,55,62,64 help_one_line sideways wings: the help sentence keeps one line",
-	"870x350 41,45,47,55,62,64 tray_44 sideways wings: the tray tiles go to 44 px",
-	"870x350 47,55,62,64 combo_icons sideways wings: the combo goals show their icons",
-	"870x350 47,55,62,64 wing_scroll sideways wings: a wing is taller than the phone; it scrolls",
-	"1024x768 62 level_line_in_corners landscape stacked: the wings would give 48 px against 45, under the 1.15x gain (spec 15.34, 2026-12-03); the level line joins the corner row before the board shrinks",
-	"1024x768 62 help_one_line landscape stacked: the wings would give 48 px against 45, under the 1.15x gain; the help sentence keeps one line before the board shrinks",
-	"960x540@1.5 41,47,55,62,64 help_one_line font 1.5 wings: the left wing is taller than the view; the help keeps one line (level 45 fits since its count line is measured as the flow lays it, the gain under the score beside the stars, 2026-12-03)",
-	"960x540@1.5 41,47,55,62,64 tray_44 font 1.5 wings: the left wing is still too tall; the tray tiles go to 44 px",
-	"960x540@1.5 47,55,62,64 combo_icons font 1.5 wings: the left wing is still too tall; the combo goals show their icons",
-	"960x540@1.5 47,55,62,64 wing_scroll font 1.5 wings: a wing is taller than the view even when tight; it scrolls",
-	"1024x600@1.5 47,55,62,64 help_one_line font 1.5 wings: the left wing is taller than the view; the help keeps one line",
-	"1024x600@1.5 47,55,62,64 tray_44 font 1.5 wings: the left wing is still too tall; the tray tiles go to 44 px",
-	"1024x600@1.5 47,55,62,64 combo_icons font 1.5 wings: the left wing is still too tall; the combo goals show their icons",
-	"1024x600@1.5 55,62,64 wing_scroll font 1.5 wings: a wing is taller than the view even when tight; it scrolls",
-	"1280x720@1.5 55,62,64 help_one_line font 1.5 wings: the left wing is taller than the view; the help keeps one line",
-	"1280x720@1.5 62 tray_44 font 1.5 wings: the left wing is still too tall; the tray tiles go to 44 px",
-	"320x460@2.0 45,47,55,62,64 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
-	"320x460@2.0 45,47,55,62,64 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
-	"320x460@2.0 1,9,11,29,41,45,47,55,62,64 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
-	"320x460@2.0 1,9,11,29,41,45,47,55,62,64 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
-	"320x460@2.0 1,9,11,29,41,45,47,55,62,64 board_margins font 2.0 upright: the board's margins give way before the cell shrinks",
-	"320x460@2.0 1,9,11,29,41,45,47,55,62,64 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"320x460@2.0 1,9,11,29,41,45,47,55,62,64 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
-	"344x780@2.0 45,47,55,62,64 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
-	"344x780@2.0 45,47,55,62,64 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
-	"344x780@2.0 1,9,11,29,41,45,47,55,62,64 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
-	"344x780@2.0 1,9,11,29,41,45,47,55,62,64 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
-	"344x780@2.0 1,9,11,29,41,45,47,55,62,64 board_margins font 2.0 upright: the board's margins give way before the cell shrinks",
-	"344x780@2.0 9,29,41,45,47,55,62,64 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"344x780@2.0 29,41,45,47,55,62,64 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
-	"360x560@2.0 45,47,55,62,64 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
-	"360x560@2.0 45,47,55,62,64 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
-	"360x560@2.0 1,9,11,29,41,45,47,55,62,64 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
-	"360x560@2.0 1,9,11,29,41,45,47,55,62,64 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
-	"360x560@2.0 1,9,11,29,41,45,47,55,62,64 board_margins font 2.0 upright: the board's margins give way before the cell shrinks",
-	"360x560@2.0 1,9,11,29,41,45,47,55,62,64 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"360x560@2.0 9,11,29,41,45,47,55,62,64 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
-	"360x664@2.0 45,47,55,62,64 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
-	"360x664@2.0 45,47,55,62,64 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
-	"360x664@2.0 1,9,11,29,41,45,47,55,62,64 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
-	"360x664@2.0 1,9,11,29,41,45,47,55,62,64 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
-	"360x664@2.0 1,9,11,29,41,45,47,55,62,64 board_margins font 2.0 upright: the board's margins give way before the cell shrinks",
-	"360x664@2.0 1,9,11,29,41,45,47,55,62,64 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"360x664@2.0 9,29,41,45,47,55,62,64 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
-	"360x712@2.0 45,47,55,62,64 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
-	"360x712@2.0 45,47,55,62,64 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
-	"360x712@2.0 1,9,11,29,41,45,47,55,62,64 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
-	"360x712@2.0 1,9,11,29,41,45,47,55,62,64 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
-	"360x712@2.0 1,9,11,29,41,45,47,55,62,64 board_margins font 2.0 upright: the board's margins give way before the cell shrinks",
-	"360x712@2.0 1,9,11,29,41,45,47,55,62,64 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"360x712@2.0 9,29,41,45,47,55,62,64 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
-	"375x553@2.0 45,47,55,62,64 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
-	"375x553@2.0 45,47,55,62,64 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
-	"375x553@2.0 1,9,11,29,41,45,47,55,62,64 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
-	"375x553@2.0 1,9,11,29,41,45,47,55,62,64 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
-	"375x553@2.0 1,9,11,29,41,45,47,55,62,64 board_margins font 2.0 upright: the board's margins give way before the cell shrinks",
-	"375x553@2.0 1,9,11,29,41,45,47,55,62,64 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"375x553@2.0 1,9,11,29,41,45,47,55,62,64 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
-	"375x635@2.0 45,47,55,62,64 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
-	"375x635@2.0 45,47,55,62,64 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
-	"375x635@2.0 1,9,11,29,41,45,47,55,62,64 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
-	"375x635@2.0 1,9,11,29,41,45,47,55,62,64 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
-	"375x635@2.0 1,9,11,29,41,45,47,55,62,64 board_margins font 2.0 upright: the board's margins give way before the cell shrinks",
-	"375x635@2.0 1,9,11,29,41,45,47,55,62,64 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"375x635@2.0 9,29,41,45,47,55,62,64 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
-	"390x664@2.0 45,47,55,62,64 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
-	"390x664@2.0 45,47,55,62,64 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
-	"390x664@2.0 1,9,11,29,41,45,47,55,62,64 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
-	"390x664@2.0 1,9,11,29,41,45,47,55,62,64 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
-	"390x664@2.0 1,9,11,29,41,45,47,55,62,64 board_margins font 2.0 upright: the board's margins give way before the cell shrinks",
-	"390x664@2.0 1,9,11,29,41,45,47,55,62,64 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"390x664@2.0 9,29,41,45,47,55,62,64 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
-	"390x750@2.0 45,47,55,62,64 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
-	"390x750@2.0 45,47,55,62,64 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
-	"390x750@2.0 1,9,11,29,41,45,47,55,62,64 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
-	"390x750@2.0 1,9,11,29,41,45,47,55,62,64 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
-	"390x750@2.0 1,9,11,29,41,45,47,55,62,64 board_margins font 2.0 upright: the board's margins give way before the cell shrinks",
-	"390x750@2.0 1,9,11,29,41,45,47,55,62,64 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"390x750@2.0 29,41,45,47,55,62,64 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
-	"390x797@2.0 45,47,55,62,64 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
-	"390x797@2.0 45,47,55,62,64 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
-	"390x797@2.0 1,9,11,29,41,45,47,55,62,64 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
-	"390x797@2.0 1,9,11,29,41,45,47,55,62,64 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
-	"390x797@2.0 1,9,11,29,41,45,47,55,62,64 board_margins font 2.0 upright: the board's margins give way before the cell shrinks",
-	"390x797@2.0 1,9,11,29,41,45,47,55,62,64 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"390x797@2.0 29,41,45,47,55,62,64 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
-	"402x679@2.0 45,47,55,62,64 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
-	"402x679@2.0 45,47,55,62,64 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
-	"402x679@2.0 1,9,11,29,41,45,47,55,62,64 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
-	"402x679@2.0 1,9,11,29,41,45,47,55,62,64 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
-	"402x679@2.0 1,9,11,29,41,45,47,55,62,64 board_margins font 2.0 upright: the board's margins give way before the cell shrinks",
-	"402x679@2.0 1,9,11,29,41,45,47,55,62,64 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"402x679@2.0 9,29,41,45,47,55,62,64 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
-	"412x795@2.0 45,47,55,62,64 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
-	"412x795@2.0 45,47,55,62,64 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
-	"412x795@2.0 1,9,11,29,41,45,47,55,62,64 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
-	"412x795@2.0 1,9,11,29,41,45,47,55,62,64 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
-	"412x795@2.0 1,9,11,29,41,45,47,55,62,64 board_margins font 2.0 upright: the board's margins give way before the cell shrinks",
-	"412x795@2.0 1,9,11,29,41,45,47,55,62,64 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"412x795@2.0 29,41,45,47,55,62,64 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
-	"430x740@2.0 45,47,55,62,64 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
-	"430x740@2.0 45,47,55,62,64 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
-	"430x740@2.0 1,9,11,29,41,45,47,55,62,64 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
-	"430x740@2.0 1,9,11,29,41,45,47,55,62,64 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
-	"430x740@2.0 1,9,11,29,41,45,47,55,62,64 board_margins font 2.0 upright: the board's margins give way before the cell shrinks",
-	"430x740@2.0 9,11,29,41,45,47,55,62,64 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"430x740@2.0 29,41,45,47,55,62,64 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
-	"568x270@2.0 1,9,11,29,41,45,47,55,62,64 wings_refused font 2.0 sideways: two wings leave the board under WINGS_MIDDLE_MIN; stacked instead (spec B.2 amendment)",
-	"568x270@2.0 1,9,11,29,41,45,47,55,62,64 level_line_in_corners font 2.0 sideways, wings refused: the level line joins the corner row",
-	"568x270@2.0 1,9,11,29,41,45,47,55,62,64 help_one_line font 2.0 sideways, wings refused: the help sentence keeps one line",
-	"568x270@2.0 1,9,11,29,41,45,47,55,62,64 cell_to_floor font 2.0 sideways, wings refused: the cell gives way under 44",
-	"568x270@2.0 1,9,11,29,41,45,47,55,62,64 page_scroll font 2.0 sideways, wings refused: the page scrolls and the board asks for the phone upright",
-	"667x325@2.0 1,9,11,29,41,45,47,55,62,64 wings_refused font 2.0 sideways: two wings leave the board under WINGS_MIDDLE_MIN; stacked instead (spec B.2 amendment)",
-	"667x325@2.0 1,9,11,29,41,45,47,55,62,64 level_line_in_corners font 2.0 sideways, wings refused: the level line joins the corner row",
-	"667x325@2.0 1,9,11,29,41,45,47,55,62,64 help_one_line font 2.0 sideways, wings refused: the help sentence keeps one line",
-	"667x325@2.0 1,9,11,29,41,45,47,55,62,64 cell_to_floor font 2.0 sideways, wings refused: the cell gives way under 44",
-	"667x325@2.0 1,9,11,29,41,45,47,55,62,64 page_scroll font 2.0 sideways, wings refused: the page scrolls and the board asks for the phone upright",
-	"673x841@2.0 62,64 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
-	"673x841@2.0 62,64 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
-	"673x841@2.0 1,9,11,29,41,45,47,55,62,64 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
-	"673x841@2.0 1,9,11,29,41,45,47,55,62,64 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
-	"673x841@2.0 1,9,11,29,41,45,47,55,62,64 board_margins font 2.0 upright: the board's margins give way before the cell shrinks",
-	"673x841@2.0 9,29,41,45,47,55,62,64 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"673x841@2.0 29,41,45,47,55,62,64 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
-	"750x340@2.0 1,9,11,29,41,45,47,55,62,64 wings_refused font 2.0 sideways: two wings leave the board under WINGS_MIDDLE_MIN; stacked instead (spec B.2 amendment)",
-	"750x340@2.0 1,9,11,29,41,45,47,55,62,64 level_line_in_corners font 2.0 sideways, wings refused: the level line joins the corner row",
-	"750x340@2.0 1,9,11,29,41,45,47,55,62,64 help_one_line font 2.0 sideways, wings refused: the help sentence keeps one line",
-	"750x340@2.0 1,9,11,29,41,45,47,55,62,64 cell_to_floor font 2.0 sideways, wings refused: the cell gives way under 44",
-	"750x340@2.0 1,9,11,29,41,45,47,55,62,64 page_scroll font 2.0 sideways, wings refused: the page scrolls and the board asks for the phone upright",
-	"752x290@2.0 1,9,11,29,41,45,47,55,62,64 wings_refused font 2.0 sideways: two wings leave the board under WINGS_MIDDLE_MIN; stacked instead (spec B.2 amendment)",
-	"752x290@2.0 1,9,11,29,41,45,47,55,62,64 level_line_in_corners font 2.0 sideways, wings refused: the level line joins the corner row",
-	"752x290@2.0 1,9,11,29,41,45,47,55,62,64 help_one_line font 2.0 sideways, wings refused: the help sentence keeps one line",
-	"752x290@2.0 1,9,11,29,41,45,47,55,62,64 cell_to_floor font 2.0 sideways, wings refused: the cell gives way under 44",
-	"752x290@2.0 1,9,11,29,41,45,47,55,62,64 page_scroll font 2.0 sideways, wings refused: the page scrolls and the board asks for the phone upright",
-	"768x1024@2.0 9,29,41,45,47,55,62,64 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
-	"768x1024@2.0 9,29,41,45,47,55,62,64 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
-	"768x1024@2.0 9,29,41,45,47,55,62,64 board_margins font 2.0 upright: the board's margins give way before the cell shrinks (level 1 keeps them since the language pill got narrower, 2026-12-03)",
-	"768x1024@2.0 9,29,41,45,47,55,62,64 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"768x1024@2.0 47 tight_lines font 2.0 upright rescue: the header's line gaps and the rows' gap go to 6 px",
-	"768x1024@2.0 47 gauge_thin font 2.0 upright rescue: the gauge goes to 10 px and the top and bottom edges to 8 px (the sides keep 10); 30 px cell, 16 px left",
-	"768x1024@2.0 45,55,62,64 page_scroll font 2.0 upright: the floor does not fit under the header and rows, also after the rescue steps; the page scrolls",
-	"800x360@2.0 1,9,11,29,41,45,47,55,62,64 wings_refused font 2.0 sideways: two wings leave the board under WINGS_MIDDLE_MIN; stacked instead (spec B.2 amendment)",
-	"800x360@2.0 1,9,11,29,41,45,47,55,62,64 level_line_in_corners font 2.0 sideways, wings refused: the level line joins the corner row",
-	"800x360@2.0 1,9,11,29,41,45,47,55,62,64 help_one_line font 2.0 sideways, wings refused: the help sentence keeps one line",
-	"800x360@2.0 1,9,11,29,41,45,47,55,62,64 cell_to_floor font 2.0 sideways, wings refused: the cell gives way under 44",
-	"800x360@2.0 1,9,11,29,41,45,47,55,62,64 page_scroll font 2.0 sideways, wings refused: the page scrolls and the board asks for the phone upright",
-	"844x390@2.0 1,9,11,29,41,45,47,55,62,64 wings_refused font 2.0 sideways: two wings leave the board under WINGS_MIDDLE_MIN; stacked instead (spec B.2 amendment)",
-	"844x390@2.0 1,9,11,29,41,45,47,55,62,64 level_line_in_corners font 2.0 sideways, wings refused: the level line joins the corner row",
-	"844x390@2.0 1,9,11,29,41,45,47,55,62,64 help_one_line font 2.0 sideways, wings refused: the help sentence keeps one line",
-	"844x390@2.0 1,9,11,29,41,45,47,55,62,64 cell_to_floor font 2.0 sideways, wings refused: the cell gives way under 44",
-	"844x390@2.0 1,9,11,29,41,45,47,55,62,64 page_scroll font 2.0 sideways, wings refused: the page scrolls and the board asks for the phone upright",
-	"870x350@2.0 1,9,11,29,41,45,47,55,62,64 wings_refused font 2.0 sideways: two wings leave the board under WINGS_MIDDLE_MIN; stacked instead (spec B.2 amendment)",
-	"870x350@2.0 1,9,11,29,41,45,47,55,62,64 level_line_in_corners font 2.0 sideways, wings refused: the level line joins the corner row",
-	"870x350@2.0 1,9,11,29,41,45,47,55,62,64 help_one_line font 2.0 sideways, wings refused: the help sentence keeps one line",
-	"870x350@2.0 1,9,11,29,41,45,47,55,62,64 cell_to_floor font 2.0 sideways, wings refused: the cell gives way under 44",
-	"870x350@2.0 1,9,11,29,41,45,47,55,62,64 page_scroll font 2.0 sideways, wings refused: the page scrolls and the board asks for the phone upright",
-	"960x540@2.0 1,9,11,29,41,45,47,55,62,64 level_line_in_corners font 2.0 stacked: the level line joins the corner row before the board shrinks",
-	"960x540@2.0 1,9,11,29,41,45,47,55,62,64 help_one_line font 2.0 stacked: the help sentence keeps one line before the board shrinks",
-	"960x540@2.0 9,29,41,45,47,55,62,64 cell_to_floor font 2.0 stacked under 44: the wings are refused (WINGS_MIDDLE_MIN) or give no larger cell",
-	"960x540@2.0 29,41,45,47,55,62,64 page_scroll font 2.0 stacked: even 24 px does not fit under the header and rows; the page scrolls",
-	"1000x1100@2.0 47,55,62,64 level_line_in_corners font 2.0 stacked: the level line joins the corner row before the board shrinks",
-	"1000x1100@2.0 55,62,64 help_one_line font 2.0 stacked: the help sentence keeps one line before the board shrinks",
-	"1000x1100@2.0 55,62,64 cell_to_floor font 2.0 stacked under 44: the wings are refused (WINGS_MIDDLE_MIN) or give no larger cell",
-	"1024x600@2.0 1,9,11,29,41,45,47,55,62,64 level_line_in_corners font 2.0 stacked: the level line joins the corner row before the board shrinks",
-	"1024x600@2.0 9,29,41,45,47,55,62,64 help_one_line font 2.0 stacked: the help sentence keeps one line before the board shrinks",
-	"1024x600@2.0 9,29,41,45,47,55,62,64 cell_to_floor font 2.0 stacked under 44: the wings are refused (WINGS_MIDDLE_MIN) or give no larger cell",
-	"1024x600@2.0 41,45,47,55,62,64 page_scroll font 2.0 stacked: even 24 px does not fit under the header and rows; the page scrolls",
-	"1024x768@2.0 9,41,45,47,55,62,64 level_line_in_corners font 2.0 stacked: the level line joins the corner row before the board shrinks",
-	"1024x768@2.0 41,45,47,55,62,64 help_one_line font 2.0 stacked: the help sentence keeps one line before the board shrinks",
-	"1024x768@2.0 41,45,47,55,62,64 cell_to_floor font 2.0 stacked under 44: the wings are refused (WINGS_MIDDLE_MIN) or give no larger cell",
-	"1024x768@2.0 47,55,62,64 page_scroll font 2.0 stacked: even 24 px does not fit under the header and rows; the page scrolls",
-	"1280x720@2.0 41,45,47,55,62,64 help_one_line font 2.0 wings: the left wing is taller than the view; the help keeps one line",
-	"1280x720@2.0 47,55,62,64 tray_44 font 2.0 wings: the left wing is still too tall; the tray tiles go to 44 px",
-	"1280x720@2.0 47,55,62,64 combo_icons font 2.0 wings: the left wing is still too tall; the combo goals show their icons",
-	"1280x720@2.0 47,55,62,64 wing_scroll font 2.0 wings: a wing is taller than the view even when tight; it scrolls",
-	"1366x1024@2.0 45,47,62,64 level_line_in_corners font 2.0 stacked: the level line joins the corner row before the board shrinks",
-	"1366x1024@2.0 62,64 help_one_line font 2.0 stacked: the help sentence keeps one line before the board shrinks",
-	"1366x1024@2.0 62,64 cell_to_floor font 2.0 stacked under 44: the wings are refused (WINGS_MIDDLE_MIN) or give no larger cell",
-	"320x460@2.0/he 45,47,55,62,64 tray_words font 2.0 upright: four tiles and Pulse need more than the width; the tiles drop their words",
-	"320x460@2.0/he 45,47,55,62,64 tray_row font 2.0 upright: the bare tiles and Pulse still need more than the width; the tray takes its own row",
-	"320x460@2.0/he 1,9,11,29,41,45,47,55,62,64 level_line_in_corners font 2.0 upright: the level line joins the corner row before the board shrinks",
-	"320x460@2.0/he 1,9,11,29,41,45,47,55,62,64 help_one_line font 2.0 upright: the help sentence keeps one line before the board shrinks",
-	"320x460@2.0/he 1,9,11,29,41,45,47,55,62,64 board_margins font 2.0 Hebrew upright: the board's margins give way before the cell shrinks",
-	"320x460@2.0/he 1,9,11,29,41,45,47,55,62,64 cell_to_floor font 2.0 upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"320x460@2.0/he 1,9,11,29,41,45,47,55,62,64 page_scroll font 2.0 upright: the floor does not fit under the header and rows; the page scrolls",
-	"752x290@2.0/he 1,9,11,29,41,45,47,55,62,64 wings_refused font 2.0 sideways: two wings leave the board under WINGS_MIDDLE_MIN; stacked instead (spec B.2 amendment)",
-	"752x290@2.0/he 1,9,11,29,41,45,47,55,62,64 level_line_in_corners font 2.0 sideways, wings refused: the level line joins the corner row",
-	"752x290@2.0/he 1,9,11,29,41,45,47,55,62,64 help_one_line font 2.0 sideways, wings refused: the help sentence keeps one line",
-	"752x290@2.0/he 1,9,11,29,41,45,47,55,62,64 cell_to_floor font 2.0 sideways, wings refused: the cell gives way under 44",
-	"752x290@2.0/he 1,9,11,29,41,45,47,55,62,64 page_scroll font 2.0 sideways, wings refused: the page scrolls and the board asks for the phone upright",
-	"1024x600@1.5 47,55,64 level_one_line font 1.5 wings: the left wing is taller than the view; the two-line level title gives its second line back first",
-	"1280x720@1.5 47,55,64 level_one_line font 1.5 wings: the left wing is taller than the view; the two-line level title gives its second line back first",
-	"1280x720@1.5 55 tray_44 font 1.5 wings: the left wing is still too tall; the tray tiles go to 44 px",
-	"1280x720@2.0 29,47,55,62,64 level_one_line font 2.0 wings: the left wing is taller than the view; the two-line level title gives its second line back first (13 since spec 15.40: \"Level 29\" is one digit longer than \"Level 15\" was)",
-	"1366x1024@2.0 55 level_one_line font 2.0 wings: the left wing is taller than the view; the two-line level title gives its second line back first",
-	"960x540 55 level_one_line wings: the left wing is taller than the view; the two-line level title gives its second line back first",
-	"960x540@1.5 47,55,64 level_one_line font 1.5 wings: the left wing is taller than the view; the two-line level title gives its second line back first",
-	"1180x820@2.0 47,55,64 level_one_line font 2.0 wings: the left wing is taller than the view; the two-line level title gives its second line back first",
-	"1180x820@2.0 55,62,64 help_one_line font 2.0 wings: the left wing is taller than the view; the help keeps one line",
-	"1180x820@2.0 55,62,64 tray_44 font 2.0 wings: the left wing is still too tall; the tray tiles go to 44 px",
-	"1180x820@2.0 55,62 combo_icons font 2.0 wings: the left wing is still too tall; the combo goals show their icons",
-	# NO PULSE: levels 1-13 have no countdown, so no Pulse (first world
-	# Part A); the steps of level 1 that the other levels share are above.
-	"320x460@2.0 1,9,11 tray_row font 2.0 upright, no Pulse (levels 1-13): the bare tiles and the round buttons still do not fit one line; the tray takes its own line above the buttons",
-	"320x460@2.0 1,9,11 tray_words font 2.0 upright, no Pulse (levels 1-13): the tiles and the round buttons do not fit one line; the tiles drop their words",
-	"320x460@2.0/he 1,9,11 tray_row font 2.0 Hebrew upright, no Pulse (levels 1-13): the bare tiles and the round buttons still do not fit one line; the tray takes its own line above the buttons",
-	"320x460@2.0/he 1,9,11 tray_words font 2.0 Hebrew upright, no Pulse (levels 1-13): the tiles and the round buttons do not fit one line; the tiles drop their words",
-	"344x780@2.0 1,9,11 tray_row font 2.0 upright, no Pulse (levels 1-13): the bare tiles and the round buttons still do not fit one line; the tray takes its own line above the buttons",
-	"344x780@2.0 1,9,11 tray_words font 2.0 upright, no Pulse (levels 1-13): the tiles and the round buttons do not fit one line; the tiles drop their words",
-	"360x560@2.0 1 gauge_thin font 2.0 upright rescue, no Pulse (levels 1-13): the top and bottom edges go to 8 px (level 1 has no gauge); with tight_lines it ends the scroll",
-	"360x560@2.0 1 tight_lines font 2.0 upright rescue, no Pulse (levels 1-13): the header's line gaps and the rows' gap go to 6 px; with no Pulse-high line the rescue ends the scroll",
-	"360x560@2.0 1,9,11 tray_row font 2.0 upright, no Pulse (levels 1-13): the bare tiles and the round buttons still do not fit one line; the tray takes its own line above the buttons",
-	"360x560@2.0 1,9,11 tray_words font 2.0 upright, no Pulse (levels 1-13): the tiles and the round buttons do not fit one line; the tiles drop their words",
-	"360x664@2.0 1,9,11 tray_row font 2.0 upright, no Pulse (levels 1-13): the bare tiles and the round buttons still do not fit one line; the tray takes its own line above the buttons",
-	"360x664@2.0 1,9,11 tray_words font 2.0 upright, no Pulse (levels 1-13): the tiles and the round buttons do not fit one line; the tiles drop their words",
-	"360x712@2.0 1,9,11 tray_row font 2.0 upright, no Pulse (levels 1-13): the bare tiles and the round buttons still do not fit one line; the tray takes its own line above the buttons",
-	"360x712@2.0 1,9,11 tray_words font 2.0 upright, no Pulse (levels 1-13): the tiles and the round buttons do not fit one line; the tiles drop their words",
-	"375x553@2.0 1,9,11 tray_row font 2.0 upright, no Pulse (levels 1-13): the bare tiles and the round buttons still do not fit one line; the tray takes its own line above the buttons",
-	"375x553@2.0 1,9,11 tray_words font 2.0 upright, no Pulse (levels 1-13): the tiles and the round buttons do not fit one line; the tiles drop their words",
-	"375x635@2.0 1,11 tight_lines font 2.0 upright rescue, no Pulse (levels 1-13): the header's line gaps and the rows' gap go to 6 px; with no Pulse-high line the rescue ends the scroll",
-	"375x635@2.0 1,9,11 tray_row font 2.0 upright, no Pulse (levels 1-13): the bare tiles and the round buttons still do not fit one line; the tray takes its own line above the buttons",
-	"375x635@2.0 1,9,11 tray_words font 2.0 upright, no Pulse (levels 1-13): the tiles and the round buttons do not fit one line; the tiles drop their words",
-	"390x664@2.0 1,9,11 tray_row font 2.0 upright, no Pulse (levels 1-13): the bare tiles and the round buttons still do not fit one line; the tray takes its own line above the buttons",
-	"390x664@2.0 1,9,11 tray_words font 2.0 upright, no Pulse (levels 1-13): the tiles and the round buttons do not fit one line; the tiles drop their words",
-	"390x750@2.0 1,9,11 tray_row font 2.0 upright, no Pulse (levels 1-13): the bare tiles and the round buttons still do not fit one line; the tray takes its own line above the buttons",
-	"390x750@2.0 1,9,11 tray_words font 2.0 upright, no Pulse (levels 1-13): the tiles and the round buttons do not fit one line; the tiles drop their words",
-	"390x797@2.0 1,9,11 tray_row font 2.0 upright, no Pulse (levels 1-13): the bare tiles and the round buttons still do not fit one line; the tray takes its own line above the buttons",
-	"390x797@2.0 1,9,11 tray_words font 2.0 upright, no Pulse (levels 1-13): the tiles and the round buttons do not fit one line; the tiles drop their words",
-	"402x679@2.0 1,9,11 tray_row font 2.0 upright, no Pulse (levels 1-13): the bare tiles and the round buttons still do not fit one line; the tray takes its own line above the buttons",
-	"402x679@2.0 1,9,11 tray_words font 2.0 upright, no Pulse (levels 1-13): the tiles and the round buttons do not fit one line; the tiles drop their words",
-	"412x795@2.0 1,9,11 tray_row font 2.0 upright, no Pulse (levels 1-13): the bare tiles and the round buttons still do not fit one line; the tray takes its own line above the buttons",
-	"412x795@2.0 1,9,11 tray_words font 2.0 upright, no Pulse (levels 1-13): the tiles and the round buttons do not fit one line; the tiles drop their words",
-	# The first stretch's 6x6 board (9) and the waves step (11), no Pulse:
-	"390x664@2.0 11 gauge_thin font 2.0 upright rescue, no Pulse (levels 1-13): the top and bottom edges go to 8 px (level 11 has no gauge); with tight_lines it ends the scroll that level 11's wave readout line brings",
-	"390x664@2.0 11 tight_lines font 2.0 upright rescue, no Pulse (levels 1-13): the header's line gaps and the rows' gap go to 6 px; with gauge_thin it ends the scroll that level 11's wave readout line brings",
-	"390x750@2.0 9 gauge_thin font 2.0 upright rescue, no Pulse (levels 1-13): the top and bottom edges go to 8 px (level 9 has no gauge); with tight_lines it ends the scroll of the 6x6 board at its floor",
-	"390x750@2.0 9 tight_lines font 2.0 upright rescue, no Pulse (levels 1-13): the header's line gaps and the rows' gap go to 6 px; with gauge_thin it ends the scroll of the 6x6 board at its floor",
-	"402x679@2.0 11 tight_lines font 2.0 upright rescue, no Pulse (levels 1-13): the header's line gaps and the rows' gap go to 6 px; alone it ends the scroll that level 11's wave readout line brings"
+	"320x460,360x560,375x553,320x460@2.0,360x560@2.0,360x664@2.0,375x553@2.0,375x635@2.0,390x664@2.0,402x679@2.0,320x460@2.0/he 1,9,11,29,41,45,47,55,62,64 level_line_in_corners the level's name joins the corner row, whole, before the board shrinks",
+	"360x664,375x635,390x664,402x679,430x740,390x797@2.0,412x795@2.0,344x780@2.0,360x712@2.0,390x750@2.0 29,41,45,47,55,62,64 level_line_in_corners the level's name joins the corner row, whole, before the board shrinks",
+	"360x712,390x750 41,45,47,55,64 level_line_in_corners the level's name joins the corner row, whole, before the board shrinks",
+	"412x795 55 level_line_in_corners the level's name joins the corner row, whole, before the board shrinks",
+	"768x1024 9,41,45,47,55,62,64 level_line_in_corners the level's name joins the corner row, whole, before the board shrinks",
+	"1024x768 62 level_line_in_corners the level's name joins the corner row, whole, before the board shrinks",
+	"673x841,768x1024@2.0,673x841@2.0,430x740@2.0 9,29,41,45,47,55,62,64 level_line_in_corners the level's name joins the corner row, whole, before the board shrinks",
+	"320x460,360x560,375x553,360x664,375x635,390x664,390x750 64 combo_in_corners the needed combos stand under the name in the corner row",
+	"402x679,430x740,673x841 55,64 combo_in_corners the needed combos stand under the name in the corner row",
+	"768x1024 55,62,64 combo_in_corners the needed combos stand under the name in the corner row",
+	"1024x768 62 combo_in_corners the needed combos stand under the name in the corner row",
+	"320x460@2.0,360x560@2.0,375x553@2.0,375x635@2.0,320x460@2.0/he 1,9,11,29,41,45,47,55,62,64 help_one_line large text: the help sentence takes one line, in its short form",
+	"360x664@2.0,402x679@2.0,390x797@2.0,412x795@2.0,344x780@2.0,360x712@2.0,390x750@2.0,430x740@2.0 29,41,45,47,55,62,64 help_one_line large text: the help sentence takes one line, in its short form",
+	"390x664@2.0 11,29,41,45,47,55,62,64 help_one_line large text: the help sentence takes one line, in its short form",
+	"768x1024@2.0,673x841@2.0 9,29,41,45,47,55,62,64 help_one_line large text: the help sentence takes one line, in its short form",
+	"320x460,360x560,375x553,320x460@2.0,360x560@2.0,375x553@2.0,320x460@2.0/he 1,9,11,29,41,45,47,55,62,64 board_margins upright: the board's free margin gives way before its cells",
+	"360x664@2.0,375x635@2.0,390x664@2.0,402x679@2.0,360x664,375x635,390x664,402x679,430x740,412x795@2.0,360x712@2.0,390x750@2.0,430x740@2.0 29,41,45,47,55,62,64 board_margins upright: the board's free margin gives way before its cells",
+	"390x797@2.0 41,45,47,55,62,64 board_margins upright: the board's free margin gives way before its cells",
+	"344x780@2.0 55,62,64 board_margins upright: the board's free margin gives way before its cells",
+	"360x712 55 board_margins upright: the board's free margin gives way before its cells",
+	"768x1024 41,45,47,55,64 board_margins upright: the board's free margin gives way before its cells",
+	"673x841,673x841@2.0 9,29,41,45,47,55,62,64 board_margins upright: the board's free margin gives way before its cells",
+	"768x1024@2.0 9,41,45,47,55,62,64 board_margins upright: the board's free margin gives way before its cells",
+	"320x460,375x553,375x635@2.0,390x664@2.0 41,45,47,55,62,64 tray_low upright: the tiles are as low as Pulse, for a cell under 44",
+	"360x560,360x664@2.0,402x679@2.0,375x635,390x664,402x679,412x795@2.0,360x712@2.0,390x750@2.0,673x841@2.0,430x740@2.0 45,47,55,62,64 tray_low upright: the tiles are as low as Pulse, for a cell under 44",
+	"320x460@2.0,360x560@2.0,375x553@2.0,320x460@2.0/he 29,41,45,47,55,62,64 tray_low upright: the tiles are as low as Pulse, for a cell under 44",
+	"360x664 55 tray_low upright: the tiles are as low as Pulse, for a cell under 44",
+	"390x797@2.0,673x841,768x1024@2.0 55,62,64 tray_low upright: the tiles are as low as Pulse, for a cell under 44",
+	"344x780@2.0 55,62 tray_low upright: the tiles are as low as Pulse, for a cell under 44",
+	"320x460,375x635@2.0 41,45,47,55,62,64 tight_lines every gap is 6 px, for a cell under 44 or a wing that is full",
+	"360x560,375x553,360x664@2.0,390x664@2.0,402x679@2.0,375x635,390x664,402x679,360x712@2.0,390x750@2.0,673x841@2.0,430x740@2.0 45,47,55,62,64 tight_lines every gap is 6 px, for a cell under 44 or a wing that is full",
+	"320x460@2.0,360x560@2.0,375x553@2.0,320x460@2.0/he,568x270@2.0,752x290@2.0,752x290@2.0/he 29,41,45,47,55,62,64 tight_lines every gap is 6 px, for a cell under 44 or a wing that is full",
+	"360x664 55 tight_lines every gap is 6 px, for a cell under 44 or a wing that is full",
+	"390x797@2.0,667x325@2.0,750x340@2.0,800x360@2.0,844x390@2.0 55,62,64 tight_lines every gap is 6 px, for a cell under 44 or a wing that is full",
+	"412x795@2.0 47,55,62,64 tight_lines every gap is 6 px, for a cell under 44 or a wing that is full",
+	"344x780@2.0 55,62 tight_lines every gap is 6 px, for a cell under 44 or a wing that is full",
+	"673x841,768x1024@2.0 62,64 tight_lines every gap is 6 px, for a cell under 44 or a wing that is full",
+	"568x270,752x290,960x540@2.0 62 tight_lines every gap is 6 px, for a cell under 44 or a wing that is full",
+	"870x350@2.0 41,47,55,62,64 tight_lines every gap is 6 px, for a cell under 44 or a wing that is full",
+	"320x460,360x560,375x553,360x560@2.0,360x664@2.0,375x635@2.0,390x664@2.0,402x679@2.0,673x841@2.0,430x740@2.0 29,41,45,47,55,62,64 cell_to_floor the height sets the cell, not the width",
+	"320x460@2.0,375x553@2.0,320x460@2.0/he 9,29,41,45,47,55,62,64 cell_to_floor the height sets the cell, not the width",
+	"360x664,344x780@2.0 55 cell_to_floor the height sets the cell, not the width",
+	"375x635,360x712@2.0,390x750@2.0,673x841,768x1024@2.0 41,45,47,55,62,64 cell_to_floor the height sets the cell, not the width",
+	"390x664,402x679 41,45,47,55,64 cell_to_floor the height sets the cell, not the width",
+	"390x797@2.0 55,62,64 cell_to_floor the height sets the cell, not the width",
+	"412x795@2.0 45,47,55,62,64 cell_to_floor the height sets the cell, not the width",
+	"768x1024 45,47,55,64 cell_to_floor the height sets the cell, not the width",
+	"320x460,360x560,375x553 55,62,64 header_scroll the count and combo lines scroll; the help sentence and every control stay",
+	"320x460@2.0,360x560@2.0,375x553@2.0,320x460@2.0/he 45,47,55,62,64 header_scroll the count and combo lines scroll; the help sentence and every control stay",
+	"360x664@2.0,390x664@2.0,402x679@2.0,360x712@2.0,390x750@2.0 45,55,62,64 header_scroll the count and combo lines scroll; the help sentence and every control stay",
+	"375x635@2.0 41,45,47,55,62,64 header_scroll the count and combo lines scroll; the help sentence and every control stay",
+	"412x795@2.0 62 header_scroll the count and combo lines scroll; the help sentence and every control stay",
+	"673x841@2.0 45,64 header_scroll the count and combo lines scroll; the help sentence and every control stay",
+	"430x740@2.0 45,62,64 header_scroll the count and combo lines scroll; the help sentence and every control stay",
+	"320x460 55,64 cell_to_least the cell goes under its floor, for whole lines of the readouts or where they already scroll",
+	"360x560,375x553,360x560@2.0 55,62,64 cell_to_least the cell goes under its floor, for whole lines of the readouts or where they already scroll",
+	"320x460@2.0,320x460@2.0/he 41,55,62,64 cell_to_least the cell goes under its floor, for whole lines of the readouts or where they already scroll",
+	"360x664@2.0,402x679@2.0 47,62,64 cell_to_least the cell goes under its floor, for whole lines of the readouts or where they already scroll",
+	"375x553@2.0 47,55,62,64 cell_to_least the cell goes under its floor, for whole lines of the readouts or where they already scroll",
+	"375x635@2.0 45,47,62,64 cell_to_least the cell goes under its floor, for whole lines of the readouts or where they already scroll",
+	"390x664@2.0 47,64 cell_to_least the cell goes under its floor, for whole lines of the readouts or where they already scroll",
+	"375x635 45,62,64 cell_to_least the cell goes under its floor, for whole lines of the readouts or where they already scroll",
+	"390x664 45 cell_to_least the cell goes under its floor, for whole lines of the readouts or where they already scroll",
+	"390x797@2.0 62,64 cell_to_least the cell goes under its floor, for whole lines of the readouts or where they already scroll",
+	"412x795@2.0,390x750@2.0 64 cell_to_least the cell goes under its floor, for whole lines of the readouts or where they already scroll",
+	"360x712@2.0,673x841@2.0 62 cell_to_least the cell goes under its floor, for whole lines of the readouts or where they already scroll",
+	"430x740@2.0 55 cell_to_least the cell goes under its floor, for whole lines of the readouts or where they already scroll",
+	"568x270@2.0 41,45,47,55,62,64 wing_scroll the readouts scroll in the leading wing; the help sentence and every control stay",
+	"752x290@2.0,752x290@2.0/he 29,41,45,47,55,62,64 wing_scroll the readouts scroll in the leading wing; the help sentence and every control stay",
+	"667x325@2.0,750x340@2.0,800x360@2.0,844x390@2.0 55,62,64 wing_scroll the readouts scroll in the leading wing; the help sentence and every control stay",
+	"568x270 62 wing_scroll the readouts scroll in the leading wing; the help sentence and every control stay",
+	"870x350@2.0 41,47,55,62,64 wing_scroll the readouts scroll in the leading wing; the help sentence and every control stay",
+	"752x290@2.0,752x290@2.0/he,752x290 64 cell_to_fit sideways: the rows fit only under 24 px",
+	"568x270@2.0,568x270 45,47,55,62,64 cell_to_width sideways: the columns between the wings fit only under 24 px",
+	"667x325@2.0,667x325 62,64 cell_to_width sideways: the columns between the wings fit only under 24 px",
 ]
+## The reason of each step, for `--print-fallbacks` (the end of a line).
+const STEP_REASONS: Dictionary[StringName, String] = {
+	&"level_line_in_corners": "the level's name joins the corner row, whole, before the board shrinks",
+	&"combo_in_corners": "the needed combos stand under the name in the corner row",
+	&"help_one_line": "large text: the help sentence takes one line, in its short form",
+	&"board_margins": "upright: the board's free margin gives way before its cells",
+	&"tray_row": "upright: tiles and buttons need more than one line; the tiles stand above",
+	&"tray_low": "upright: the tiles are as low as Pulse, for a cell under 44",
+	&"tight_lines": "every gap is 6 px, for a cell under 44 or a wing that is full",
+	&"cell_to_floor": "the height sets the cell, not the width",
+	&"header_scroll": "the count and combo lines scroll; the help sentence and every control stay",
+	&"cell_to_least": "the cell goes under its floor, for whole lines of the readouts or where they already scroll",
+	&"wing_scroll": "the readouts scroll in the leading wing; the help sentence and every control stay",
+	&"cell_to_fit": "sideways: the rows fit only under 24 px",
+	&"cell_to_width": "sideways: the columns between the wings fit only under 24 px",
+}
 ## Languages whose replay is measured (_test_replay_fit()): English and the
 ## longest "Skip" + Space labels.
 const REPLAY_LANGUAGES: Array[StringName] = [&"en", &"ru", &"uk", &"nl", &"pl", &"rm", &"he"]
@@ -560,9 +320,11 @@ const WAITING_LINE: Dictionary = {
 const CUE_CUT_LEVELS: Array[int] = [32, 35, 38, 41]
 ## The reveal pass (HudReveal): the levels and frames it measures.
 const REVEAL_LEVELS: Array[int] = [1, 14, 29, 60]
-## CONTEXT BUTTONS (spec 15.34): revealed ids that stand beside a
-## selected operator, on screen only while it is selected.
-const CONTEXT_IDS: Array[StringName] = [&"RotateButton", &"RemoveButton"]
+## KEY WORDS (HudReveal.KEY_WORD_IDS): the item of the key line that each id
+## stands for (Hud.KEY_LINE_TEMPLATES); it has no control (audit 2026-12-22).
+const KEY_WORDS: Dictionary[StringName, String] = {
+	&"TurnKey": "{key:rotate_operator} turn", &"RemoveKey": "{key:remove_operator} remove",
+}
 const REVEAL_FRAMES: Array[Vector2] = [
 	Vector2(1280.0, 720.0), Vector2(960.0, 540.0), Vector2(390.0, 664.0), Vector2(360.0, 560.0),
 ]
@@ -606,14 +368,13 @@ var _real_settings_path: String = ""
 ## CLEAN BOARD: "size level step" -> "form arrangement" for every give-way
 ## step past key_line and gaps the measured plans took (_record_steps()).
 var _taken: Dictionary = {}
+## Where the tutorial's card stood for the steps about a control:
+## "<window> font <scale>" -> {side -> Array of steps} (_note_card()).
+var _control_steps: Dictionary = {}
 ## Whether _record_steps() records now (font 1.0, English, key hints).
 var _recording: bool = false
-## PAR CHIP: "size level" for every measured plan where the par chip was
-## put away for lack of room (Hud.par_chip_put_away()).
-var _par_lines: Dictionary = {}
-## PAR CHIP under gain_under: "size level" -> the chip's form name, for
-## every measured plan with the gain_under step and the chip shown.
-var _par_gain_under: Dictionary = {}
+## IN PARTS: the window sizes `--sizes` names ("390x664"); empty = all.
+var _only_sizes: PackedStringArray = PackedStringArray()
 
 
 func _initialize() -> void:
@@ -670,42 +431,37 @@ func _run() -> void:
 		await _tutorial_fits(count, false)
 		_finish()
 		return
-	# CLEAN BOARD and THE MATRIX: the levels at every size, every level at
-	# two sizes.
-	_recording = true
-	var done: Dictionary = {}
-	for window: Vector2 in MATRIX_SIZES:
-		for n: int in CLEAN_LEVELS:
-			done["%s %d" % [_size_name(window), n]] = true
-			await _test_clean_board(n, window)
-	for window: Vector2 in SWEEP_SIZES:
-		for n: int in range(1, count + 1):
-			if not done.has("%s %d" % [_size_name(window), n]):
-				await _test_clean_board(n, window)
-	await _sideways_matrix(CLEAN_LEVELS)
-	# THE MATRIX at font scale 2.0 (and 1.5 on the landscape sizes of the
-	# WINGS_MIDDLE_MIN refusal), then in Hebrew on the smallest sizes.
-	for scale: float in [1.5, 2.0]:
-		_settings.call("set_font_scale", scale)
-		for window: Vector2 in (MATRIX_SIZES if scale == 2.0 else MATRIX_MID_FONT_SIZES):
-			for n: int in CLEAN_LEVELS:
-				await _test_clean_board(n, window)
-		if scale == 2.0:
-			await _sideways_matrix(CLEAN_LEVELS)
-	_settings.call("set_language", &"he")
-	for window: Vector2 in MATRIX_HEBREW_SIZES:
-		if UiStyle.form_for(window, UiStyle.FORM_LANDSCAPE, true) == UiStyle.FORM_SIDEWAYS:
-			KeyHints.touch_override = 1
-			KeyHints.shared().reset()
-		for n: int in CLEAN_LEVELS:
-			await _test_clean_board(n, window)
-		KeyHints.touch_override = -1
-		KeyHints.shared().reset()
-	_settings.call("set_language", I18n.ENGLISH)
-	_settings.call("set_font_scale", 1.0)
-	_recording = false
-	_check_fallbacks()
-	_check_par_lines()
+	# `-- --words` runs WORDS UNDER THE ICONS alone.
+	if OS.get_cmdline_user_args().has("--words"):
+		await _row_words()
+		_finish()
+		return
+	# `-- --help-whole` runs THE HELP SENTENCE NEVER CUT alone.
+	if OS.get_cmdline_user_args().has("--help-whole"):
+		await _long_sentences()
+		_finish()
+		return
+	# `-- --waiting` runs THE WAITING CHIP'S ROOM alone.
+	if OS.get_cmdline_user_args().has("--waiting"):
+		await _waiting_rooms()
+		_finish()
+		return
+	# `-- --whole-lines` runs WHOLE LINES ON A SMALL PHONE alone.
+	if OS.get_cmdline_user_args().has("--whole-lines"):
+		await _whole_lines()
+		_finish()
+		return
+	# IN PARTS: `-- --matrix [--sizes a,b]` runs THE MATRIX alone, `-- --rest`
+	# everything else.
+	var args: PackedStringArray = OS.get_cmdline_user_args()
+	var sizes_at: int = args.find("--sizes")
+	if sizes_at >= 0 and sizes_at + 1 < args.size():
+		_only_sizes = args[sizes_at + 1].split(",", false)
+	if not args.has("--rest"):
+		await _matrix(count)
+	if args.has("--matrix"):
+		_finish()
+		return
 
 	# Font scale 2.0.
 	_settings.call("set_font_scale", 2.0)
@@ -738,6 +494,9 @@ func _run() -> void:
 	_settings.call("set_font_scale", 1.0)
 	# Every tutorial step fits.
 	await _tutorial_fits(count, true)
+	await _sideways_lists()
+	await _row_words()
+	await _long_sentences()
 	# SIDEWAYS TUTORIAL (spec 15.35): every step on the sideways phones.
 	await _sideways_tutorials(count)
 	# REVEAL (simpler start): what each level shows, and Tab never lands on
@@ -753,8 +512,15 @@ func _run() -> void:
 		for window: Vector2 in [Vector2(960.0, 540.0), Vector2(1024.0, 600.0)]:
 			for n: int in [62, 64]:
 				await _test_wings(n, window)
-		# NO PULSE: the right wing keeps its button row, at its bottom.
+		# NO PULSE: the trailing wing keeps its button row, at its bottom.
 		await _test_wings(64, Vector2(960.0, 540.0), true)
+		# The phone held sideways (E2).
+		KeyHints.touch_override = 1
+		KeyHints.shared().reset()
+		for n: int in [34, 62]:
+			await _test_wings(n, SIDEWAYS_TAB_FRAME)
+		KeyHints.touch_override = -1
+		KeyHints.shared().reset()
 	_settings.call("set_language", I18n.ENGLISH)
 	# CUE CUT: a start cue is never cut with "..." when the cue alone fits;
 	# the Tutorial suffix goes first (the Tutorial pill is on screen).
@@ -774,7 +540,67 @@ func _run() -> void:
 		for frame: Vector2 in PORTRAIT_FRAMES:
 			await _test_waiting(n, frame, 1.0, false)
 			await _test_waiting(n, frame, 1.0, true)
+	await _two_waiting()
+	await _waiting_rooms()
+	await _whole_lines()
 	_finish()
+
+
+## CLEAN BOARD and THE MATRIX: the levels at every size, every level at two
+## sizes, then font scale 1.5 and 2.0 and Hebrew; last the pinned list.
+func _matrix(count: int) -> void:
+	_recording = true
+	var done: Dictionary = {}
+	for window: Vector2 in _asked(MATRIX_SIZES):
+		for n: int in CLEAN_LEVELS:
+			done["%s %d" % [_size_name(window), n]] = true
+			await _test_clean_board(n, window)
+	for window: Vector2 in _asked(SWEEP_SIZES):
+		for n: int in range(1, count + 1):
+			if not done.has("%s %d" % [_size_name(window), n]):
+				await _test_clean_board(n, window)
+	await _sideways_matrix(CLEAN_LEVELS)
+	# THE MATRIX at font scale 2.0 (and 1.5 on the landscape sizes of the
+	# WINGS_MIDDLE_MIN refusal), then in Hebrew on the smallest sizes.
+	for scale: float in [1.5, 2.0]:
+		_settings.call("set_font_scale", scale)
+		for window: Vector2 in _asked(MATRIX_SIZES if scale == 2.0 else MATRIX_MID_FONT_SIZES):
+			for n: int in CLEAN_LEVELS:
+				await _test_clean_board(n, window)
+		if scale == 2.0:
+			await _sideways_matrix(CLEAN_LEVELS)
+	_settings.call("set_language", &"he")
+	for window: Vector2 in _asked(MATRIX_HEBREW_SIZES):
+		if UiStyle.form_for(window, UiStyle.FORM_LANDSCAPE, true) == UiStyle.FORM_SIDEWAYS:
+			KeyHints.touch_override = 1
+			KeyHints.shared().reset()
+		for n: int in CLEAN_LEVELS:
+			await _test_clean_board(n, window)
+		KeyHints.touch_override = -1
+		KeyHints.shared().reset()
+	_settings.call("set_language", I18n.ENGLISH)
+	_settings.call("set_font_scale", 1.0)
+	_recording = false
+	if OS.get_cmdline_user_args().has("--print-fallbacks"):
+		_print_fallbacks()
+	_check_fallbacks()
+
+
+## IN PARTS: the sizes of `list` that `--sizes` asks for (all without it).
+func _asked(list: Array[Vector2]) -> Array[Vector2]:
+	if _only_sizes.is_empty():
+		return list
+	var out: Array[Vector2] = []
+	for window: Vector2 in list:
+		if _only_sizes.has(_size_name(window)):
+			out.append(window)
+	return out
+
+
+## IN PARTS: true when a pinned line's size word ("390x664@2.0/he") belongs
+## to this run.
+func _size_asked(word: String) -> bool:
+	return _only_sizes.is_empty() or _only_sizes.has(word.get_slice("@", 0).get_slice("/", 0))
 
 
 func _finish() -> void:
@@ -870,6 +696,8 @@ func _free_any_board(board: Control) -> void:
 func _make_board(n: int, frame_size: Vector2) -> Control:
 	var frame: Control = Control.new()
 	frame.name = "Frame"
+	# At the window's left in Hebrew too (the board pins itself so anyway).
+	frame.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	frame.position = Vector2.ZERO
 	frame.size = frame_size
 	root.add_child(frame)
@@ -923,7 +751,7 @@ func _free_portrait_board(board: Control) -> void:
 func _sideways_matrix(levels: Array[int]) -> void:
 	KeyHints.touch_override = 1
 	KeyHints.shared().reset()
-	for window: Vector2 in SIDEWAYS_CLEAN_SIZES:
+	for window: Vector2 in _asked(SIDEWAYS_CLEAN_SIZES):
 		for n: int in levels:
 			await _test_clean_board(n, window)
 	KeyHints.touch_override = -1
@@ -935,10 +763,36 @@ func _sideways_matrix(levels: Array[int]) -> void:
 ## _check_clean(), with the readouts, the banner, the score and the combos.
 ## A level with no countdown (NO PULSE, levels 1-13) keeps Pulse hidden
 ## through every wave.
+##
+## THE PLAYER'S PAST is set for each board, so a size gives the same plan
+## alone and after other sizes: a level never played at font scale 1.0 (its
+## first visit's demo and lines), one won before at the larger ones; a level
+## that stars by pieces in both, because its piece count comes with the first
+## win and takes a line of the header.
 func _test_clean_board(n: int, window: Vector2) -> void:
+	var pasts: Array[bool] = [ThemePalette.font_scale() > 1.0]
+	if n <= GameTypes.FIRST_STRETCH_LAST:
+		pasts = [false, true]
+	for won: bool in pasts:
+		_set_past(n, won)
+		await _clean_board(n, window, won)
+
+
+## The scratch save as a player has it who never played level `n`, or has won
+## it (every lesson counts as seen either way).
+func _set_past(n: int, won: bool) -> void:
+	_saves.call("reset_progress")
+	_saves.call("mark_all_tutorials_seen")
+	if won:
+		_saves.call("note_attempt", n)
+		_saves.call("record_result", n, 1, 1)
+
+
+## One board of _test_clean_board(), through every wave.
+func _clean_board(n: int, window: Vector2, won: bool) -> void:
 	var at: String = _size_name(window)
 	var fs: float = ThemePalette.font_scale()
-	var where: String = "level %d at %s%s%s" % [n, at, " font %.1f" % fs if fs > 1.0 else "", " " + I18n.language() if I18n.language() != I18n.ENGLISH else ""]
+	var where: String = "level %d%s at %s%s%s" % [n, " (won before)" if won else "", at, " font %.1f" % fs if fs > 1.0 else "", " " + I18n.language() if I18n.language() != I18n.ENGLISH else ""]
 	_section(where)
 	var board: Control = await _make_any_board(n, window)
 	var session: GameSession = board.get("session") as GameSession
@@ -1033,7 +887,7 @@ func _check_clean(board: Control, label: String, n: int, window: Vector2) -> voi
 	if hud == null:
 		_check(false, "%s: the HUD exists" % label)
 		return
-	var plan: Dictionary = hud.call("layout_plan")
+	var plan: Dictionary = _standing_plan(hud)
 	var rects: Dictionary = plan.get(&"rects", {}) as Dictionary
 	var steps: Array = plan.get(&"steps", []) as Array
 	var view: Vector2 = hud.get("_plan_for") as Vector2
@@ -1042,18 +896,25 @@ func _check_clean(board: Control, label: String, n: int, window: Vector2) -> voi
 	var rtl: bool = I18n.is_rtl()
 	var fs: float = ThemePalette.font_scale()
 	var paged: bool = steps.has(&"page_scroll")
+	# What scrolls (THE READOUTS SCROLL): the parts in the plan's pane.
+	var pane: Rect2 = plan.get(&"pane", Rect2())
+	var scrolled: Array[StringName] = []
+	if pane.has_area():
+		scrolled.append_array([&"count_line", &"combo_line"] as Array[StringName])
+		if bool(plan.get(&"gauge_in_pane", false)):
+			scrolled.append(&"gauge")
 	_check_cells(board, label, paged)
 	_record_steps(window, n, steps, StringName(plan.get(&"arrangement", &"")))
-	if _recording and bool(hud.call("par_chip_put_away")):
-		_par_lines["%s %d" % [_fallback_size(window), n]] = true
-	if _recording and steps.has(&"gain_under") and bool(hud.call("revealed", &"ParChip")):
-		var chip_form: int = int((hud.get("par_chip") as Control).call("form"))
-		_par_gain_under["%s %d" % [_fallback_size(window), n]] = "away" if bool(hud.call("par_chip_put_away")) else PAR_FORM_NAMES[chip_form]
-	# PAR CHIP: shown exactly where the reveal shows it and the count line
-	# has room; put away, it is hidden (it never adds a line).
+	# THE PIECE COUNT (E6): shown exactly where the reveal shows it, and never
+	# a bare number.
 	var chip: Control = hud.get("par_chip") as Control
-	var chip_wanted: bool = bool(hud.call("revealed", &"ParChip")) and not bool(hud.call("par_chip_put_away"))
-	_check(chip.visible == chip_wanted, "%s: the par chip is %s" % [label, "shown" if chip_wanted else "hidden"])
+	var chip_wanted: bool = bool(hud.call("revealed", &"ParChip"))
+	var used_word: String = I18n.t("%d · best %d").get_slice("%d", 1)
+	_check(chip.visible == chip_wanted and (not chip_wanted or str(chip.call("shown_text")).contains(used_word)),
+		"%s: the piece count is %s" % [label, "shown with its word ('%s')" % str(chip.call("shown_text")) if chip_wanted else "hidden"])
+	_check_help_whole(hud, label)
+	_check_line_breaks(hud, label)
+	_check_one_baseline(hud, label)
 	# No side panel and no strip.
 	var gone: PackedStringArray = PackedStringArray()
 	for node_name: String in GONE:
@@ -1094,8 +955,19 @@ func _check_clean(board: Control, label: String, n: int, window: Vector2) -> voi
 	for id: StringName in [&"row", &"row_2", &"row_3"]:
 		if not rects.has(id):
 			continue
-		var held: Control = hud.get("operator_tray") if StringName(holds.get(id, &"all")) == &"tray" else hud.get("_button_row")
-		_compare(wrong, String(id), held, rects[id], origin)
+		var tiles: Control = hud.get("operator_tray") as Control
+		var buttons: Control = hud.get("_button_row") as Control
+		match StringName(holds.get(id, &"all")):
+			&"tray":
+				_compare(wrong, String(id), tiles, rects[id], origin)
+			&"buttons":
+				_compare(wrong, String(id), buttons, rects[id], origin)
+			_:
+				# The landscape row: tiles and buttons side by side in its rect.
+				var both: Rect2 = buttons.get_global_rect()
+				if tiles.is_visible_in_tree():
+					both = both.merge(tiles.get_global_rect())
+				_compare_rect(wrong, String(id), both, rects[id], origin)
 	# WINGS: the parts in the wings' rects (wing_parts).
 	var wing_parts: Dictionary = plan.get(&"wing_parts", {}) as Dictionary
 	if plan.get(&"arrangement") == &"wings":
@@ -1105,7 +977,12 @@ func _check_clean(board: Control, label: String, n: int, window: Vector2) -> voi
 				_compare(wrong, String(id), part, wing_parts[id], origin)
 		var tray: Control = hud.get("operator_tray") as Control
 		if wing_parts.has(&"tray") and tray.is_visible_in_tree():
-			_compare(wrong, "tray", tray, wing_parts[&"tray"], origin)
+			# The tiles stand at the trailing end of the line they were given.
+			var line: Rect2 = wing_parts[&"tray"]
+			var got: Rect2 = Rect2(tray.get_global_rect().position - origin, tray.size)
+			var past: float = got.position.x - line.position.x if rtl else got.end.x - line.end.x
+			if not line.grow(1.0).encloses(got) or absf(got.size.y - line.size.y) > 1.0 or absf(past) > 1.0:
+				wrong.append("tray %s, planned at the trailing end of %s" % [str(got), str(line)])
 		if wing_parts.has(&"row"):
 			_compare(wrong, "row", hud.get("_button_row") as Control, wing_parts[&"row"], origin)
 	_check(wrong.is_empty(), "%s: every part is in its plan rect %s" % [label, str(wrong)])
@@ -1116,6 +993,12 @@ func _check_clean(board: Control, label: String, n: int, window: Vector2) -> voi
 			placed[id] = rects[id]
 	for id: Variant in wing_parts:
 		placed["wing " + String(id)] = wing_parts[id]
+	# Of what scrolls only the pane is seen.
+	if pane.has_area():
+		for id: StringName in scrolled:
+			placed.erase(id)
+			placed.erase("wing " + String(id))
+		placed["pane"] = pane
 	var overlaps: PackedStringArray = PackedStringArray()
 	var ids: Array = placed.keys()
 	for i: int in ids.size():
@@ -1145,11 +1028,11 @@ func _check_clean(board: Control, label: String, n: int, window: Vector2) -> voi
 					off.append("%.0f-%.0f at y %d" % [span.x, span.y, int(key)])
 			_check(not lines.is_empty() and off.is_empty(), "%s: no Pulse, every control line is centred (view %.0f) %s" % [label, view.x, str(off)])
 		elif wing_parts.has(&"row") and rects.has(&"wing_right"):
-			var right: Rect2 = rects[&"wing_right"]
-			var bottom: float = right.position.y + maxf(right.size.y, float((plan.get(&"wing_pages", {}) as Dictionary).get(&"wing_right", 0.0)))
-			_check(absf((wing_parts[&"row"] as Rect2).end.y - bottom) <= 1.0, "%s: no Pulse, the button row at the right wing's bottom (%s, %.0f)" % [label, str(wing_parts[&"row"]), bottom])
+			# (mirrored() keeps the ids: wing_right is the trailing wing.)
+			var trailing: Rect2 = rects[&"wing_right"]
+			_check(absf((wing_parts[&"row"] as Rect2).end.y - trailing.end.y) <= 1.0, "%s: no Pulse, the button row at the trailing wing's bottom (%s, %s)" % [label, str(wing_parts[&"row"]), str(trailing)])
 	# The corners.
-	var edge: float = (10.0 if upright else 16.0) * maxf(1.0, fs) + 0.5
+	var edge: float = float(BoardLayout.edge_of(UiStyle.form())) + 0.5
 	var levels: Rect2 = (hud.get("menu_button") as Control).get_global_rect()
 	var settings: Rect2 = (hud.get("settings_button") as Control).get_global_rect()
 	var lead_gap: float = (origin.x + view.x - levels.end.x) if rtl else (levels.position.x - origin.x)
@@ -1184,15 +1067,22 @@ func _check_clean(board: Control, label: String, n: int, window: Vector2) -> voi
 					or (other.end.y <= pulse.position.y + 0.5)
 		_check(pulse.end.y >= lowest - 0.5 and outer,
 			"%s: Pulse %s is in the bottom %s corner" % [label, str(pulse), "left" if rtl else "right"])
-	# Inside the view unless the page scrolls.
+	# Inside the view: every part, of what scrolls its pane.
 	if not paged:
 		var outside: PackedStringArray = PackedStringArray()
 		var frame: Rect2 = Rect2(origin, view).grow(0.5)
-		for id: Variant in rects:
-			var rect: Rect2 = rects[id]
+		for id: Variant in placed:
+			var rect: Rect2 = placed[id]
 			if not frame.encloses(Rect2(origin + rect.position, rect.size)):
 				outside.append("%s %s" % [id, str(rect)])
 		_check(outside.is_empty(), "%s: every part is inside the view %s" % [label, str(outside)])
+	# Nothing pressed scrolls (E1).
+	if pane.has_area():
+		var box: Control = hud.get("_pane_box") as Control
+		var pressed_in: PackedStringArray = PackedStringArray()
+		for node: Node in box.find_children("*", "BaseButton", true, false):
+			pressed_in.append(node.name)
+		_check(box.is_visible_in_tree() and pressed_in.is_empty(), "%s: only readouts scroll %s" % [label, str(pressed_in)])
 	# The Tutorial pill right after Hint.
 	var hint: Control = hud.get("hint_button") as Control
 	var tutorial: Control = hud.get("tutorial_button") as Control
@@ -1205,6 +1095,199 @@ func _check_clean(board: Control, label: String, n: int, window: Vector2) -> voi
 				after = sibling
 				break
 		_check(after == tutorial, "%s: the Tutorial pill comes right after Hint (%s)" % [label, after.name if after != null else "nothing"])
+
+
+## The HUD's plan as its parts stand now: a help sentence that is too long
+## for the box the plan gave it stands `help_grown()` points beyond it, and
+## the readouts beside it lent `help_lent()` of them (THE HELP SENTENCE in
+## hud.gd). So the checks of overlaps and of the window see it where it is.
+func _standing_plan(hud: Control) -> Dictionary:
+	var plan: Dictionary = (hud.call("layout_plan") as Dictionary).duplicate(true)
+	var more: float = float(hud.call("help_grown"))
+	if more <= 0.0:
+		return plan
+	var parts: Dictionary = plan[&"wing_parts"] if plan.get(&"arrangement") == BoardLayout.WINGS else plan[&"rects"]
+	var help: Rect2 = parts[&"help"]
+	help.size.y += more
+	if plan.has(&"pane"):
+		var pane: Rect2 = plan[&"pane"]
+		more = float(hud.call("help_lent"))
+		pane.size.y -= more
+		if pane.position.y < help.position.y:
+			help.position.y -= more
+		else:
+			pane.position.y += more
+			var held: Array[StringName] = [&"count_line", &"combo_line"]
+			if bool(plan.get(&"gauge_in_pane", false)):
+				held.append(&"gauge")
+			for id: StringName in held:
+				if parts.has(id):
+					var part: Rect2 = parts[id]
+					part.position.y += more
+					parts[id] = part
+		plan[&"pane"] = pane
+	parts[&"help"] = help
+	return plan
+
+
+## E3 (mobile audit design 2026-12-22): the help sentence is never cut. As
+## many lines as its text needs are drawn (the Label's own count), inside the
+## window, with no "..." of ours in it; at font scale 1.0 its box holds two.
+func _check_help_whole(hud: Control, label: String) -> void:
+	var help: Label = hud.call("help_label") as Label
+	if help == null or not help.is_visible_in_tree():
+		_check(false, "%s: the help sentence is on the screen" % label)
+		return
+	var line: float = float(hud.call("_status_line_height"))
+	var room: int = floori((help.size.y + 0.01) / line)
+	_check(help.text.is_empty() or (help.get_line_count() <= help.get_visible_line_count() and not help.text.ends_with("...") and not help.text.ends_with("…")),
+		"%s: the help sentence is whole (%d of %d lines at %d px: '%s')" % [label, help.get_visible_line_count(), help.get_line_count(), help.get_theme_font_size(&"font_size"), help.text])
+	if ThemePalette.font_scale() <= 1.0:
+		_check(room >= 2, "%s: the help sentence has room for two lines (%.0f px, a line %.0f)" % [label, help.size.y, line])
+
+
+## LINE BREAKS (Hud's header): a level's name on two lines breaks after its
+## colon where each half stands on one, no word of the help sentence is cut,
+## and its last word is alone on a line only where no narrower wrap helps.
+func _check_line_breaks(hud: Control, label: String) -> void:
+	var title: Label = _part(hud, "LevelLabel") as Label
+	if title != null and title.is_visible_in_tree() and title.get_line_count() == 2:
+		var plain: String = title.text.replace("\n", " ")
+		_check(title.text == Hud.name_broken(plain, title.get_theme_font(&"font"), title.get_theme_font_size(&"font_size"), title.size.x),
+			"%s: the name on two lines breaks after its colon where it can ('%s' in %.0f px)" % [label, title.text.replace("\n", " / "), title.size.x])
+	var help: Label = hud.call("help_label") as Label
+	if help == null or not help.is_visible_in_tree():
+		return
+	var wrap: float = help.size.x - help.get_theme_stylebox(&"normal").get_minimum_size().x
+	_check(BalancedText.words_fit(help.text, help.get_theme_font(&"font"), help.get_theme_font_size(&"font_size"), wrap), "%s: no word of the help sentence is cut in two ('%s' at %d px in %.0f)" % [label, help.text, help.get_theme_font_size(&"font_size"), wrap])
+	var better: float = BalancedText.sentence_width(help.text, help.get_theme_font(&"font"), help.get_theme_font_size(&"font_size"), wrap)
+	_check(is_equal_approx(better, wrap), "%s: the help sentence's last word is not left alone on a line ('%s' wraps at %.0f px, at %.0f it is not)" % [label, help.text, wrap, better])
+
+
+## ONE BASELINE (Hud's _share_count_baseline()): the parts of the count line
+## that stand side by side write on one line, and the two counts among them
+## keep a gap that grows with their letters (Hud.count_gap()).
+func _check_one_baseline(hud: Control, label: String) -> void:
+	var parts: Array[Control] = []
+	for member: StringName in [&"wave_indicator", &"observers_readout", &"par_chip", &"score_display"] as Array[StringName]:
+		var part: Control = hud.get(member) as Control
+		if part.is_visible_in_tree() and part.size.x > 0.0:
+			parts.append(part)
+	var apart: PackedStringArray = PackedStringArray()
+	for i: int in parts.size():
+		for other: Control in parts.slice(i + 1):
+			var one: Rect2 = parts[i].get_rect()
+			var two: Rect2 = other.get_rect()
+			if one.position.y >= two.end.y - 0.5 or two.position.y >= one.end.y - 0.5:
+				continue
+			var first: float = one.position.y + float(parts[i].call(&"text_baseline"))
+			var second: float = two.position.y + float(other.call(&"text_baseline"))
+			if absf(first - second) > 0.75:
+				apart.append("%s %.1f, %s %.1f" % [parts[i].name, first, other.name, second])
+			if parts[i].name == &"ObserversReadout" and other.name == &"ParChip":
+				# "0/1" and "0 · best 5" are two counts, not one.
+				var gap: float = maxf(two.position.x - one.end.x, one.position.x - two.end.x)
+				var letters: float = maxf(float(parts[i].call(&"drawn_px")), float(other.call(&"drawn_px")))
+				_check(gap >= letters * 0.95, "%s: the two counts beside each other stand apart (%.0f px, letters of %.0f)" % [label, gap, letters])
+	_check(apart.is_empty(), "%s: readouts side by side write on one line %s" % [label, str(apart)])
+
+
+## ONE BASELINE on level 59, whose two Observers can both wait, on the phones:
+## in a narrow row the readout keeps two lines for its two chips, and what
+## stands beside it writes on the first of them.
+func _two_waiting() -> void:
+	KeyHints.touch_override = 1
+	KeyHints.shared().reset()
+	for scale: float in [1.0, 2.0] as Array[float]:
+		_settings.call("set_font_scale", scale)
+		for window: Vector2 in SIDEWAYS_CLEAN_SIZES + PORTRAIT_FRAMES:
+			var board: Control = await _make_any_board(59, window)
+			_check_one_baseline(_any_hud(board), "level 59 at %s font %.1f" % [_size_name(window), scale])
+			await _free_any_board(board)
+	_settings.call("set_font_scale", 1.0)
+	KeyHints.touch_override = -1
+	KeyHints.shared().reset()
+
+
+## The small iPhones of THE WAITING CHIP'S ROOM in every language.
+const WAITING_ROOM_SIZES: Array[Vector2] = [Vector2(320.0, 460.0), Vector2(375.0, 553.0), Vector2(375.0, 635.0)]
+
+
+## THE WAITING CHIP'S ROOM on the upright phones: the matrix's sizes and the
+## one between them where level 58 lost two pixels a cell to it.
+func _waiting_rooms() -> void:
+	KeyHints.touch_override = 1
+	KeyHints.shared().reset()
+	var phones: Array[Vector2] = MATRIX_SIZES.filter(func(window: Vector2) -> bool: return window.x < UiStyle.PORTRAIT_MAX_WIDTH and window.y > window.x)
+	phones.append(Vector2(360.0, 640.0))
+	for scale: float in [1.0, 2.0] as Array[float]:
+		_settings.call("set_font_scale", scale)
+		for window: Vector2 in phones:
+			for n: int in [57, 58] as Array[int]:
+				await _test_waiting_room(n, window, scale)
+	_settings.call("set_font_scale", 1.0)
+	for code: StringName in I18n.LANGUAGES:
+		_settings.call("set_language", code)
+		for window: Vector2 in WAITING_ROOM_SIZES:
+			for n: int in [57, 58] as Array[int]:
+				if code != I18n.ENGLISH:
+					await _test_waiting_room(n, window, 1.0)
+	_settings.call("set_language", I18n.ENGLISH)
+	KeyHints.touch_override = -1
+	KeyHints.shared().reset()
+
+
+func _test_waiting_room(n: int, window: Vector2, scale: float) -> void:
+	var where: String = "waiting room: level %d at %s font %.1f %s" % [n, _size_name(window), scale, _settings.get("language")]
+	_section(where)
+	var board: Control = await _make_any_board(n, window)
+	var hud: Hud = _any_hud(board) as Hud
+	var readout: ObserversReadout = hud.observers_readout
+	var line: Control = hud.get("_count_line") as Control
+	var zones: Array[Dictionary] = (hud.get("_zones") as Array[Dictionary]).duplicate(true)
+	# The stars and the score over the fold (375x553: only the stars' tips
+	# showed), on the smallest phone most of them. Large text scrolls.
+	var pane: Control = hud.get("_pane_box") as Control
+	var score: Rect2 = (hud.score_display.get_node("ScoreLabel") as Control).get_global_rect()
+	if pane.visible and scale == 1.0:
+		var seen: float = score.intersection(pane.get_global_rect()).size.y / score.size.y
+		_check(seen >= (0.99 if window.x >= 360.0 else 0.7), "%s: the score stands over the fold (%.0f%% of it)" % [where, seen * 100.0])
+	# The marks come and go, the header stands still.
+	var stood: Dictionary = _count_line_rects(line)
+	var height: float = line.size.y
+	for marks: int in [1, 2, 3, 0] as Array[int]:
+		hud.set_zones(_zones_waiting(zones, marks, true))
+		hud.call("_relayout")
+		await _frames(1)
+		_check(_count_line_rects(line) == stood, "%s: %d mark(s) move nothing (%s)" % [where, marks, readout.shown_text()])
+	# The same header where nobody waits.
+	readout.reset_reserve()
+	hud.set_zones(_zones_waiting(zones, 0, false))
+	hud.call("_relayout")
+	await _frames(1)
+	_check(height <= line.size.y + 0.5, "%s: the chip's room costs no row (%.0f px, %.0f where nobody waits)" % [where, height, line.size.y])
+	await _free_any_board(board)
+
+
+## `zones` with `marks` on every waiting Observer; `waits` false: a level where
+## nobody can wait.
+func _zones_waiting(zones: Array[Dictionary], marks: int, waits: bool) -> Array[Dictionary]:
+	var out: Array[Dictionary] = zones.duplicate(true)
+	for zone: Dictionary in out:
+		if bool(zone.get("waits", false)):
+			zone["waiting"] = marks
+			zone["need"] = int(zone["required"]) + marks
+			zone["waits"] = waits
+	return out
+
+
+## Where the shown parts of the count line stand.
+func _count_line_rects(line: Control) -> Dictionary:
+	var out: Dictionary = {}
+	for part: Node in line.get_children():
+		if part is Control and (part as Control).visible:
+			out[part.name] = (part as Control).get_global_rect()
+	return out
 
 
 ## HEADER TEXT (owner 2026-12-03): stacked, the level line, the count and
@@ -1248,9 +1331,16 @@ func _check_header_text(hud: Control, label: String, rects: Dictionary, rtl: boo
 	# The count line is as tall as its parts (the plan's measure and the
 	# flow agree: a taller rect was an empty row in a wide wing).
 	var count: FlowContainer = _part(hud, "CountLine") as FlowContainer
-	if count != null and count.is_visible_in_tree() and not (plan.get(&"steps", []) as Array).has(&"wing_scroll"):
+	if count != null and count.is_visible_in_tree():
 		_check(count.size.y <= count.get_combined_minimum_size().y + 1.0,
 			"%s: the count line is as tall as its parts (%.0f, parts %.0f)" % [label, count.size.y, count.get_combined_minimum_size().y])
+		# THE SCORE'S ROOM: the row that moves keeps inside the line's box.
+		var beside: PackedStringArray = PackedStringArray()
+		for child: Node in count.get_children():
+			var part: Control = child as Control
+			if part != null and part.visible and not Rect2(Vector2.ZERO, count.size).grow(0.5).encloses(part.get_rect()):
+				beside.append("%s at %s" % [part.name, str(part.get_rect())])
+		_check(beside.is_empty(), "%s: the count line (%s) holds its parts %s" % [label, str(count.size), str(beside)])
 	if not stacked or not rects.has(&"board"):
 		return
 	# One axis: every header line outside the corner row is centred on the
@@ -1268,9 +1358,10 @@ func _check_header_text(hud: Control, label: String, rects: Dictionary, rtl: boo
 	_check(absf((rects[&"board"] as Rect2).get_center().x - view_w * 0.5) <= 1.0, "%s: the board is on the same axis (%s)" % [label, str(rects[&"board"])])
 
 
-## THE SCORE'S ROOM (Hud's HEADER TEXT): a stacked count line on one line
-## is centred by its ink, the score's unseen trailing room left out: the
-## ink's middle is on the view's, or the line stands at the view's edge.
+## THE SCORE'S ROOM (Hud's HEADER TEXT): the row of a stacked count line that
+## ends in the score is centred by its ink, the score's unseen trailing room
+## left out: the ink's middle is on the view's, or the row stands at the
+## view's edge. Its other rows are centred as boxes.
 func _check_count_ink(hud: Control, label: String, view_w: float, rtl: bool) -> void:
 	var flow: FlowContainer = _part(hud, "CountLine") as FlowContainer
 	var score: Control = _part(hud, "ScoreDisplay") as Control
@@ -1284,16 +1375,20 @@ func _check_count_ink(hud: Control, label: String, view_w: float, rtl: bool) -> 
 		if part == null or not part.visible:
 			continue
 		if part.position.y >= score.position.y + score.size.y or part.position.y + part.size.y <= score.position.y:
-			return
-		first = minf(first, flow.position.x + part.position.x)
-		last = maxf(last, flow.position.x + part.position.x + part.size.x)
+			continue
+		# In the window, not in the line's parent: the line can stand in the
+		# pane that scrolls.
+		var box: Rect2 = part.get_global_rect()
+		first = minf(first, box.position.x - hud.global_position.x)
+		last = maxf(last, box.end.x - hud.global_position.x)
 	if room <= 0.0:
 		return
 	var ink_middle: float = (first + room + last) * 0.5 if rtl else (first + last - room) * 0.5
-	var edge: float = ceilf(float(BoardLayout.EDGE_UPRIGHT if UiStyle.form() == UiStyle.FORM_UPRIGHT else BoardLayout.EDGE) * ThemePalette.font_scale())
+	var edge: float = float(BoardLayout.EDGE_UPRIGHT if UiStyle.form() == UiStyle.FORM_UPRIGHT else BoardLayout.EDGE)
 	var at_edge: bool = first <= edge + 1.0 if rtl else last >= view_w - edge - 1.0
 	_check(absf(ink_middle - view_w * 0.5) <= 1.5 or at_edge,
-		"%s: the count line's ink is centred on the view (ink middle %.1f, view %.0f, room %.0f, line %.0f..%.0f)" % [label, ink_middle, view_w, room, first, last])
+		"%s: the score's row is centred on the view by its ink (ink middle %.1f, view %.0f, room %.0f, row %.0f..%.0f)" % [label, ink_middle, view_w, room, first, last])
+	_check(first >= edge - 1.0 and last <= view_w - edge + 1.0, "%s: and stays inside the view's edges (%.0f..%.0f)" % [label, first, last])
 
 
 ## SMALL CELLS and LOST MARKS (GridCell's and GameBoard's headers; owner,
@@ -1312,11 +1407,15 @@ func _check_cells(board: Control, label: String, paged: bool) -> void:
 		var cell: Control = cells[pos] as Control
 		var drawn: Array[Dictionary] = cell.call("drawn_labels")
 		# A text at the 12 px floor can be wider than a cell under about
-		# 20 px (568x270 on the largest grids): it then stays centred and
-		# may pass the cell's sides by at most 2 px each, never more.
+		# 20 px (568x270 on the largest grids), and an Observer's two rows
+		# are higher than one under 18 px: they stay centred and may pass the
+		# cell's sides by at most 2 px each, its top and bottom by 1.5. (The
+		# ring stands round them: ObserverRing.over_cell().)
 		var room: Rect2 = Rect2(Vector2.ZERO, cell.size).grow(0.01)
 		if cell.size.x < 20.0:
 			room = room.grow_individual(2.0, 0.0, 2.0, 0.0)
+		if cell.size.y < 18.0:
+			room = room.grow_individual(0.0, 1.5, 0.0, 1.5)
 		for i: int in drawn.size():
 			var rect: Rect2 = drawn[i][&"rect"]
 			texts.append(Rect2(cell.global_position + rect.position, rect.size))
@@ -1330,18 +1429,16 @@ func _check_cells(board: Control, label: String, paged: bool) -> void:
 	_check(small.is_empty(), "%s: no text in a cell is under 12 px %s" % [label, str(small.slice(0, 4))])
 	_check(off.is_empty(), "%s: every cell's texts lie on the cell %s" % [label, str(off.slice(0, 4))])
 	_check(over.is_empty(), "%s: no two texts of a cell overlap %s" % [label, str(over.slice(0, 4))])
-	var marks: Array[Vector2] = board.call("lost_marks_now")
+	var marks: Array[Rect2] = board.call("lost_marks_now")
 	if marks.is_empty():
 		return
 	var layer: Control = board.get("_path_layer") as Control
-	var reach: float = float(board.call("lost_mark_reach"))
 	# The board fills the window (its frame here).
 	var view: Rect2 = board.get_global_rect().grow(0.5)
 	var gauge: Control = _any_hud(board).get("entropy_gauge") as Control
 	var wrong: PackedStringArray = PackedStringArray()
-	for at: Vector2 in marks:
-		var center: Vector2 = layer.get_global_transform() * at
-		var cross: Rect2 = Rect2(center - Vector2(reach, reach), Vector2(reach, reach) * 2.0)
+	for mark: Rect2 in marks:
+		var cross: Rect2 = Rect2(layer.get_global_transform() * mark.position, mark.size)
 		if not paged and not view.encloses(cross):
 			wrong.append("%s leaves the window" % str(cross))
 		if gauge != null and gauge.is_visible_in_tree() and cross.grow(-0.5).intersects(gauge.get_global_rect()):
@@ -1352,10 +1449,11 @@ func _check_cells(board: Control, label: String, paged: bool) -> void:
 	_check(wrong.is_empty(), "%s: every lost cross is in the window, off the gauge and off the cells' texts %s" % [label, str(wrong.slice(0, 3))])
 
 
-## WINGS (design B.2): level `n` for a window of `window` takes the wings;
-## every part in its wing, none over the grid; the tray two tiles a line;
-## Pulse at the bottom of the right wing; right to left the wings swap
-## sides and the grid does not mirror. Then the clean board's rules.
+## WINGS (E2): level `n` for a window of `window` takes the wings: what is
+## read in the leading one, what is pressed in the trailing one, none over the
+## grid; the tiles in one row; Pulse at the trailing wing's bottom; right to
+## left the wings swap sides and the grid does not mirror. Then the clean
+## board's rules.
 func _test_wings(n: int, window: Vector2, no_pulse: bool = false) -> void:
 	var where: String = "wings level %d%s at %s %s" % [n, " (no Pulse)" if no_pulse else "", _size_name(window), I18n.language()]
 	_section(where)
@@ -1370,57 +1468,56 @@ func _test_wings(n: int, window: Vector2, no_pulse: bool = false) -> void:
 	var plan: Dictionary = hud.call("layout_plan")
 	_check(hud.call("arrangement") == BoardLayout.WINGS, "%s: the wings (%s; stacked %.0f, wings %.0f)" % [where,
 		str(hud.call("arrangement")), float(plan.get(&"stacked_cell", 0.0)), float(plan.get(&"wings_cell", 0.0))])
-	_check(float(plan.get(&"cell", 0.0)) >= 44.0, "%s: cells of at least 44 (%.0f)" % [where, float(plan.get(&"cell", 0.0))])
+	if UiStyle.form() == UiStyle.FORM_LANDSCAPE:
+		_check(float(plan.get(&"cell", 0.0)) >= 44.0, "%s: cells of at least 44 (%.0f)" % [where, float(plan.get(&"cell", 0.0))])
 	var rects: Dictionary = plan.get(&"rects", {}) as Dictionary
 	var origin: Vector2 = hud.global_position
 	var view: Vector2 = hud.get("_plan_for") as Vector2
-	var left: Rect2 = rects.get(&"wing_left", Rect2())
-	var right: Rect2 = rects.get(&"wing_right", Rect2())
-	left.position += origin
-	right.position += origin
+	var rtl: bool = I18n.is_rtl()
+	# (mirrored() keeps the ids: wing_left is the leading wing, on the right in
+	# right to left.)
+	var leading: Rect2 = rects.get(&"wing_left", Rect2())
+	var trailing: Rect2 = rects.get(&"wing_right", Rect2())
+	leading.position += origin
+	trailing.position += origin
+	_check((leading.get_center().x < trailing.get_center().x) != rtl, "%s: the wing with what is read leads (%s, %s)" % [where, str(leading), str(trailing)])
 	var grid: Control = board.find_child("GridContainer", true, false) as Control
 	var grid_rect: Rect2 = grid.get_global_rect()
-	# Every shown part: inside one wing, apart from the grid.
+	# Every shown part: inside its wing, apart from the grid.
 	var outside: PackedStringArray = PackedStringArray()
 	var over: PackedStringArray = PackedStringArray()
-	for field: String in ["menu_button", "settings_button", "language_picker", "_level_label", "_count_line", "_combo_line",
-			"_status_label", "entropy_gauge", "operator_tray", "_button_row", "pulse_button"]:
+	for field: String in ["menu_button", "_level_label", "_status_label", "_count_line", "_combo_line", "entropy_gauge",
+			"settings_button", "language_picker", "operator_tray", "_button_row", "pulse_button"]:
 		var part: Control = hud.get(field) as Control
 		if part == null or not part.is_visible_in_tree():
 			continue
+		var read: bool = field in ["menu_button", "_level_label", "_status_label", "_count_line", "_combo_line", "entropy_gauge"]
 		var r: Rect2 = part.get_global_rect()
-		if not (left.grow(1.0).encloses(r) or right.grow(1.0).encloses(r)):
+		if (plan.get(&"pane", Rect2()) as Rect2).has_area() and field in ["_count_line", "_combo_line"]:
+			r = r.intersection((hud.get("_pane_box") as Control).get_global_rect())
+		if not (leading if read else trailing).grow(1.0).encloses(r):
 			outside.append("%s %s" % [field, str(r)])
 		if r.grow(-0.5).intersects(grid_rect):
 			over.append("%s %s" % [field, str(r)])
-	_check(outside.is_empty(), "%s: every part in its wing (left %s, right %s) %s" % [where, str(left), str(right), str(outside)])
+	_check(outside.is_empty(), "%s: what is read in the leading wing, what is pressed in the trailing one (%s, %s) %s" % [where, str(leading), str(trailing), str(outside)])
 	_check(over.is_empty(), "%s: no part over the grid %s %s" % [where, str(grid_rect), str(over)])
-	# The tray: two tiles a line.
+	# The tiles: one row.
 	var tray: Control = hud.get("operator_tray") as Control
-	var lines: Dictionary = {}
+	var tops: Dictionary = {}
 	var shown: int = 0
 	for tile: Node in tray.get_children():
 		var button: Control = tile as Control
 		if button == null or not button.visible:
 			continue
 		shown += 1
-		var y: int = roundi(button.get_global_rect().position.y)
-		lines[y] = int(lines.get(y, 0)) + 1
-	var widest: int = 0
-	for y: Variant in lines:
-		widest = maxi(widest, int(lines[y]))
-	_check(shown > 0 and widest <= 2 and lines.size() == ceili(float(shown) / 2.0),
-		"%s: the tray shows %d tiles two a line (%s)" % [where, shown, str(lines)])
-	# Pulse at the bottom of the right wing (NO PULSE: the button row).
+		tops[roundi(button.get_global_rect().position.y)] = true
+	_check(shown > 0 and tops.size() == 1, "%s: the %d tiles in one row (%s)" % [where, shown, str(tops.keys())])
+	# Pulse at the bottom of the trailing wing (NO PULSE: the button row).
 	var bottom_part: Control = hud.get("_button_row" if no_pulse else "pulse_button") as Control
 	var pulse: Rect2 = bottom_part.get_global_rect()
-	_check(right.grow(1.0).encloses(pulse) and absf(pulse.end.y - right.end.y) <= 1.0,
-		"%s: %s %s at the bottom of the right wing %s" % [where, "the button row" if no_pulse else "Pulse", str(pulse), str(right)])
-	# Right to left: the wings swap sides, the grid stays left to right.
-	var rtl: bool = I18n.is_rtl()
-	var levels: Rect2 = (hud.get("menu_button") as Control).get_global_rect()
-	var left_side: bool = levels.get_center().x < origin.x + view.x * 0.5
-	_check(left_side != rtl, "%s: Levels in the %s wing (%s)" % [where, "right" if rtl else "left", str(levels)])
+	_check(trailing.grow(1.0).encloses(pulse) and absf(pulse.end.y - trailing.end.y) <= 1.0,
+		"%s: %s %s at the bottom of the trailing wing %s" % [where, "the button row" if no_pulse else "Pulse", str(pulse), str(trailing)])
+	# The grid stays left to right.
 	var cells: Dictionary = board.get("_cells") as Dictionary
 	var first: Control = cells.get(Vector2i(0, 0)) as Control
 	var second: Control = cells.get(Vector2i(1, 0)) as Control
@@ -1431,8 +1528,6 @@ func _test_wings(n: int, window: Vector2, no_pulse: bool = false) -> void:
 	await _free_any_board(board)
 
 
-## Adds to `wrong` when `part`'s rect is not `rect` (HUD coordinates) within
-## 1 px.
 ## CUE CUT: on a fresh start of level `n` with its tutorial seen (spec
 ## 15.40: a first visit opens the tutorial instead) the start cue is on the
 ## help sentence. When the whole line ("New: ... Press T for the tutorial.")
@@ -1473,11 +1568,17 @@ func _test_cue_cut(n: int, window: Vector2) -> void:
 	_check_no_errors("on the cue cut of %s" % where)
 
 
+## Adds to `wrong` when `part`'s rect is not `rect` (HUD coordinates) within
+## 1 px.
 func _compare(wrong: PackedStringArray, id: String, part: Control, rect: Rect2, origin: Vector2) -> void:
 	if part == null:
 		wrong.append("%s missing" % id)
 		return
-	var got: Rect2 = part.get_global_rect()
+	_compare_rect(wrong, id, part.get_global_rect(), rect, origin)
+
+
+## The same for a rect on the screen.
+func _compare_rect(wrong: PackedStringArray, id: String, got: Rect2, rect: Rect2, origin: Vector2) -> void:
 	var want: Rect2 = Rect2(origin + rect.position, rect.size)
 	if (got.position - want.position).abs().x > 1.0 or (got.position - want.position).abs().y > 1.0 \
 			or (got.size - want.size).abs().x > 1.0 or (got.size - want.size).abs().y > 1.0:
@@ -1514,11 +1615,13 @@ func _check_fallbacks() -> void:
 	var listed: Dictionary = {}
 	for line: String in LAYOUT_FALLBACKS:
 		var words: PackedStringArray = line.split(" ", false)
-		_check(words.size() >= 4, "LAYOUT_FALLBACKS '%s' has a size, a level, a step and a reason" % line)
-		if words.size() >= 3:
-			# The level word may list several levels: "1,5,9".
-			for level: String in words[1].split(",", false):
-				listed["%s %s %s" % [words[0], level, words[2]]] = true
+		_check(words.size() >= 4, "LAYOUT_FALLBACKS '%s' has sizes, levels, a step and a reason" % line)
+		if words.size() < 3:
+			continue
+		for size: String in words[0].split(",", false):
+			if _size_asked(size):
+				for level: String in words[1].split(",", false):
+					listed["%s %s %s" % [size, level, words[2]]] = true
 	var extra: PackedStringArray = PackedStringArray()
 	for key: String in _taken:
 		if not listed.has(key):
@@ -1535,45 +1638,20 @@ func _check_fallbacks() -> void:
 		"the give-way steps taken equal LAYOUT_FALLBACKS (taken, not listed: %s; listed, not taken: %s)" % [str(extra), str(unused)])
 
 
-## PAR CHIP: the plans where the chip was put away equal PAR_CHIP_AWAY
-## exactly.
-func _check_par_lines() -> void:
-	var listed: Dictionary = {}
-	for line: String in PAR_CHIP_AWAY:
-		var words: PackedStringArray = line.split(" ", false)
-		_check(words.size() >= 3, "PAR_CHIP_AWAY '%s' has a size, a level and a reason" % line)
-		if words.size() >= 2:
-			for level: String in words[1].split(",", false):
-				listed["%s %s" % [words[0], level]] = true
-	var extra: PackedStringArray = PackedStringArray()
-	for key: String in _par_lines:
-		if not listed.has(key):
-			extra.append(key)
-	var unused: PackedStringArray = PackedStringArray()
-	for key: String in listed:
-		if not _par_lines.has(key):
-			unused.append(key)
-	extra.sort()
-	unused.sort()
-	_check(extra.is_empty() and unused.is_empty(),
-		"the plans that put the par chip away equal PAR_CHIP_AWAY (taken, not listed: %s; listed, not taken: %s)" % [str(extra), str(unused)])
-	var pinned: Dictionary = {}
-	for line: String in PAR_CHIP_GAIN_UNDER:
-		var words: PackedStringArray = line.split(" ", false)
-		_check(words.size() >= 4 and PAR_FORM_NAMES.has(words[min(2, words.size() - 1)]),
-			"PAR_CHIP_GAIN_UNDER '%s' has a size, a level, a form and a reason" % line)
-		if words.size() >= 3:
-			for level: String in words[1].split(",", false):
-				pinned["%s %s" % [words[0], level]] = words[2]
-	var seen: PackedStringArray = PackedStringArray()
-	for key: String in _par_gain_under:
-		seen.append("%s %s" % [key, _par_gain_under[key]])
-	var want: PackedStringArray = PackedStringArray()
-	for key: String in pinned:
-		want.append("%s %s" % [key, pinned[key]])
-	seen.sort()
-	want.sort()
-	_check(seen == want, "the par chip's form under gain_under equals PAR_CHIP_GAIN_UNDER (measured %s; listed %s)" % [str(seen), str(want)])
+## `--print-fallbacks`: the steps taken as LAYOUT_FALLBACKS lines, by step;
+## the sizes with the same levels share a line.
+func _print_fallbacks() -> void:
+	for step: StringName in STEP_REASONS:
+		var levels_of: Dictionary = {}
+		for key: String in _taken:
+			var words: PackedStringArray = key.split(" ")
+			if StringName(words[2]) == step:
+				(levels_of.get_or_add(words[0], []) as Array).append(words[1])
+		var sizes_of: Dictionary = {}
+		for size: String in levels_of:
+			(sizes_of.get_or_add(",".join(PackedStringArray(levels_of[size] as Array)), []) as Array).append(size)
+		for levels: String in sizes_of:
+			print("PIN\t%s %s %s %s" % [",".join(PackedStringArray(sizes_of[levels] as Array)), levels, step, STEP_REASONS[step]])
 
 
 ## Touch phones (spec 15.23): level `n` with key hints hidden has no key
@@ -1616,10 +1694,12 @@ func _test_show_all(n: int, window: Vector2) -> void:
 			if face == null or not bool(face.get(&"revealed")):
 				hidden.append(String(id))
 			continue
+		if KEY_WORDS.has(id):
+			if not _key_word_written(hud, id):
+				hidden.append(String(id))
+			continue
 		var node: Control = hud.find_child(String(id), true, false) as Control
-		# CONTEXT_IDS: revealed by their own `visible` (on screen beside a
-		# selected operator only).
-		if node == null or not (node.visible if CONTEXT_IDS.has(id) else node.is_visible_in_tree()):
+		if node == null or not node.is_visible_in_tree():
 			if id != &"TutorialButton" and id != &"ComboGoals":
 				hidden.append(String(id))
 	_check(hidden.is_empty(), "%s: every control HudReveal shows is visible %s" % [where, str(hidden)])
@@ -1669,14 +1749,19 @@ func _test_replay_fit(n: int, code: StringName) -> void:
 
 ## REVEAL: every id of HudReveal.CONTROL_IDS the level does not show is not
 ## on screen (the tiles by their tray, the rest anywhere in the HUD).
-## The context buttons (CONTEXT_IDS) are on screen only beside a selected
-## operator (test_board_smoke _test_context_buttons()), so their reveal is
-## their own `visible`.
+## A key word (KEY_WORDS) is written in the key line's text exactly on the
+## levels that show it.
 ## What the board reads for HudReveal's `won_before`: a star saved for the
 ## level (the scratch save of this run), which shows a piece-star level's
 ## par chip.
 func _won_before(level: LevelData) -> bool:
 	return _saves != null and level != null and int(_saves.call("get_stars", level.number)) > 0
+
+
+## KEY WORDS: the key line's text (written also where the line itself gave
+## way) names the key `id` stands for.
+func _key_word_written(hud: Control, id: StringName) -> bool:
+	return Keycap.plain_text(str(hud.call("key_line_text"))).contains(Keycap.plain_text(I18n.t(KEY_WORDS[id])))
 
 
 func _check_hidden(board: Control, label: String, level: LevelData) -> void:
@@ -1690,59 +1775,71 @@ func _check_hidden(board: Control, label: String, level: LevelData) -> void:
 			if face == null or bool(face.get(&"revealed")) != shown.has(id):
 				wrong.append("%s %s" % [id, "missing" if face == null else ("hidden" if shown.has(id) else "shown")])
 			continue
+		if KEY_WORDS.has(id):
+			if _key_word_written(hud, id) != shown.has(id):
+				wrong.append("%s %s" % [id, "hidden" if shown.has(id) else "shown"])
+			continue
 		var node: Control = hud.find_child(String(id), true, false) as Control
 		if node == null:
 			wrong.append("%s missing" % id)
-		elif (node.visible if CONTEXT_IDS.has(id) else node.is_visible_in_tree()) != shown.has(id):
-			# The Tutorial pill is also hidden on a level with no tutorial,
-			# ComboGoals while it has no goals, and the par chip where the
-			# count line has no room (Hud.par_chip_put_away(), PAR_CHIP_AWAY):
-			# shown ids may be hidden.
-			var excused: bool = id == &"TutorialButton" or id == &"ComboGoals" \
-				or (id == &"ParChip" and bool(hud.call("par_chip_put_away")))
+		elif node.is_visible_in_tree() != shown.has(id):
+			# The Tutorial pill is also hidden on a level with no tutorial and
+			# ComboGoals while it has no goals: shown ids may be hidden.
+			var excused: bool = id == &"TutorialButton" or id == &"ComboGoals"
 			if not shown.has(id) or not excused:
 				wrong.append("%s %s" % [id, "hidden" if shown.has(id) else "shown"])
 	_check(wrong.is_empty(), "%s: the HUD shows exactly what HudReveal says %s" % [label, str(wrong)])
 
 
-## ICON BUTTONS (hud.gd, src/ui/hud_icons.gd): every icon button on screen
-## is round (its width equals its height within 1 px), at least 44 x 44,
-## inside the window, has no keycap on it, and, while key hints are shown,
-## names its key in its tooltip.
+## ICON BUTTONS (hud.gd, src/ui/hud_icons.gd): every icon button on screen is
+## round, or a pill of the same height with its small word under the icon
+## (E5), at least 44 x 44, inside the window, has no keycap on it, and, while
+## key hints are shown, names its key in its tooltip. A row has all its words
+## or none: Levels and Settings, and Hint, Tutorial, Restart and Notes.
 func _check_icon_buttons(board: Control, label: String, reach: Rect2 = Rect2()) -> void:
 	var hud: Control = _any_hud(board)
 	# `reach`: the board's page where it scrolls (font scale above 1.0).
 	var window: Rect2 = (reach if reach.has_area() else board.get_global_rect()).grow(0.5)
 	var wrong: PackedStringArray = PackedStringArray()
-	for key: String in ["rotate_button", "remove_button", "hint_button", "tutorial_button", "restart_button", "menu_button", "settings_button"]:
+	for key: String in ["hint_button", "tutorial_button", "restart_button", "mistakes_button", "menu_button", "settings_button"]:
 		var button: Button = hud.get(key) as Button
 		if button == null or not button.is_visible_in_tree():
 			continue  # REVEAL: not on this level
 		var rect: Rect2 = button.get_global_rect()
+		var word: String = HudIcons.word_of(button)
 		var fault: String = ""
-		if not HudIcons.is_icon_only(button):
+		if HudIcons.icon_of(button) == &"":
 			fault = "no icon"
 		elif rect.size.x < 43.5 or rect.size.y < 43.5:
 			fault = "smaller than 44"
-		elif absf(rect.size.x - rect.size.y) > 1.0:
-			fault = "not round"
+		elif word.is_empty() and absf(rect.size.x - rect.size.y) > 1.0:
+			fault = "no word and not round"
+		elif not word.is_empty() and HudIcons.pill_word_rect(word, float((hud.call("layout_plan") as Dictionary).get(&"control_scale", 1.0)), rect.size).size.x > rect.size.x - 8.0:
+			fault = "its word '%s' wider than the pill" % word
 		elif not window.encloses(rect):
 			fault = "outside"
 		elif button.icon != null or not Keycap.key_of(button).is_empty():
 			fault = "a keycap"
-		elif button != hud.get("settings_button") and Keycap.hints_shown() and not KeyBindings.label(_action_of(hud, button)).is_empty() \
+		elif button != hud.get("settings_button") and button != hud.get("mistakes_button") and Keycap.hints_shown() \
+				and not KeyBindings.label(_action_of(hud, button)).is_empty() \
 				and not button.tooltip_text.contains(KeyBindings.label(_action_of(hud, button))):
 			fault = "no key in the tooltip"
 		if not fault.is_empty():
 			wrong.append("%s %s %s" % [button.name, fault, str(rect)])
-	_check(wrong.is_empty(), "%s: the icon buttons are round, at least 44 x 44, inside the window, keyed in the tooltip %s" % [label, str(wrong)])
+	_check(wrong.is_empty(), "%s: the icon buttons are round or carry their word, at least 44 x 44, inside the window, keyed in the tooltip %s" % [label, str(wrong)])
+	for row: Array in [["menu_button", "settings_button"], ["hint_button", "tutorial_button", "restart_button", "mistakes_button"]]:
+		var words: PackedStringArray = PackedStringArray()
+		var shown: int = 0
+		for key: String in row:
+			var button: Button = hud.get(key) as Button
+			if button != null and button.is_visible_in_tree():
+				shown += 1
+				if not HudIcons.word_of(button).is_empty():
+					words.append(HudIcons.word_of(button))
+		_check(words.is_empty() or words.size() == shown, "%s: a row of icons has all its words or none (%s, %d buttons)" % [label, str(words), shown])
 
 
 func _action_of(hud: Control, button: Button) -> StringName:
-	if button == hud.get("rotate_button"):
-		return &"rotate_operator"
-	if button == hud.get("remove_button"):
-		return &"remove_operator"
 	if button == hud.get("tutorial_button"):
 		return KeyBindings.TUTORIAL
 	if button == hud.get("restart_button"):
@@ -1777,9 +1874,15 @@ func _check_score_marks(board: Control, label: String, level: LevelData) -> void
 	var score: ScoreDisplay = _any_hud(board).get("score_display") as ScoreDisplay
 	var marks: PackedStringArray = score.star_marks()
 	var stars: Control = score.get_node_or_null("Stars") as Control
-	_check(marks.size() == 3 and marks[0] == "win" and marks[1].replace(",", "") == str(level.star_2)
-		and marks[2].replace(",", "") == str(level.star_3) and stars != null and stars.size.x > 40.0 and stars.size.y > 20.0,
-		"%s: star marks %s under the stars" % [label, str(marks)])
+	# What two and three stars ask, each with its small stars (E6: no "win" and
+	# no bare number); a level that stars by pieces shows no score.
+	var shown: Control = score.get_node_or_null("StarMarks") as Control
+	_check(marks.size() == 2 and marks[0].replace(",", "") == str(level.star_2) and marks[1].replace(",", "") == str(level.star_3),
+		"%s: star marks %s" % [label, str(marks)])
+	if score.is_visible_in_tree():
+		_check(stars != null and shown != null and stars.size.x > 40.0 and shown.size.x > 40.0 and stars.size.y >= 14.0 and shown.size.y >= float(UiStyle.MIN_TEXT_PX)
+			and shown.position.y >= stars.position.y + stars.size.y - 1.0,
+			"%s: the marks stand under the stars (%s, %s)" % [label, str(stars.get_rect()) if stars != null else "none", str(shown.get_rect()) if shown != null else "none"])
 	_check(score.accessibility_description.contains("%d points" % level.star_2) and score.accessibility_description.contains("%d points" % level.star_3),
 		"%s: the marks are in the accessible description" % label)
 
@@ -1807,7 +1910,8 @@ func _check_banner(board: Control, label: String, wave: int) -> void:
 	var text: String = banner.text if banner != null else ""
 	var status: Label = _part(_any_hud(board), "Status") as Label
 	var status_text: String = status.text.strip_edges() if status != null else ""
-	_check(text.begins_with("Wave %d: +" % wave) and not text.contains("Turn") and not status_text.is_empty() and not text.contains(status_text),
+	# In a wing it may break after its colon (BannerPlace, ITS LINES).
+	_check(text.replace("\n", " ").begins_with("Wave %d: +" % wave) and not text.contains("Turn") and not status_text.is_empty() and not text.contains(status_text),
 		"%s: the banner says '%s', the status '%s'" % [label, text.replace("\n", " | "), status_text])
 
 
@@ -1839,7 +1943,9 @@ func _tutorial_fits(count: int, dialogs: bool) -> void:
 			if dialogs:
 				await _test_portrait_dialog(frame, scale)
 				await _test_portrait_popup(frame, scale)
+				await _test_portrait_popup(frame, scale, &"he")
 	_settings.call("set_font_scale", 1.0)
+	_print_control_steps()
 
 
 ## Every step of level `n`'s tutorial on `frame` at font scale `scale`: the
@@ -1871,12 +1977,14 @@ func _test_tutorial_fit(n: int, frame: Vector2, scale: float) -> void:
 	var outside: PackedStringArray = PackedStringArray()
 	var short: PackedStringArray = PackedStringArray()
 	var overrun: PackedStringArray = PackedStringArray()
+	var rules: PackedStringArray = PackedStringArray()
 	for step: int in total:
 		await _frames(3)
 		# The picture's grid, gauge and gauge note lie inside the picture
 		# (the settled picture: the note is written at the demo's end).
 		tutorial.call("finish_animation")
 		await _frames(1)
+		_note_card(tutorial, n, step, frame, scale, rules)
 		var stage: Control = tutorial.find_child("Stage", true, false) as Control
 		if stage != null and stage.is_visible_in_tree():
 			var box: Rect2 = stage.get_global_rect().grow(0.5)
@@ -1900,8 +2008,33 @@ func _test_tutorial_fit(n: int, frame: Vector2, scale: float) -> void:
 	_check(outside.is_empty(), "%s: every step's panel and buttons fit %s" % [where, str(outside)])
 	_check(short.is_empty(), "%s: Next is at least 44 px tall %s" % [where, str(short)])
 	_check(overrun.is_empty(), "%s: every step's grid, gauge and gauge note lie inside the picture %s" % [where, str(overrun)])
+	_check(rules.is_empty(), "%s: every step keeps the rules of the card %s" % [where, str(rules)])
 	_check_no_errors(where)
 	await _free_board(board)
+
+
+## What is wrong with the card of the step on screen (TutorialCard), added
+## to `rules`; how the card of a step about a control stands goes to
+## _control_steps.
+func _note_card(tutorial: Control, n: int, step: int, window: Vector2, scale: float, rules: PackedStringArray) -> void:
+	var player: TutorialPlayer = tutorial as TutorialPlayer
+	for problem: String in TutorialCard.problems(player):
+		rules.append("step %d: %s" % [step + 1, problem])
+	if player.named_control() != &"" and player.current_step().demo == null:
+		var key: String = "%s font %.1f" % [_size_name(window), scale]
+		var stands: Dictionary = _control_steps.get_or_add(key, {})
+		var side: StringName = player.layout_plan()["stands"]
+		(stands.get_or_add(side, []) as Array).append("%d.%d %s" % [n, step + 1, player.named_control()])
+
+
+## Prints where the card stood for the steps about a control, by window.
+func _print_control_steps() -> void:
+	for key: String in _control_steps:
+		var stands: Dictionary = _control_steps[key]
+		for side: StringName in stands:
+			var steps: Array = stands[side]
+			print("  info  %s: %d step(s) about a control, the card %s it: %s" % [key, steps.size(), side if side != &"alone" else &"shows a small picture of", ", ".join(PackedStringArray(steps))])
+	_control_steps.clear()
 
 
 ## SIDEWAYS TUTORIAL: every level's tutorial at every
@@ -1929,6 +2062,7 @@ func _sideways_tutorials(count: int) -> void:
 				if not taken.has("%s %d %s" % [size_key, n, region]):
 					unused.append("%s level %d %s" % [size_key, n, region])
 	_check(unused.is_empty(), "sideways tutorial: every SIDEWAYS_TUTORIAL_PINS pin is still taken %s" % str(unused))
+	_print_control_steps()
 
 
 ## Level `n`'s tutorial sideways for a window of `window` points at font
@@ -1954,8 +2088,13 @@ func _test_sideways_tutorial(n: int, window: Vector2, scale: float, taken: Dicti
 	var total: int = int(tutorial.call("step_count"))
 	var short: PackedStringArray = PackedStringArray()
 	var outside: PackedStringArray = PackedStringArray()
+	var rules: PackedStringArray = PackedStringArray()
 	for step: int in total:
-		await _frames(3)
+		await _frames(2)
+		# At rest: the whole caption, the still picture and its frames.
+		tutorial.call("finish_animation")
+		await _frames(2)
+		_note_card(tutorial, n, step, window, scale, rules)
 		var rows: Array[Dictionary] = Shots.measure_screen(board, Rect2(Vector2.ZERO, frame), &"tutorial", "", scale, false)
 		for row: Dictionary in rows:
 			var short_by: float = float(row["short_by"])
@@ -1976,6 +2115,7 @@ func _test_sideways_tutorial(n: int, window: Vector2, scale: float, taken: Dicti
 		tutorial.call("next")
 	_check(short.is_empty(), "%s: no region short beyond its pin %s" % [where, str(short)])
 	_check(outside.is_empty(), "%s: the panel and its buttons lie inside the window %s" % [where, str(outside)])
+	_check(rules.is_empty(), "%s: every step keeps the rules of the card %s" % [where, str(rules)])
 	_check_no_errors(where)
 	await _free_portrait_board(board)
 
@@ -2021,9 +2161,10 @@ func _test_portrait_dialog(frame: Vector2, scale: float) -> void:
 ## 32, all seven flags at least 44 x 44. The root's content is the frame
 ## here (content_scale_size, aspect ignored: a headless window keeps its own
 ## size), as on a phone, so the popup measures the real screen.
-func _test_portrait_popup(frame: Vector2, scale: float) -> void:
-	var where: String = "language popup portrait %dx%d font %.1f" % [roundi(frame.x), roundi(frame.y), scale]
+func _test_portrait_popup(frame: Vector2, scale: float, language: StringName = &"en") -> void:
+	var where: String = "language popup portrait %dx%d font %.1f %s" % [roundi(frame.x), roundi(frame.y), scale, language]
 	_section(where)
+	_settings.call("set_language", language)
 	var real_scale: Vector2i = root.content_scale_size
 	var real_aspect: Window.ContentScaleAspect = root.content_scale_aspect
 	root.content_scale_size = Vector2i(frame)
@@ -2034,16 +2175,9 @@ func _test_portrait_popup(frame: Vector2, scale: float) -> void:
 	picker.call("open_popup")
 	await _frames(3)
 	var popup: Window = picker.find_child("LanguagePopup", true, false) as Window
-	var rect: Rect2 = Rect2(Vector2(popup.position), Vector2(popup.size)) if popup != null else Rect2()
 	_check(popup != null and popup.visible, "%s: the popup opens" % where)
-	_check(rect.size.x <= frame.x - 32.0 + 0.5 and Rect2(Vector2.ZERO, frame).grow(0.5).encloses(rect),
-		"%s: the popup %s is at most %.0f wide and inside the window" % [where, str(rect), frame.x - 32.0])
-	var flags: Array = picker.call("flag_buttons")
-	var small: PackedStringArray = PackedStringArray()
-	for flag: Control in flags:
-		if flag.size.x < 43.5 or flag.size.y < 43.5:
-			small.append("%s %s" % [flag.name, str(flag.size)])
-	_check(flags.size() == 7 and small.is_empty(), "%s: seven flags of at least 44 x 44 (%d) %s" % [where, flags.size(), str(small)])
+	var wrong: PackedStringArray = LanguageListChecks.problems(picker, frame)
+	_check(wrong.is_empty(), "%s: one line per language, flag and name, in sight and in the window %s" % [where, str(wrong)])
 	if popup != null:
 		popup.hide()
 	await _frames(2)
@@ -2066,9 +2200,455 @@ func _test_portrait_popup(frame: Vector2, scale: float) -> void:
 	await _frames(2)
 	_check_no_errors(where)
 	await _free_portrait_board(board)
+	_settings.call("set_language", I18n.ENGLISH)
 	root.content_scale_size = real_scale
 	root.content_scale_aspect = real_aspect
 	await _frames(2)
+
+
+## The language list on phones held sideways, where it is higher than the
+## room and scrolls inside itself, at font scale 1.0 and 2.0, in English and
+## Hebrew; opened by a finger it shows no focus ring, by a key it does.
+func _sideways_lists() -> void:
+	KeyHints.touch_override = 1
+	KeyHints.shared().reset()
+	for scale: float in [1.0, 2.0] as Array[float]:
+		_settings.call("set_font_scale", scale)
+		for window: Vector2 in [Vector2(752.0, 290.0), Vector2(568.0, 270.0), Vector2(863.0, 355.0)] as Array[Vector2]:
+			for language: StringName in [&"en", &"he"] as Array[StringName]:
+				await _test_sideways_list(window, scale, language)
+	_settings.call("set_font_scale", 1.0)
+	KeyHints.touch_override = -1
+	KeyHints.shared().reset()
+
+
+func _test_sideways_list(window: Vector2, scale: float, language: StringName) -> void:
+	var where: String = "language list sideways %s font %.1f %s" % [_size_name(window), scale, language]
+	_section(where)
+	_settings.call("set_language", language)
+	var real_scale: Vector2i = root.content_scale_size
+	var real_aspect: Window.ContentScaleAspect = root.content_scale_aspect
+	var frame: Vector2 = _frame_for(window)
+	root.content_scale_size = Vector2i(frame)
+	root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_IGNORE
+	await _frames(2)
+	var board: Control = await _make_any_board(44, window)
+	_check(UiStyle.form() == UiStyle.FORM_SIDEWAYS, "%s: a touch phone held sideways" % where)
+	var picker: Control = _any_hud(board).get("language_picker") as Control
+	var opener: Control = picker.call("opener") as Control
+	for keyed: bool in [false, true] as Array[bool]:
+		opener.grab_focus(not keyed)
+		picker.call("open_popup")
+		await _frames(3)
+		var wrong: PackedStringArray = LanguageListChecks.problems(picker, frame)
+		_check(wrong.is_empty(), "%s: one line per language, flag and name, in sight and in the window %s" % [where, str(wrong)])
+		var target: Control = picker.call("focus_target_in_popup") as Control
+		_check(target != null and target.has_focus() and target.has_focus(true) == keyed,
+			"%s: the chosen language has the focus, its ring %s" % [where, "shown after a key" if keyed else "not shown to a finger"])
+		var popup: Window = picker.find_child("LanguagePopup", true, false) as Window
+		if popup != null:
+			popup.hide()
+		await _frames(2)
+	_check_no_errors(where)
+	await _free_any_board(board)
+	_settings.call("set_language", I18n.ENGLISH)
+	root.content_scale_size = real_scale
+	root.content_scale_aspect = real_aspect
+	await _frames(2)
+
+
+## THE HELP SENTENCE NEVER CUT (E3): the longest sentences the board writes
+## with no shorter form, in English and in Russian (the longest words), on a
+## level with few readouts, one with a gauge and one with everything, at font
+## scale 1.0, 1.5 and 2.0 on touch phones. The sentence is whole in 12 px or
+## more and over nothing else; the readouts that gave it room keep a row of
+## theirs; a short sentence gives the room back.
+func _long_sentences() -> void:
+	KeyHints.touch_override = 1
+	KeyHints.shared().reset()
+	for scale: float in [1.0, 1.5, 2.0] as Array[float]:
+		_settings.call("set_font_scale", scale)
+		for window: Vector2 in [Vector2(752.0, 290.0), Vector2(568.0, 270.0), Vector2(402.0, 679.0), Vector2(360.0, 640.0)] as Array[Vector2]:
+			for code: StringName in [I18n.ENGLISH, &"ru"] as Array[StringName]:
+				_settings.call("set_language", code)
+				for n: int in [14, 35, 62] as Array[int]:
+					await _test_long_sentences(n, window, code, scale)
+	_settings.call("set_font_scale", 1.0)
+	_settings.call("set_language", I18n.ENGLISH)
+	KeyHints.touch_override = -1
+	KeyHints.shared().reset()
+
+
+func _test_long_sentences(n: int, window: Vector2, code: StringName, scale: float) -> void:
+	var where: String = "long sentences level %d %s font %.1f %s" % [n, _size_name(window), scale, code]
+	_section(where)
+	var board: Control = await _make_any_board(n, window)
+	var hud: Control = _any_hud(board)
+	var label: Label = hud.call("help_label") as Label
+	hud.call("set_status", "Kin")
+	await _frames(1)
+	var home: Rect2 = label.get_global_rect()
+	var type: int = label.get_theme_font_size(&"font_size")
+	var sentences: Array[String] = [
+		I18n.t("Rewind did not work: the earlier waves could not be played again. Nothing was changed."),
+		I18n.t("%s at %d percent chaos: the board is all order. This try is over; Retry starts fresh.") % ["Basis", 0],
+	]
+	if window.x > window.y:
+		sentences.append(I18n.t("Turn your phone upright for a bigger board."))
+	for sentence: String in sentences:
+		hud.call("set_status", sentence)
+		await _frames(1)
+		var name: String = "%s '%s...'" % [where, sentence.left(18)]
+		_check(label.text == sentence and label.get_line_count() <= label.get_visible_line_count(),
+			"%s: whole (%d of %d lines, %d px, %s)" % [name, label.get_visible_line_count(), label.get_line_count(), label.get_theme_font_size(&"font_size"), str(label.size)])
+		var px: int = label.get_theme_font_size(&"font_size")
+		_check(px >= UiStyle.MIN_TEXT_PX, "%s: in 12 px or more" % name)
+		_check_line_breaks(hud, name)
+		if px < type:
+			# The largest type its place allows: a pixel more, and its lines
+			# are higher than the box with the line that is free beside it.
+			var font: Font = label.get_theme_font(&"font")
+			var lines: int = roundi(font.get_multiline_string_size(sentence, HORIZONTAL_ALIGNMENT_LEFT, label.size.x, px + 1).y / font.get_height(px + 1))
+			var place: float = home.size.y + minf(float(hud.call("_status_line_height", type)), float(hud.call("_help_room")))
+			var higher: float = float(lines) * float(hud.call("_status_line_height", px + 1))
+			_check(higher > place + 0.5, "%s: in the largest type its place allows (%d px of %d; %d lines of %d px need %.0f, there are %.0f)" % [name, px, type, lines, px + 1, higher, place])
+		var over: PackedStringArray = PackedStringArray()
+		var box: Rect2 = label.get_global_rect().grow(-0.5)
+		var readouts: Control = hud.find_child("ReadoutsPane", true, false) as Control
+		for part: Control in [readouts, hud.find_child("CountLine", true, false), hud.get("combo_goals"), hud.get("entropy_gauge"), hud.get("menu_button"), hud.get("_level_label"), hud.get("settings_button")]:
+			if part != null and part.is_visible_in_tree() and not readouts.is_ancestor_of(part) and part.get_global_rect().intersects(box):
+				over.append(part.name)
+		_check(over.is_empty() and board.get_global_rect().encloses(box), "%s: over nothing else, inside the window %s %s" % [name, str(over), str(box)])
+		var scrolls: Dictionary = hud.call("wing_scrolls")
+		if not scrolls.is_empty():
+			var pane: Rect2 = scrolls[&"pane"]["rect"]
+			_check(pane.size.y >= 17.0 * scale, "%s: the readouts keep a row (%s)" % [name, str(pane)])
+	hud.call("set_status", "Kin")
+	await _frames(1)
+	_check(label.get_global_rect().is_equal_approx(home) and label.get_theme_font_size(&"font_size") == type,
+		"%s: a short sentence gives the room back (%s, %s)" % [where, str(label.get_global_rect()), str(home)])
+	_check_no_errors(where)
+	await _free_any_board(board)
+
+
+## WHOLE LINES ON A SMALL PHONE (A WHOLE LINE in board_layout.gd): an iPhone SE
+## in Safari and a small Android phone, at font scale 1.0, on every level whose
+## header scrolled there. Where 2 px of the cell are enough nothing scrolls;
+## on levels 55, 62 and 64, which ask for combos, no line that is seen at rest
+## is cut.
+func _whole_lines() -> void:
+	KeyHints.touch_override = 1
+	KeyHints.shared().reset()
+	for window: Vector2 in [Vector2(375.0, 553.0), Vector2(360.0, 560.0)] as Array[Vector2]:
+		for n: int in [55, 57, 58, 59, 60, 61, 62, 63, 64] as Array[int]:
+			await _test_whole_lines(n, window)
+	await _test_words_or_readouts()
+	await _test_sentence_borrows()
+	await _test_free_room_first()
+	await _test_pane_keeps_its_place()
+	await _test_pane_follows_the_keys()
+	await _test_a_finger_focus_stays_undrawn()
+	KeyHints.touch_override = -1
+	KeyHints.shared().reset()
+
+
+## The small words under the round buttons never cost the readouts
+## (_costs_nothing() in board_layout.gd): level 55 on an iPhone SE in Safari.
+## With the Notes button in the row the words left 27 of 101 px of the
+## readouts in sight (fourth review, 2026-12-24).
+func _test_words_or_readouts() -> void:
+	_section("words or readouts")
+	for code: StringName in [&"en", &"ru", &"pl"] as Array[StringName]:
+		_settings.call("set_language", code)
+		for notes: bool in [false, true] as Array[bool]:
+			var where: String = "level 55 375x553 %s%s" % [code, ", the Notes button shown" if notes else ""]
+			var board: Control = await _make_any_board(55, Vector2(375.0, 553.0))
+			var hud: Control = _any_hud(board)
+			hud.call("set_mistakes_available", notes, true)
+			await _frames(3)
+			var plan: Dictionary = hud.call("layout_plan")
+			var shown: float = (plan[&"pane"] as Rect2).size.y if plan.has(&"pane") else INF
+			_check(shown >= 57.0, "%s: the readouts keep their lines (%.0f px in sight)" % [where, shown])
+			_check_no_errors(where)
+			await _free_any_board(board)
+	_settings.call("set_language", I18n.ENGLISH)
+
+
+## THE SENTENCE BORROWS (board_layout.gd): at a larger type the plan gives the
+## help sentence one line, and a sentence that needs two takes the second from
+## the readouts, in the type the player asked for; also where all of them
+## showed. They stand still again, whole, with a short sentence, and nothing
+## cuts what is drawn round them then.
+func _test_sentence_borrows() -> void:
+	for case: Array in [[&"en", 47, 2.0], [&"ru", 35, 2.0], [&"ru", 41, 1.5]] as Array[Array]:
+		_settings.call("set_language", case[0])
+		_settings.call("set_font_scale", case[2])
+		var where: String = "the sentence borrows, level %d 390x664 %s @%.1f" % [case[1], case[0], case[2]]
+		_section(where)
+		var board: Control = await _make_any_board(case[1], Vector2(390.0, 664.0))
+		var hud: Control = _any_hud(board)
+		var label: Label = hud.call("help_label") as Label
+		var pane: Control = hud.find_child("ReadoutsPane", true, false) as Control
+		var type: int = hud.call("_status_px")
+		_check((hud.call("layout_plan")[&"steps"] as Array).has(&"help_one_line") and not (hud.call("layout_plan")[&"steps"] as Array).has(&"header_scroll"),
+			"%s: one line for the sentence, readouts that do not scroll" % where)
+		_check(label.get_line_count() == 2 and label.get_theme_font_size(&"font_size") == type and label.get_visible_line_count() == 2,
+			"%s: '%s' on two lines in %d px (%d lines, %d px)" % [where, label.text, type, label.get_line_count(), label.get_theme_font_size(&"font_size")])
+		_check(not (hud.call("wing_scrolls") as Dictionary).is_empty() and pane.clip_contents, "%s: the readouts scroll meanwhile" % where)
+		hud.call("set_status", "Kin")
+		await _frames(1)
+		_check((hud.call("wing_scrolls") as Dictionary).is_empty() and not pane.clip_contents, "%s: with a short one they stand still, whole" % where)
+		_check_no_errors(where)
+		await _free_any_board(board)
+	_settings.call("set_font_scale", 1.0)
+	_settings.call("set_language", I18n.ENGLISH)
+
+
+## THE FREE ROOM FIRST: the second line of a sentence stands on what is free
+## over the board, and only the rest of it is borrowed from the readouts (last
+## review, 2026-12-25: level 24 on a phone of 412x795, text size 1.5: the
+## score was cut through and the points of its stars gone, over 51 empty
+## points).
+func _test_free_room_first() -> void:
+	for case: Array in [[&"en", 24, 1.5, Vector2(412.0, 795.0), false], [&"ru", 14, 2.0, Vector2(412.0, 795.0), false], [&"ru", 19, 1.2, Vector2(360.0, 640.0), true]] as Array[Array]:
+		_settings.call("set_language", case[0])
+		_settings.call("set_font_scale", case[2])
+		var where: String = "free room first, level %d %s %s @%.1f" % [case[1], _size_name(case[3]), case[0], case[2]]
+		_section(where)
+		var board: Control = await _make_any_board(case[1], case[3])
+		var hud: Control = _any_hud(board)
+		if case[4]:
+			hud.call("set_mistakes_available", true, true)
+			await _frames(3)
+		var label: Label = hud.call("help_label") as Label
+		var type: int = hud.call("_status_px")
+		_check(label.get_line_count() == 2 and label.get_theme_font_size(&"font_size") == type, "%s: '%s' on two lines in %d px (%d, %d px)" % [where, label.text, type, label.get_line_count(), label.get_theme_font_size(&"font_size")])
+		_check((hud.call("wing_scrolls") as Dictionary).is_empty(), "%s: the readouts stay whole" % where)
+		_check(label.get_global_rect().end.y <= (board.get("_grid") as Control).get_global_rect().position.y, "%s: the line ends over the board" % where)
+		_check_no_errors(where)
+		await _free_any_board(board)
+	_settings.call("set_font_scale", 1.0)
+	_settings.call("set_language", I18n.ENGLISH)
+
+
+## The readouts stay where the player scrolled them: a passing sentence that
+## leaves them whole, or a new layout, does not send them back to their top,
+## and one that has the keyboard focus is in sight again after it (last
+## review, 2026-12-25: level 47, text size 1.5, a tap on the gauge).
+func _test_pane_keeps_its_place() -> void:
+	_settings.call("set_font_scale", 1.5)
+	var where: String = "the readouts keep their place, level 47 390x664 @1.5"
+	_section(where)
+	var board: Control = await _make_any_board(47, Vector2(390.0, 664.0))
+	var hud: Control = _any_hud(board)
+	_check(not (hud.call("wing_scrolls") as Dictionary).is_empty(), "%s: they scroll under the opening line" % where)
+	hud.call("_scroll_pane", 1000.0)
+	var at: float = hud.call("wing_scroll_offset")
+	_check(at > 10.0, "%s: scrolled to %.0f" % [where, at])
+	hud.call("show_help_for", "42%", 4.0)
+	_check((hud.call("wing_scrolls") as Dictionary).is_empty(), "%s: whole under a short line" % where)
+	hud.call("step", 5.0)
+	_check(is_equal_approx(float(hud.call("wing_scroll_offset")), at), "%s: after it they are where they were (%.0f, %.0f)" % [where, hud.call("wing_scroll_offset"), at])
+	hud.call("_relayout")
+	await _frames(2)
+	_check(is_equal_approx(float(hud.call("wing_scroll_offset")), at), "%s: and after a new layout (%.0f, %.0f)" % [where, hud.call("wing_scroll_offset"), at])
+	hud.call("show_help_for", "42%", 4.0)
+	await _tap_readout(hud, hud.get("score_display") as Control)
+	hud.call("step", 5.0)
+	_check(is_equal_approx(float(hud.call("wing_scroll_offset")), at), "%s: and after a tap on one of them while the short line stood (%.0f, %.0f)" % [where, hud.call("wing_scroll_offset"), at])
+	board.call("_focus_cursor")
+	await _frames(1)
+	_check(is_equal_approx(float(hud.call("wing_scroll_offset")), at), "%s: and with the focus back on the board (%.0f, %.0f)" % [where, hud.call("wing_scroll_offset"), at])
+	hud.call("_scroll_pane", -1000.0)
+	_check(float(hud.call("wing_scroll_offset")) == 0.0, "%s: scrolled back to the top" % where)
+	var score: Control = hud.get("score_display") as Control
+	for passing: bool in [false, true]:
+		if passing:
+			hud.call("show_help_for", "42%", 4.0)
+			hud.call("step", 5.0)
+		else:
+			score.grab_focus()
+		await _frames(1)
+		var pane: Rect2 = (hud.call("wing_scrolls") as Dictionary)[&"pane"]["rect"]
+		pane.position += hud.global_position
+		_check(pane.grow(1.0).encloses(score.get_global_rect()), "%s: the focused score is whole%s (%s in %s)" % [where, " after a passing line" if passing else "", str(score.get_global_rect()), str(pane)])
+	_check_no_errors(where)
+	await _free_any_board(board)
+	_settings.call("set_font_scale", 1.0)
+
+
+## The readout the keys stand on is in sight, also under a sentence that takes
+## a line from the pane, and that is no place the player scrolled to: with the
+## keys back on the board the readouts are seen from their top again (closing
+## review, 2026-12-25: level 25, text size 1.2: after one look at the score
+## every sentence of two lines cut the wave readout). The player's own scroll
+## goes before the keys' readout.
+func _test_pane_follows_the_keys() -> void:
+	const LONG: PackedStringArray = ["This try can't be won any more. Tap Restart.", "Hint: tap Kin [+], then tap the framed cell until it faces down."]
+	_settings.call("set_font_scale", 1.2)
+	var where: String = "the keys in the readouts, level 25 375x553 @1.2"
+	_section(where)
+	var board: Control = await _make_any_board(25, Vector2(375.0, 553.0))
+	var hud: Control = _any_hud(board)
+	var score: Control = hud.get("score_display") as Control
+	var wave: Control = hud.get("wave_indicator") as Control
+	_check((hud.call("wing_scrolls") as Dictionary).is_empty(), "%s: they are whole at the start" % where)
+	score.grab_focus()
+	await _frames(1)
+	hud.call("set_status", LONG[0])
+	_check(not (hud.call("wing_scrolls") as Dictionary).is_empty() and _readout_seen(hud, score), "%s: the focused score is whole under a sentence of two lines" % where)
+	hud.call("set_status", LONG[1])
+	_check(not (hud.call("wing_scrolls") as Dictionary).is_empty() and _readout_seen(hud, score), "%s: and under a second one after it" % where)
+	hud.call("_relayout")
+	await _frames(2)
+	_check(not (hud.call("wing_scrolls") as Dictionary).is_empty() and _readout_seen(hud, score), "%s: and after a new layout" % where)
+	board.call("_focus_cursor")
+	await _frames(1)
+	_check(float(hud.call("wing_scroll_offset")) == 0.0 and _readout_seen(hud, wave), "%s: with the keys on the board the wave readout is whole again (%.0f)" % [where, hud.call("wing_scroll_offset")])
+	for text: String in ["Kin", LONG[0], LONG[1]] as Array[String]:
+		hud.call("set_status", text)
+		_check(float(hud.call("wing_scroll_offset")) == 0.0 and _readout_seen(hud, wave), "%s: and stays so under '%s' (%.0f)" % [where, text, hud.call("wing_scroll_offset")])
+	# A finger on a readout, also on the one the keys stand on, takes them as
+	# they are: nothing moves, then or at the next line.
+	for touched: Control in [score, wave] as Array[Control]:
+		board.call("_focus_cursor")
+		await _frames(1)
+		hud.call("_scroll_pane", -1000.0)
+		score.grab_focus()
+		await _frames(1)
+		var shown: float = hud.call("wing_scroll_offset")
+		_check(shown > 0.0 and _readout_seen(hud, score), "%s: the keys bring the score in sight (%.0f)" % [where, shown])
+		await _tap_readout(hud, touched)
+		_check(root.gui_get_focus_owner() == touched and not touched.has_focus(true), "%s: a tap gives %s a focus that is not drawn" % [where, touched.name])
+		_check(is_equal_approx(float(hud.call("wing_scroll_offset")), shown), "%s: a finger that lands on %s moves nothing (%.0f, %.0f)" % [where, touched.name, hud.call("wing_scroll_offset"), shown])
+		hud.call("set_status", LONG[0])
+		_check(is_equal_approx(float(hud.call("wing_scroll_offset")), shown), "%s: nor does the next line (%.0f, %.0f)" % [where, hud.call("wing_scroll_offset"), shown])
+	board.call("_focus_cursor")
+	await _frames(1)
+	score.grab_focus()
+	await _frames(1)
+	hud.call("_scroll_pane", -1000.0)
+	for text: String in [LONG[1], "Kin", LONG[0]] as Array[String]:
+		hud.call("set_status", text)
+		_check(float(hud.call("wing_scroll_offset")) == 0.0, "%s: the player's own scroll to the top stays under '%s' (%.0f)" % [where, text, hud.call("wing_scroll_offset")])
+	_check_no_errors(where)
+	await _free_any_board(board)
+	_settings.call("set_font_scale", 1.0)
+
+
+## A sentence so long that the wing makes a pane moves the readouts into it: a
+## finger's focus on one of them comes along without a ring, and the pane opens
+## at its top; the keys' focus keeps its ring and its readout in sight (last
+## look, 2026-12-25: level 62 held sideways).
+func _test_a_finger_focus_stays_undrawn() -> void:
+	const LONG: String = "The Observer asks for more than this wave brings, so keep the pieces where they are and wait for the next wave."
+	for by_key: bool in [false, true]:
+		var where: String = "level 62 752x290, %s on the score" % ("the keys" if by_key else "a finger")
+		_section(where)
+		var board: Control = await _make_any_board(62, Vector2(752.0, 290.0))
+		var hud: Control = _any_hud(board)
+		var score: Control = hud.get("score_display") as Control
+		if by_key:
+			score.grab_focus()
+			await _frames(1)
+		else:
+			await _tap_readout(hud, score)
+		_check((hud.get("_pane") as Dictionary).is_empty() and root.gui_get_focus_owner() == score and score.has_focus(true) == by_key, "%s: no pane yet, the focus %s" % [where, "drawn" if by_key else "not drawn"])
+		hud.call("set_status", LONG)
+		await _frames(4)
+		_check(not (hud.call("wing_scrolls") as Dictionary).is_empty(), "%s: a long sentence makes the readouts scroll" % where)
+		_check(root.gui_get_focus_owner() == score and score.has_focus(true) == by_key, "%s: the focus is %s still" % [where, "drawn" if by_key else "not drawn"])
+		if by_key:
+			_check(_readout_seen(hud, score), "%s: the score is in sight" % where)
+		else:
+			_check(float(hud.call("wing_scroll_offset")) == 0.0, "%s: they are seen from their top (%.0f)" % [where, hud.call("wing_scroll_offset")])
+		_check_no_errors(where)
+		await _free_any_board(board)
+
+
+## A finger taps the middle of what is seen of `part`.
+func _tap_readout(hud: Control, part: Control) -> void:
+	var seen: Rect2 = part.get_global_rect()
+	var scrolls: Dictionary = hud.call("wing_scrolls")
+	if not scrolls.is_empty() and (hud.get("_pane_box") as Control).is_ancestor_of(part):
+		seen = seen.intersection((hud.get("_pane_box") as Control).get_global_rect())
+	Finger.press(root, seen.get_center(), true)
+	await _frames(1)
+	Finger.press(root, seen.get_center(), false)
+	await _frames(1)
+
+
+## `part` is whole in the readouts' pane, or nothing scrolls there.
+func _readout_seen(hud: Control, part: Control) -> bool:
+	var scrolls: Dictionary = hud.call("wing_scrolls")
+	if scrolls.is_empty():
+		return true
+	var pane: Rect2 = scrolls[&"pane"]["rect"]
+	pane.position += hud.global_position
+	return pane.grow(1.0).encloses(part.get_global_rect())
+
+
+func _test_whole_lines(n: int, window: Vector2) -> void:
+	var where: String = "whole lines level %d %s" % [n, _size_name(window)]
+	_section(where)
+	var board: Control = await _make_any_board(n, window)
+	var hud: Control = _any_hud(board)
+	var plan: Dictionary = hud.call("layout_plan")
+	var scrolls: Dictionary = hud.call("wing_scrolls")
+	_check(scrolls.is_empty() == not [55, 62, 64].has(n), "%s: the readouts %s" % [where, "scroll" if not scrolls.is_empty() else "stand still"])
+	_check(float(plan[&"cell"]) >= BoardLayout.CELL_MIN_SIDEWAYS, "%s: cells of %.0f px" % [where, plan[&"cell"]])
+	if not scrolls.is_empty():
+		var foot: float = hud.global_position.y + (scrolls[&"pane"]["rect"] as Rect2).end.y
+		var seen: int = 0
+		var lines: Array[Rect2] = []
+		for part: Control in [hud.get("wave_indicator"), hud.get("par_chip"), hud.get("observers_readout")] as Array[Control]:
+			if part != null and part.is_visible_in_tree():
+				lines.append(part.get_global_rect())
+		var score: Control = hud.get("score_display") as Control
+		if score != null and score.is_visible_in_tree():
+			var places: Dictionary = score.call("places", score.size.x)
+			for id: StringName in [&"score", &"marks"] as Array[StringName]:
+				lines.append(Rect2(score.global_position + (places[id] as Rect2).position, (places[id] as Rect2).size))
+		for line: Rect2 in lines:
+			seen += 1 if line.end.y <= foot + 1.0 else 0
+			_check(line.end.y <= foot + 1.0 or line.position.y >= foot - 1.0, "%s: no line is cut (%s, the pane ends at %.0f)" % [where, str(line), foot])
+		_check(seen > 0, "%s: a line of the readouts is seen" % where)
+	_check_no_errors(where)
+	await _free_any_board(board)
+
+
+## WORDS UNDER THE ICONS (E5) on a level with every control (35), upright at
+## font scale 1.0 on a touch phone: from 390 points on each round button has
+## its word in all seven languages (the row's gap gives way before a word
+## does); beside Notes it still has it in English.
+func _row_words() -> void:
+	KeyHints.touch_override = 1
+	KeyHints.shared().reset()
+	for window: Vector2 in [Vector2(390.0, 664.0), Vector2(402.0, 679.0), Vector2(412.0, 795.0)] as Array[Vector2]:
+		for code: StringName in I18n.LANGUAGES:
+			var where: String = "words under the icons %s %s" % [_size_name(window), code]
+			_section(where)
+			_settings.call("set_language", code)
+			var board: Control = await _make_any_board(35, window)
+			var hud: Control = _any_hud(board)
+			for notes: bool in [false, true] as Array[bool]:
+				if notes and code != I18n.ENGLISH:
+					continue
+				if notes:
+					hud.call("set_mistakes_available", true, true)
+					await _frames(3)
+				var bare: PackedStringArray = PackedStringArray()
+				for key: String in ["menu_button", "settings_button", "hint_button", "tutorial_button", "restart_button", "mistakes_button"]:
+					var button: Button = hud.get(key) as Button
+					if button.is_visible_in_tree() and HudIcons.word_of(button).is_empty():
+						bare.append(button.name)
+				_check(bare.is_empty(), "%s%s: every round button has its word (without: %s)" % [where, " with Notes" if notes else "", ", ".join(bare)])
+				_check_icon_buttons(board, where, _reach(board))
+			_check_no_errors(where)
+			await _free_any_board(board)
+	_settings.call("set_language", I18n.ENGLISH)
+	KeyHints.touch_override = -1
+	KeyHints.shared().reset()
 
 
 ## Level `n` on `frame` at font scale `scale` (upright when the frame is):
@@ -2181,20 +2761,20 @@ func _test_count_line(n: int, frame: Vector2) -> void:
 	for child: Node in line.get_children():
 		if child is Control and (child as Control).visible:
 			order.append(child as Control)
-	var want: Array[Control] = [hud.wave_indicator, readout]
-	if hud.par_chip.visible:
-		want.append(hud.par_chip)
-	want.append(score)
-	_check(order == want and order.back() == score, "%s: the count line reads wave, Observers, then the stars and score last (%s)" % [where, ", ".join(order.map(func(c: Control) -> String: return String(c.name)))])
+	# THE PIECE COUNT stands where the line stays shortest, after the wave.
+	var want: Array[Control] = [hud.wave_indicator, readout, score]
+	var rest: Array[Control] = order.filter(func(c: Control) -> bool: return c != hud.par_chip)
+	_check(rest == want and order.front() == hud.wave_indicator and order.has(hud.par_chip) == hud.par_chip.visible,
+		"%s: the count line reads wave, Observers, stars and score, the piece count after the wave (%s)" % [where, ", ".join(order.map(func(c: Control) -> String: return String(c.name)))])
 	var level: LevelData = board.get("level") as LevelData
-	_check(score.star_marks() == PackedStringArray([I18n.t("win"), I18n.group_digits(level.star_2), I18n.group_digits(level.star_3)]),
+	_check(score.star_marks() == PackedStringArray([I18n.group_digits(level.star_2), I18n.group_digits(level.star_3)]),
 		"%s: the star marks stand with the score (%s)" % [where, ", ".join(score.star_marks())])
 	# The readout: focusable, and it speaks every Observer.
 	var zones: Array[Dictionary] = hud.get("_zones")
 	_check(readout.visible and readout.focus_mode == Control.FOCUS_ALL, "%s: the Observers readout is shown and takes the focus" % where)
 	_check(readout.accessibility_description == ObserversReadout.spoken_for(zones),
 		"%s: its description is spoken_for() of the zones (%s)" % [where, readout.accessibility_description])
-	_check(readout.shown_text() == ObserversReadout.text_for(ObserversReadout.satisfied(zones), zones.size()),
+	_check(readout.shown_text() == ObserversReadout.text_for(ObserversReadout.satisfied(zones), zones.size(), readout.worded()),
 		"%s: it shows %s" % [where, readout.shown_text()])
 	readout.grab_focus()
 	await _frames(1)
@@ -2204,7 +2784,7 @@ func _test_count_line(n: int, frame: Vector2) -> void:
 	session.apply_actions(WAITING_UNFED[n])
 	board.call("refresh_from_session")
 	await _frames(1)
-	var score_at: Vector2 = score.get_node("ScoreRow/ScoreLabel").global_position if score.has_node("ScoreRow/ScoreLabel") else Vector2.ZERO
+	var score_at: Vector2 = score.get_node("ScoreLabel").global_position if score.has_node("ScoreLabel") else Vector2.ZERO
 	var gain_label: Label = score.find_child("GainLabel", true, false) as Label
 	var gain_at: Vector2 = gain_label.global_position
 	board.call("start_pulse")
@@ -2224,8 +2804,8 @@ func _test_count_line(n: int, frame: Vector2) -> void:
 	_check(gain_label.text == score.gain_text() and is_equal_approx(gain_label.modulate.a, 1.0), "%s: the gain is drawn whole" % where)
 	await _frames(1)
 	_check(gain_label.global_position.is_equal_approx(gain_at), "%s: the gain has its slot from the start (%s, %s)" % [where, str(gain_label.global_position), str(gain_at)])
-	if score.has_node("ScoreRow/ScoreLabel"):
-		_check(score.get_node("ScoreRow/ScoreLabel").global_position.is_equal_approx(score_at), "%s: the score does not move for the gain" % where)
+	if score.has_node("ScoreLabel"):
+		_check(score.get_node("ScoreLabel").global_position.is_equal_approx(score_at), "%s: the score does not move for the gain" % where)
 	score.step(1.0)
 	_check(not score.gain_text().is_empty(), "%s: after 1.0 s the gain still shows" % where)
 	score.step(ScoreDisplay.GAIN_SECONDS - 1.0 + 0.05)
@@ -2240,7 +2820,7 @@ func _test_count_line(n: int, frame: Vector2) -> void:
 	_check(score.gain_text().is_empty(), "%s: reduced motion: the gain just goes" % where)
 	var before: int = score.get_score()
 	score.set_score(before + 500, true)
-	var shown: String = (score.get_node("ScoreRow/ScoreLabel") as Label).text
+	var shown: String = (score.get_node("ScoreLabel") as Label).text
 	_check(shown.contains(I18n.group_digits(before + 500)) and not score.is_processing(), "%s: reduced motion: the score does not count up (%s)" % [where, shown])
 	_settings.call("set_reduced_motion", false)
 	_check_no_errors(where)
@@ -2277,10 +2857,14 @@ func _test_reveal(n: int, frame: Vector2) -> void:
 			if face == null or bool(face.get("revealed")) != shown.has(id):
 				wrong.append("%s %s" % [id, "missing" if face == null else ("hidden" if shown.has(id) else "shown")])
 			continue
+		if KEY_WORDS.has(id):
+			if _key_word_written(hud, id) != shown.has(id):
+				wrong.append("%s %s" % [id, "hidden" if shown.has(id) else "shown"])
+			continue
 		var node: Control = hud.find_child(String(id), true, false) as Control
 		if node == null:
 			wrong.append("%s missing" % id)
-		elif (node.visible if CONTEXT_IDS.has(id) else node.is_visible_in_tree()) != shown.has(id):
+		elif node.is_visible_in_tree() != shown.has(id):
 			wrong.append("%s %s" % [id, "hidden" if shown.has(id) else "shown"])
 	_check(wrong.is_empty(), "reveal level %d %s: visible exactly %s %s" % [n, at, str(shown), str(wrong)])
 	var label: String = "reveal level %d %s" % [n, at]
@@ -2387,12 +2971,13 @@ func _test_tab_walk(n: int, frame: Vector2, notes: bool) -> void:
 		await _free_board(board)
 
 
-## TAB ORDER: the stops of the board screen in the order of spec 15.34's
-## draft: Levels, the count line's parts in the order they are drawn (top
-## line first, then in reading order: wave, score, Observers and the par
-## chip where its give-way put it), combo goals, gauge, the board's
-## cursor cell, Turn, Remove, the tray's tiles, Rewind, To wave 1, Hint,
-## Tutorial, Restart, Notes, Pulse, the flag, Settings; the shown ones only.
+## TAB ORDER: the stops of the board screen as they are seen, what is read
+## first: Levels, the needed combos where they are drawn over the count line,
+## the count line's parts in the order they are drawn (top line first, then
+## in reading order), the needed combos under it, the gauge, the board's
+## cursor cell, then what is pressed: the tiles and the round buttons by
+## their lines from the top (on one line the tiles lead; the buttons in their
+## drawn order), Pulse, the flag, Settings; the shown ones only.
 func _expected_tab_walk(board: Control) -> Array[Control]:
 	var hud: Control = _any_hud(board)
 	var list: Array[Control] = [hud.get("menu_button") as Control]
@@ -2410,23 +2995,37 @@ func _expected_tab_walk(board: Control) -> Array[Control]:
 		if absf(ra.position.y - rb.position.y) > 0.5 * minf(ra.size.y, rb.size.y):
 			return ra.position.y < rb.position.y
 		return ra.position.x > rb.position.x if rtl else ra.position.x < rb.position.x)
-	list.append_array(count_line)
-	for id: String in ["combo_goals", "entropy_gauge"]:
-		list.append(hud.get(id) as Control)
+	var combos: Control = hud.get("combo_goals") as Control
+	if combos.is_visible_in_tree() and combos.get_global_rect().position.y < flow.get_global_rect().position.y:
+		list.append(combos)
+		list.append_array(count_line)
+	else:
+		list.append_array(count_line)
+		list.append(combos)
+	list.append(hud.get("entropy_gauge") as Control)
 	var cells: Dictionary = board.get("_cells") as Dictionary
 	list.append(cells.get(board.get("_cursor")) as Control)
-	var pair: Control = hud.get("context_buttons") as Control
-	if pair != null and pair.is_visible_in_tree():
-		for button: Button in pair.call("shown_buttons"):
-			list.append(button)
 	var tray: Control = hud.get("operator_tray") as Control
+	var tiles: Array[Control] = []
 	for op_type: int in GameTypes.OP_TYPE_COUNT:
-		list.append(tray.call("button_for", op_type) as Control)
+		tiles.append(tray.call("button_for", op_type) as Control)
+	# The round buttons in the order the row draws them.
 	var rewind: Control = hud.get("rewind_control") as Control
-	list.append(rewind.get("rewind_button") as Control)
-	list.append(rewind.get("first_button") as Control)
-	for id: String in ["hint_button", "tutorial_button", "restart_button", "mistakes_button", "pulse_button"]:
-		list.append(hud.get(id) as Control)
+	var row: Control = hud.get("_button_row") as Control
+	var buttons: Array[Control] = []
+	for child: Node in row.get_children():
+		if child == rewind:
+			buttons.append(rewind.get("rewind_button") as Control)
+			buttons.append(rewind.get("first_button") as Control)
+		else:
+			buttons.append(child as Control)
+	var under: bool = tray.get_global_rect().position.y >= row.get_global_rect().end.y - 0.5
+	if under:
+		list.append_array(buttons)
+	list.append_array(tiles)
+	if not under:
+		list.append_array(buttons)
+	list.append(hud.get("pulse_button") as Control)
 	list.append((hud.get("language_picker") as Control).call("opener") as Control)
 	list.append(hud.get("settings_button") as Control)
 	var shown: Array[Control] = []

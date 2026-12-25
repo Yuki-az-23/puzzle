@@ -4,11 +4,19 @@
   "name": "Its Own Type",
   "world": 1,
   "intro": "Each Observer takes its own type.",
-  "hint": "When Frequency wakes, turn the Kin to face Frequency's Observer.",
-  "cue": "New: an Observer takes one type.",
+  "hint": "This stream is for the upper Observer. Put the Kin just below it, facing up.",
+  "cue": "New: each Observer takes its own type.",
   "tutorial": [
     {
-      "caption": "An [collector:Observer] takes | its own [red:type]",
+      "caption": "New type: | [blue:Frequency]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "blue", "direction": "right"}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["blue"]}]
+      }
+    },
+    {
+      "caption": "An [collector:Observer] takes | only its own [red:type]",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right"}],
@@ -21,24 +29,6 @@
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "blue", "direction": "right"}],
         "collection_zones": [{"position": [4, 1], "accepts": ["red"]}]
-      }
-    },
-    {
-      "caption": "Tap again, or {key:rotate_operator}: | it turns",
-      "caption_touch": "Tap again: | it turns",
-      "cue": "place",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [
-          {"position": [0, 1], "type": "red", "direction": "right", "wave": [1, 0]},
-          {"position": [2, 2], "type": "blue", "direction": "up", "wave": [0, 1]}
-        ],
-        "collection_zones": [
-          {"position": [2, 0], "accepts": ["red"]},
-          {"position": [4, 1], "accepts": ["blue"]}
-        ],
-        "operators": [{"type": "adder", "pos": [2, 1], "dir": "up"}],
-        "turns": [{"actions": []}, {"actions": [{"op": "rotate", "pos": [2, 1], "dir": "right"}]}]
       }
     }
   ],

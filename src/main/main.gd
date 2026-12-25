@@ -39,6 +39,11 @@ extends Control
 ## to level 1 on a save with no star (spec 15.37, first run) and to the
 ## title otherwise; "back" on it is the same as Continue.
 ##
+## While the splash is read, ScreenWarmer (src/main/screen_warmer.gd) loads
+## the scripts of the next screens in small steps: the splash says which one
+## comes next (`next_screen() -> StringName`), and a screen says when it stands
+## still (the optional `calm_now() -> bool`), so nothing stutters.
+##
 ## The switch itself is synchronous: when navigate returns, the new screen is
 ## in the tree and `current_screen` points at it. The old screen is hidden,
 ## disabled and renamed "Outgoing<n>", and freed at the end of the frame, so
@@ -93,9 +98,13 @@ extends Control
 ## so Main does not rely on its own _input() for that: while it is in the
 ## tree it keeps a small node, "KeyHintsFeed" (KeyFeed), as the LAST child
 ## of the root. Godot calls _input() in reverse tree order, so that node sees
-## every event before any screen can consume it. It feeds KeyHints only and
-## never consumes anything; Main's own _input() feeds it too (harmless: a
-## second key changes nothing), which covers the frame before it is added.
+## every event before any screen can consume it. It measures a finger's
+## movements afresh (FingerScroll.OwnWay: the web engine gets them wrong with
+## a second finger down), and it feeds KeyHints, which only
+## looks (Main's own _input() feeds it too, harmless: a second key changes
+## nothing), and TapGuard, which stops the second tap of a double tap when the
+## first one has just put something new under the finger. show_screen() tells
+## TapGuard of every new screen.
 ##
 ## The second half of this file is the shared look of the shell screens
 ## (colours, styled buttons, the star row), built from UiStyle tokens. The menus use it through
@@ -114,8 +123,11 @@ const AriaSupport := preload("res://src/ui/aria_support.gd")
 const Haptics := preload("res://src/systems/haptics.gd")
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 const GraphicsGuard := preload("res://src/main/graphics_guard.gd")
+const ScreenWarmer := preload("res://src/main/screen_warmer.gd")
 const InputMode := preload("res://src/ui/input_mode.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
+const TapGuard := preload("res://src/ui/tap_guard.gd")
+const FingerScroll := preload("res://src/ui/finger_scroll.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 # The autoload scripts, used as types. The singletons themselves are looked
 # up in the tree (see "Autoload access" below) instead of by their global
@@ -220,6 +232,17 @@ func _ready() -> void:
 	get_tree().quit_on_go_back = false
 	_setup_web_back()
 	show_screen(start_screen(), {})
+	_warm_next_screens()
+
+
+## Launched as the game: the next screens are loaded in small steps while the
+## player reads the splash (screen_warmer.gd), the one Continue leads to first.
+func _warm_next_screens() -> void:
+	if current_screen_id != SCREEN_SPLASH or current_screen == null or not current_screen.has_method(&"next_screen"):
+		return
+	var warmer: ScreenWarmer = ScreenWarmer.new()
+	add_child(warmer)
+	warmer.begin(StringName(current_screen.call(&"next_screen")))
 
 
 ## The screen Main opens first: the creator splash when the game was
@@ -258,8 +281,8 @@ func _attach_key_feed() -> void:
 	get_tree().root.add_child(_key_feed)
 
 
-## The node that tells KeyHints about every input event first (see the
-## header). It consumes nothing.
+## The node that sees every input event first, for KeyHints and TapGuard
+## (see the header).
 func key_feed() -> Node:
 	return _key_feed
 
@@ -267,8 +290,20 @@ func key_feed() -> Node:
 class KeyFeed:
 	extends Node
 
+	## A finger's movements are as long as its own way (finger_scroll.gd).
+	var _finger: FingerScroll.OwnWay = FingerScroll.OwnWay.new()
+
 	func _input(event: InputEvent) -> void:
+		_finger.feed(event)
 		(KeyHints.shared() as KeyHints).feed(event)
+		if (TapGuard.shared() as TapGuard).feed(event, _now()):
+			get_viewport().set_input_as_handled()
+
+	func _process(_delta: float) -> void:
+		(TapGuard.shared() as TapGuard).tick(_now())
+
+	func _now() -> float:
+		return float(Time.get_ticks_msec()) / 1000.0
 
 
 func _input(event: InputEvent) -> void:
@@ -312,6 +347,7 @@ func show_screen(screen: StringName, params: Dictionary = {}) -> void:
 	move_child(instance, _background.get_index() + 1)
 	_play_fade()
 	_arm_web_history()
+	TapGuard.changed()
 	screen_changed.emit(shown)
 
 

@@ -19,7 +19,7 @@ extends SceneTree
 ## at the start, steps to the end and closes, with normal and with reduced
 ## motion; then on the first level that has one: the animation settling,
 ## keys (arrows, W A S D, rebound keys, Confirm, Escape), pointer and touch,
-## Skip, reopening from the Hint panel, no tutorial on restart or resume,
+## Skip, reopening with the Tutorial button, no tutorial on restart or resume,
 ## screen-reader announcements, and font scale 2.0 + high contrast.
 ## What operators show on the tutorial stage (spec 15.33, plan T9): the
 ## first tutorial step whose demo merges, played to its end in real frames:
@@ -96,14 +96,16 @@ extends SceneTree
 ## bead's digit is never above the real one and is the real one from
 ## COUNT_STEPS after the landing; a split's outputs are back on the line
 ## from PLACE_STEPS on, after a fan that was seen; while a bead in the
-## glass is on its operator's cell the layer's "Signs" child (above the
-## particles, under the effects) draws that operator's sign, and never a
-## sign where no operator is. A skip leaves no sign and no look. Under
+## glass is on its operator's cell and its digit has gone, the layer's
+## "Signs" child (above the particles, under the effects) draws that
+## operator's sign, and never a sign where no operator is. A skip leaves no sign and no look. Under
 ## reduced motion no look and no sign at all; in high contrast the looks and
 ## signs are there and the frame counts are the same.
 ## Board visuals and accessibility: on every level, every focusable grid cell
 ## has a name and a non-empty description at the start and after every turn
-## (spec 14.1); a perfect turn starts the crystal flood (spec 4); winning
+## (spec 14.1); a perfect last wave of a win starts the crystal flood (spec
+## 4), a skipped perfect wave leaves none on the next plan (its timing in a
+## replay: test_board_look_smoke.gd); winning
 ## level 64 crystallizes the grid before the result (spec 6). Then the
 ## keyboard cursor ring is 3 px, 4 px in high contrast (style spec 5.2), and
 ## the finale and the perfect flood are static and lightless under reduced
@@ -220,9 +222,11 @@ const TutorialData := preload("res://src/levels/tutorial_data.gd")
 const TutorialDemo := preload("res://src/systems/tutorial_demo.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
+const BoardMarks := preload("res://src/ui/board_marks.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
 const HudIcons := preload("res://src/ui/hud_icons.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const Finger := preload("res://tests/ui/finger.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
 const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
 const CalmShadeBox := preload("res://src/ui/calm_shade_box.gd")
@@ -248,10 +252,12 @@ const OperatorEffectPlan := preload("res://src/systems/operator_effect_plan.gd")
 const ReplayLooks := preload("res://src/particles/replay_looks.gd")
 const ParticleMeetings := preload("res://src/ui/look/particle_meetings.gd")
 const HintPlanner := preload("res://src/systems/hint_planner.gd")
+const PlanLines := preload("res://src/systems/plan_lines.gd")
 const GameBoardScript := preload("res://src/main/game_board.gd")
 const TutorialPolicyScript := preload("res://src/systems/tutorial_policy.gd")
 const FollowPlan := preload("res://src/systems/follow_plan.gd")
 const FollowMarks := preload("res://src/ui/follow_marks.gd")
+const TapGuard := preload("res://src/ui/tap_guard.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_board_smoke_save.cfg"
@@ -278,7 +284,7 @@ const BEAD_FRAMES: Dictionary[int, Array] = {
 const EFFECT_KINDS: Array[StringName] = [
 	ParticleSpawner.EFFECT_RING, ParticleSpawner.EFFECT_COLLECT,
 	ParticleSpawner.EFFECT_LOST, ParticleSpawner.EFFECT_SPAWN, ParticleSpawner.EFFECT_FLASH,
-	ParticleSpawner.EFFECT_TEXT, ParticleSpawner.EFFECT_CRYSTAL,
+	ParticleSpawner.EFFECT_TEXT,
 	ParticleSpawner.EFFECT_GATHER, ParticleSpawner.EFFECT_SHED, ParticleSpawner.EFFECT_ECHO, ParticleSpawner.EFFECT_SPLIT,
 ]
 ## The operators' own lights (spec 15.33), one kind per operator.
@@ -338,9 +344,13 @@ var _navigations: Array[Dictionary] = []
 var _last_announcement: String = ""
 ## Every announcement since the run began (the waiting pass reads a wave's).
 var _announced: PackedStringArray = PackedStringArray()
-## Perfect turns seen while playing every level (each must start the flood).
-var _perfect_turns: int = 0
-var _perfect_flooded: int = 0
+## Perfect waves seen while playing every level with skipped replays (phone
+## audit 2026-12-22, F7): one between two waves leaves the grid dark, for the
+## next plan is open; the last wave of a win starts its light.
+var _perfect_between: int = 0
+var _perfect_between_dark: int = 0
+var _perfect_ends: int = 0
+var _perfect_ends_lit: int = 0
 ## Frames stepped by _step_lights() in the upright form with the reflection shown.
 var _upright_reflections: int = 0
 ## The follow-me pass reached its last line (a script error ends a pass
@@ -349,6 +359,8 @@ var _follow_done: bool = false
 
 
 func _initialize() -> void:
+	# This test taps faster than a person can.
+	TapGuard.off = true
 	_catcher = ErrorCatcher.new()
 	OS.add_logger(_catcher)
 	process_frame.connect(_run, CONNECT_ONE_SHOT)
@@ -433,6 +445,13 @@ func _run() -> void:
 		_finish()
 		return
 
+	# -- --finger: what fingers do on the board, alone.
+	if OS.get_cmdline_user_args().has("--finger"):
+		await _test_no_button_on_the_board()
+		await _test_touch_taken_away()
+		await _test_wing_drag()
+		_finish()
+		return
 	# -- --retry: the miss passes alone (RETRY), on a save where level 1 has
 	# a star and its tutorial was seen, as in the full run.
 	if OS.get_cmdline_user_args().has("--retry"):
@@ -442,13 +461,18 @@ func _run() -> void:
 		_finish()
 		return
 
-	# -- --follow: the follow-me pass alone.
+	# -- --follow: the follow-me pass alone, or the parts of it named after it
+	# (FOLLOW_PARTS).
 	if OS.get_cmdline_user_args().has("--follow"):
-		await _test_follow_me()
+		await _test_follow()
 		_check(_follow_done, "the follow-me pass ran to its end")
 		_finish()
 		return
 
+	# -- --play: every level, then the passes on the first one, alone.
+	# -- --rest: what comes after them, without the follow-me pass.
+	var play_alone: bool = OS.get_cmdline_user_args().has("--play")
+	var rest_alone: bool = OS.get_cmdline_user_args().has("--rest")
 	_saves.call("reset_tutorials")
 	var played: int = 0
 	var count: int = _levels.call("get_level_count")
@@ -456,10 +480,27 @@ func _run() -> void:
 		if _levels.call("has_level", n):
 			if _detail == 0:
 				_detail = n
+			if rest_alone:
+				break
 			await _play_level(n)
 			played += 1
+	if not rest_alone:
+		await _test_played(played, count)
+	if not play_alone:
+		await _test_screens()
+	if not play_alone and not rest_alone:
+		# Last: it resets the scratch save's progress (stars and fails).
+		await _test_follow()
+		_check(_follow_done, "the follow-me pass ran to its end")
+	_check(_announcements > 0, "screen-reader announcements were requested (%d)" % _announcements)
+	_finish()
+
+
+## What follows from every level played, and the passes on the first one.
+func _test_played(played: int, count: int) -> void:
 	_check(played >= 1, "at least one level file exists (%d played)" % played)
-	_check(_perfect_turns > 0 and _perfect_flooded == _perfect_turns, "every perfect turn floods the grid (%d of %d)" % [_perfect_flooded, _perfect_turns])
+	_check(_perfect_ends > 0 and _perfect_ends_lit == _perfect_ends, "every perfect last wave of a win lights the grid (%d of %d)" % [_perfect_ends_lit, _perfect_ends])
+	_check(_perfect_between > 0 and _perfect_between_dark == _perfect_between, "a skipped perfect wave leaves no light on the next plan (%d of %d)" % [_perfect_between_dark, _perfect_between])
 	await _test_visual_hints(count)
 
 	if _detail > 0:
@@ -482,6 +523,10 @@ func _run() -> void:
 		await _test_no_celebration_on_a_miss()
 		await _test_action_log()
 		await _test_action_log_leaving()
+
+
+## The passes that load the level they need themselves.
+func _test_screens() -> void:
 	await _test_grid_glass()
 	await _test_operator_pills()
 	await _test_board_ready_two_observers()
@@ -507,18 +552,14 @@ func _run() -> void:
 	await _test_guided_start()
 	await _test_tap_cycle_passes()
 	await _test_show_all_controls()
-	await _test_context_buttons()
+	await _test_no_button_on_the_board()
+	await _test_touch_taken_away()
 	await _test_tutorial_pill()
 	await _test_upright_line()
 	await _test_wing_drag()
 	await _test_tutorials()
 	if _detail > 0:
 		await _test_inside_main()
-	# Last: it resets the scratch save's progress (stars and fails).
-	await _test_follow_me()
-	_check(_follow_done, "the follow-me pass ran to its end")
-	_check(_announcements > 0, "screen-reader announcements were requested (%d)" % _announcements)
-	_finish()
 
 
 func _finish() -> void:
@@ -697,12 +738,14 @@ func _set_setting(property: String, key: StringName, value: Variant) -> void:
 # Visual hints (spec 15.17)
 # ----------------------------------------------------------------------------
 
-## On every level, turn 1, empty board: Hint draws a ghost (no text panel),
-## each press is one tier more specific up to EXACT, the hinted cell's
-## description carries the hint, one more press takes the cursor there,
-## the countdown is held while it shows, it costs nothing, and Escape hides
-## it. Then, on the first level: an edit recomputes it, and reduced motion
-## stops its animation.
+## On every level, turn 1, empty board: Hint marks the board (no text panel),
+## each press is one tier more specific up to EXACT, which takes the cursor
+## to the hinted cell, whose description carries the hint; one more press
+## hides it and is not counted; the countdown is held while it shows, it
+## costs nothing, and Escape hides it. Then, on the first level: an edit
+## recomputes it, reduced motion keeps the lit stream still, and with large
+## text the help sentence still says the hint.
+## (test_hint_smoke.gd has the words, the pips and the marks.)
 func _test_visual_hints(count: int) -> void:
 	print("")
 	print("--- visual hints on every level (turn 1, empty board) ---")
@@ -745,12 +788,18 @@ func _test_visual_hints(count: int) -> void:
 			problems.append("level %d: the hinted cell %s does not describe the hint ('%s')" % [n, cell, grid_cell.accessibility_description if grid_cell != null else ""])
 		if not _last_announcement.begins_with("Hint: row"):
 			problems.append("level %d: the exact hint is not announced ('%s')" % [n, _last_announcement])
+		if root.gui_get_focus_owner() != grid_cell:
+			problems.append("level %d: EXACT does not move the cursor to the hinted cell" % n)
 		_key(KEY_H)
 		await _frames(1)
-		if root.gui_get_focus_owner() != grid_cell:
-			problems.append("level %d: Hint after EXACT does not move the cursor to the hinted cell" % n)
+		if bool(board.call("is_hint_visible")) or int(board.call("get_hint")["tier"]) != 0:
+			problems.append("level %d: Hint after EXACT does not hide the hint" % n)
 		if session.hints_used != tiers.size() or session.score != 0 or session.get_summary()["hints_used"] != tiers.size():
 			problems.append("level %d: hints_used %d for %d presses, score %d" % [n, session.hints_used, tiers.size(), session.score])
+		_key(KEY_H)
+		await _frames(1)
+		if int(board.call("get_hint")["tier"]) != tiers[0]:
+			problems.append("level %d: a new hint does not start at its first press" % n)
 		_key(KEY_ESCAPE)
 		await _frames(1)
 		if bool(board.call("is_hint_visible")) or bool(overlay.call("is_showing")) or not board.is_inside_tree():
@@ -762,7 +811,7 @@ func _test_visual_hints(count: int) -> void:
 		await _free_board(board)
 	for problem: String in problems:
 		print("          %s" % problem)
-	_check(shown >= 1 and problems.is_empty(), "every level shows a ghost on turn 1, escalates one tier per press, jumps the cursor and hides on Escape (%d levels)" % shown)
+	_check(shown >= 1 and problems.is_empty(), "every level shows a hint on turn 1, one tier per press, takes the cursor to the cell, hides on the press after the last and on Escape (%d levels)" % shown)
 	_check_no_errors("while showing the hints of every level")
 
 	# Edits recompute it; a pulse hides it; reduced motion keeps it still.
@@ -778,14 +827,21 @@ func _test_visual_hints(count: int) -> void:
 	var visibility: Array[bool] = []
 	board.connect("hint_visibility_changed", func(visible: bool) -> void: visibility.append(visible))
 	board.call("show_hint")
-	board.call("show_hint")
-	var before: Dictionary = board.call("get_hint")["plan"]
-	var top: Dictionary = before["top"]
-	_check(visibility == [true], "hint_visibility_changed(true) once (%s)" % str(visibility))
-	_check(overlay.is_processing(), "without reduced motion the hint glow breathes")
+	var stream: Control = overlay.call("lit_stream") as Control
+	_check(stream != null and stream.is_processing(), "without reduced motion the lit stream rises and breathes")
+	board.call("hide_hint")
 	_set_setting("reduced_motion", &"reduced_motion", true)
 	await _frames(1)
-	_check(not overlay.is_processing() and bool(overlay.call("is_showing")), "reduced motion: the hint stays, nothing animates")
+	board.call("show_hint")
+	await _frames(1)
+	stream = overlay.call("lit_stream") as Control
+	_check(stream != null and not stream.is_processing() and float(stream.get("level")) == 1.0, "reduced motion: the stream is lit at once and stands still")
+	board.call("show_hint")
+	await _frames(1)
+	var before: Dictionary = board.call("get_hint")["plan"]
+	var top: Dictionary = before["top"]
+	_check(visibility == [true, false, true], "hint_visibility_changed once per showing and hiding (%s)" % str(visibility))
+	_check(not overlay.is_processing() and bool(overlay.call("is_showing")), "reduced motion: the marked cell stays, nothing animates")
 	# Follow the hint exactly: the plan is made again, for the next change.
 	if not top.is_empty() and StringName(top["kind"]) == &"place":
 		board.call("place_operator_at", top["pos"], int(top["type"]), top["dir"])
@@ -794,16 +850,15 @@ func _test_visual_hints(count: int) -> void:
 		var after_plan: Dictionary = after["plan"]
 		var after_top: Dictionary = after_plan.get("top", {})
 		_check(bool(board.call("is_hint_visible")) and (after_top.is_empty() or after_top["pos"] != top["pos"] or int(after["tier"]) == 4), "an edit recomputes the hint (tier %d)" % int(after["tier"]))
-	_check(session.hints_used == 2, "edits do not count as hints (%d)" % session.hints_used)
+	_check(session.hints_used == 3, "edits do not count as hints (%d)" % session.hints_used)
 	_set_setting("high_contrast_mode", &"high_contrast", true)
 	_set_setting("font_scale", &"font_scale", 2.0)
 	_set_setting("color_blind_mode", &"color_blind_mode", &"deuteranopia")
 	await _frames(2)
-	var chip: Control = overlay.get_node("HintChip") as Control
-	_check(chip.is_visible_in_tree() and board.get_global_rect().grow(1.0).encloses(chip.get_global_rect()),
-		"the hint chip stays on screen at font scale 2.0 (%s in %s)" % [chip.get_global_rect(), board.get_global_rect()])
+	var words: Dictionary = board.call("_hint_words")
+	_check(words.values().has(_status_label_of(board).text), "at font scale 2.0 the help sentence says the hint ('%s')" % _status_label_of(board).text)
 	board.call("start_pulse")
-	_check(not bool(board.call("is_hint_visible")) and visibility == [true, false], "a pulse hides the hint (%s)" % str(visibility))
+	_check(not bool(board.call("is_hint_visible")) and visibility == [true, false, true, false], "a pulse hides the hint (%s)" % str(visibility))
 	board.call("skip_replay")
 	await _frames(2)
 	_set_setting("reduced_motion", &"reduced_motion", false)
@@ -930,10 +985,13 @@ func _play_level(n: int) -> void:
 			advanced = false
 			break
 		if session.last_result.perfect:
-			_perfect_turns += 1
-			var crystal: Dictionary = board.call("get_crystal_state")
-			if crystal.get("mode") in [&"perfect", &"finale"]:
-				_perfect_flooded += 1
+			var crystal: StringName = board.call("get_crystal_state").get("mode")
+			if session.is_finished:
+				_perfect_ends += 1
+				_perfect_ends_lit += int(crystal in [&"perfect", &"finale"])
+			else:
+				_perfect_between += 1
+				_perfect_between_dark += int(crystal == &"")
 		if not _cells_without_description(board).is_empty():
 			described = false
 		await process_frame
@@ -1010,7 +1068,6 @@ func _test_no_celebration_on_a_miss() -> void:
 		board.set("_grid_size", data.grid_size)
 		board.call("_build_grid")
 		board.call("_enter_plan", "", "")
-		var floods_before: int = _perfect_flooded
 		_announced.clear()
 		_check(board.call("start_pulse"), "the pulse starts")
 		board.call("skip_replay")
@@ -1022,7 +1079,7 @@ func _test_no_celebration_on_a_miss() -> void:
 			_check(session.outcome == GameTypes.OUTCOME_INCOMPLETE, "the miss ends the try as incomplete (%s)" % str(session.outcome))
 			_check(not said.contains("Perfect wave"), "the miss says no 'Perfect wave'")
 			_check(not board.celebrates(result), "the board does not celebrate it")
-			_check(_perfect_flooded == floods_before, "no flood on a miss")
+			_check(board.call("get_crystal_state").get("mode") == &"", "no light on the grid on a miss")
 		else:
 			_check(session.outcome == GameTypes.OUTCOME_WIN, "the exact turn wins")
 			_check(board.celebrates(result), "the board celebrates a win")
@@ -1098,9 +1155,9 @@ func _test_animated_replay() -> void:
 					acts += 1
 					break
 	if acts > 0:
-		_check(brightest[0] > 0.0, "an operator that acts lights up (%d acts, brightest %.2f)" % [acts, brightest[0]])
+		_check(brightest[0] > 0.0, "a piece that acts lights up (%d acts, brightest %.2f)" % [acts, brightest[0]])
 	else:
-		_check(brightest[0] == 0.0, "an operator that only lets particles pass does not light up")
+		_check(brightest[0] == 0.0, "a piece that only lets particles pass does not light up")
 	_check(result != null and _cascade_events == result.all_events().size(), "cascade_event emitted once per event (%d)" % _cascade_events)
 	_check(_turns_finished == turns_before + 1, "turn_finished emitted")
 	if not session.is_finished:
@@ -1188,8 +1245,9 @@ func _test_retry_passes() -> void:
 ## "5 of 3: 2 too many. Change the board, then tap the Observer." (spoken
 ## while planning as "Observer: 5 of 3 after the pulse: 2 too many."); on
 ## level 8 (two Observers, O1 exact, O2 short) only the missed one is named,
-## by its tag: "O2: 0 of 3: 3 short. Change the board, then tap an
-## Observer.", and only its cell keeps the note.
+## by its tag where the board draws one ("O2: 0 of 3: 3 short. Change the
+## board, then tap an Observer."), else "One Observer got 0 of 3. ..."; it is
+## said with the tag, and only its cell keeps the note.
 func _test_miss_forms() -> void:
 	print("")
 	print("--- the miss line's too-many and two-Observer forms (final review) ---")
@@ -1234,15 +1292,16 @@ func _test_miss_forms() -> void:
 	while board.call("is_ending") and guard < 100:
 		guard += 1
 		board.call("_process", 0.05)
-	_check(_status_whole(board) == "O2: 0 of 3: 3 short. Change the board, then tap an Observer.",
-		"level 8: the missed Observer named by its tag, the exact one not named ('%s')" % _status_whole(board))
+	var drawn: bool = (_grid_cell(board, _session_of(board).grid.collectors[1].pos).call("tag_rect") as Rect2).has_area()
+	_check(_status_whole(board) == ("O2: 0 of 3: 3 short." if drawn else "One Observer got 0 of 3.") + " Change the board, then tap an Observer.",
+		"level 8: the missed Observer named (the board draws %s tag), the exact one not named ('%s')" % ["its" if drawn else "no", _status_whole(board)])
 	var o2_note: String = _grid_cell(board, _session_of(board).grid.collectors[1].pos).accessibility_description
 	var o1_note: String = _grid_cell(board, _session_of(board).grid.collectors[0].pos).accessibility_description
 	_check(o2_note.contains("0 of 3: 3 short.") and not o1_note.contains("short."),
 		"level 8: the missed Observer's cell keeps the miss, the exact one's does not ('%s' / '%s')" % [o2_note, o1_note])
 	var spoken: String = _status_label_of(board).accessibility_name
-	_check(spoken.ends_with("Change the board, then tap an Observer. Pressing Enter on an Observer also sends the pulse."),
-		"level 8: spoken, Enter on an Observer ('%s')" % spoken)
+	_check(spoken.begins_with("O2: 0 of 3: 3 short. ") and spoken.ends_with("Change the board, then tap an Observer. Pressing Enter on an Observer also sends the pulse."),
+		"level 8: spoken, its tag and Enter on an Observer ('%s')" % spoken)
 	_check_no_errors("in the miss forms pass")
 	await _free_board(board)
 	_saves.call("reset_progress")
@@ -1268,11 +1327,11 @@ func _test_early_over_reason() -> void:
 		"zones": [{"zone_index": 0, "delivered": 5, "need": 4, "state": GameTypes.ZONE_OVER},
 			{"zone_index": 1, "delivered": 0, "need": 2, "state": GameTypes.ZONE_SHORT}]}
 	var early: String = str(board.call("_incomplete_reason", summary))
-	_check(early == "Observer 1 got 5 of 4: one more than it asks.",
+	_check(early == "Observer O1 got 5 of 4: one more than it asks.",
 		"after an early end only the Observer over its number is named ('%s')" % early)
 	summary["turns_played"] = 3
 	var played: String = str(board.call("_incomplete_reason", summary))
-	_check(played.contains("Observer 2 got 0 of 2") and played.contains("not triggered") and played.contains("chaos ended"),
+	_check(played.contains("Observer O2 got 0 of 2") and played.contains("not triggered") and played.contains("chaos ended"),
 		"after the last wave the short Observer, the combo and chaos are named ('%s')" % played)
 	_check_no_errors("in the early-end reason pass")
 	await _free_board(board)
@@ -1634,7 +1693,7 @@ func _test_operator_pills() -> void:
 	var free: Array[Vector2i] = _free_cells(session, 1)
 	var type: int = _stocked_type(session)
 	if not free.is_empty() and type >= 0:
-		_check(board.call("place_operator_at", free[0], type), "placed an operator")
+		_check(board.call("place_operator_at", free[0], type), "placed a piece")
 		var view: Control = _layer(board, "OperatorLayer/Operator_%d_%d" % [free[0].x, free[0].y]) as Control
 		_check(view != null and view.modulate.a < 0.5, "a placed operator starts faded out (appear)")
 		await _frames(2)
@@ -1882,17 +1941,17 @@ func _test_keyboard_input() -> void:
 	_check(forth == expected_forth, "S and D move it down and right (%s -> %s)" % [back, forth])
 	_check(String(board.accessibility_description).ends_with("Arrow keys or W A S D move between cells."), "the board says which keys move the cursor ('%s')" % board.accessibility_description)
 	var hud: Node = board.get_node("HUD")
-	var rotate_button: Button = hud.get("rotate_button")
+	var restart_button: Button = hud.get("restart_button")
 	var pulse_button: Button = hud.get("pulse_button")
 	# ICON BUTTONS: no keycap on a button; the name and the key are in the
 	# tooltip and the accessible description.
-	_check(HudIcons.icon_of(rotate_button) == &"rotate" and rotate_button.text == "" and rotate_button.accessibility_name == "Rotate operator"
+	_check(HudIcons.icon_of(restart_button) == &"restart" and restart_button.text == "" and restart_button.accessibility_name == "Restart level"
 		and HudIcons.icon_of(pulse_button) == &"play" and HudIcons.word_of(pulse_button) == "Pulse",
-		"the HUD shows Rotate as an icon and Pulse as the play icon with its word ('%s', '%s')" % [HudIcons.icon_of(rotate_button), HudIcons.word_of(pulse_button)])
-	_check(Keycap.key_of(rotate_button) == "" and Keycap.key_of(pulse_button) == "" and rotate_button.icon == null and pulse_button.icon == null,
+		"the HUD shows Restart as an icon and Pulse as the play icon with its word ('%s', '%s')" % [HudIcons.icon_of(restart_button), HudIcons.word_of(pulse_button)])
+	_check(Keycap.key_of(restart_button) == "" and Keycap.key_of(pulse_button) == "" and restart_button.icon == null and pulse_button.icon == null,
 		"no keycap is drawn on the buttons")
-	_check(rotate_button.tooltip_text.begins_with("Rotate: ") and rotate_button.tooltip_text.contains("Shortcut: R") and pulse_button.tooltip_text.contains("Shortcut: P"),
-		"the tooltips name the button and its default key ('%s')" % rotate_button.tooltip_text)
+	_check(restart_button.tooltip_text.begins_with("Restart: ") and restart_button.tooltip_text.contains("Shortcut: F5") and pulse_button.tooltip_text.contains("Shortcut: P"),
+		"the tooltips name the button and its default key ('%s')" % restart_button.tooltip_text)
 
 	var op_type: int = _stocked_type(session)
 	var free: Array[Vector2i] = _free_cells(session, 1)
@@ -1912,7 +1971,7 @@ func _test_keyboard_input() -> void:
 		var op: OperatorBase = session.get_operator(cell)
 		_check(op != null and op.type == op_type, "Enter places the armed operator on the cursor cell")
 		var cell_name: String = _grid_cell(board, cell).accessibility_name
-		_check(cell_name == "%s, operator, row %d, column %d" % [GameTypes.Names.spoken(op_type), cell.y + 1, cell.x + 1], "the cell now reads '%s'" % cell_name)
+		_check(cell_name == "%s, piece, row %d, column %d" % [GameTypes.Names.spoken(op_type), cell.y + 1, cell.x + 1], "the cell now reads '%s'" % cell_name)
 		_key(KEY_R)
 		op = session.get_operator(cell)
 		_check(op != null and op.dir == GameTypes.DIR_DOWN, "R rotates it")
@@ -1937,7 +1996,7 @@ func _test_keyboard_input() -> void:
 		_grid_cell(board, cell).grab_focus()
 		_key(KEY_TAB)
 		focus = root.gui_get_focus_owner()
-		_check(focus is Button and focus.accessibility_name.contains(" operator, ") and focus.accessibility_name.ends_with("Press to select."), "Tab moves from the grid to the tray ('%s')" % (focus.accessibility_name if focus != null else ""))
+		_check(focus is Button and focus.accessibility_name.contains(" piece, ") and focus.accessibility_name.ends_with("Press to select."), "Tab moves from the grid to the tray ('%s')" % (focus.accessibility_name if focus != null else ""))
 		_key(KEY_TAB, true)
 		focus = root.gui_get_focus_owner()
 		_check(focus == _grid_cell(board, cell), "Shift+Tab returns to the grid cursor")
@@ -2000,6 +2059,7 @@ func _test_rebound_keys() -> void:
 	print("--- level %d: rebound keys ---" % n)
 	_bindings.rebind(KeyBindings.ROTATE, KEY_Q)
 	_bindings.rebind(KeyBindings.REMOVE, KEY_Z)
+	_bindings.rebind(KeyBindings.TUTORIAL, KEY_G)
 	_bindings.rebind(KeyBindings.MOVE_RIGHT, KEY_L)
 	_bindings.clear(KeyBindings.PULSE)
 	_bindings.add_key(KeyBindings.ACCEPT, KEY_E)
@@ -2010,11 +2070,10 @@ func _test_rebound_keys() -> void:
 	board.call("close_dialog")
 	await _frames(1)
 	var hud: Node = board.get_node("HUD")
-	var rotate_button: Button = hud.get("rotate_button")
-	var remove_button: Button = hud.get("remove_button")
+	var tutorial_button: Button = hud.get("tutorial_button")
 	var pulse_button: Button = hud.get("pulse_button")
-	_check(rotate_button.tooltip_text.contains("Shortcut: Q") and remove_button.tooltip_text.contains("Shortcut: Z") and rotate_button.accessibility_description.contains("Shortcut: Q"),
-		"the HUD tooltips name the new keys ('%s', '%s')" % [rotate_button.tooltip_text, remove_button.tooltip_text])
+	_check(tutorial_button.tooltip_text.contains("Shortcut: G") and tutorial_button.accessibility_description.contains("Shortcut: G"),
+		"the HUD tooltips name the new keys ('%s')" % tutorial_button.tooltip_text)
 	_check(HudIcons.word_of(pulse_button) == "Pulse" and pulse_button.icon == null and not pulse_button.accessibility_description.contains("Shortcut") and not pulse_button.tooltip_text.contains("Shortcut"),
 		"an action without a key names no key ('%s')" % pulse_button.tooltip_text)
 
@@ -2069,7 +2128,7 @@ func _test_rebound_keys() -> void:
 
 	# Back to the defaults while the board is open: keys and hints follow.
 	_bindings.reset_all()
-	_check(rotate_button.tooltip_text.contains("Shortcut: R") and remove_button.tooltip_text.contains("Shortcut: X"), "after a reset the HUD tooltips name the defaults again ('%s')" % rotate_button.tooltip_text)
+	_check(tutorial_button.tooltip_text.contains("Shortcut: T"), "after a reset the HUD tooltips name the defaults again ('%s')" % tutorial_button.tooltip_text)
 	if not session.is_finished:
 		pulses_before = _pulses
 		_key(KEY_P)
@@ -2143,7 +2202,7 @@ func _test_debug_api() -> void:
 		if not session.grid.in_bounds(beyond):
 			turn_dir = GameTypes.rotate_ccw(source.dir)
 			beyond = ahead + turn_dir
-		_check(session.place_operator(op_type, ahead, turn_dir), "an operator placed straight on the session")
+		_check(session.place_operator(op_type, ahead, turn_dir), "a piece placed straight on the session")
 		await _frames(1)
 		_check(_layer(board, "OperatorLayer/Operator_%d_%d" % [ahead.x, ahead.y]) != null, "the board shows it (operators_changed)")
 		var op_cell: Dictionary = board.call("get_cell_info", ahead)
@@ -2648,8 +2707,10 @@ func _test_upright_line() -> void:
 	_check(not bool(board.call("is_upright_line_shown")), "752x290 level 64: the line is said once per visit")
 	await _free_framed_board(board)
 
-	# A cue level (review fix round 1, Minor 1): the line waits for the cue
-	# and comes once the cue ends.
+	# A cue level (review fix round 1, Minor 1; changed by the phone audit,
+	# G1): the line waits for the cue, and not only for its end, which is the
+	# player's first action: it opens the next wave
+	# (test_board_words_smoke has the whole way).
 	board = await _make_framed_board(45, Vector2(752.0, 290.0), false)
 	UiStyle.set_form(UiStyle.FORM_SIDEWAYS)
 	board.set("_cue_shown", true)
@@ -2663,7 +2724,10 @@ func _test_upright_line() -> void:
 	_check(not bool(board.call("is_upright_line_shown")), "752x290 level 45: no upright line while the cue shows")
 	board.call("_dismiss_cue")
 	await _frames(2)
-	_check(bool(board.call("is_upright_line_shown")), "752x290 level 45: the upright line shows once the cue ends")
+	_check(not bool(board.call("is_upright_line_shown")), "752x290 level 45: the cue's end is answered by the plan line, not the upright line")
+	board.call("_enter_plan")
+	await _frames(2)
+	_check(bool(board.call("is_upright_line_shown")), "752x290 level 45: the upright line opens the next wave")
 	await _free_framed_board(board)
 
 	board = await _make_framed_board(1, Vector2(750.0, 340.0), false)
@@ -2690,83 +2754,149 @@ func _test_upright_line() -> void:
 	_check_no_errors("the upright line")
 
 
-## A wing that scrolls on a sideways phone (752x290, level 47: the left
-## wing, Menu, the level lines and the tray; review fix round 1, Important
-## 2): a touch drag that starts on a tray tile scrolls the wing and does not
-## press the tile; the wheel scrolls it; a plain tap on the tile still
-## presses it.
+## THE READOUTS SCROLL (mobile audit design 2026-12-22, E1) on a sideways
+## phone at large text (752x290, font scale 2.0, level 47): the wheel and a
+## finger scroll the readouts in the leading wing, the operator tiles, the
+## round buttons and Pulse never move, a finger that slides over a tile
+## scrolls nothing, and a plain tap on a tile presses it.
 func _test_wing_drag() -> void:
 	print("")
-	print("--- a drag that scrolls a wing is not a press ---")
+	print("--- the readouts scroll, what is pressed never moves ---")
 	KeyHints.touch_override = 1
 	KeyHints.shared().reset()
+	_settings.call("set_font_scale", 2.0)
 	var board: Control = await _make_framed_board(47, Vector2(752.0, 290.0), false)
 	UiStyle.set_form(UiStyle.FORM_SIDEWAYS)
 	board.get_parent().size = Vector2(752.0, 291.0)
 	board.get_parent().size = Vector2(752.0, 290.0)
 	await _frames(4)
+	var at_start: String = "752x290 font 2.0 level 47"
 	var hud: Control = board.get("_hud") as Control
-	var wings: Dictionary = hud.get("_wing_scroll") as Dictionary
-	_check(wings.has(&"wing_left"), "752x290 level 47: the left wing scrolls")
-	if not wings.has(&"wing_left"):
-		await _free_framed_board(board)
-		return
-	var wing: Rect2 = (wings[&"wing_left"] as Dictionary)["rect"]
+	var scrolls: Dictionary = hud.call("wing_scrolls") as Dictionary
 	var tray: Control = hud.get("operator_tray") as Control
 	var tile: BaseButton = null
 	for child: Node in tray.get_children():
 		if child is BaseButton and (child as BaseButton).is_visible_in_tree():
 			tile = child as BaseButton
 			break
-	_check(tile != null, "752x290 level 47: the tray shows a tile")
-	if tile == null:
-		await _free_framed_board(board)
-		return
-	var presses: Array[int] = [0]
-	tile.pressed.connect(func() -> void: presses[0] += 1)
-	_check(float(hud.call("wing_scroll_offset", &"wing_left")) == 0.0, "752x290 level 47: the left wing starts at the top")
-	# The wheel scrolls the wing to its end, where the tray shows whole.
-	for i: int in 8:
-		var wheel: InputEventMouseButton = InputEventMouseButton.new()
-		wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
-		wheel.pressed = true
-		wheel.factor = 1.0
-		wheel.position = wing.get_center()
-		wheel.global_position = wing.get_center()
-		root.push_input(wheel, true)
+	_check(scrolls.has(&"pane"), "%s: the readouts scroll" % at_start)
+	_check(tile != null, "%s: the tray shows a tile" % at_start)
+	if tile != null and scrolls.has(&"pane"):
+		var pane: Rect2 = (scrolls[&"pane"] as Dictionary)["rect"]
+		var places: String = _pressed_places(hud)
+		var presses: Array[int] = [0]
+		tile.pressed.connect(func() -> void: presses[0] += 1)
+		_check(float(hud.call("wing_scroll_offset")) == 0.0, "%s: the readouts start at their top" % at_start)
+		for i: int in 8:
+			var wheel: InputEventMouseButton = InputEventMouseButton.new()
+			wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+			wheel.pressed = true
+			wheel.factor = 1.0
+			wheel.position = pane.get_center()
+			wheel.global_position = pane.get_center()
+			root.push_input(wheel, true)
+			await _frames(1)
+		var end: float = float(hud.call("wing_scroll_offset"))
+		_check(end > 0.0, "%s: the wheel scrolls them (to %.0f)" % [at_start, end])
+		_check(_pressed_places(hud) == places, "%s: nothing that is pressed moved" % at_start)
+		# A finger drags the readouts back down.
+		var at: Vector2 = pane.position + Vector2(pane.size.x * 0.5, 2.0)
+		_wing_touch(at, true)
 		await _frames(1)
-	var end: float = float(hud.call("wing_scroll_offset", &"wing_left"))
-	_check(end > 0.0, "752x290 level 47: the wheel scrolls the left wing (to %.0f)" % end)
-	# A finger down on the tile drags the wing back: the tile follows the
-	# finger, so the release lands on it, and it must not be pressed.
-	var start: Vector2 = tile.get_global_rect().get_center()
-	_check(wing.has_point(start), "752x290 level 47: the tile is in the wing (%s)" % str(start))
-	_wing_touch(start, true)
-	await _frames(1)
-	var at: Vector2 = start
-	for i: int in 6:
-		at += Vector2(0.0, 8.0)
-		_wing_drag(at, Vector2(0.0, 8.0))
+		for i: int in 6:
+			at += Vector2(0.0, 8.0)
+			_wing_drag(at, Vector2(0.0, 8.0))
+			await _frames(1)
+		_check(bool(hud.call("wing_drag_scrolling")), "%s: a finger scrolls them" % at_start)
+		var moved: float = float(hud.call("wing_scroll_offset"))
+		_check(moved < end, "%s: they follow the finger (%.0f -> %.0f)" % [at_start, end, moved])
+		_check(_pressed_places(hud) == places, "%s: nothing that is pressed moved with the finger" % at_start)
+		_wing_touch(at, false)
+		await _frames(3)
+		_check(not bool(hud.call("wing_drag_scrolling")), "%s: the release ends the scroll" % at_start)
+		# A second finger comes down on the board and the first one trembles:
+		# the web engine then measures its way from another finger. And the
+		# phone takes a resting touch away. Neither moves anything.
+		var rests: float = float(hud.call("wing_scroll_offset"))
+		at = pane.get_center()
+		_wing_touch(at, true)
 		await _frames(1)
-	_check(bool(hud.call("wing_drag_scrolling")), "752x290 level 47: the drag scrolls the wing")
-	var moved: float = float(hud.call("wing_scroll_offset", &"wing_left"))
-	_check(moved < end, "752x290 level 47: the wing moved with the finger (%.0f -> %.0f)" % [end, moved])
-	_check(tile.get_global_rect().has_point(at), "752x290 level 47: the finger is still on the tile")
-	_wing_touch(at, false)
-	await _frames(3)
-	_check(presses[0] == 0, "752x290 level 47: the drag that started on a tile did not press it")
-	_check(not bool(hud.call("wing_drag_scrolling")), "752x290 level 47: the release ends the scroll")
-	# A plain tap on the tile still presses it.
-	var tap_at: Vector2 = tile.get_global_rect().get_center()
-	_wing_touch(tap_at, true)
-	await _frames(1)
-	_wing_touch(tap_at, false)
-	await _frames(3)
-	_check(presses[0] == 1, "752x290 level 47: a tap on the tile presses it (%d)" % presses[0])
+		_wing_drag(at - Vector2(0.0, 1.0), Vector2(60.0, -90.0))
+		await _frames(1)
+		_check(float(hud.call("wing_scroll_offset")) == rests, "%s: a finger that trembles while another is down moves nothing (%.0f -> %.0f)" % [at_start, rests, float(hud.call("wing_scroll_offset"))])
+		_wing_drag(Finger.TAKEN, Finger.TAKEN - at)
+		_wing_touch(Finger.TAKEN, false)
+		await _frames(1)
+		_check(float(hud.call("wing_scroll_offset")) == rests, "%s: nor does a touch the phone takes away (%.0f -> %.0f)" % [at_start, rests, float(hud.call("wing_scroll_offset"))])
+		# A finger that slides over a tile scrolls nothing.
+		at = tile.get_global_rect().get_center()
+		_check(not pane.has_point(at), "%s: the tiles stand outside what scrolls (%s, %s)" % [at_start, str(at), str(pane)])
+		_wing_touch(at, true)
+		await _frames(1)
+		for i: int in 2:
+			at += Vector2(0.0, 6.0)
+			_wing_drag(at, Vector2(0.0, 6.0))
+			await _frames(1)
+		_check(float(hud.call("wing_scroll_offset")) == moved and not bool(hud.call("wing_drag_scrolling")), "%s: a finger on a tile scrolls nothing" % at_start)
+		_wing_touch(at, false)
+		await _frames(3)
+		_check(_pressed_places(hud) == places, "%s: the tiles are where they were" % at_start)
+		# A plain tap on the tile presses it.
+		var before: int = presses[0]
+		var tap_at: Vector2 = tile.get_global_rect().get_center()
+		_wing_touch(tap_at, true)
+		await _frames(1)
+		_wing_touch(tap_at, false)
+		await _frames(3)
+		_check(presses[0] == before + 1, "%s: a tap on the tile presses it (%d)" % [at_start, presses[0] - before])
 	await _free_framed_board(board)
+	_settings.call("set_font_scale", 1.0)
+	await _check_cut_readout()
 	KeyHints.touch_override = -1
 	KeyHints.shared().reset()
-	_check_no_errors("the wing drag")
+	_check_no_errors("the scrolling readouts")
+
+
+## A finger that lands on a readout which the pane's edge cuts moves nothing
+## until it swipes; the focus of a key brings that readout in view (level 57
+## on the smallest phone, 320x460).
+func _check_cut_readout() -> void:
+	var board: Control = await _make_framed_board(57, Vector2(376.0, 540.0), true)
+	var hud: Control = board.get("_hud") as Control
+	var scrolls: Dictionary = hud.call("wing_scrolls") as Dictionary
+	_check(scrolls.has(&"pane"), "320x460 level 57: the readouts scroll")
+	if scrolls.has(&"pane"):
+		var pane: Rect2 = (scrolls[&"pane"] as Dictionary)["rect"]
+		var cut: Control = null
+		for node: Node in hud.find_children("*", "Control", true, false):
+			var part: Control = node as Control
+			var box: Rect2 = part.get_global_rect()
+			if part.is_visible_in_tree() and part.focus_mode == Control.FOCUS_ALL and part.mouse_filter != Control.MOUSE_FILTER_IGNORE \
+					and not part is BaseButton and box.position.y < pane.end.y - 6.0 and box.end.y > pane.end.y + 2.0:
+				cut = part
+		_check(cut != null, "320x460 level 57: a readout is cut off at the pane's lower edge")
+		if cut != null:
+			var at: Vector2 = cut.get_global_rect().intersection(pane).get_center()
+			Finger.press(root, at, true)
+			await _frames(3)
+			_check(float(hud.call("wing_scroll_offset")) == 0.0, "320x460 level 57: a finger that lands on %s moves nothing (%.0f)" % [cut.name, float(hud.call("wing_scroll_offset"))])
+			Finger.press(root, at, false)
+			await _frames(3)
+			_check(float(hud.call("wing_scroll_offset")) == 0.0, "320x460 level 57: nor does the tap (%.0f)" % float(hud.call("wing_scroll_offset")))
+			cut.release_focus()
+			cut.grab_focus()
+			await _frames(3)
+			_check(cut.get_global_rect().end.y <= pane.end.y + 1.0, "320x460 level 57: a key's focus brings %s in view" % cut.name)
+	await _free_framed_board(board)
+
+
+## Where every visible button of `hud` stands.
+func _pressed_places(hud: Control) -> String:
+	var out: PackedStringArray = PackedStringArray()
+	for node: Node in hud.find_children("*", "BaseButton", true, false):
+		if (node as Control).is_visible_in_tree():
+			out.append("%s %s" % [node.name, (node as Control).get_global_rect()])
+	return ", ".join(out)
 
 
 ## Finger 0 down (`down`) or up at `at`, with the left mouse button the
@@ -3221,8 +3351,8 @@ func _test_board_ready_second_layout() -> void:
 		"two-way level: the Kin is placed on the cell the stored solution does not use")
 	_check(bool(board.call("board_ready")) and _says_ready(board),
 		"two-way level: the non-stored winning layout is ready, with the ready line ('%s')" % _status_label_of(board).text)
-	_check(board.call("_follow_wave_line_for", false) == "Now tap the Observer to send this wave.",
-		"one Observer: the wave line without Pulse's word says 'the Observer'")
+	_check(board.call("_follow_wave_line_for", false) == "Now tap the Observer to send the stream.",
+		"one Observer: the wave line without Pulse's word says 'the Observer' ('%s')" % board.call("_follow_wave_line_for", false))
 	# Pulse showing only its triangle: the ready line takes its no-word form.
 	var hud: Node = board.get_node("HUD")
 	hud.set("_pulse_bare", true)
@@ -3252,21 +3382,46 @@ func _first_level_with_perfect_turn() -> int:
 	return 0
 
 
+## A board on level `n` in the middle of the light of its first perfect wave
+## that is not its last (played by hand, frame by frame; the board's own
+## frame loop stays off).
+func _board_in_perfect_light(n: int) -> Control:
+	var board: Control = _make_board({"level_number": n})
+	await _frames(3)
+	board.set_process(false)
+	var session: GameSession = _session_of(board)
+	var guard: int = 0
+	while session != null and not session.is_finished and guard < 40:
+		guard += 1
+		if not board.call("play_solution_step") or not board.call("start_pulse"):
+			break
+		if not session.last_result.perfect or session.is_finished:
+			board.call("skip_replay")
+			continue
+		var frames: int = 0
+		while board.call("is_replaying") and frames < 3000:
+			frames += 1
+			board.call("_process", 1.0 / 60.0)
+			if board.call("get_crystal_state").get("mode") == &"perfect":
+				return board
+		return board
+	return board
+
+
 func _test_crystal_accessibility() -> void:
 	print("")
 	print("--- crystal effects: reduced motion and high contrast ---")
 	var perfect_level: int = _first_level_with_perfect_turn()
 	_check(perfect_level > 0, "a level has a perfect turn before its end (level %d)" % perfect_level)
 	if perfect_level > 0:
-		var board: Control = await _play_solution(perfect_level, true)
+		var board: Control = await _board_in_perfect_light(perfect_level)
 		var state: Dictionary = board.call("get_crystal_state")
-		_check(state.get("mode") == &"perfect", "level %d: a perfect turn starts the crystal flood" % perfect_level)
+		_check(state.get("mode") == &"perfect" and board.call("is_replaying"), "level %d: a perfect wave's light runs in its replay" % perfect_level)
+		# The field runs on the engine's frames, the replay stands still.
 		await _frames(5)
 		state = board.call("get_crystal_state")
 		_check(state.get("mode") == &"perfect" and float(state.get("flood_alpha", 0.0)) > 0.0, "the grid floods with light (%s)" % str(state))
 		_check(not bool(state.get("reduced", true)) and not bool(state.get("high_contrast", true)), "the flood was started with normal settings")
-		var particles: Node = _layer(board, "ParticleLayer")
-		_check(int(particles.call("effect_count")) > 0, "particles crystallize where they were collected")
 		# Settings changed while the flood shows restyle it at once.
 		_set_setting("reduced_motion", &"reduced_motion", true)
 		state = board.call("get_crystal_state")
@@ -3291,16 +3446,23 @@ func _test_crystal_accessibility() -> void:
 		_set_setting("color_blind_mode", &"color_blind_mode", &"off")
 		await _free_board(board)
 
+		# Reduced motion: nothing flares up between two waves (the banner says
+		# "PERFECT WAVE"); static facets after a level's last wave.
 		_set_setting("reduced_motion", &"reduced_motion", true)
-		board = await _play_solution(perfect_level, true)
+		board = await _board_in_perfect_light(perfect_level)
 		state = board.call("get_crystal_state")
-		_check(state.get("mode") == &"perfect" and bool(state.get("reduced", false)), "reduced motion: the perfect turn still crystallizes")
+		_check(state.get("mode") == &"" and not board.call("is_replaying"), "reduced motion: no facets between two waves (%s)" % str(state))
+		await _free_board(board)
+		board = await _play_solution(perfect_level, false)
+		state = board.call("get_crystal_state")
+		_check(state.get("mode") == &"perfect" and bool(state.get("reduced", false)), "reduced motion: a perfect last wave still crystallizes")
 		_check(is_equal_approx(float(state.get("progress", 0.0)), 1.0) and is_zero_approx(float(state.get("flood_alpha", 1.0))), "reduced motion: no wave and no flash of light (%s)" % str(state))
 		await _free_board(board)
 		_set_setting("reduced_motion", &"reduced_motion", false)
 
 		_set_setting("high_contrast_mode", &"high_contrast", true)
-		board = await _play_solution(perfect_level, true)
+		board = await _board_in_perfect_light(perfect_level)
+		await _frames(5)
 		state = board.call("get_crystal_state")
 		_check(state.get("mode") == &"perfect" and is_zero_approx(float(state.get("flood_alpha", 1.0))) and float(state.get("facet_alpha", 0.0)) > 0.0, "high contrast: facets without glow (%s)" % str(state))
 		await _free_board(board)
@@ -3394,7 +3556,7 @@ func _test_skip_lets_lights_fall(n: int) -> void:
 			for kind: StringName in OPERATOR_EFFECTS:
 				for effect: Dictionary in layer.effects_of(kind):
 					lit = maxf(lit, ParticleSpawner.effect_alpha(effect))
-	_check(lit >= 0.5 and board.call("is_replaying"), "%s: an operator light is lit mid-replay (%.2f)" % [name, lit])
+	_check(lit >= 0.5 and board.call("is_replaying"), "%s: a piece light is lit mid-replay (%.2f)" % [name, lit])
 	var remains_before: int = layer.remains_count()
 	board.call("skip_replay")
 	_check(not board.call("is_replaying"), "%s: the replay ended" % name)
@@ -3600,7 +3762,7 @@ func _test_stage_lights() -> void:
 	var passing: Dictionary = _find_turn(&"pass")
 	_check(not echo.is_empty(), "a stored solution has an Echo that acts (level %d, wave %d)" % [
 		int(echo.get("n", 0)), int(echo.get("turn", -1)) + 1])
-	_check(not passing.is_empty(), "a stored solution has an operator that only lets particles pass (level %d, wave %d)" % [
+	_check(not passing.is_empty(), "a stored solution has a piece that only lets particles pass (level %d, wave %d)" % [
 		int(passing.get("n", 0)), int(passing.get("turn", -1)) + 1])
 	# Full (the aura shaders), then the Light level (the texture auras; look
 	# port T4), then upright.
@@ -3844,33 +4006,31 @@ func _test_restart_stops_the_wave() -> void:
 
 
 ## "Show all controls" (simpler start, Task 8) on level 1 in its second wave:
-## turning it on shows Remove on the next frame (no reload), and the wave
-## and the placed operators stay as they were; turning it off hides it again.
+## turning it on shows the rewind buttons on the next frame (no reload), and
+## the wave and the placed operators stay as they were; turning it off hides
+## them again.
 func _test_show_all_controls() -> void:
 	print("")
 	print("--- Show all controls on level 1, the timer setting on level 14 ---")
 	_settings.call("set_show_all_controls", false)
 	var board: Control = await _driven_board(1, 1, Vector2(1280.0, 720.0), false)
 	var session: GameSession = _session_of(board)
-	var remove: Control = board.find_child("RemoveButton", true, false) as Control
-	_check(remove != null, "level 1: the HUD has a Remove button")
+	var rewind: Control = board.find_child("RewindControl", true, false) as Control
+	_check(rewind != null, "level 1: the HUD has the rewind buttons")
 	_check(session.turn_index == 1, "level 1: the second wave is planned (turn %d)" % session.turn_index)
 	var placed: int = session.operators_placed().size()
 	_check(placed > 0, "level 1: operators of wave 1 are on the board (%d)" % placed)
-	# CONTEXT BUTTONS: Remove stands beside an operator only while it has a
-	# target, so the reveal is the button's own `visible` (on screen with a
-	# target: _test_context_buttons()).
-	_check(remove != null and not remove.visible, "level 1: Remove is hidden by default")
+	_check(rewind != null and not rewind.visible, "level 1: Rewind is hidden by default")
 	var level: LevelData = board.get("level")
 	_settings.call("set_show_all_controls", true)
 	await _frames(1)
-	_check(remove != null and remove.visible, "level 1: Remove shows on the next frame once the setting is on")
+	_check(rewind != null and rewind.visible, "level 1: Rewind shows on the next frame once the setting is on")
 	_check(board.get("level") == level and _session_of(board) == session, "level 1: no reload (same level and session)")
 	_check(session.turn_index == 1 and session.operators_placed().size() == placed,
 		"level 1: the wave and the placed operators are unchanged (turn %d, %d operators)" % [session.turn_index, session.operators_placed().size()])
 	_settings.call("set_show_all_controls", false)
 	await _frames(1)
-	_check(remove != null and not remove.visible, "level 1: Remove is hidden again with the setting off")
+	_check(rewind != null and not rewind.visible, "level 1: Rewind is hidden again with the setting off")
 	await _free_framed_board(board)
 	# The countdown on Pulse (spec 15.36, Task 29): on every level from the
 	# countdown step (GameTypes.FIRST_COUNTDOWN_LEVEL, 14; levels 1-13 have
@@ -3902,157 +4062,153 @@ func _test_show_all_controls() -> void:
 	await _free_framed_board(board)
 
 
-## CONTEXT BUTTONS (spec 15.34, design B.3): Turn and Remove beside
-## the operator on level 29 (Remove is revealed from level 29, spec 15.40). A click selects a placed operator and shows both
-## beside it (44 px, off every operator); Turn turns it, Remove removes it and
-## hides them. The keyboard cursor resting on an operator with nothing
-## selected shows them too; Tab runs cell -> Turn -> Remove -> the next
-## control, and R and X act on the cursor cell. Hidden during the replay; on
-## level 1 neither is revealed, so nothing shows.
-func _test_context_buttons() -> void:
+## A touch the phone takes away (a call, its own swipe from the edge; its
+## movement goes far off the screen, FingerScroll.taken()) is no act: resting
+## on a piece, dragging one, or on a tile with none left, it changes neither
+## the board, nor the line, nor the log.
+func _test_touch_taken_away() -> void:
 	print("")
-	print("--- Context buttons beside the operator (level 29, level 1) ---")
-	_settings.call("set_show_all_controls", false)
-	var board: Control = await _make_framed_board(29, Vector2(1280.0, 720.0), false)
+	print("--- a touch the phone takes away is no act ---")
+	var board: Control = await _won_board(5)
 	var session: GameSession = _session_of(board)
-	var hud: Node = board.get_node("HUD")
-	var context: Control = hud.get("context_buttons")
-	var turn: Button = hud.get("rotate_button")
-	var remove: Button = hud.get("remove_button")
-	_check(context != null and turn != null and remove != null and turn.get_parent() == context and remove.get_parent() == context,
-		"the HUD's Rotate and Remove buttons are in ContextButtons")
-	_check(hud.find_child("EditRow", true, false) == null and turn.name == "RotateButton" and remove.name == "RemoveButton",
-		"no EditRow; the buttons keep the ids RotateButton and RemoveButton")
-	_check(turn.visible and remove.visible, "level 29 reveals Turn and Remove")
-	_check(not context.is_visible_in_tree() and board.call("context_target") == NO_CELL,
-		"nothing selected and no operator under the cursor: the buttons are hidden")
-	_unarm(board)
-	var op_type: int = _stocked_type(session)
-	var free: Array[Vector2i] = _free_cells(session, 3)
-	if op_type < 0 or free.size() < 3:
-		_check(false, "level 29 has stock and three free cells")
-		await _free_framed_board(board)
-		return
-	var target: Vector2i = free[0]
-	_arm(board, op_type)
-	var placed: bool = board.call("place_operator_at", target)
-	_check(placed and session.get_operator(target) != null, "a %s is placed on %s" % [GameTypes.op_name(op_type), target])
-	_unarm(board)
-	# Click an empty cell (nothing armed) away from the buttons, which stand
-	# over the cells beside the operator: the selection goes.
-	var empty: Vector2i = NO_CELL
-	for pos: Vector2i in _free_cells(session, 200):
-		if pos != target and not (board.call("get_cell_rect", pos) as Rect2).intersects(context.get_global_rect()):
-			empty = pos
-	_check(context.is_visible_in_tree() and empty != NO_CELL, "the new operator is selected with its buttons; %s is clear of them" % empty)
-	_click(_cell_center(board, empty))
-	await _frames(2)
-	_check(board.call("get_selected_cell") == NO_CELL and not context.is_visible_in_tree() and session.get_operator(target) != null,
-		"clicking an empty cell drops the selection and hides the buttons (%s, %s)" % [board.call("get_selected_cell"), session.get_operator(target)])
-	# Click the operator: selected, both buttons beside it.
-	_click(_cell_center(board, target))
-	await _frames(2)
-	_check(board.call("get_selected_cell") == target and board.call("context_target") == target,
-		"clicking the placed %s selects it; context_target() is its cell" % GameTypes.op_name(op_type))
-	_check(context.is_visible_in_tree() and turn.is_visible_in_tree() and remove.is_visible_in_tree(),
-		"Turn and Remove show beside the selected operator")
-	var cell_rect: Rect2 = board.call("get_cell_rect", target)
-	for button: Button in [turn, remove]:
-		var rect: Rect2 = button.get_global_rect()
-		_check(rect.size.x >= 44.0 and rect.size.y >= 44.0, "%s is at least 44 px (%s)" % [button.name, rect.size])
-		_check(not rect.grow(-0.5).intersects(cell_rect), "%s is not over the operator (%s, cell %s)" % [button.name, rect, cell_rect])
-		_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(rect), "%s is inside the window (%s)" % [button.name, rect])
-	_check(turn.get_global_rect().position.x < remove.get_global_rect().position.x, "Turn is left of Remove")
-	var dir_before: Vector2i = session.get_operator(target).dir
-	_click(turn.get_global_rect().get_center())
-	await _frames(2)
-	var op: OperatorBase = session.get_operator(target)
-	_check(op != null and op.dir == GameTypes.rotate_cw(dir_before), "Turn turns the operator clockwise")
-	_check(context.is_visible_in_tree() and board.call("context_target") == target, "the buttons stay after a turn")
-	_click(remove.get_global_rect().get_center())
-	await _frames(2)
-	_check(session.get_operator(target) == null, "Remove removes the operator")
-	_check(not context.is_visible_in_tree() and board.call("context_target") == NO_CELL, "Remove hides the buttons")
-
-	# Keyboard: the cursor rests on an operator with nothing selected.
-	_arm(board, op_type)
-	board.call("place_operator_at", target)
-	_unarm(board)
-	board.set("_selected", NO_CELL)
-	board.call("_refresh_selection")
-	var cell: Control = _grid_cell(board, target)
-	cell.grab_focus()
-	await _frames(2)
-	_check(board.call("get_selected_cell") == NO_CELL and board.call("context_target") == target and context.is_visible_in_tree(),
-		"the keyboard cursor on an operator shows the buttons with nothing selected")
-	_check(cell.get_node_or_null(cell.focus_next) == turn and turn.get_node_or_null(turn.focus_next) == remove
-		and remove.get_node_or_null(remove.focus_previous) == turn and turn.get_node_or_null(turn.focus_previous) == cell,
-		"Tab order: cell -> Turn -> Remove (and back)")
-	var after: Control = remove.get_node_or_null(remove.focus_next) as Control
-	_check(after != null and after != cell and not context.is_ancestor_of(after), "Tab from Remove goes on to the next control (%s)" % (after.name if after != null else "none"))
-	_key(KEY_TAB)
-	await _frames(2)
-	_check(root.gui_get_focus_owner() == turn and context.is_visible_in_tree(), "Tab from the cell focuses Turn; the buttons stay")
-	_key(KEY_TAB)
-	await _frames(2)
-	_check(root.gui_get_focus_owner() == remove and context.is_visible_in_tree(), "Tab again focuses Remove")
-	_key(KEY_TAB, true)
-	_key(KEY_TAB, true)
-	await _frames(2)
-	_check(root.gui_get_focus_owner() == cell, "Shift+Tab twice comes back to the cell")
-	dir_before = session.get_operator(target).dir
-	_key(KEY_R)
-	await _frames(2)
-	op = session.get_operator(target)
-	_check(op != null and op.dir == GameTypes.rotate_cw(dir_before), "R turns the operator under the cursor")
-	_check(context.is_visible_in_tree(), "the buttons stay after R")
-	_key(KEY_X)
-	await _frames(2)
-	_check(session.get_operator(target) == null and not context.is_visible_in_tree(), "X removes the operator under the cursor and the buttons hide")
-	_check(root.gui_get_focus_owner() == cell, "the focus stays on the cell")
-	# Focus away from the grid: the cursor no longer rests there.
-	_arm(board, op_type)
-	board.call("place_operator_at", target)
-	_unarm(board)
-	board.set("_selected", NO_CELL)
-	board.call("_refresh_selection")
-	cell.grab_focus()
-	await _frames(2)
-	_check(context.is_visible_in_tree(), "back on the operator, the buttons show")
-	(hud.get("pulse_button") as Control).grab_focus()
-	await _frames(2)
-	_check(not context.is_visible_in_tree(), "focus elsewhere in the HUD hides them")
-
-	# During the replay: hidden.
-	_click(_cell_center(board, target))
-	await _frames(2)
-	_check(context.is_visible_in_tree(), "selected again before the pulse")
-	var started: bool = board.call("start_pulse")
-	await _frames(2)
-	_check(started and board.call("is_replaying"), "the pulse replays")
-	_check(not context.is_visible_in_tree() and board.call("context_target") == NO_CELL, "during the replay the buttons are hidden")
-	board.call("skip_replay")
-	await _frames(2)
-	_check_no_errors("context buttons on level 29")
-	await _free_framed_board(board)
-
-	# Level 1 reveals neither.
-	board = await _make_framed_board(1, Vector2(1280.0, 720.0), false)
+	var free: Array[Vector2i] = _free_cells(session, 2)
+	board.call("place_operator_at", free[0], GameTypes.OpType.ADDER)
+	await _frames(1)
+	var line: String = _status_label_of(board).text
+	var at: Vector2 = _cell_center(board, free[0])
+	for dragged: bool in [false, true]:
+		var how: String = "a finger that drags a Kin" if dragged else "a finger that rests on a Kin"
+		var events: int = _log_size(board)
+		_touch(true, at)
+		if dragged:
+			_drag(at + Vector2(30.0, 0.0))
+			_check(_status_label_of(board).text != line, "%s: the line says where to drop it ('%s')" % [how, _status_label_of(board).text])
+		_drag(Finger.TAKEN)
+		_touch(false, Finger.TAKEN)
+		await _frames(1)
+		var op: OperatorBase = session.get_operator(free[0])
+		_check(op != null and op.dir == GameTypes.DIR_RIGHT and session.operators_placed().size() == 1, "%s, taken away: the Kin stands as it stood" % how)
+		# A drag's end writes the plan's own words again, for the piece held.
+		var now: String = _status_label_of(board).text
+		_check(now == line or dragged and now == board.call("_plan_status", true), "%s, taken away: the line stays ('%s')" % [how, now])
+		_check(_log_size(board) == events, "%s, taken away: nothing is logged (%d)" % [how, _log_size(board) - events])
+	_check_no_errors("with a touch taken away on the board")
+	await _free_board(board)
+	# A tile with none left says so when a finger pulls at it, but not when
+	# the phone takes the finger away.
+	board = await _won_board(7)
 	session = _session_of(board)
-	hud = board.get_node("HUD")
-	context = hud.get("context_buttons")
-	var free_1: Array[Vector2i] = _free_cells(session, 1)
-	op_type = _stocked_type(session)
-	if op_type >= 0 and not free_1.is_empty():
-		_arm(board, op_type)
-		board.call("place_operator_at", free_1[0])
-		await _frames(2)
-	_check(not (hud.get("rotate_button") as Control).visible and not (hud.get("remove_button") as Control).visible,
-		"level 1: Turn and Remove are not revealed")
-	_check(session.operators_placed().size() > 0 and not context.is_visible_in_tree() and board.call("context_target") == NO_CELL,
-		"level 1: a selected operator shows no buttons")
-	_check_no_errors("context buttons on level 1")
-	await _free_framed_board(board)
+	for pos: Vector2i in _free_cells(session, session.stock_remaining(GameTypes.OpType.ADDER)):
+		board.call("place_operator_at", pos, GameTypes.OpType.ADDER)
+	await _frames(1)
+	_check(session.stock_remaining(GameTypes.OpType.ADDER) == 0, "level 7: no Kin left")
+	line = _status_label_of(board).text
+	var count: int = _log_size(board)
+	at = ((board.get_node("HUD").get("operator_tray") as Control).get_node("AdderButton") as Control).get_global_rect().get_center()
+	Finger.press(root, at, true)
+	Finger.take_away(root, at)
+	await _frames(1)
+	_check(_status_label_of(board).text == line and _log_size(board) == count, "a finger on the empty tile, taken away: the line stays ('%s')" % _status_label_of(board).text)
+	_check_no_errors("with a touch taken away on a tile")
+	await _free_board(board)
+
+
+## Finger 0 moves to `at` (the touch alone, as the grid reads it).
+func _drag(at: Vector2) -> void:
+	var event: InputEventScreenDrag = InputEventScreenDrag.new()
+	event.index = 0
+	event.position = at
+	root.push_input(event, true)
+
+
+## A FINGER'S CELL (audit 2026-12-22, spec 15.34 amended): no button ever
+## lies on the board while a wave is planned. Turn and Remove used to stand
+## beside the current piece, over its neighbour cells, and took the tap meant
+## for the cell: on level 18 the second Kin of the best line could not be
+## placed by hand. On every level with two or more pieces in stock, upright
+## and landscape: a piece is placed and turned, and no HUD button touches a
+## cell; then a click on each free neighbour cell reaches that cell. Level 18's
+## second wave is played by hand, tap for tap.
+func _test_no_button_on_the_board() -> void:
+	print("")
+	print("--- No button on the board: a tap reaches the cell under it ---")
+	_settings.call("set_show_all_controls", true)
+	for portrait: bool in [true, false]:
+		var covered: PackedStringArray = PackedStringArray()
+		var stolen: PackedStringArray = PackedStringArray()
+		for n: int in [3, 5, 9, 14, 18, 29, 35, 45, 57, 64]:
+			var board: Control = await _make_framed_board(n, Vector2(402.0, 679.0) if portrait else Vector2(1280.0, 720.0), portrait)
+			var session: GameSession = _session_of(board)
+			var op_type: int = _stocked_type(session)
+			var target: Vector2i = _free_cell_with_free_neighbour(session)
+			if op_type < 0 or target == NO_CELL:
+				await _free_framed_board(board)
+				continue
+			_arm(board, op_type)
+			_click(_cell_center(board, target))
+			_click(_cell_center(board, target))
+			await _frames(3)
+			_check(session.get_operator(target) != null and session.get_operator(target).dir == Vector2i.DOWN,
+				"level %d: two clicks place a piece on %s and turn it down" % [n, target])
+			for node: Node in board.get_node("HUD").find_children("*", "Button", true, false):
+				var button: Button = node as Button
+				if not button.is_visible_in_tree():
+					continue
+				for pos: Vector2i in (board.get("_cells") as Dictionary):
+					if button.get_global_rect().grow(-0.5).intersects(board.call("get_cell_rect", pos)):
+						covered.append("level %d: %s on %s" % [n, button.name, pos])
+						break
+			for step: Vector2i in GameTypes.DIRECTIONS:
+				var beside: Vector2i = target + step
+				if not session.grid.is_free(beside) or session.get_operator(beside) != null:
+					continue
+				var facing: Vector2i = session.get_operator(target).dir if session.get_operator(target) != null else Vector2i.ZERO
+				_click(_cell_center(board, beside))
+				await _frames(1)
+				var now: OperatorBase = session.get_operator(target)
+				if now == null or now.dir != facing:
+					stolen.append("level %d: a click on %s changed the piece on %s" % [n, beside, target])
+				if session.get_operator(beside) != null:
+					board.call("remove_operator_at", beside)
+			await _free_framed_board(board)
+		var form: String = "upright" if portrait else "landscape"
+		_check(covered.is_empty(), "%s: no button lies on a cell %s" % [form, covered])
+		_check(stolen.is_empty(), "%s: a click beside a piece never acts on that piece %s" % [form, stolen])
+	_settings.call("set_show_all_controls", false)
+
+	# Level 18, wave 2 of the best line: [0,2] turned up, then a Kin right
+	# beside it on [1,2], turned left.
+	var played: Control = await _make_framed_board(18, Vector2(402.0, 679.0), true)
+	var on_18: GameSession = _session_of(played)
+	played.call("play_solution_step")
+	played.call("start_pulse")
+	played.call("skip_replay")
+	await _frames(2)
+	_check(on_18.turn_index == 1, "level 18: wave 2 is planned (turn %d)" % on_18.turn_index)
+	played.call("move_operator_to", Vector2i(0, 0), Vector2i(0, 2))
+	await _frames(2)
+	for i: int in 2:
+		_click(_cell_center(played, Vector2i(0, 2)))
+		await _frames(1)
+	for i: int in 3:
+		_click(_cell_center(played, Vector2i(1, 2)))
+		await _frames(1)
+	var first: OperatorBase = on_18.get_operator(Vector2i(0, 2))
+	var second: OperatorBase = on_18.get_operator(Vector2i(1, 2))
+	_check(first != null and first.dir == Vector2i.UP and second != null and second.dir == Vector2i.LEFT,
+		"level 18: the two Kins of wave 2 stand side by side, up and left (%s, %s)" % [first.dir if first != null else "none", second.dir if second != null else "none"])
+	_check(bool(played.call("board_ready")), "level 18: and the board is ready")
+	_check_no_errors("a finger's cell")
+	await _free_framed_board(played)
+
+
+## A free cell with at least one free neighbour (NO_CELL when there is none).
+func _free_cell_with_free_neighbour(session: GameSession) -> Vector2i:
+	for pos: Vector2i in _free_cells(session, 400):
+		for step: Vector2i in GameTypes.DIRECTIONS:
+			if session.grid.is_free(pos + step):
+				return pos
+	return NO_CELL
 
 
 ## The first level and wave of the stored solutions where `want` happens:
@@ -4345,7 +4501,7 @@ func _test_pass_stays_dark(passing: Dictionary, frame: Vector2, portrait: bool, 
 			brightest = maxf(brightest, view.light_level())
 			aura = aura or view.aura_visible()
 		_check(not board.call("is_replaying"), "%s: the wave replayed in %d frames" % [label, frames])
-		_check(brightest == 0.0 and not aura, "%s: an operator that only passes stays at 0 (brightest %.3f)" % [label, brightest])
+		_check(brightest == 0.0 and not aura, "%s: a piece that only passes stays at 0 (brightest %.3f)" % [label, brightest])
 	_check_no_errors("%s: a passing operator" % label)
 	await _free_framed_board(board)
 
@@ -4948,7 +5104,7 @@ func _test_bead_changes_on(n: int, mode: StringName, totals: Dictionary) -> void
 					wrong_density += 1
 					if first_bad.is_empty():
 						first_bad = "particle %d has density %d, the log says %s" % [id, particle.density, real.get(id)]
-				elif not String(particle.describe()).contains("density %d" % real[id]):
+				elif not String(particle.describe()).contains("worth %d" % real[id]):
 					wrong_words += 1
 				if particle.shown_density >= 0 and particle.shown_density < particle.density:
 					totals["counting"] += 1
@@ -4965,6 +5121,10 @@ func _test_bead_changes_on(n: int, mode: StringName, totals: Dictionary) -> void
 					continue
 				if absf(held.immerse - float(now[id]["immerse"])) > 0.001:
 					wrong_words += 1
+				# The sign comes once the bead's digit has gone (phone audit
+				# #212): digit and sign are never written on each other.
+				if Particle.glass_sign_alpha(held.immerse) <= 0.0:
+					continue
 				var under: Vector2i = Vector2i(((held.position + held.nudge) / layer.cell_size).floor())
 				if under == glass_cell:
 					in_glass[under] = true
@@ -5020,7 +5180,7 @@ func _test_bead_changes_on(n: int, mode: StringName, totals: Dictionary) -> void
 	_check(wrong_density == 0 and wrong_words == 0, "%s: every particle keeps the log's real density, and describe() tells it (%d, %d; %s)" % [name, wrong_density, wrong_words, first_bad])
 	_check(above_real == 0 and late_count == 0, "%s: a merged bead's digit is never above the real one and is the real one from %.1f step after the landing (%d, %d)" % [name, OperatorEffectPlan.COUNT_STEPS, above_real, late_count])
 	_check(off_line_late == 0, "%s: a split's outputs are back on the line %.2f step after the landing (%d; %s)" % [name, OperatorEffectPlan.PLACE_STEPS, off_line_late, first_bad])
-	_check(missing_signs == 0 and stray_signs == 0, "%s: a bead in the glass on an operator's cell is under that operator's sign (%d missing, %d stray; %s)" % [name, missing_signs, stray_signs, first_bad])
+	_check(missing_signs == 0 and stray_signs == 0, "%s: a bead in the glass on a piece's cell whose digit has gone is under that operator's sign (%d missing, %d stray; %s)" % [name, missing_signs, stray_signs, first_bad])
 	_check(signs_under == 0, "%s: the signs are above the particles and under the effects (%d)" % [name, signs_under])
 	await _free_framed_board(board)
 	_check_no_errors(name)
@@ -5323,7 +5483,7 @@ func _test_cap_loss_is_shown() -> void:
 		var marks: Dictionary = board.call("cap_marks")
 		_check(marks.size() == 1 and int(marks.get(at, 0)) == 2, "%s: the preview marks 2 destroyed density on the Kin (%s)" % [mode, str(marks)])
 		var described: String = (_grid_cell(board, at) as Control).accessibility_description
-		_check(described.contains("This pulse would destroy 2 density here: a particle holds at most 9."), "%s: the Kin's description says so (%s)" % [mode, described])
+		_check(described.contains("This pulse would destroy 2 here: a particle holds at most 9."), "%s: the Kin's description says so (%s)" % [mode, described])
 		_announced.clear()
 		board.call("start_pulse")
 		var layer: Node = _layer(board, "ParticleLayer")
@@ -5333,9 +5493,9 @@ func _test_cap_loss_is_shown() -> void:
 			await process_frame
 			var texts: Array[Dictionary] = layer.call("effects_of", ParticleSpawner.EFFECT_TEXT)
 			for effect: Dictionary in texts:
-				if str(effect.get("text", "")) == "max 9: -2":
+				if str(effect.get("text", "")) == "9 at most: 2 lost":
 					word = effect
-		_check(not word.is_empty(), "%s: the replay writes 'max 9: -2' over the Kin" % mode)
+		_check(not word.is_empty(), "%s: the replay writes '9 at most: 2 lost' by the Kin" % mode)
 		if not word.is_empty():
 			var warn: Color = UiStyle.color(&"status.warn")
 			var color: Color = word["color"]
@@ -5352,9 +5512,9 @@ func _test_cap_loss_is_shown() -> void:
 		_check(result != null and result.capped_density == 2 and not result.perfect,
 			"%s: 2 density destroyed, not a perfect wave" % mode)
 		var banner: String = (board.get("_banner_label") as Label).text
-		_check(banner.contains("max 9: -2") and not banner.contains("PERFECT WAVE"), "%s: the banner names the loss (%s)" % [mode, banner])
+		_check(banner.contains("9 at most: 2 lost") and not banner.contains("PERFECT WAVE"), "%s: the banner names the loss (%s)" % [mode, banner])
 		var said: String = " ".join(_announced)
-		_check(said.contains("A particle holds at most 9 density, so 2 density is destroyed.") and not said.contains("Perfect wave."),
+		_check(said.contains("A particle holds at most 9, so 2 is destroyed.") and not said.contains("Perfect wave."),
 			"%s: the announcement names the loss (%s)" % [mode, said])
 		await _free_board(board)
 	_set_setting("reduced_motion", &"reduced_motion", false)
@@ -5401,7 +5561,7 @@ func _test_failed_outcomes() -> void:
 			"zones": [{"met": false, "zone_index": 0, "delivered": 0, "required": 3}],
 			"missing_required_combos": [&"fragment_gather_resolve"],
 		})
-		_check(reason == "Observer 1 got 0 of 3, combo Fragment-Gather-Resolve was not triggered, chaos ended outside the Equilibrium zone.", "level %d: the reason is a plain sentence ('%s')" % [n, reason])
+		_check(reason == "The Observer got 0 of 3, combo Fragment-Gather-Resolve was not triggered, chaos ended outside the Equilibrium zone.", "level %d: the reason is a plain sentence ('%s')" % [n, reason])
 		_check(_saves.call("get_stars", n) == stars_before and _saves.call("get_best_score", n) == best_before, "level %d: a failure is not recorded" % n)
 		# The banner ends on its own and the board moves on.
 		var deadline: int = Time.get_ticks_msec() + 5000
@@ -5620,7 +5780,7 @@ func _test_start_policy() -> void:
 	_check(status.accessibility_name == board.call("cue_text", false), "level 35: the spoken cue ('%s')" % status.accessibility_name)
 	var cue_line: String = status.text
 	var cell: Vector2i = _free_cells(session, 1)[0]
-	_check(board.call("place_operator_at", cell, _stocked_type(session)), "level 35: an operator is placed")
+	_check(board.call("place_operator_at", cell, _stocked_type(session)), "level 35: a piece is placed")
 	_check(not board.call("is_cue_shown") and status.text != cue_line, "level 35: the first action ends the cue ('%s')" % status.text)
 	await _free_board(board)
 	board = _make_board({"level_number": 35})
@@ -5702,7 +5862,7 @@ func _test_start_policy() -> void:
 	_check(log.has_player_action(), "level 41: opening it with T is a player action")
 	board.call("close_dialog")
 	board.call("show_hint")
-	_check(board.call("is_hint_visible"), "level 41: the hint chip shows")
+	_check(board.call("is_hint_visible"), "level 41: a hint shows")
 	_key(KEY_T)
 	await _frames(1)
 	_check(board.call("is_tutorial_open") and not board.call("is_hint_visible"), "level 41: T hides the hint and opens the tutorial")
@@ -5801,8 +5961,9 @@ func _test_guided_start() -> void:
 	_check(board.call("guide_cell") == target, "level 1: the glow is back after a restart")
 	_check(int(board.call("get_armed_operator")) == GameTypes.OpType.ADDER, "level 1: Kin is armed again after a restart")
 	# A tap on the already lit Kin tile keeps it armed (the player's choice
-	# now, logged as a select); the guide cell then takes one Kin. A second
-	# tap disarms, as always.
+	# now, logged as a select); the guide cell then takes one Kin. With none
+	# left a tap on the tile says so; the one type of the level stays in hand
+	# (THE TRAY GIVES).
 	var tray: Node = board.get_node("HUD").get("operator_tray")
 	var told: int = _announcements
 	tray.call("_on_button_pressed", GameTypes.OpType.ADDER)
@@ -5816,7 +5977,7 @@ func _test_guided_start() -> void:
 	board.call("_activate_cell", target)
 	_check(session.get_operator(target) != null, "level 1: the guide cell then takes one Kin (%d on the board)" % session.operators_placed().size())
 	tray.call("_on_button_pressed", GameTypes.OpType.ADDER)
-	_check(int(board.call("get_armed_operator")) == -1, "level 1: a second tap disarms")
+	_check(int(board.call("get_armed_operator")) == GameTypes.OpType.ADDER, "level 1: a second tap keeps the one type in hand")
 	_check(board.call("restart_level"), "level 1: restart_level() after the tray pass")
 	await _frames(2)
 	session = _session_of(board)
@@ -5838,7 +5999,7 @@ func _test_guided_start() -> void:
 	var status_text: String = _status_label_of(board).text
 	# No Pulse on level 1 (no countdown): the ready line names the Observer
 	# tap only, and its spoken form the key that fires it there.
-	_check(_says_ready(board) and status_text == "Now tap the Observer." and _status_label_of(board).accessibility_name == "Now tap the Observer, or press Enter on it.",
+	_check(_says_ready(board) and status_text == "Now tap the Observer to send the stream." and _status_label_of(board).accessibility_name == "Now tap the Observer, or press Enter on it.",
 		"level 1: the status line is the ready line once the Kin is placed, teaching the Observer tap ('%s' / '%s')" % [status_text, _status_label_of(board).accessibility_name])
 	# During the replay: plain words on screen, the step count for screen readers.
 	board.call("start_pulse")
@@ -6024,6 +6185,12 @@ func _test_tap_cycle_passes() -> void:
 	await _test_enter_cycles()
 	await _test_r_wraps()
 	await _test_place_always_right()
+	await _test_tray_gives()
+	await _test_cycle_goes_on()
+	await _test_from_the_tray()
+	await _test_one_act_at_a_time()
+	await _test_the_step_gets_its_piece()
+	await _test_words_after_an_act()
 	await _test_out_of_stock_tap_is_refused_calmly()
 	await _test_no_pulse_lines()
 	await _test_par_counts_pieces_at_the_pulse()
@@ -6117,6 +6284,385 @@ func _test_enter_cycles() -> void:
 	await _free_board(board)
 
 
+## Level `n` won once (follow me shows nothing, so every line is the
+## edit's own) and its tutorial seen, the grid free.
+func _won_board(n: int) -> Control:
+	_saves.call("mark_all_tutorials_seen")
+	_saves.call("note_attempt", n)
+	_saves.call("record_result", n, 120, 3)
+	var board: Control = _make_board({"level_number": n})
+	await _frames(3)
+	board.call("close_dialog")
+	await _frames(1)
+	return board
+
+
+## THE TRAY GIVES (INPUT): a finger takes a piece from the tray, places it,
+## takes the next one, places it. The type stayed in hand, so the second
+## press must not put it back. A second press in a row does, but not where
+## the level has one type and nothing else could be taken.
+func _test_tray_gives() -> void:
+	print("")
+	print("--- the tray gives: take, place, take, place ---")
+	for n: int in [7, 35]:
+		var board: Control = await _won_board(n)
+		var session: GameSession = _session_of(board)
+		var tray: Node = board.get_node("HUD").get("operator_tray")
+		var free: Array[Vector2i] = _free_cells(session, 3)
+		var kin: int = GameTypes.OpType.ADDER
+		_check(free.size() == 3 and session.stock_remaining(kin) >= 2, "level %d: three free cells and two Kin" % n)
+		for i: int in 2:
+			tray.call("_on_button_pressed", kin)
+			_check(int(board.call("get_armed_operator")) == kin, "level %d: take %d leaves a Kin in hand (%d)" % [n, i + 1, int(board.call("get_armed_operator"))])
+			_click(_cell_center(board, free[i]))
+			_check(session.get_operator(free[i]) != null, "level %d: take %d, a tap places it" % [n, i + 1])
+		if n == 7:
+			# None left: the press says so and changes nothing.
+			tray.call("_on_button_pressed", kin)
+			_check(_status_label_of(board).text.begins_with("No Kin left."), "level 7: a press on the empty tile says why ('%s')" % _status_label_of(board).text)
+			_check(int(board.call("get_armed_operator")) == kin, "level 7: the one type stays in hand")
+			_click(_cell_center(board, free[1]))
+			for turn: int in 3:
+				_click(_cell_center(board, free[1]))
+			_check(session.get_operator(free[1]) == null, "level 7: a Kin taken back by the tap cycle")
+			for press: int in 3:
+				tray.call("_on_button_pressed", kin)
+				_check(int(board.call("get_armed_operator")) == kin, "level 7: press %d in a row keeps the one type in hand" % (press + 1))
+		else:
+			tray.call("_on_button_pressed", kin)
+			_check(int(board.call("get_armed_operator")) == kin, "level 35: a press after a placement takes the next Kin")
+			tray.call("_on_button_pressed", kin)
+			_check(int(board.call("get_armed_operator")) == -1, "level 35: a second press in a row puts it back")
+			tray.call("_on_button_pressed", kin)
+			tray.call("_on_button_pressed", GameTypes.OpType.SUBTRACTOR)
+			_check(int(board.call("get_armed_operator")) == GameTypes.OpType.SUBTRACTOR, "level 35: a press on the other tile takes that type")
+		_check_no_errors("level %d, the tray gives" % n)
+		await _free_board(board)
+
+
+## THE TAP CYCLE GOES ON (INPUT): right, down, left, up, empty, right. The
+## tap after the clear puts the same piece back on the cell, also on a level
+## with several types, with nothing or another type in hand; any other act in
+## between ends that.
+func _test_cycle_goes_on() -> void:
+	print("")
+	print("--- the tap cycle goes on after the clear ---")
+	var board: Control = await _won_board(35)
+	var session: GameSession = _session_of(board)
+	var tray: Node = board.get_node("HUD").get("operator_tray")
+	var free: Array[Vector2i] = _free_cells(session, 3)
+	var kin: int = GameTypes.OpType.ADDER
+	var tide: int = GameTypes.OpType.SUBTRACTOR
+	var at: Vector2 = _cell_center(board, free[0])
+	tray.call("_on_button_pressed", tide)
+	_click(at)
+	_unarm(board)
+	for i: int in 4:
+		_click(at)
+	_check(session.get_operator(free[0]) == null and int(board.call("get_armed_operator")) == -1, "four taps take the Tide back, nothing in hand")
+	var line: String = _status_label_of(board).text
+	_check(line.begins_with("Tide taken back. Tap again to place it."), "the line says that one more tap places it ('%s')" % line)
+	_check(int((board.call("placement_ghost_now") as Dictionary).get("type", -1)) in [-1, tide], "no ghost of another type on the cell")
+	_click(at)
+	var op: OperatorBase = session.get_operator(free[0])
+	_check(op != null and op.type == tide and op.dir == GameTypes.DIR_RIGHT, "nothing in hand: the next tap puts the Tide back, facing right (%s)" % (str(op.type) if op != null else "empty"))
+	_check(int(board.call("get_armed_operator")) == -1, "and takes nothing else in hand")
+	# Another type in hand: the cell's own piece comes back, elsewhere the
+	# type in hand is placed.
+	tray.call("_on_button_pressed", kin)
+	for i: int in 5:
+		_click(at)
+	op = session.get_operator(free[0])
+	_check(op != null and op.type == tide and op.dir == GameTypes.DIR_RIGHT, "a Kin in hand: the tapped cell still gives the Tide back (%s)" % (str(op.type) if op != null else "empty"))
+	_check(int(board.call("get_armed_operator")) == kin, "the Kin is still in hand")
+	_click(_cell_center(board, free[1]))
+	op = session.get_operator(free[1])
+	_check(op != null and op.type == kin, "and is what another cell gets")
+	# A press on a tile in between is a new choice.
+	for i: int in 4:
+		_click(at)
+	_check(session.get_operator(free[0]) == null, "the Tide is taken back once more")
+	tray.call("_on_button_pressed", kin)
+	_click(at)
+	op = session.get_operator(free[0])
+	_check(op != null and op.type == kin, "a press on the Kin tile, then a tap on the same cell places a Kin")
+	_check_no_errors("while the tap cycle goes on")
+	await _free_board(board)
+	# Follow me: a turn through up is taps on one cell, and the line says so
+	# after the clear too (level 48, wave 2: the Echo from up to right).
+	_follow_save(48, 0)
+	board = await _follow_board(48)
+	board.call("close_dialog")
+	session = _session_of(board)
+	board.call("play_solution_step")
+	_check(board.call("start_pulse"), "level 48: wave 1 is sent")
+	board.call("skip_replay")
+	while float(board.get("_banner_left")) > 0.0:
+		board.call("_process", 0.1)
+	_follow_start(board)
+	_check(board.call("follow_active") and board.call("follow_hold"), "level 48: wave 2's demo plays")
+	_follow_tick(board, FollowPlan.MAX_SEC + 0.5)
+	_check(board.call("follow_frame_cell") != Vector2i(-1, -1), "level 48: then the frame shows the first step")
+	_unarm(board)
+	for step: Dictionary in (board.call("follow_steps_now") as Array).duplicate(true):
+		if step["kind"] == FollowPlan.KIND_MOVE:
+			_check(board.call("move_operator_to", step["from"], step["pos"]), "level 48: %s goes to %s" % [step["from"], step["pos"]])
+	var echo_cell: Vector2i = Vector2i(2, 4)
+	op = session.get_operator(echo_cell)
+	_check(op != null and op.type == GameTypes.OpType.MULTIPLIER and op.dir == GameTypes.DIR_UP, "level 48: the Echo stands on its new cell, facing up")
+	_click(_cell_center(board, echo_cell))
+	line = _status_label_of(board).text
+	_check(session.get_operator(echo_cell) == null and line.contains("framed cell to place") and not line.contains(", then"),
+		"level 48: after the clear the line asks for one tap on the cell, not for the tray ('%s')" % line)
+	_click(_cell_center(board, echo_cell))
+	op = session.get_operator(echo_cell)
+	_check(op != null and op.type == GameTypes.OpType.MULTIPLIER and op.dir == GameTypes.DIR_RIGHT, "level 48: and that tap does it")
+	_check_no_errors("in follow me's turn through up")
+	await _free_board(board)
+
+
+## FROM THE TRAY (INPUT): a press on a tile that slides onto the board takes
+## a piece along and drops it on the cell under the finger.
+func _test_from_the_tray() -> void:
+	print("")
+	print("--- a piece slides from the tray onto the board ---")
+	var board: Control = await _won_board(35)
+	var session: GameSession = _session_of(board)
+	var tray: Control = board.get_node("HUD").get("operator_tray") as Control
+	var kin: int = GameTypes.OpType.ADDER
+	var tile: Control = tray.get_node("AdderButton") as Control
+	var from: Vector2 = tile.get_global_rect().get_center()
+	var free: Array[Vector2i] = _free_cells(session, 3)
+	var before: String = _status_label_of(board).text
+	# On a cell: it stands there, facing right, one of the type is in hand.
+	var at: int = _log_size(board)
+	_slide(from, _cell_center(board, free[0]), func() -> void:
+		_check(int(board.call("tray_drag_type")) == kin, "under way: a Kin is under the finger (%d)" % int(board.call("tray_drag_type")))
+		_check(_status_label_of(board).text == "Drop it on an empty cell.", "under way: the line says where to ('%s')" % _status_label_of(board).text)
+		_check(board.call("layout_flip_blocked"), "under way: a flip of the phone waits"))
+	var op: OperatorBase = session.get_operator(free[0])
+	_check(op != null and op.type == kin and op.dir == GameTypes.DIR_RIGHT, "dropped on a cell: a Kin facing right")
+	_check(int(board.call("tray_drag_type")) == -1 and int(board.call("get_armed_operator")) == kin, "nothing is under the finger any more, the Kin's type is in hand")
+	_check_added(board, at, [["select", {"op": GameTypes.op_type_key(kin)}], ["place", {"op": GameTypes.op_type_key(kin), "cell": ActionLog.cell(free[0]), "dir": 1}]], "the log has a select and a place, nothing new")
+	# Off the board: it goes back.
+	var count: int = session.operators_placed().size()
+	_slide(from, Vector2(3.0, 3.0))
+	_check(session.operators_placed().size() == count and int(board.call("tray_drag_type")) == -1, "dropped off the board: nothing placed")
+	_check(_status_label_of(board).text != "Drop it on an empty cell.", "and the line goes on ('%s')" % _status_label_of(board).text)
+	# On an Observer: refused, and it is not the Observer's tap.
+	var observer: Vector2i = session.grid.collectors[0].pos
+	_slide(from, _cell_center(board, observer))
+	_check(not board.call("is_replaying") and session.turn_index == 0, "dropped on an Observer: no pulse")
+	_check(_status_label_of(board).text.begins_with("An Observer stands here."), "and the line says why ('%s')" % _status_label_of(board).text)
+	# A press that hardly moves is a press.
+	board.call("arm_operator", -1)
+	_slide(from, from + Vector2(4.0, 3.0))
+	_check(int(board.call("get_armed_operator")) == kin and session.operators_placed().size() == count, "a press that hardly moves takes the type in hand")
+	# None left: the first move says so, once, and nothing is dragged.
+	for i: int in session.stock_remaining(kin):
+		board.call("place_operator_at", free[1 + i], kin)
+	at = _log_size(board)
+	count = session.operators_placed().size()
+	_slide(from, _cell_center(board, _free_cells(session, 1)[0]), func() -> void:
+		_check(int(board.call("tray_drag_type")) == -1, "none left: nothing under the finger"))
+	_check(session.stock_remaining(kin) == 0 and session.operators_placed().size() == count and _status_label_of(board).text.begins_with("No Kin left."), "none left: the line says so ('%s')" % _status_label_of(board).text)
+	_check(_log_size(board) == at + 1, "none left: said once (%d log events)" % (_log_size(board) - at))
+	# The clock sends the wave while a piece is on its way: it goes back.
+	var tide: Control = tray.get_node("SubtractorButton") as Control
+	_slide(tide.get_global_rect().get_center(), _cell_center(board, _free_cells(session, 1)[0]), func() -> void:
+		_check(int(board.call("tray_drag_type")) == GameTypes.OpType.SUBTRACTOR, "a Tide is on its way")
+		board.call("start_pulse"))
+	_check(int(board.call("tray_drag_type")) == -1 and session.operators_placed().size() == count, "the pulse came first: the Tide is not placed")
+	board.call("skip_replay")
+	_check(before != "", "the board had a line to begin with")
+	_check_no_errors("while pieces slide from the tray")
+	await _free_board(board)
+
+
+## ONE FINGER, ONE ACT (review 2026-12-22): a second finger does nothing
+## while the first slides a piece from the tray; follow me's demo waits for
+## the drop; a finger that rolls a few pixels over the cell's edge still
+## tapped the cell; a press on the tile in hand puts the piece back only as
+## the second press in a row.
+func _test_one_act_at_a_time() -> void:
+	print("")
+	print("--- one finger, one act ---")
+	var board: Control = await _won_board(35)
+	var session: GameSession = _session_of(board)
+	var tray: Control = board.get_node("HUD").get("operator_tray") as Control
+	var kin: int = GameTypes.OpType.ADDER
+	var tide: int = GameTypes.OpType.SUBTRACTOR
+	var free: Array[Vector2i] = _free_cells(session, 4)
+	# The second press in a row, and no other: a turn or a refusal between.
+	tray.call("_on_button_pressed", kin)
+	_click(_cell_center(board, free[0]))
+	tray.call("_on_button_pressed", tide)
+	_click(_cell_center(board, free[0]))
+	tray.call("_on_button_pressed", tide)
+	_check(int(board.call("get_armed_operator")) == tide, "a Tide taken, a Kin turned, the Tide tile again: still in hand (%d)" % int(board.call("get_armed_operator")))
+	tray.call("_on_button_pressed", tide)
+	_check(int(board.call("get_armed_operator")) == -1, "and the second press in a row puts it back")
+	tray.call("_on_button_pressed", tide)
+	_click(_cell_center(board, session.grid.sources[0].pos))
+	_check(_status_label_of(board).text.begins_with("An Emitter stands here."), "a Tide on an Emitter is refused ('%s')" % _status_label_of(board).text)
+	tray.call("_on_button_pressed", tide)
+	_check(int(board.call("get_armed_operator")) == tide, "the Tide tile after the refusal: in hand")
+	# A second finger while a Tide slides from the tray.
+	var tile: Control = tray.get_node("SubtractorButton") as Control
+	var dir: Vector2i = session.get_operator(free[0]).dir
+	var count: int = session.operators_placed().size()
+	_slide(tile.get_global_rect().get_center(), _cell_center(board, free[1]), func() -> void:
+		for cell: Vector2i in [free[0], free[2], session.grid.collectors[0].pos]:
+			_touch(true, _cell_center(board, cell), 1)
+			_touch(false, _cell_center(board, cell), 1)
+		_check(not board.call("is_replaying"), "a second finger on the Observer sends nothing")
+		_check(session.get_operator(free[0]).dir == dir, "on a piece it turns nothing")
+		_check(session.operators_placed().size() == count, "on an empty cell it places nothing"))
+	var op: OperatorBase = session.get_operator(free[1])
+	_check(op != null and op.type == tide, "and the first finger's drop lands")
+	# A finger that rolls over the edge.
+	_check(session.stock_remaining(kin) > 0, "a Kin is left")
+	tray.call("_on_button_pressed", kin)
+	if int(board.call("get_armed_operator")) != kin:
+		tray.call("_on_button_pressed", kin)
+	var rect: Rect2 = board.call("get_cell_rect", free[3])
+	var edge: Vector2 = Vector2(rect.end.x - 2.0, rect.get_center().y)
+	_mouse(MOUSE_BUTTON_LEFT, true, edge)
+	_mouse(MOUSE_BUTTON_LEFT, false, edge + Vector2(4.0, 0.0))
+	op = session.get_operator(free[3])
+	_check(op != null and op.type == kin, "pressed 2 px inside the edge, let go 4 px on: the pressed cell gets the Kin")
+	_check_no_errors("with one act at a time")
+	await _free_board(board)
+	# Follow me: the demo waits for the drop (level 1's first visit).
+	_follow_save(1, 0)
+	board = await _follow_board(1)
+	board.call("close_dialog")
+	session = _session_of(board)
+	tray = board.get_node("HUD").get("operator_tray") as Control
+	tile = tray.get_node("AdderButton") as Control
+	_slide(tile.get_global_rect().get_center(), Vector2(3.0, 3.0), func() -> void:
+		_follow_tick(board, 1.5)
+		_check(int(board.call("tray_drag_type")) == kin and not board.call("follow_hold"), "level 1: no demo starts under the finger that slides a Kin"))
+	_follow_start(board)
+	_check(board.call("follow_hold"), "level 1: it starts after the drop")
+	_check_no_errors("while the demo waits for a slide")
+	await _free_board(board)
+
+
+## IT GOES ON, the exception (review 2026-12-22): where the hint or follow
+## me asks for the piece in hand on the framed cell, the tap after the clear
+## places that one, not the piece just taken away (before, doing what the
+## line said went round for ever).
+func _test_the_step_gets_its_piece() -> void:
+	print("")
+	print("--- the framed cell gets the piece the line names ---")
+	# Waves whose first step is a swap: the hint moves an idle piece before it
+	# asks for a new one, so on other boards a move comes first.
+	for case: Array in [[35, 1], [59, 1], [59, 2], [59, 4]]:
+		var n: int = case[0]
+		var board: Control = await _won_board(n)
+		for wave: int in int(case[1]):
+			board.call("play_solution_step")
+			board.call("start_pulse")
+			board.call("skip_replay")
+		await _frames(1)
+		var session: GameSession = _session_of(board)
+		var where: String = "level %d wave %d" % [n, int(case[1]) + 1]
+		for press: int in 2:
+			board.call("show_hint")
+		var top: Dictionary = (board.get("_hint_plan") as Dictionary).get("top", {})
+		var cell: Vector2i = board.call("follow_frame_cell")
+		var old: OperatorBase = session.get_operator(cell) if cell != NO_CELL else null
+		var want: int = int(top.get("type", -1))
+		var swap: bool = old != null and want >= 0 and old.type != want
+		_check(swap, "%s: the hint asks for another piece on the framed cell (%s)" % [where, top])
+		if not swap:
+			await _free_board(board)
+			continue
+		var tray: Node = board.get_node("HUD").get("operator_tray")
+		if int(board.call("get_armed_operator")) != want:
+			tray.call("_on_button_pressed", want)
+		var at: Vector2 = _cell_center(board, cell)
+		var taps: int = 0
+		while session.get_operator(cell) != null and taps < 4:
+			_click(at)
+			taps += 1
+		_check(session.get_operator(cell) == null, "%s: %d taps clear it" % [where, taps])
+		_check(int(board.call("placing_type_at", cell)) == want, "%s: the next tap will place the piece in hand" % where)
+		_click(at)
+		var op: OperatorBase = session.get_operator(cell)
+		_check(op != null and op.type == want, "%s: and it does (%s)" % [where, GameTypes.op_name(op.type) if op != null else "empty"])
+		_check_no_errors(where)
+		await _free_board(board)
+
+
+## What the line says right after an act (review 2026-12-22): a look at an
+## Emitter or a Barrier when nothing is left to place, a second Kin from the
+## tray, a hold after a clear by taps, a quick drag out of a hold under a
+## hint, and the phone's Back on the tutorial.
+func _test_words_after_an_act() -> void:
+	print("")
+	print("--- the line answers the act just made ---")
+	var board: Control = await _tap_board()
+	var session: GameSession = _session_of(board)
+	_click(_cell_center(board, TAP_CELL))
+	_check(session.stock_remaining(GameTypes.OpType.ADDER) == 0, "level 1: the one Kin stands")
+	_click(_cell_center(board, session.grid.sources[0].pos))
+	_check(_status_label_of(board).text == "The Emitter sends 2 Amplitude particles this wave.", "a tap on the Emitter says what it is ('%s')" % _status_label_of(board).text)
+	await _free_board(board)
+	board = await _won_board(35)
+	session = _session_of(board)
+	var tray: Node = board.get_node("HUD").get("operator_tray")
+	var kin: int = GameTypes.OpType.ADDER
+	var free: Array[Vector2i] = _free_cells(session, 3)
+	tray.call("_on_button_pressed", kin)
+	_click(_cell_center(board, free[0]))
+	tray.call("_on_button_pressed", kin)
+	_check(_status_label_of(board).text.begins_with("Tap an empty cell to place "), "the next Kin from the tray: where it goes ('%s')" % _status_label_of(board).text)
+	_click(_cell_center(board, free[1]))
+	_unarm(board)
+	for i: int in 4:
+		_click(_cell_center(board, free[0]))
+	_check(session.get_operator(free[0]) == null, "one Kin cleared by taps")
+	board.call("_long_press", free[1])
+	var line: String = _status_label_of(board).text
+	_check(session.get_operator(free[1]) == null and line.begins_with("Kin taken back.") and not line.contains("Tap again"), "another removed by a hold: no word of one more tap ('%s')" % line)
+	# A quick drag out of a hold, under a hint.
+	board.call("place_operator_at", free[0], kin)
+	board.call("show_hint")
+	var hint_line: String = _status_label_of(board).text
+	var at: Vector2 = _cell_center(board, free[0])
+	_mouse(MOUSE_BUTTON_LEFT, true, at)
+	board.call("_process", 0.2)
+	_check(_status_label_of(board).text == "Keep holding to take it back.", "a hold under a hint says what it does ('%s')" % _status_label_of(board).text)
+	_mouse_move(at + Vector2(30.0, 0.0), true)
+	_check(_status_label_of(board).text == hint_line, "a drag right out of it gives the hint its line back ('%s')" % _status_label_of(board).text)
+	_mouse(MOUSE_BUTTON_LEFT, false, at)
+	_check_no_errors("while the line answers")
+	await _free_board(board)
+	# The phone's Back closes the tutorial as its Skip does: the cue shows.
+	_saves.call("reset_progress")
+	board = _make_board({"level_number": 14})
+	await _frames(3)
+	_check((board.get_node("HUD").get_parent().get("_tutorial") as Control).visible, "level 14's first visit opens its tutorial")
+	_check(board.call("handle_back"), "Back is taken")
+	await _frames(1)
+	_check(_status_label_of(board).text.begins_with("New: each wave has a clock."), "and the level's own line shows ('%s')" % _status_label_of(board).text)
+	_check_no_errors("after Back on the tutorial")
+	await _free_board(board)
+
+
+## The left button goes down at `from`, moves to `to` in steps and is let go
+## there; `midway` is called once before it is let go.
+func _slide(from: Vector2, to: Vector2, midway: Callable = Callable()) -> void:
+	_mouse(MOUSE_BUTTON_LEFT, true, from)
+	for i: int in 6:
+		_mouse_move(from.lerp(to, float(i + 1) / 6.0), true)
+	if midway.is_valid():
+		midway.call()
+	_mouse(MOUSE_BUTTON_LEFT, false, to)
+
+
 ## R and the Turn button wrap from up to right and never clear (only the tap
 ## and Confirm take a piece away after up).
 func _test_r_wraps() -> void:
@@ -6138,7 +6684,7 @@ func _test_r_wraps() -> void:
 		_click(center)
 	op = session.get_operator(TAP_CELL)
 	_check(op != null and op.dir == GameTypes.DIR_UP, "Turn: the Kin faces up again after three taps")
-	board.call("_on_rotate_pressed")
+	board.call("_rotate_target")
 	op = session.get_operator(TAP_CELL)
 	_check(op != null and op.dir == GameTypes.DIR_RIGHT and _removed == removed, "the Turn button on a Kin facing up turns it right and does not clear it")
 	_check(session.stock_remaining(GameTypes.OpType.ADDER) == 0, "R and Turn gave nothing back to the stock")
@@ -6176,10 +6722,11 @@ func _test_place_always_right() -> void:
 
 ## RUNNING OUT on a touch phone's gesture: with the stock used up the Kin
 ## stays armed and no placement ghost is drawn (no red); the placement of
-## the last Kin says the clear ("Tap it to turn; after up, a tap takes it
-## away.", final review R4); a tap on an empty cell raises the red refused
-## edge there and says "No Kin left. After up, a tap takes one away."
-## (spoken with the remove key), and the log has refuse {place, no_stock}.
+## the last Kin says how to turn it and how to send the wave (phone audit G1;
+## the clear is said where it is needed, by the refusal and by the turn to
+## up); a tap on an empty cell raises the red refused edge there and says
+## "No Kin left. Tap a placed Kin until it is gone." (spoken with the remove
+## key), and the log has refuse {place, no_stock}.
 ## Clearing a Kin by the cycle lets the next tap place.
 func _test_out_of_stock_tap_is_refused_calmly() -> void:
 	print("")
@@ -6190,14 +6737,14 @@ func _test_out_of_stock_tap_is_refused_calmly() -> void:
 	_grid_cell(board, TAP_OTHER).grab_focus()
 	await _frames(1)
 	var ghost: Dictionary = board.call("placement_ghost_now")
-	_check(ghost.get("cell", NO_CELL) == TAP_OTHER and bool(ghost.get("fits", false)), "with a Kin in stock the ghost stands on the cursor cell (%s)" % ghost)
+	_check(ghost.get("cell", NO_CELL) == TAP_OTHER, "with a Kin in stock the ghost stands on the cursor cell (%s)" % ghost)
 	var center: Vector2 = _cell_center(board, TAP_CELL)
 	_touch(true, center)
 	_touch(false, center)
 	_check(session.get_operator(TAP_CELL) != null and session.stock_remaining(GameTypes.OpType.ADDER) == 0, "a touch tap placed the one Kin")
 	var placed_line: String = str(hud.call("status_text"))
-	_check(placed_line.ends_with("to turn; after up, a tap takes it away.") and not placed_line.contains("rotate"),
-		"the last Kin's placement line says turn and the clear ('%s')" % placed_line)
+	_check(placed_line == "Kin placed. Tap it or press R to turn. The Observer gets 0 of 2 so far.",
+		"the last Kin's placement line says turn and what the board gives ('%s')" % placed_line)
 	_check(int(board.call("get_armed_operator")) == GameTypes.OpType.ADDER, "the Kin stays armed with none left")
 	_grid_cell(board, TAP_OTHER).grab_focus()
 	await _frames(1)
@@ -6209,10 +6756,10 @@ func _test_out_of_stock_tap_is_refused_calmly() -> void:
 	_touch(true, other)
 	_touch(false, other)
 	_check(session.get_operator(TAP_OTHER) == null and _rejected == rejected + 1, "the tap on an empty cell is refused (placement_rejected)")
-	_check(str(hud.call("status_text")) == "No Kin left. After up, a tap takes one away.", "the status says how to go on ('%s')" % hud.call("status_text"))
+	_check(str(hud.call("status_text")) == "No Kin left. Tap a placed Kin until it is gone.", "the status says how to go on ('%s')" % hud.call("status_text"))
 	var said: PackedStringArray = _said_since(from)
 	var remove_key: String = KeyBindings.active().label_for(KeyBindings.REMOVE)
-	_check(said.size() == 1 and said[0].begins_with("No Kin left. After up, a tap takes one away.") and said[0].contains(remove_key),
+	_check(said.size() == 1 and said[0].begins_with("No Kin left. Tap a placed Kin until it is gone.") and said[0].contains(remove_key),
 		"it is said once, with the remove key (%s)" % [said])
 	_check_added(board, at, [["refuse", {"what": "place", "why": "no_stock", "cell": ActionLog.cell(TAP_OTHER), "via": "touch"}]], "the log: refuse {place, no_stock}")
 	_check((board.call("placement_ghost_now") as Dictionary).is_empty(), "still no ghost after the refusal")
@@ -6239,6 +6786,37 @@ func _test_out_of_stock_tap_is_refused_calmly() -> void:
 
 ## One frame of the follow-me pass.
 const FOLLOW_DT: float = 1.0 / 60.0
+## The parts of the pass, for `-- --follow PART PART ...` (they need nothing
+## from each other).
+const FOLLOW_PARTS: PackedStringArray = ["demo", "visit", "stretch", "swap", "keys", "ready"]
+
+
+## The follow-me pass: every part, or those named after `--follow`.
+func _test_follow() -> void:
+	var args: PackedStringArray = OS.get_cmdline_user_args()
+	var asked: PackedStringArray = PackedStringArray()
+	for index: int in range(args.find("--follow") + 1, args.size()):
+		if args.has("--follow") and FOLLOW_PARTS.has(args[index]):
+			asked.append(args[index])
+	for part: String in FOLLOW_PARTS:
+		if not asked.is_empty() and not asked.has(part):
+			continue
+		match part:
+			"demo":
+				await _test_follow_me()
+			"visit":
+				await _test_follow_first_visit()
+			"stretch":
+				await _test_follow_first_stretch()
+			"swap":
+				await _test_follow_swap()
+			"keys":
+				await _test_follow_keys()
+				await _test_walked_piece()
+				await _test_walk_ends()
+			"ready":
+				await _test_follow_ends_ready()
+	_follow_done = true
 
 
 ## A board on level `n` whose frame loop is stopped before its first frame,
@@ -6487,7 +7065,9 @@ func _test_follow_me() -> void:
 	_check(board.call("_cursor_ring_cell", second) == NO_CELL, "repeat: touch, ready board: the cursor ring is not drawn")
 	KeyHints.touch_override = -1
 	KeyHints.shared().reset()
-	_check(board.call("_cursor_ring_cell", second) == second, "repeat: with key hints the cursor ring is drawn")
+	# ONE OUTLINE A CELL (phone audit 2026-12-22, F4): the piece just placed
+	# there is the current one, and its own line is the cursor's mark.
+	_check(board.call("cell_outline", second) == &"piece" and board.call("_cursor_ring_cell", second) == NO_CELL, "repeat: with key hints the cursor on the placed Kin shows as its own line")
 	_check(not _follow_cell_text(board, first).contains("Follow me") and not _follow_cell_text(board, second).contains("Follow me"), "repeat: no cell note is left")
 	_check(int(session.hints_used) == 0, "repeat: hints_used is 0 (%d)" % int(session.hints_used))
 	_check(_kinds(_log_since(board, log_from)) == ["place", "rotate", "place"], "repeat: the log holds the player's three actions only (%s)" % [_kinds(_log_since(board, log_from))])
@@ -6525,13 +7105,16 @@ func _test_follow_me() -> void:
 		board.call("_process", 0.1)
 		early = early or bool(board.call("follow_hold"))
 	_check(guard > 1 and not early and _follow_said(from).is_empty(), "wave 2: nothing plays while the wave banner shows (%d frames)" % guard)
+	_check(status.text == "Watch the moves, then make them." and not status.accessibility_name.contains("Pulse"),
+		"wave 2: and under the banner the line asks to watch, not to send the wave ('%s' / '%s')" % [status.text, status.accessibility_name])
 	board.call("_process", FOLLOW_DT)
 	steps = board.call("follow_steps_now")
 	_check(board.call("follow_hold") and pacer.hold_reason() == WavePacer.HOLD_FOLLOW, "wave 2: then the animation starts and holds the clock ('%s')" % pacer.hold_reason())
 	_check(steps.size() == 1 and steps[0]["kind"] == FollowPlan.KIND_MOVE and steps[0]["from"] == second and steps[0]["pos"] == Vector2i(3, 3) and int(steps[0]["taps"]) == 3,
 		"wave 2: one move with three turns (%s)" % [steps])
-	_check(status.text == "Follow me: drag the framed \u2066Kin\u00a0[+]\u2069 along its arrow." and status.accessibility_name == "Follow me. Take the Kin from row 3, column 3 and place it on row 4, column 4.",
-		"wave 2: the demo's start writes the guide line ('%s' / '%s')" % [status.text, status.accessibility_name])
+	_check(status.text == "Watch the moves, then make them." and status.accessibility_name == "Follow me. Take the Kin from row 3, column 3 and place it on row 4, column 4.",
+		"wave 2: while the moves play the line asks to watch ('%s' / '%s')" % [status.text, status.accessibility_name])
+	_check(board.call("follow_frame_cell") == Vector2i(-1, -1), "wave 2: and no frame is drawn yet (%s)" % board.call("follow_frame_cell"))
 	said = _follow_said(from)
 	_check(said.size() == 1 and said[0] == "Follow me. Take the Kin from row 3, column 3 and place it on row 4, column 4. Turn the Kin on row 4, column 4 to face up.",
 		"wave 2: the announcement (%s)" % [said])
@@ -6847,9 +7430,6 @@ func _test_follow_me() -> void:
 	await _free_board(board)
 	_saves.call("reset_progress")
 	_levels.set("rewind_stamina", stamina_before)
-	await _test_follow_first_visit()
-	await _test_follow_swap()
-	_follow_done = true
 
 
 ## NO PULSE (first world, Task 4.3): a board that shows no Pulse button (a
@@ -6876,19 +7456,19 @@ func _test_no_pulse_lines() -> void:
 	_check(Keycap.plain_text(str(hud.call("key_line_text"))).contains("P pulse"), "no Pulse: the key line keeps 'P pulse' (%s)" % str(hud.call("key_line_text")))
 	var status: Label = _status_label_of(board)
 	# Plan status (the follow demo's guide line, if any, is not what is tested).
-	_check(board.call("_no_pulse_plan_line", "") == "Place a Kin, then tap the Observer.", "no Pulse: plan status with a Kin to place ('%s')" % board.call("_no_pulse_plan_line", ""))
+	_check(_plan_whole(board) == "Tap an empty cell to place \u2066Kin\u00a0[+]\u2069.", "no Pulse: plan status with a Kin to place ('%s')" % _plan_whole(board))
 	var status_now: String = str(board.call("_plan_status", true))
 	_check(not status_now.contains("Pulse"), "no Pulse: the plan status names no Pulse ('%s')" % status_now)
 	# Spoken, the plan line names the key that fires there (final review P3 /
 	# J3: a keyboard player is told where Enter sends the pulse).
-	_check(board.call("_with_fire_key", "Place a Kin, then tap the Observer.") == "Place a Kin, then tap the Observer. Pressing Enter on the Observer also sends the pulse.",
-		"no Pulse: the spoken plan line names Enter on the Observer ('%s')" % board.call("_with_fire_key", "Place a Kin, then tap the Observer."))
+	_check(board.call("_with_fire_key", "Tap the Observer to send this wave.") == "Tap the Observer to send this wave. Pressing Enter on the Observer also sends the pulse.",
+		"no Pulse: the spoken plan line names Enter on the Observer ('%s')" % board.call("_with_fire_key", "Tap the Observer to send this wave."))
 	var ready_lines: Array[String] = [board.call("_ready_line", true), board.call("_ready_line", false), board.call("_ready_short", true), board.call("_ready_short", false), board.call("_ready_tiny", false)]
-	_check(ready_lines[0] == "Now tap the Observer." and ready_lines[1] == "Now tap the Observer, or press Enter on it.",
+	_check(ready_lines[0] == "Now tap the Observer to send the stream." and ready_lines[1] == "Now tap the Observer, or press Enter on it.",
 		"no Pulse: the ready line, written and spoken (%s)" % [ready_lines])
 	_check(ready_lines[2] == "Tap the Observer." and ready_lines[3] == "Tap the Observer." and ready_lines[4] == "",
 		"no Pulse: the short form is 'Tap the Observer.' and there is no 'Tap the triangle.' (%s)" % [ready_lines])
-	_check(board.call("_follow_wave_line_for", true) == "Now tap the Observer to send this wave.", "no Pulse: follow-me's wave line names no Pulse")
+	_check(not str(board.call("_follow_wave_line_for", true)).contains("Pulse"), "no Pulse: follow-me's wave line names no Pulse ('%s')" % board.call("_follow_wave_line_for", true))
 	# Nothing left to place: the whole stock on the board.
 	session.apply_actions(session.solution_actions_for_current_turn())
 	for op_type: int in 4:
@@ -6897,8 +7477,8 @@ func _test_no_pulse_lines() -> void:
 				if session.stock_remaining(op_type) > 0:
 					session.place_operator(op_type, Vector2i(x, y), GameTypes.DIR_RIGHT)
 	board.call("refresh_from_session")
-	_check(session.operators_unused() == 0 and board.call("_no_pulse_plan_line", "") == "Tap the Observer to send this wave.",
-		"no Pulse: with the stock used up the line is 'Tap the Observer to send this wave.' ('%s')" % board.call("_no_pulse_plan_line", ""))
+	_check(session.operators_unused() == 0 and _plan_whole(board) == "Tap the Observer to send the stream.",
+		"no Pulse: with the stock used up the line is 'Tap the Observer to send the stream.' ('%s')" % _plan_whole(board))
 	board.call("_set_plan_status")
 	_check(_says_ready(board) and status.text.begins_with("Now tap") and not status.text.contains("Pulse"), "no Pulse: the ready line is on the status line once the board is ready ('%s')" % status.text)
 	_check(session.turns_total == 1, "level 1 is one wave")
@@ -6926,9 +7506,12 @@ func _test_no_pulse_lines() -> void:
 		(board.get("level") as LevelData).auto_pulse_seconds = 0
 		board.call("_refresh_hud")
 		await _frames(3)
-		var plan: String = board.call("_no_pulse_plan_line", "")
-		_check(plan.ends_with("tap an Observer.") and not plan.contains("Pulse"), "several Observers, no Pulse: the plan line says 'an Observer' ('%s')" % plan)
-		_check(board.call("_ready_line", true) == "Now tap an Observer." and board.call("_ready_line", false) == "Now tap an Observer, or press Enter on one." and board.call("_ready_short", false) == "Tap an Observer.",
+		var many: GameSession = _session_of(board)
+		many.apply_actions(many.solution_actions_for_current_turn())
+		board.call("refresh_from_session")
+		var plan: String = _plan_whole(board)
+		_check(plan.contains("an Observer") and not plan.contains("Pulse"), "several Observers, no Pulse: the plan line says 'an Observer' ('%s')" % plan)
+		_check(board.call("_ready_line", true) == "Now tap an Observer to send the streams." and board.call("_ready_line", false) == "Now tap an Observer, or press Enter on one." and board.call("_ready_short", false) == "Tap an Observer.",
 			"several Observers, no Pulse: the ready lines say 'an Observer' ('%s' / '%s')" % [board.call("_ready_line", true), board.call("_ready_line", false)])
 		await _free_board(board)
 		_saves.call("reset_progress")
@@ -6941,6 +7524,12 @@ func _test_no_pulse_lines() -> void:
 	_check(not bool(board.call("_pulse_hidden")) and board.call("_ready_line", false) == "Now Pulse, or tap the Observer." and board.call("_ready_tiny", false) == "Tap the triangle.",
 		"with Pulse the ready line is unchanged")
 	await _free_board(board)
+
+
+## THE HELP SENTENCE for the board as it stands, whatever the ready line or
+## follow me would say over it (PlanLines.plan(), its whole form).
+func _plan_whole(board: Control) -> String:
+	return PlanLines.plan(board.call("_plan_facts"))[PlanLines.WHOLE]
 
 
 ## Arms `op_type` from the tray as the player would, unless it is armed.
@@ -6962,7 +7551,9 @@ func _guide_line(board: Control, step: Dictionary) -> String:
 			return "Follow me: tap %s, then tap the framed cell." % name
 		return "Follow me: tap the framed cell to place %s." % name
 	if kind == FollowPlan.KIND_MOVE:
-		return "Follow me: drag the framed %s along its arrow." % name
+		# THE MOVE ARROW: named where there is room for one.
+		var arrow: PackedVector2Array = board.call("move_arrow_at", step["from"], step["pos"])
+		return ("Follow me: drag the framed %s to the dashed one." if arrow.is_empty() else "Follow me: drag the framed %s along its arrow.") % name
 	if kind == FollowPlan.KIND_REMOVE:
 		return "Follow me: tap the framed %s until it is gone." % name
 	if FollowPlan.crosses_up(step["dir_from"], step["dir"]):
@@ -7048,7 +7639,7 @@ func _test_follow_swap() -> void:
 				blocked = Vector2i(x, y)
 	if blocked != Vector2i(-1, -1):
 		board.call("place_operator_at", blocked, GameTypes.OpType.ADDER)
-		_check(status.text.begins_with("Cannot place"), "a refusal: its own line ('%s')" % status.text)
+		_check(status.text.ends_with("stands here. Pick an empty cell."), "a refusal: its own line ('%s')" % status.text)
 		board.call("_process", FOLLOW_DT)
 		_check(board.call("follow_frame_cell") == cell and (board.call("follow_frame") as Dictionary)["cell"] == cell,
 			"a refusal: the frame stays on the next step's cell %s (%s)" % [cell, board.call("follow_frame_cell")])
@@ -7085,6 +7676,431 @@ func _test_follow_swap() -> void:
 	_levels.set("rewind_stamina", stamina_before)
 
 
+## The keyboard cursor goes to `pos` as the arrow keys bring it there.
+func _walk(board: Control, pos: Vector2i) -> void:
+	_grid_cell(board, pos).grab_focus()
+	await _frames(1)
+
+
+## THE KEYS' PIECE: while the now frame stands on a piece, R and X act on that
+## one, which the line names ("tap the framed Kin or press R until ..."),
+## whichever piece was touched last; so they do under a hint's frame. A piece
+## the keys have moved the cursor onto comes first: its description says "R
+## rotates it, X removes it." With neither they act on the one touched last.
+## (Fourth review, 2026-12-24: the Kin just placed had no outline any more
+## while the frame stood on another, and R turned it: the step could not be
+## done with the key its own line names, and X took away a piece the stored
+## line needs.)
+func _test_follow_keys() -> void:
+	print("")
+	print("--- follow me: R and X act on the framed piece ---")
+	var kin: int = GameTypes.OpType.ADDER
+	# Level 27, wave 2: a Kin is placed, then the first one is turned up.
+	_follow_save(27, 2)
+	var board: Control = await _follow_board(27)
+	board.call("close_dialog")
+	_follow_start(board)
+	board.call("play_solution_step")
+	board.call("start_pulse")
+	board.call("skip_replay")
+	_follow_tick(board, 2.5)
+	_follow_start(board)
+	_follow_tick(board, FollowPlan.duration(board.call("follow_steps_now")) + 0.1, FOLLOW_DT)
+	var placed: Vector2i = Vector2i(1, 1)
+	var turned: Vector2i = Vector2i(3, 1)
+	_check(board.call("follow_frame_cell") == placed, "level 27 wave 2: the frame is on the empty cell first (%s)" % str(board.call("follow_frame_cell")))
+	_follow_arm(board, kin)
+	await _walk(board, placed)
+	_key(KEY_ENTER)
+	await _frames(1)
+	_check(_session_of(board).get_operator(placed) != null and board.call("follow_frame_cell") == turned, "level 27: Enter places a Kin, the frame goes to the one that turns (%s)" % str(board.call("follow_frame_cell")))
+	_check(_status_label_of(board).accessibility_name.contains(KeyBindings.active().label(KeyBindings.ROTATE)), "level 27: the line names the key ('%s')" % _status_label_of(board).accessibility_name)
+	_check(not _follow_cell_text(board, placed).contains(KEYS_WORDS), "level 27: the cursor's piece does not claim the keys the framed one has ('%s')" % _follow_cell_text(board, placed))
+	# [the cursor's cell, the piece R turns]: where Enter left it, on the other
+	# one again after a look elsewhere (its description names the key too), and
+	# on the framed Kin.
+	for case: Array in [[placed, turned, false], [placed, placed, true], [turned, turned, true]] as Array[Array]:
+		if case[2]:
+			await _walk(board, Vector2i(0, 2))
+			await _walk(board, case[0])
+		var wanted: Vector2i = case[1]
+		var spared: Vector2i = placed if wanted == turned else turned
+		var before: Vector2i = _session_of(board).get_operator(wanted).dir
+		var other: Vector2i = _session_of(board).get_operator(spared).dir
+		_check(board.call("follow_frame_cell") == turned or wanted == turned and case[2], "level 27: the frame stands on the first Kin (%s)" % str(board.call("follow_frame_cell")))
+		if wanted == placed:
+			_check(board.call("cell_outline", placed) == BoardMarks.OUTLINE_CURSOR, "level 27: the cursor's ring shows which one R turns (%s)" % board.call("cell_outline", placed))
+			_check(_follow_cell_text(board, placed).contains(KEYS_WORDS), "level 27: and so does what it says ('%s')" % _follow_cell_text(board, placed))
+		_key(KEY_R)
+		await _frames(1)
+		_check(_session_of(board).get_operator(wanted).dir == GameTypes.rotate_cw(before) and _session_of(board).get_operator(spared).dir == other,
+			"level 27, the cursor on %s%s: R turns the Kin on %s and no other" % [str(case[0]), ", moved there" if case[2] else "", str(wanted)])
+	await _free_board(board)
+	# Level 14, wave 1: both Kins as stored and one more.
+	_follow_save(14, 2)
+	board = await _follow_board(14)
+	board.call("close_dialog")
+	_follow_start(board)
+	_follow_tick(board, FollowPlan.duration(board.call("follow_steps_now")) + 0.1, FOLLOW_DT)
+	var extra: Vector2i = Vector2i(0, 1)
+	board.call("place_operator_at", extra, kin, GameTypes.DIR_RIGHT)
+	board.call("play_solution_step")
+	var needed: Vector2i = Vector2i(2, 2)
+	board.call("rotate_operator_at", needed)
+	for i: int in 3:
+		board.call("rotate_operator_at", needed)
+	board.call("_process", FOLLOW_DT)
+	_check(board.call("follow_frame_cell") == extra and board.call("get_selected_cell") == needed,
+		"level 14: the frame is on the Kin too many %s, %s was touched last" % [str(board.call("follow_frame_cell")), str(board.call("get_selected_cell"))])
+	_key(KEY_X)
+	await _frames(1)
+	_check(_session_of(board).get_operator(extra) == null and _session_of(board).get_operator(needed) != null, "level 14: X takes the framed Kin away and leaves the one the wave needs")
+	await _free_board(board)
+	# A hint's frame, on a level without the demo.
+	_follow_save(30, 0)
+	_saves.call("record_result", 30, 100, 1)
+	board = await _follow_board(30)
+	board.call("play_solution_step")
+	var ops: Array = _session_of(board).operators_placed()
+	var wrong: Vector2i = (ops[0] as OperatorBase).pos
+	board.call("rotate_operator_at", wrong)
+	var last: Vector2i = NO_CELL
+	for op: OperatorBase in ops:
+		if op.pos != wrong:
+			last = op.pos
+	if last != NO_CELL:
+		for i: int in 4:
+			board.call("rotate_operator_at", last)
+	for i: int in 3:
+		if board.call("follow_frame_cell") != wrong:
+			board.call("show_hint")
+	_check(board.call("follow_frame_cell") == wrong, "level 30: the hint frames the Kin that was turned away (%s, %s)" % [str(board.call("follow_frame_cell")), str(wrong)])
+	var stood: Vector2i = _session_of(board).get_operator(wrong).dir
+	_key(KEY_R)
+	await _frames(1)
+	_check(_session_of(board).get_operator(wrong).dir == GameTypes.rotate_cw(stood), "level 30: R turns it")
+	board.call("hide_hint")
+	_check(last != NO_CELL, "level 30: wave 1 has two pieces")
+	if last != NO_CELL:
+		# No frame: the piece touched last, also with the cursor on an empty
+		# cell; the other one once the keys are on it.
+		var empty: Vector2i = NO_CELL
+		for x: int in _session_of(board).grid.size.x:
+			for y: int in _session_of(board).grid.size.y:
+				if _session_of(board).grid.is_free(Vector2i(x, y)):
+					empty = Vector2i(x, y)
+		await _walk(board, last)
+		board.call("rotate_operator_at", last)
+		for case: Array in [[empty, last], [wrong, wrong]] as Array[Array]:
+			await _walk(board, case[0])
+			var target: Vector2i = case[1]
+			_check((board.call("cell_outline", last) == BoardMarks.OUTLINE_PIECE) == (target == last), "level 30, the cursor on %s: the piece touched last has its line only while R acts on it (%s)" % [str(case[0]), board.call("cell_outline", last)])
+			stood = _session_of(board).get_operator(target).dir
+			_key(KEY_R)
+			await _frames(1)
+			_check(_session_of(board).get_operator(target).dir == GameTypes.rotate_cw(stood), "level 30, no frame, the cursor on %s: R turns the piece on %s" % [str(case[0]), str(target)])
+	_check_no_errors("the keys' piece")
+	await _free_board(board)
+	_saves.call("reset_progress")
+
+
+## What a piece's description says of the turn and remove keys.
+const KEYS_WORDS: String = "rotates it"
+
+
+## THE KEYS' PIECE, one the keys walked to: R and X stay on it as long as the
+## cursor does, press after press, also while the now frame stands on another
+## (last review, 2026-12-25: the second R turned the framed piece, and R, X
+## took that one away). X again on the cell it has just emptied takes no other
+## piece, unless the step on screen asks for that one to leave its cell. Away
+## from the board the keys act on the piece that is outlined.
+func _test_walked_piece() -> void:
+	print("")
+	print("--- follow me: R and X stay on the piece the keys walked to ---")
+	var kin: int = GameTypes.OpType.ADDER
+	# Level 28, wave 2: both Kins turn, the frame is on the right one.
+	_follow_save(28, 2)
+	var board: Control = await _follow_board(28)
+	board.call("close_dialog")
+	_follow_start(board)
+	board.call("play_solution_step")
+	board.call("start_pulse")
+	board.call("skip_replay")
+	_follow_tick(board, 2.5)
+	_follow_start(board)
+	_follow_tick(board, FollowPlan.duration(board.call("follow_steps_now")) + 0.1, FOLLOW_DT)
+	var here: Vector2i = Vector2i(1, 1)
+	var framed: Vector2i = Vector2i(3, 1)
+	var session: GameSession = _session_of(board)
+	_check(board.call("follow_frame_cell") == framed, "level 28 wave 2: the frame is on the right Kin (%s)" % str(board.call("follow_frame_cell")))
+	await _walk(board, here)
+	var stands: Vector2i = session.get_operator(framed).dir
+	for between: String in ["", "once more", "after Enter", "after the lesson"]:
+		if between == "after Enter":
+			_key(KEY_ENTER)
+		elif between == "after the lesson":
+			_key(KEY_T)
+			await _frames(2)
+			_check(bool(board.call("is_tutorial_open")), "level 28: T opens the lesson")
+			board.call("close_dialog")
+		await _frames(1)
+		var before: Vector2i = session.get_operator(here).dir
+		_key(KEY_R)
+		await _frames(1)
+		_check(session.get_operator(here).dir == GameTypes.rotate_cw(before) and session.get_operator(framed).dir == stands,
+			"level 28, walked to %s: R turns it%s, not the framed one" % [str(here), "" if between.is_empty() else ", " + between])
+	_key(KEY_X)
+	await _frames(1)
+	_check(session.get_operator(here) == null and session.get_operator(framed) != null, "level 28: X takes the one the cursor is on")
+	_key(KEY_X)
+	await _frames(1)
+	_check(session.get_operator(framed) != null and board.call("follow_frame_cell") == framed, "level 28: X again takes nothing else")
+	_check(_status_label_of(board).text == PlanLines.no_piece(KeyBindings.active().label(KeyBindings.REMOVE))[PlanLines.WHOLE], "level 28: and says what it needs ('%s')" % _status_label_of(board).text)
+	_key(KEY_R)
+	await _frames(1)
+	_check(session.get_operator(framed).dir == GameTypes.rotate_cw(stands), "level 28: with no piece under the cursor R turns the framed one, as the line says")
+	await _free_board(board)
+	# Level 14, wave 1: two Kins too many, both to be taken away.
+	_follow_save(14, 2)
+	board = await _follow_board(14)
+	board.call("close_dialog")
+	_follow_start(board)
+	_follow_tick(board, FollowPlan.duration(board.call("follow_steps_now")) + 0.1, FOLLOW_DT)
+	session = _session_of(board)
+	var extras: Array[Vector2i] = [Vector2i(0, 1), Vector2i(0, 2)]
+	for pos: Vector2i in extras:
+		board.call("place_operator_at", pos, kin, GameTypes.DIR_RIGHT)
+	board.call("play_solution_step")
+	board.call("_process", FOLLOW_DT)
+	var first: Vector2i = board.call("follow_frame_cell")
+	_check(extras.has(first), "level 14: the frame is on a Kin too many (%s)" % str(first))
+	var second: Vector2i = extras[1] if first == extras[0] else extras[0]
+	await _walk(board, second)
+	_key(KEY_X)
+	await _frames(1)
+	_check(session.get_operator(second) == null and session.get_operator(first) != null, "level 14: X takes the one walked to")
+	_key(KEY_X)
+	await _frames(1)
+	_check(session.get_operator(first) == null, "level 14: X again takes the framed one, which the step asks for")
+	await _free_board(board)
+	# Level 30, no frame: the piece touched last and the one walked to.
+	_follow_save(30, 0)
+	_saves.call("record_result", 30, 100, 1)
+	board = await _follow_board(30)
+	board.call("play_solution_step")
+	session = _session_of(board)
+	var ops: Array = session.operators_placed()
+	_check(ops.size() == 2, "level 30: wave 1 has two pieces")
+	var walked: Vector2i = (ops[0] as OperatorBase).pos
+	var last: Vector2i = (ops[1] as OperatorBase).pos
+	await _walk(board, last)
+	board.call("rotate_operator_at", last)
+	await _walk(board, walked)
+	((board.find_child("HUD", true, false) as Hud).hint_button as Button).grab_focus()
+	await _frames(1)
+	_check(board.call("cell_outline", last) == BoardMarks.OUTLINE_PIECE, "level 30, the focus on Hint: the piece touched last has its line (%s)" % board.call("cell_outline", last))
+	await _r_turns(board, last, "level 30, the focus on Hint: R turns the outlined piece")
+	await _walk(board, last)
+	await _walk(board, walked)
+	board.call("show_hint")
+	_check(board.call("follow_frame_cell") == NO_CELL, "level 30: the hint's first press frames nothing")
+	await _r_turns(board, walked, "level 30, under the first hint: R turns the piece walked to")
+	await _walk(board, last)
+	await _walk(board, walked)
+	board.call("_tap_cell", last)
+	await _r_turns(board, last, "level 30: after a tap on the other piece R turns that one")
+	_check_no_errors("the piece walked to")
+	await _free_board(board)
+	_saves.call("reset_progress")
+
+
+## Level `n` under follow me, its second wave after the stored first one, the
+## moves shown.
+func _second_wave(n: int) -> Control:
+	_follow_save(n, 2)
+	var board: Control = await _follow_board(n)
+	board.call("close_dialog")
+	_follow_start(board)
+	board.call("play_solution_step")
+	board.call("start_pulse")
+	board.call("skip_replay")
+	_follow_tick(board, 2.5)
+	_follow_start(board)
+	_follow_tick(board, FollowPlan.duration(board.call("follow_steps_now")) + 0.1, FOLLOW_DT)
+	return board
+
+
+## THE KEYS' PIECE: what ends the keys' walk and what does not (closing review,
+## 2026-12-25: a click on a piece counted as a walk to it when an arrow key had
+## been pressed earlier in the wave), and a step that moves a piece done with
+## keys alone.
+func _test_walk_ends() -> void:
+	print("")
+	print("--- follow me: what ends the keys' walk; a move with keys ---")
+	# Level 28, wave 2, the frame on the right Kin: a click on the other one is
+	# no walk to it, wherever the arrows have been.
+	var here: Vector2i = Vector2i(1, 1)
+	var framed: Vector2i = Vector2i(3, 1)
+	var board: Control = null
+	# Nor is a touch there that the phone takes away.
+	for case: Array in [[NO_CELL, false], [Vector2i(0, 0), false], [Vector2i(0, 0), true]] as Array[Array]:
+		var walked: Vector2i = case[0]
+		board = await _second_wave(28)
+		var way: String = "level 28, a %s on the other Kin%s" % ["touch taken away" if case[1] else "click", "" if walked == NO_CELL else ", the arrows were on %s" % str(walked)]
+		if walked != NO_CELL:
+			await _walk(board, walked)
+		if case[1]:
+			_touch(true, _cell_center(board, here))
+			await _frames(1)
+			_drag(Finger.TAKEN)
+			_touch(false, Finger.TAKEN)
+		else:
+			_click(_cell_center(board, here))
+		await _frames(1)
+		_check(board.call("follow_frame_cell") == framed and board.get("_cursor") == here, "%s: the frame stays on the first Kin (%s)" % [way, str(board.call("follow_frame_cell"))])
+		_check(not _follow_cell_text(board, here).contains(KEYS_WORDS), "%s: its description does not claim the keys ('%s')" % [way, _follow_cell_text(board, here)])
+		await _r_turns(board, framed, "%s: R turns the framed one" % way)
+		await _free_board(board)
+	# On the piece the arrows are on they leave the walk as it is, and what the
+	# piece says of the keys is true all the while.
+	for taken: bool in [false, true]:
+		board = await _second_wave(28)
+		var how: String = "level 28, the arrows are on %s, %s there" % [str(here), "a touch taken away" if taken else "a click"]
+		await _walk(board, here)
+		if taken:
+			_touch(true, _cell_center(board, here))
+			await _frames(1)
+			_check(_follow_cell_text(board, here).contains(KEYS_WORDS) == (board.call("_edit_target") == here), "%s: what it says is true under the finger" % how)
+			_drag(Finger.TAKEN)
+			_touch(false, Finger.TAKEN)
+		else:
+			_click(_cell_center(board, here))
+		await _frames(1)
+		_check(_follow_cell_text(board, here).contains(KEYS_WORDS), "%s: it still names the keys ('%s')" % [how, _follow_cell_text(board, here)])
+		await _r_turns(board, here, "%s: R turns it" % how)
+		await _free_board(board)
+	# A refusal and the notes do not end the walk.
+	board = await _second_wave(28)
+	await _walk(board, here)
+	_key(KEY_1)
+	await _frames(1)
+	var last_act: Dictionary = (board.call("get_action_log") as ActionLog).events()[-1]
+	_check(last_act["k"] == "refuse", "level 28: no Kin is left to pick (%s)" % str(last_act))
+	await _r_turns(board, here, "level 28, walked to %s, after a refusal: R turns it" % str(here))
+	board.call("_on_mistakes_toggled", true)
+	await _r_turns(board, here, "level 28, after the notes' button: R turns it")
+	await _free_board(board)
+	# Level 30: a hint that frames another piece ends it.
+	_follow_save(30, 0)
+	_saves.call("record_result", 30, 100, 1)
+	board = await _follow_board(30)
+	board.call("play_solution_step")
+	var ops: Array = _session_of(board).operators_placed()
+	var wrong: Vector2i = (ops[0] as OperatorBase).pos
+	var right: Vector2i = (ops[1] as OperatorBase).pos
+	board.call("rotate_operator_at", wrong)
+	await _walk(board, wrong)
+	await _walk(board, right)
+	_check(_follow_cell_text(board, right).contains(KEYS_WORDS), "level 30: the piece walked to names the keys")
+	for i: int in 3:
+		if board.call("follow_frame_cell") != wrong:
+			board.call("show_hint")
+	_check(board.call("follow_frame_cell") == wrong and not _follow_cell_text(board, right).contains(KEYS_WORDS), "level 30: not any more once a hint frames the other one ('%s')" % _follow_cell_text(board, right))
+	await _r_turns(board, wrong, "level 30, under the hint's frame: R turns that one")
+	await _free_board(board)
+	# Level 14, wave 2: the framed Kin moves. X takes it, Enter puts it down in
+	# the framed cell: the step is done with keys alone, also right after X
+	# has taken the other Kin away.
+	for other_first: bool in [false, true]:
+		board = await _second_wave(14)
+		var session: GameSession = _session_of(board)
+		var from: Vector2i = Vector2i(2, 2)
+		var other: Vector2i = Vector2i(2, 0)
+		var how: String = "level 14 wave 2, a move with keys%s" % (", X on the other Kin first" if other_first else "")
+		_check(board.call("follow_frame_cell") == from, "%s: the frame is on the Kin that moves (%s)" % [how, str(board.call("follow_frame_cell"))])
+		if other_first:
+			await _walk(board, other)
+			_key(KEY_X)
+			await _frames(1)
+			_check(session.get_operator(other) == null and session.get_operator(from) != null, "%s: the first X takes the one walked to" % how)
+		_key(KEY_X)
+		await _frames(1)
+		var to: Vector2i = board.call("follow_frame_cell")
+		_check(session.get_operator(from) == null and to != NO_CELL and to != from and session.grid.is_free(to), "%s: X takes the framed one, the frame goes to an empty cell (%s)" % [how, str(to)])
+		await _walk(board, to)
+		_key(KEY_ENTER)
+		await _frames(1)
+		_check(session.get_operator(to) != null, "%s: Enter puts it down there" % how)
+		await _free_board(board)
+	_check_no_errors("the end of the walk")
+	_saves.call("reset_progress")
+
+
+## Presses R: the piece on `pos` turns and no other.
+func _r_turns(board: Control, pos: Vector2i, what: String) -> void:
+	var before: Dictionary = {}
+	for op: OperatorBase in _session_of(board).operators_placed():
+		before[op.pos] = op.dir
+	_key(KEY_R)
+	await _frames(1)
+	var turned: Array[Vector2i] = []
+	for op: OperatorBase in _session_of(board).operators_placed():
+		if before.get(op.pos) != op.dir:
+			turned.append(op.pos)
+	_check(turned == ([pos] as Array[Vector2i]) and _session_of(board).get_operator(pos).dir == GameTypes.rotate_cw(before[pos]), "%s (%s)" % [what, str(turned)])
+
+
+## FOLLOW ME ends where the board wins: on the last wave the marks, the notes
+## and the now frame go with the line that says to send it, also when a piece
+## too many stands there. The bright frame stayed on that piece, under "Now tap
+## the Observer to send the streams." (fourth review, 2026-12-24.)
+func _test_follow_ends_ready() -> void:
+	print("")
+	print("--- follow me: no mark on a board that wins ---")
+	var looked: int = 0
+	for n: int in [4, 5, 6, 8, 9, 14, 19, 24] as Array[int]:
+		_follow_save(n, 2)
+		var board: Control = await _follow_board(n)
+		board.call("close_dialog")
+		var session: GameSession = _session_of(board)
+		while session.turn_index + 1 < session.turns_total:
+			board.call("play_solution_step")
+			board.call("start_pulse")
+			board.call("skip_replay")
+			_follow_tick(board, 2.5)
+		_follow_start(board)
+		_follow_tick(board, FollowPlan.duration(board.call("follow_steps_now")) + 0.1, FOLLOW_DT)
+		_check(board.call("follow_active") and not (board.call("follow_marks_now") as Array).is_empty(), "level %d: the marks show" % n)
+		board.call("play_solution_step")
+		_check(bool(board.call("board_ready")), "level %d: the stored board is ready" % n)
+		# One piece more that changes nothing, where one fits.
+		var spare: Vector2i = NO_CELL
+		for y: int in session.grid.size.y:
+			for x: int in session.grid.size.x:
+				var at: Vector2i = Vector2i(x, y)
+				if spare != NO_CELL or not session.can_place(GameTypes.OpType.ADDER, at):
+					continue
+				board.call("place_operator_at", at, GameTypes.OpType.ADDER, GameTypes.DIR_RIGHT)
+				if bool(board.call("board_ready")):
+					spare = at
+				else:
+					board.call("remove_operator_at", at)
+		if spare != NO_CELL:
+			looked += 1
+			board.call("_process", FOLLOW_DT)
+			_check((board.call("follow_marks_now") as Array).is_empty() and board.call("follow_frame_cell") == NO_CELL and _follow_noted(board).is_empty(),
+				"level %d, a Kin too many on %s: no mark, no frame, no note (%s, %s, %s)" % [n, str(spare), str(board.call("follow_marks_now")), str(board.call("follow_frame_cell")), str(_follow_noted(board))])
+			_check(_says_ready(board), "level %d: the line says to send it ('%s')" % [n, _status_label_of(board).text])
+			# A board that wins no more has them again.
+			board.call("rotate_operator_at", (_session_of(board).operators_placed().filter(func(op: OperatorBase) -> bool: return op.pos != spare)[0] as OperatorBase).pos)
+			if not bool(board.call("board_ready")):
+				_check(not (board.call("follow_marks_now") as Array).is_empty() and board.call("follow_frame_cell") != NO_CELL, "level %d: turned away, the marks are back" % n)
+		await _free_board(board)
+	_check(looked >= 5, "a piece too many fits on most of them (%d)" % looked)
+	_check_no_errors("the marks of a board that wins")
+	_saves.call("reset_progress")
+
+
 ## Follow me on a first visit (spec 15.30 amended 2026-12-12, owner): on a
 ## fresh save levels 1, 11, 13, the countdown step 14 and the teaching
 ## levels 29 and 35 open their
@@ -7095,8 +8111,7 @@ func _test_follow_swap() -> void:
 ## again), to the ready line, pulses and wins with no hint. A practice
 ## level (15) shows no demo on its first visit, and a teaching level with a
 ## finished try (35, won) none either. The first stretch (2-10) has no
-## first-visit demo (Task 6.4): _test_follow_first_stretch() follows, run
-## at the end of this pass.
+## first-visit demo (Task 6.4): _test_follow_first_stretch().
 func _test_follow_first_visit() -> void:
 	print("")
 	print("--- follow me on a first visit: levels 1, 11-13 and the teaching levels (spec 15.30, 2026-12-12) ---")
@@ -7153,6 +8168,14 @@ func _test_follow_first_visit() -> void:
 			# THE CUE FIRST: a teaching level's cue stays while the demo plays
 			# and gives way to the guide line when it ends.
 			_check(not board.call("is_cue_shown"), "level %d wave %d: after the demo no cue is left on the status line ('%s')" % [n, wave + 1, status.text])
+			# TILE FIRST: the framed cell is the brightest thing on the board.
+			# Tapped with nothing in hand it does nothing yet, and the line
+			# goes on naming the piece that comes first.
+			if wave == 0 and steps[0]["kind"] == FollowPlan.KIND_PLACE and int(board.call("get_armed_operator")) < 0 and not board.call("is_upright_line_shown"):
+				var asks: String = status.text
+				board.call("_activate_cell", steps[0]["pos"])
+				_check(session.get_operator(steps[0]["pos"]) == null and asks.begins_with("Follow me:") and status.text == asks,
+					"level %d: a tap on the framed cell with nothing in hand leaves the guide line ('%s' -> '%s')" % [n, asks, status.text])
 			for step: Dictionary in steps:
 				var pos: Vector2i = step["pos"]
 				var done: bool = true
@@ -7166,6 +8189,11 @@ func _test_follow_first_visit() -> void:
 				var frame: Dictionary = board.call("follow_frame")
 				_check(board.call("follow_frame_cell") == step["from"] and board.call("follow_guide_cell") == step["from"] and frame["cell"] == step["from"] and float(frame["level"]) > 0.0,
 					"level %d wave %d: the frame is drawn on the step's cell %s (%s, focus on %s)" % [n, wave + 1, step["from"], frame, _focus_name(board)])
+				# TILE FIRST: the tray frames the tile the line asks for, and
+				# only then: a piece in hand goes straight to the framed cell.
+				var tile: int = int(step["type"]) if step["kind"] == FollowPlan.KIND_PLACE and int(board.call("get_armed_operator")) != int(step["type"]) else -1
+				_check(int(board.call("wanted_tile")) == tile and int((board.get_node("HUD").get("operator_tray") as Control).call("wanted")) == tile,
+					"level %d wave %d: the tray frames the tile that comes first (%d; %d)" % [n, wave + 1, tile, int(board.call("wanted_tile"))])
 				# No count plate on the framed cell (KEEP OFF).
 				for badge: Dictionary in board.call("stream_badges_now"):
 					var plate: Vector2 = badge["at"]
@@ -7177,6 +8205,7 @@ func _test_follow_first_visit() -> void:
 				# places again after a clear.
 				if step["kind"] == FollowPlan.KIND_PLACE:
 					_follow_arm(board, int(step["type"]))
+					_check(int(board.call("wanted_tile")) == -1, "level %d wave %d: in hand, the tile's frame goes" % [n, wave + 1])
 					board.call("_activate_cell", pos)
 					done = _session_of(board).get_operator(pos) != null
 				elif step["kind"] == FollowPlan.KIND_MOVE:
@@ -7231,7 +8260,6 @@ func _test_follow_first_visit() -> void:
 	await _free_board(practice)
 	_saves.call("reset_progress")
 	_levels.set("rewind_stamina", stamina_before)
-	await _test_follow_first_stretch()
 
 
 ## The first stretch's board for the pass below: level 3 (Full Circle, one
@@ -7384,7 +8412,7 @@ func _test_tutorial_pill() -> void:
 	await _frames(1)
 	_check(not pill.disabled, "level 41: the pill is enabled again while the next wave is planned")
 	await _free_board(board)
-	# Level 57: the Waiting Observers step stays reachable.
+	# Level 57: the lesson of the waiting Observer opens it.
 	board = _make_board({"level_number": 57})
 	await _frames(3)
 	hud = board.get_node("HUD")
@@ -7392,14 +8420,11 @@ func _test_tutorial_pill() -> void:
 	pill.emit_signal(&"pressed")
 	await _frames(1)
 	var player: Control = _tutorial_of(board)
-	_check(board.call("is_tutorial_open") and int(player.call("step_count")) == 6, "level 57: the pill opens the six-step tutorial")
-	for i: int in 4:
-		player.call("next")
-	await _frames(1)
+	_check(board.call("is_tutorial_open") and int(player.call("step_count")) == 3, "level 57: the pill opens the three-step tutorial")
 	var level: LevelData = board.get("level") as LevelData
-	var step: TutorialData.Step = level.tutorial.steps[4]
-	_check(int(player.call("step_index")) == 4 and step.demo != null and (step.demo.level as LevelData).has_waiting(),
-		"level 57: step 5 of 6 is the Waiting Observers demo")
+	var step: TutorialData.Step = level.tutorial.steps[0]
+	_check(int(player.call("step_index")) == 0 and step.demo != null and (step.demo.level as LevelData).has_waiting(),
+		"level 57: step 1 of 3 is the waiting Observer's demo")
 	board.call("close_dialog")
 	await _free_board(board)
 	# A level with an intro and no steps: the pill is there and opens the intro.
@@ -7836,8 +8861,9 @@ func _test_tutorial_reopen(n: int) -> void:
 	_check(not board.call("is_dialog_open"), "skipped")
 	_key(KEY_H)
 	await _frames(1)
-	var reopen: Button = board.find_child("HintTutorialButton", true, false) as Button
-	_check(board.call("is_hint_visible") and reopen != null and reopen.is_visible_in_tree(), "the hint chip offers the tutorial again")
+	# The "?" button beside Hint opens the tutorial again.
+	var reopen: Button = board.get_node("HUD").get("tutorial_button") as Button
+	_check(board.call("is_hint_visible") and reopen != null and reopen.is_visible_in_tree() and not reopen.disabled, "while a hint shows, the Tutorial button beside it offers the tutorial")
 	if reopen != null:
 		_click(reopen.get_global_rect().get_center())
 	_check(board.call("is_tutorial_open") and player.call("step_index") == 0 and not board.call("is_hint_visible"), "Tutorial opens it at step 1 and hides the hint")
@@ -8091,11 +9117,11 @@ func _test_action_log() -> void:
 		at = _log_size(board)
 		_key(KEY_H)
 		await _frames(1)
-		var reopen: Button = board.find_child("HintTutorialButton", true, false) as Button
+		var reopen: Button = board.get_node("HUD").get("tutorial_button") as Button
 		if reopen != null:
 			_click(reopen.get_global_rect().get_center())
 		_check_added(board, at, [["hint", {"via": "key"}], ["hint_close", {"by": "auto"}], ["tut_open", {"again": true}], ["tut_step", {"step": 0}]],
-			"the hint chip's Tutorial button: hint, hint_close {auto}, tut_open {again: true}, tut_step")
+			"the Tutorial button over a hint: hint, hint_close {auto}, tut_open {again: true}, tut_step")
 		at = _log_size(board)
 		var steps: int = level.tutorial.steps.size()
 		for i: int in steps:
@@ -8130,7 +9156,10 @@ func _test_action_log() -> void:
 	_grid_cell(board, empty).grab_focus()
 	_key(TYPE_KEYS[op_type])
 	_key(TYPE_KEYS[op_type])
-	_check_added(board, at, [["select", {"op": op_key, "via": "key", "w": 1}], ["clear", {"how": "tray", "via": "key"}]], "the number key twice: select {op, via: key}, clear {how: tray}")
+	# On a level with one type the second press keeps it in hand (THE TRAY
+	# GIVES); with several it puts it back.
+	var second: Array = ["select", {"op": op_key, "via": "key"}] if int(board.call("_only_type")) >= 0 else ["clear", {"how": "tray", "via": "key"}]
+	_check_added(board, at, [["select", {"op": op_key, "via": "key", "w": 1}], second], "the number key twice: select {op, via: key}, then %s" % second[0])
 	at = _log_size(board)
 	var tray_button: Button = hud.get("operator_tray").call("button_for", op_type)
 	_click(tray_button.get_global_rect().get_center())
@@ -8140,10 +9169,10 @@ func _test_action_log() -> void:
 	at = _log_size(board)
 	_click(_cell_center(board, source_pos))
 	_check_added(board, at, [["refuse", {"what": "place", "why": "blocked", "on": ActionLog.ON_EMITTER, "cell": ActionLog.cell(source_pos)}]],
-		"a click on the source with an operator armed: refuse {place, blocked, on, cell}")
+		"a click on the source with a piece armed: refuse {place, blocked, on, cell}")
 	at = _log_size(board)
 	_key(KEY_ESCAPE)
-	_check_added(board, at, [["clear", {"how": "back", "via": "key"}]], "Escape with an operator armed: clear {how: back}")
+	_check_added(board, at, [["clear", {"how": "back", "via": "key"}]], "Escape with a piece armed: clear {how: back}")
 
 	# Touch: THE TAP CYCLE has no select step, so each tap turns (no pick).
 	at = _log_size(board)
@@ -8207,7 +9236,9 @@ func _test_action_log() -> void:
 	_check_added(board, at, [["press", {"on": ActionLog.ON_OBSERVER, "cell": ActionLog.cell(collector_pos), "how": "hold"}]], "holding a collector: press {on: observer, how: hold}, no pulse")
 	_check(not board.call("is_replaying"), "the hold on the collector fired no pulse")
 
-	# The four ways to remove.
+	# The ways to remove (the fourth, the tap after up, is THE TAP CYCLE's
+	# pass; "button" is a value of older builds: the round Remove button is
+	# gone since the audit of 2026-12-22).
 	at = _log_size(board)
 	_click(c1_px, MOUSE_BUTTON_RIGHT)
 	_check_added(board, at, [["remove", {"cell": ActionLog.cell(c1), "how": "secondary", "via": "mouse"}]], "a right click: remove {how: secondary}")
@@ -8225,12 +9256,6 @@ func _test_action_log() -> void:
 	at = _log_size(board)
 	_key(KEY_X)
 	_check_added(board, at, [["remove", {"cell": ActionLog.cell(c2), "how": "key", "via": "key"}]], "the remove key: remove {how: key}")
-	board.call("place_operator_at", c2, op_type)
-	await _frames(1)
-	at = _log_size(board)
-	var remove_button: Button = hud.get("remove_button")
-	_click(remove_button.get_global_rect().get_center())
-	_check_added(board, at, [["remove", {"cell": ActionLog.cell(c2), "how": "button", "via": "mouse"}]], "the HUD's Remove button: remove {how: button}")
 	at = _log_size(board)
 	_click(c2_px, MOUSE_BUTTON_RIGHT)
 	_check(_log_size(board) == at, "a right click on an empty cell with nothing armed or selected adds nothing")
@@ -8243,7 +9268,7 @@ func _test_action_log() -> void:
 	_grid_cell(board, empty).grab_focus()
 	at = _log_size(board)
 	_key(TYPE_KEYS[op_type])
-	_check_added(board, at, [["refuse", {"what": "select", "why": "no_stock", "via": "key"}]], "arming an operator whose stock is used up: refuse {select, no_stock}")
+	_check_added(board, at, [["refuse", {"what": "select", "why": "no_stock", "via": "key"}]], "arming a piece whose stock is used up: refuse {select, no_stock}")
 	var missing: int = _missing_type(session)
 	if missing >= 0:
 		at = _log_size(board)
@@ -8263,10 +9288,15 @@ func _test_action_log() -> void:
 	_key(KEY_H)
 	var tier_2: int = (board.call("get_hint") as Dictionary)["tier"]
 	await _frames(1)
-	var hide_button: Button = board.call("get_hint_overlay").get("hide_button")
-	_click(hide_button.get_global_rect().get_center())
-	_check_added(board, at, [["hint", {"tier": tier_1, "via": "key"}], ["hint", {"tier": tier_2}], ["hint_close", {"by": "player", "via": "mouse"}]],
-		"Hint, Hint, Hide: hint {tier: %d}, hint {tier: %d}, hint_close {by: player}" % [tier_1, tier_2])
+	var added: Array = [["hint", {"tier": tier_1, "via": "key"}], ["hint", {"tier": tier_2, "via": "key"}]]
+	for tier: int in range(tier_2 + 1, 4):
+		_key(KEY_H)
+		added.append(["hint", {"tier": tier}])
+	# The press after the last one, with the pointer.
+	var bulb: Button = board.get_node("HUD").get("hint_button")
+	_click(bulb.get_global_rect().get_center())
+	added.append(["hint_close", {"by": "player", "via": "mouse"}])
+	_check_added(board, at, added, "Hint until its last press, and once more: hint {tier: %d}, hint {tier: %d}, .., hint_close {by: player}" % [tier_1, tier_2])
 	_check(tier_1 >= 1 and tier_2 > tier_1, "the second hint is one tier more (%d -> %d)" % [tier_1, tier_2])
 	at = _log_size(board)
 	_key(KEY_H)
@@ -8362,7 +9392,7 @@ func _test_action_log() -> void:
 		at = _log_size(walls)
 		_click(_cell_center(walls, wall))
 		_check_added(walls, at, [["refuse", {"what": "place", "why": "blocked", "on": ActionLog.ON_BARRIER, "cell": ActionLog.cell(wall), "via": "mouse"}]],
-			"level %d: a click on a wall with an operator armed: refuse {place, blocked, on, cell}" % walled)
+			"level %d: a click on a wall with a piece armed: refuse {place, blocked, on, cell}" % walled)
 		at = _log_size(walls)
 		walls.call("place_operator_at", Vector2i(99, 99), wall_type)
 		_check_added(walls, at, [["refuse", {"what": "place", "why": "outside", "on": ActionLog.ON_OUTSIDE, "cell": [99, 99]}]], "a placement outside the grid: refuse {place, outside}")

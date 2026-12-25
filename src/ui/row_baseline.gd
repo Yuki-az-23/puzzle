@@ -9,8 +9,9 @@ extends RefCounted
 ## their marks make the count line 39 px tall), and two sizes centred on
 ## one middle never share a baseline. So the row's owner gives every part
 ## the same `row_baseline` (the distance from the part's top to the
-## baseline; the HUD takes the score label's, ScoreDisplay.text_baseline())
-## and each part draws its text there:
+## baseline; the HUD takes the score label's, ScoreDisplay.text_baseline(),
+## and in a row without the score the lowest of its parts' own_baseline(),
+## Hud._share_count_baseline()) and each part draws its text there:
 ##
 ##     const RowBaseline := preload("res://src/ui/row_baseline.gd")
 ##     var baseline: float = RowBaseline.resolve(row_baseline, size.y, face, px)

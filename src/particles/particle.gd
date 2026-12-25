@@ -62,7 +62,9 @@ extends Node2D
 ##
 ## THE HIGH CONTRAST DRAWING (the drawing every level had before 15.33):
 ## the flat shape with its fill pattern (circle solid, square diagonal
-## hatch, triangle dots, diamond stripes), a thick outline, a Solus core
+## hatch, triangle dots, diamond stripes), a thick outline (under
+## FLAT_PLAIN_BELOW px a thinner one and no pattern, or a mark inside an
+## Observer is all outline), a Solus core
 ## (core_shown(): never under a label, never on an icon smaller than
 ## CORE_MIN_ICON px), a solid ring for Dense (dense_ring()), a solid ghost
 ## trail for Excited (solid_trail()), a pale outline with facets for
@@ -70,7 +72,11 @@ extends Node2D
 ##
 ## The digit is the same in both: DIGIT_COLOR with a DIGIT_OUTLINE outline,
 ## which (not the body) is what guarantees it reads on every type
-## (tests/unit/test_ui_style.gd).
+## (tests/unit/test_ui_style.gd). It is written at its real size, never under
+## 12 px, whatever the stack's scale, and only on a bead that is big enough
+## for it (carries_digit(); BeadNumbers): the numbers of smaller beads stand
+## on a plate beside their line (ParticleSpawner NUMBERS). The state letters
+## of reduced motion follow the same rule, and a string writes them once.
 ##
 ## DENSITY AND WEIGHT (spec 4: "density controls size, glow intensity";
 ## Dense: "larger, brighter glow, heavier movement"). Everything is driven by
@@ -101,16 +107,18 @@ extends Node2D
 ##                  to fit inside the pill (glass_scale(): never wider than
 ##                  GLASS_FIT_CELL x 2 of the cell), drawn at GLASS_ALPHA and
 ##                  leaning GLASS_TINT towards `immerse_color` (the operator
-##                  colour). The spawner draws the pill's sign over it, and
-##                  the digit fades out as it goes in (glass_digit_alpha():
-##                  gone from GLASS_DIGIT_GONE, so the sign reads alone, as
-##                  in the mock; the digit is back as the bead comes out).
+##                  colour). The digit and the pill's sign take turns: the
+##                  digit fades out as the bead goes in (glass_digit_alpha():
+##                  gone at GLASS_DIGIT_GONE), and only from there on the
+##                  spawner draws the sign over the bead (glass_sign_alpha()),
+##                  so the two are never written on each other.
 ##   mark           0..1 how much of the state's mark shows (the Dense rim
 ##                  and darker body, the facets, the droplets, how far the
 ##                  Fragmented quarters sit apart); 1 = all of it
 ##   nudge          a drawing offset in layer pixels (peel, fan)
 ## The high contrast drawing takes size, digit and place only: no alpha, no
-## tint, no easing mark. The wireframe takes none. The halo and the rings
+## tint, no easing mark; its digit goes at once where the sign comes. The
+## wireframe takes none. The halo and the rings
 ## follow the nudge and are otherwise left alone (a light is never cut).
 ##
 ## The Particle node builds its quads once a frame (_draw()), draws the bead
@@ -133,6 +141,8 @@ const LightTextures := preload("res://src/ui/light_textures.gd")
 const LookLevel := preload("res://src/ui/look/look_level.gd")
 const BeadTextures := preload("res://src/ui/look/bead_textures.gd")
 const ParticleRings := preload("res://src/ui/look/particle_rings.gd")
+const BeadNumbers := preload("res://src/particles/bead_numbers.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
 
 ## Layer ids of a bead's quads: additive light (the halo), and the bead.
 const LAYER_LIGHT: int = 0
@@ -148,6 +158,9 @@ const DETAIL_FULL: int = 3
 const SMALL_TILE_BELOW: float = 12.0
 const PLAIN_BELOW: float = 9.0
 const TINY_BELOW: float = 6.0
+## The high contrast drawing under this radius (px) is the plain shape in its
+## colour with a thinner outline (flat_outline_width(), flat_pattern_shown()).
+const FLAT_PLAIN_BELOW: float = 8.0
 
 ## The digit and its outline (also the state letters).
 const DIGIT_COLOR: Color = Color(1.0, 1.0, 1.0)
@@ -179,9 +192,10 @@ const GLASS_TINT: float = 0.35
 const GLASS_FIT_MAX: float = 0.88
 const GLASS_FIT_CELL: float = 0.24
 ## The digit of a bead going into the glass fades between these immerse
-## values (glass_digit_alpha()).
-const GLASS_DIGIT_FROM: float = 0.35
-const GLASS_DIGIT_GONE: float = 0.85
+## values (glass_digit_alpha()); the pill's sign comes from the second on
+## (glass_sign_alpha()).
+const GLASS_DIGIT_FROM: float = 0.05
+const GLASS_DIGIT_GONE: float = 0.4
 
 ## A ring fainter than this (alpha) is not drawn.
 const RING_MIN_ALPHA: float = 0.004
@@ -308,6 +322,9 @@ var show_droplets: bool = true
 ## shows one number, StackLine DIGITS). The wireframe writes it anyway, and
 ## describe() always tells it.
 var show_digit: bool = true
+## Which side of its line the plate with its number stands on (0 or 1;
+## BeadNumbers WHICH SIDE; ParticleSpawner sets it once per landing).
+var number_side: int = 0
 ## Rings: only the lead of a stack has them (the board sets this where it
 ## places a stack; a particle alone is its own lead).
 var ring_lead: bool = true
@@ -380,6 +397,13 @@ func radius() -> float:
 	return radius_for(density, cell_size)
 
 
+## True when the bead is drawn big enough to carry its own number
+## (BeadNumbers.fits()); a smaller one's stands on a plate beside its line.
+## The debug wireframe always writes its letters.
+func carries_digit() -> bool:
+	return wireframe or BeadNumbers.fits(drawn_radius())
+
+
 ## The density as drawn on the particle: "" while a stack hides the digit;
 ## `shown_density` while an operator's count is under way (never in the
 ## wireframe, which always writes the real one).
@@ -416,11 +440,16 @@ func look_is_neutral() -> bool:
 
 ## The alpha of a bead's digit (and state letters) `p_immerse` 0..1 in the
 ## glass: the bead's own alpha, fading out between GLASS_DIGIT_FROM and
-## GLASS_DIGIT_GONE, so in the glass only the pill's sign is read. (The high
-## contrast drawing does not ease: it keeps its digit.)
+## GLASS_DIGIT_GONE, so in the glass only the pill's sign is read.
 static func glass_digit_alpha(p_immerse: float) -> float:
 	var inside: float = clampf(p_immerse, 0.0, 1.0)
 	return lerpf(1.0, GLASS_ALPHA, inside) * (1.0 - smoothstep(GLASS_DIGIT_FROM, GLASS_DIGIT_GONE, inside))
+
+
+## The alpha of the pill's sign over a bead `p_immerse` 0..1 in the glass: 0
+## until the bead's digit has gone (GLASS_DIGIT_GONE), then rising to 1.
+static func glass_sign_alpha(p_immerse: float) -> float:
+	return smoothstep(GLASS_DIGIT_GONE, 1.0, clampf(p_immerse, 0.0, 1.0))
 
 
 ## The scale that brings a bead of `radius_px` (as drawn: with the stack's
@@ -432,7 +461,7 @@ static func glass_scale(radius_px: float, cell_px: float, p_immerse: float) -> f
 	return lerpf(1.0, fit, clampf(p_immerse, 0.0, 1.0))
 
 
-## "Amplitude circle particle, density 5, drifting".
+## "Amplitude circle particle worth 5, drifting".
 func describe() -> String:
 	return GameTypes.describe_particle(type, density, state)
 
@@ -530,10 +559,12 @@ func bead_radii() -> Vector2:
 
 ## The small state letter under the digit (reduced motion, where the state's
 ## movement is not shown): "" for Drifting, which is the plain state and has
-## no tag, the state's letter for Excited, Refined and Fragmented. The
-## wireframe and the debug commands keep GameTypes.state_abbreviation().
+## no tag, the state's letter for Excited, Refined and Fragmented; "" too
+## where the digit is not written either (a string's beads behind its lead, a
+## bead too small for a readable letter). The wireframe and the debug
+## commands keep GameTypes.state_abbreviation().
 func sub_label_text() -> String:
-	if not static_labels or state == GameTypes.ParticleState.DRIFTING:
+	if not static_labels or state == GameTypes.ParticleState.DRIFTING or not show_digit or not carries_digit():
 		return ""
 	return GameTypes.state_abbreviation(state)
 
@@ -549,8 +580,13 @@ func _draw() -> void:
 		center = nudge / maxf(absf(scale.x), 0.001)
 	_quads.clear()
 	var look: StringName = LookLevel.of_settings(ThemePalette.settings())
+	var digit: String = digit_label() if carries_digit() else ""
+	# The labels are written at their real size: the stack's scale is undone.
+	var stack: float = maxf(absf(scale.x), 0.001)
 	if wireframe or not LookLevel.bead_shown(look) or body < 2.0:
-		draw_icon(self, center, body, type, state, digit_label(), 1.0, wireframe, Vector2(dir), sub_label, density, false)
+		if not wireframe and glass_sign_alpha(immerse) > 0.0:
+			digit = ""
+		draw_icon(self, center, body, type, state, digit, 1.0, wireframe, Vector2(dir), sub_label, density, false, stack)
 	else:
 		var alpha: float = lerpf(1.0, GLASS_ALPHA, immerse)
 		bead_quads(_quads, center, body, type, state, alpha, Vector2(dir), bead_detail(steady), look, density, show_droplets,
@@ -559,7 +595,7 @@ func _draw() -> void:
 		ring_quads(_quads, center, radius(), type, state, 1.0, Vector2(dir), look,
 			_ring_on, _ring_turn, particle_id, _ring_age, cell_size, _ring_moving, ring_lean)
 		draw_bead(self, _quads, LAYER_BEAD)
-		draw_labels(self, center, body, digit_label(), sub_label, alpha)
+		draw_labels(self, center, body, digit, sub_label, glass_digit_alpha(immerse), stack)
 	if _light != null:
 		_light.queue_redraw()
 
@@ -851,18 +887,30 @@ static func draw_bead(canvas: CanvasItem, out: Quads, layer: int) -> void:
 
 
 ## The density digit (`label`) on the particle and the small text under it
-## (`sub_label`, the state abbreviation), in both drawings.
-static func draw_labels(canvas: CanvasItem, center: Vector2, icon_radius: float, label: String, sub_label: String, alpha: float) -> void:
+## (`sub_label`, the state abbreviation), in both drawings, never under 12 px.
+## `stack`: the scale `canvas` itself is drawn with (a stack's beads are
+## scaled down); the texts keep their real size, so only the bead shrinks.
+static func draw_labels(canvas: CanvasItem, center: Vector2, icon_radius: float, label: String, sub_label: String, alpha: float, stack: float = 1.0) -> void:
+	if alpha <= 0.0 or (label.is_empty() and sub_label.is_empty()):
+		return
+	var scaled: bool = not is_equal_approx(stack, 1.0)
+	var drawn: float = icon_radius * stack
+	var at: Vector2 = center
+	if scaled:
+		canvas.draw_set_transform(center, 0.0, Vector2.ONE / stack)
+		at = Vector2.ZERO
 	if not label.is_empty():
-		var label_size: int = maxi(8, roundi(icon_radius * 1.15))
+		var label_size: int = BeadNumbers.text_px(drawn)
 		ThemePalette.draw_text_centered(
-			canvas, center, label, label_size, Color(DIGIT_COLOR, alpha),
+			canvas, at, label, label_size, Color(DIGIT_COLOR, alpha),
 			maxi(3, label_size / 4), Color(DIGIT_OUTLINE, alpha))
 	if not sub_label.is_empty():
-		var sub_size: int = maxi(8, roundi(icon_radius * 0.7))
+		var sub_size: int = maxi(UiStyle.MIN_TEXT_PX, roundi(drawn * 0.7))
 		ThemePalette.draw_text_centered(
-			canvas, center + Vector2(0.0, icon_radius * 1.25 + float(sub_size) * 0.5), sub_label, sub_size,
+			canvas, at + Vector2(0.0, drawn * 1.25 + float(sub_size) * 0.5), sub_label, sub_size,
 			Color(DIGIT_COLOR, alpha), 3, Color(DIGIT_OUTLINE, alpha))
+	if scaled:
+		canvas.draw_set_transform(Vector2.ZERO)
 
 
 ## Body radius for a density on a cell of `p_cell_size` pixels: density 1 is
@@ -908,11 +956,12 @@ static func shape_points(shape: StringName, shape_radius: float, center: Vector2
 ##   sub_label  small text under the particle (state abbreviation)
 ##   p_density  > 0: a halo whose strength follows the density (glow_alpha());
 ##              0 (icons): only the Dense state glows, as at density 5
+##   p_stack    the scale `canvas` is drawn with (draw_labels())
 static func draw_icon(
 		canvas: CanvasItem, center: Vector2, icon_radius: float, p_type: int,
 		p_state: int = GameTypes.ParticleState.DRIFTING, label: String = "", alpha: float = 1.0,
 		p_wireframe: bool = false, trail_dir: Vector2 = Vector2.ZERO, sub_label: String = "",
-		p_density: int = 0, p_light: bool = true) -> void:
+		p_density: int = 0, p_light: bool = true, p_stack: float = 1.0) -> void:
 	if icon_radius < 2.0:
 		return
 	var shape: StringName = GameTypes.particle_shape(p_type)
@@ -940,7 +989,7 @@ static func draw_icon(
 		if p_light:
 			draw_bead(canvas, quads, LAYER_LIGHT)
 		draw_bead(canvas, quads, LAYER_BEAD)
-		draw_labels(canvas, center, icon_radius, label, sub_label, alpha)
+		draw_labels(canvas, center, icon_radius, label, sub_label, alpha, p_stack)
 		return
 
 	# The high contrast drawing: no glow, so nothing for a light layer.
@@ -965,9 +1014,9 @@ static func draw_icon(
 		_draw_shards(canvas, points, center, icon_radius, fill, outline, outline_width)
 	else:
 		canvas.draw_colored_polygon(points, fill)
-		_draw_pattern(canvas, shape, center, icon_radius, pattern_color)
-		var border: float = outline_width * (1.6 if shape == &"circle" else 1.0)
-		canvas.draw_polyline(closed, outline, border, true)
+		if flat_pattern_shown(icon_radius):
+			_draw_pattern(canvas, shape, center, icon_radius, pattern_color)
+		canvas.draw_polyline(closed, outline, flat_outline_width(shape, icon_radius), true)
 
 	if p_state == GameTypes.ParticleState.REFINED:
 		# Crystalline look: a second, pale outline and facets towards the middle.
@@ -987,7 +1036,22 @@ static func draw_icon(
 		solus.a *= alpha
 		canvas.draw_circle(center, core, solus)
 
-	draw_labels(canvas, center, icon_radius, label, sub_label, alpha)
+	draw_labels(canvas, center, icon_radius, label, sub_label, alpha, p_stack)
+
+
+## The width of the high contrast drawing's outline round a shape of
+## `shape_radius`: 2 px and more, a circle's wider (it has no pattern), but
+## under FLAT_PLAIN_BELOW px in proportion, so that most of a small mark is
+## its type's colour. Pure but for the settings.
+static func flat_outline_width(shape: StringName, shape_radius: float) -> float:
+	var width: float = minf(ThemePalette.particle_outline_width(shape_radius), shape_radius * 2.0 / FLAT_PLAIN_BELOW)
+	return width * (1.6 if shape == &"circle" else 1.0)
+
+
+## True when the high contrast drawing shows the fill pattern: its lines and
+## dots are 1 px wide and run together on a smaller mark. Pure.
+static func flat_pattern_shown(shape_radius: float) -> bool:
+	return shape_radius >= FLAT_PLAIN_BELOW
 
 
 ## The fill pattern of a shape (14.3; the high contrast drawing). Amplitude circles are solid: nothing to add.
@@ -1050,22 +1114,3 @@ static func _draw_shards(
 		var shard_closed: PackedVector2Array = shard.duplicate()
 		shard_closed.append(shard[0])
 		canvas.draw_polyline(shard_closed, outline, maxf(1.0, outline_width * 0.7), true)
-
-
-## Crystal facets around `center`: a hexagon of `crystal_radius` with lines
-## from each corner towards the middle, in `color` at `alpha` (0-1). Used by
-## the spawner's crystal effect (a perfect turn).
-static func draw_crystal(canvas: CanvasItem, center: Vector2, crystal_radius: float, color: Color, alpha: float = 1.0) -> void:
-	if crystal_radius < 2.0 or alpha <= 0.0:
-		return
-	var tint: Color = Color(color.r, color.g, color.b, clampf(alpha, 0.0, 1.0))
-	var width: float = maxf(1.5, crystal_radius * 0.07)
-	var corners: PackedVector2Array = PackedVector2Array()
-	for i: int in 6:
-		var angle: float = TAU * float(i) / 6.0 - PI * 0.5
-		corners.append(center + Vector2(cos(angle), sin(angle)) * crystal_radius)
-	var closed: PackedVector2Array = corners.duplicate()
-	closed.append(corners[0])
-	canvas.draw_polyline(closed, tint, width, true)
-	for i: int in 6:
-		canvas.draw_line(corners[i], corners[i].lerp(center, 0.55), tint, maxf(1.0, width * 0.7), true)

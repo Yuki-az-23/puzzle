@@ -53,7 +53,7 @@ extends RefCounted
 ##
 ## RECORDS. Every pulsed wave leaves {wave: int (1-based), plan: float,
 ## replay: float, auto: bool} in `records`; summary() adds the totals and is
-## what travels to the turn banner and the result screen. to_data() /
+## what travels to the wave's announcement and the result screen. to_data() /
 ## restore() carry the clock through the Settings round trip (the board's
 ## resume state); a restored countdown of wave 2 or later starts with a break
 ## again, a restored wave 1 without one (its EVENT_START comes again on the
@@ -370,7 +370,7 @@ func totals() -> Dictionary:
 	return {"plan": plan, "replay": replay, "total": plan + replay}
 
 
-## Plain data for the turn banner and the result screen: {waves: records
+## Plain data for the wave's announcement and the result screen: {waves: records
 ## copy, plan_total, replay_total, total, turns_total, auto_pulse_seconds
 ## (the level's Standard time), timer (setting), limit (seconds, 0 = none)}.
 func summary() -> Dictionary:
@@ -502,24 +502,8 @@ static func wave_text(entry: Dictionary) -> String:
 	return text
 
 
-## The banner line after a wave: "Wave 2: 0:12 planning + 0:04 replay.
-## Total 0:31". With `with_wave` false it leaves out "Wave 2: " (the board's
-## banner names the wave on the line above). Empty without records.
-static func banner_line(p_summary: Dictionary, with_wave: bool = true) -> String:
-	var waves: Array = p_summary.get("waves", [])
-	if waves.is_empty() or not (waves[waves.size() - 1] is Dictionary):
-		return ""
-	var last: Dictionary = waves[waves.size() - 1]
-	var text: String = I18n.t("%s planning + %s replay") % [clock_text(_number(last, "plan", 0.0)), clock_text(_number(last, "replay", 0.0))]
-	if with_wave:
-		text = I18n.t("Wave %d: %s") % [int(_number(last, "wave", float(waves.size()))), text]
-	if bool(last.get("auto", false)):
-		text = I18n.t("%s (auto)") % text
-	return I18n.t("%s.  Total %s") % [text, clock_text(_number(p_summary, "total", 0.0))]
-
-
-## The same for screen readers: "Wave 2 took 16 seconds: 12 planning,
-## 4 replay. Total so far 31 seconds."
+## The last wave's time for screen readers: "Wave 2 took 16 seconds: 12
+## planning, 4 replay. Total so far 31 seconds." Empty without records.
 static func spoken_wave(p_summary: Dictionary) -> String:
 	var waves: Array = p_summary.get("waves", [])
 	if waves.is_empty() or not (waves[waves.size() - 1] is Dictionary):

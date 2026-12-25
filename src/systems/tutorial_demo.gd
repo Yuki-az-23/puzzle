@@ -27,8 +27,8 @@ extends RefCounted
 ##               still picture shows a mark that came and went (spec 15.29).
 ##   describe()  the same story as sentences, for screen readers (with the
 ##               board's sentence when a waiting Observer's marks change).
-##   operate_word(event)  the word shown next to an operator that acted, the
-##               same in the animation and in the still picture.
+##   operate_word(event, result)  the word shown next to an operator that
+##               acted, the same in the animation and in the still picture.
 ##   outcome, gauge_note()  how the miniature level ended and the line under
 ##               its gauge ("Chaos 56 to 74: Overlord").
 ##   problems    why the demo could not be played as written (an action that
@@ -59,9 +59,10 @@ const KIND_WORDS: Dictionary = {
 	&"merge": "merge", &"shatter": "shatter", &"refine": "refine", &"collapse": "collapse",
 	&"duplicate": "copy", &"fragment": "split",
 }
-## The word for a Divider that received only particles of density 1 or 2: it
-## counts as acting (for combos) but breaks nothing and only turns them.
-const UNBROKEN_WORD: String = "no split"
+## The word for an Echo that got only particles over density 1: it shares
+## each one out among its outputs and adds nothing (only a 1 is copied). A
+## key of its own: some languages have another word for the Prism's "split".
+const SHARED_WORD: String = "split (shared out)"
 
 
 ## One pulse of the demo and the plan before it.
@@ -111,7 +112,8 @@ class Frame:
 	var segments: Array[Dictionary] = []
 	## One drawing per stretch of a particle's way (between two things that
 	## happened to it): [{at: Vector2, type, density, state, dir: Vector2i,
-	## count: int}]. Identical particles on the same spot are counted. A
+	## count: int}]. Identical particles that travel the same way over the
+	## same spot are counted; there and back are two drawings. A
 	## stretch between two neighbouring cells has no room for a drawing; it
 	## gets one only when the particle is new or was changed (so a particle
 	## that an Adder merely turned is not drawn twice on top of the tiles).
@@ -305,36 +307,45 @@ func describe() -> String:
 	return " ".join(sentences)
 
 
-## What the gauge shows under a demo once it is over: "Chaos 50 to 59:
-## inside the zone", "... outside the zone", "... Overlord" or "... Basis".
-## "" when the demo has no gauge or does not pulse.
+## What stands under the gauge once a demo is over: "Chaos 50 to 59: inside
+## the zone", else in the thermometer's words "... too hot" or "... too cold",
+## with the end that was reached: "... too hot, Overlord". "" when the demo
+## has no gauge or does not pulse.
 func gauge_note() -> String:
 	if not entropy_enabled or entropy == null or demo == null or not demo.pulse:
 		return ""
-	var verdict: String = I18n.t("inside the zone") if in_zone else I18n.t("outside the zone")
-	match outcome:
-		GameTypes.OUTCOME_OVERLOAD:
-			verdict = Names.OVERLORD
-		GameTypes.OUTCOME_STASIS:
-			verdict = Names.BASIS
+	var verdict: String = I18n.t("inside the zone")
+	if outcome == GameTypes.OUTCOME_OVERLOAD:
+		verdict = I18n.t("too hot, %s") % Names.OVERLORD
+	elif outcome == GameTypes.OUTCOME_STASIS:
+		verdict = I18n.t("too cold, %s") % Names.BASIS
+	elif chaos_end > entropy.equilibrium_max:
+		verdict = I18n.t("too hot")
+	elif chaos_end < entropy.equilibrium_min:
+		verdict = I18n.t("too cold")
 	return I18n.t("Chaos %d to %d: %s") % [roundi(entropy.chaos), roundi(chaos_end), verdict]
 
 
 ## The word shown next to an operator for one "operate" event, the same in
-## the animation and in the still picture: "" for a pass, "max 9: -3" when an
-## Adder threw density away, UNBROKEN_WORD for a Divider that broke nothing,
-## else KIND_WORDS ("merge", "split", ...). In the active language: compare
-## with I18n.t(UNBROKEN_WORD), not UNBROKEN_WORD.
-static func operate_word(event: Dictionary) -> String:
+## the animation and in the still picture: "" for a pass and for a Divider
+## that broke nothing (particles of density 1 or 2: it counts as acting, for
+## combos, but only turns them, as a Kin does without a word), "9 at most: 3
+## lost" when an Adder threw density away (the board's words), SHARED_WORD for
+## an Echo that copied nothing (`result`: the turn the event belongs to, which
+## knows what the Echo got), else KIND_WORDS ("merge", "copy", ...). In the
+## active language.
+static func operate_word(event: Dictionary, result: TurnResult = null) -> String:
 	var kind: StringName = event["kind"]
 	if kind == GameTypes.KIND_PASS:
 		return ""
 	var discarded: int = discarded_density(event)
 	if discarded > 0:
-		return I18n.t("max %d: -%d") % [GameTypes.MAX_DENSITY, discarded]
+		return I18n.t("%d at most: %d lost") % [GameTypes.MAX_DENSITY, discarded]
 	var removed: Array = event.get("removed", [])
 	if kind == GameTypes.KIND_FRAGMENT and removed.is_empty():
-		return I18n.t(UNBROKEN_WORD)
+		return ""
+	if kind == GameTypes.KIND_DUPLICATE and _shares_out(event, result):
+		return I18n.t_noted(SHARED_WORD)
 	if not KIND_WORDS.has(kind):
 		return String(kind)
 	return I18n.t(str(KIND_WORDS[kind]))
@@ -343,6 +354,28 @@ static func operate_word(event: Dictionary) -> String:
 # ----------------------------------------------------------------------------
 # Internals
 # ----------------------------------------------------------------------------
+
+## Whether every particle that went into the "operate" event of an Echo was
+## over density 1.
+static func _shares_out(event: Dictionary, result: TurnResult) -> bool:
+	var inputs: Array = event.get("inputs", [])
+	if result == null or inputs.is_empty():
+		return false
+	# The last density each particle had before this event.
+	var density_of: Dictionary[int, int] = {}
+	for other: Dictionary in result.all_events():
+		if is_same(other, event):
+			break
+		if other["t"] == &"spawn":
+			density_of[int(other["id"])] = other["density"]
+		elif other["t"] == &"operate":
+			for snapshot: Dictionary in other["outputs"]:
+				density_of[int(snapshot["id"])] = snapshot["density"]
+	for id: int in inputs:
+		if density_of.get(id, 1) <= 1:
+			return false
+	return true
+
 
 static func _layout(session: GameSession) -> Array[Dictionary]:
 	var layout: Array[Dictionary] = []
@@ -563,7 +596,7 @@ static func _trace(result: TurnResult, picture: Frame, grid_size: Vector2i) -> v
 						var out_id: int = snapshot["id"]
 						open[out_id] = _new_leg(snapshot, op_pos)
 						open[out_id]["changed"] = not passed.has(out_id)
-					var label: Dictionary = _operate_label(event)
+					var label: Dictionary = _operate_label(event, result)
 					if not label.is_empty():
 						picture.labels.append(label)
 				&"combo":
@@ -571,7 +604,7 @@ static func _trace(result: TurnResult, picture: Frame, grid_size: Vector2i) -> v
 					var combo_name: String = GameTypes.combo_title(event)
 					var multiplier: int = event["multiplier"]
 					picture.labels.append({
-						"pos": combo_pos, "text": "%s x%d" % [combo_name, multiplier], "kind": &"combo", "bad": false})
+						"pos": combo_pos, "text": I18n.t("%s: points x%d") % [combo_name, multiplier], "kind": &"combo", "bad": false})
 				&"collect", &"lost":
 					var end_id: int = event["id"]
 					var end_pos: Vector2i = event["pos"]
@@ -613,7 +646,8 @@ static func _trace(result: TurnResult, picture: Frame, grid_size: Vector2i) -> v
 		var at: Vector2 = _ghost_position(cells)
 		var density: int = leg["density"]
 		var state: int = leg["state"]
-		var ghost_key: String = "%s|%d|%d|%d" % [at, type, density, state]
+		# There and back over one cell are two ways, never one count.
+		var ghost_key: String = "%s|%d|%d|%d|%s" % [at, type, density, state, leg["dir"]]
 		if ghost_index.has(ghost_key):
 			var ghost: Dictionary = picture.ghosts[ghost_index[ghost_key]]
 			var count: int = ghost["count"]
@@ -647,12 +681,12 @@ static func _ghost_position(cells: Array) -> Vector2:
 
 
 ## {pos, text, kind, bad} for an operator that acted; {} for a pass.
-static func _operate_label(event: Dictionary) -> Dictionary:
+static func _operate_label(event: Dictionary, result: TurnResult) -> Dictionary:
 	var kind: StringName = event["kind"]
 	if kind == GameTypes.KIND_PASS:
 		return {}
 	var pos: Vector2i = event["pos"]
-	return {"pos": pos, "text": operate_word(event), "kind": kind, "bad": discarded_density(event) > 0}
+	return {"pos": pos, "text": operate_word(event, result), "kind": kind, "bad": discarded_density(event) > 0}
 
 
 ## Density an Adder threw away in this "operate" event (over the limit of 9).
@@ -725,14 +759,14 @@ func _result_sentences(beat: Beat) -> PackedStringArray:
 		elif kind == &"combo":
 			var combo_name: String = GameTypes.combo_title(event)
 			var multiplier: int = event["multiplier"]
-			parts.append(I18n.t("Combo %s: the turn scores times %d.") % [combo_name, multiplier])
+			parts.append(I18n.t("Combo %s: the wave scores times %d.") % [combo_name, multiplier])
 
 	if result.collected_count > 0:
 		var density_total: int = 0
 		for event: Dictionary in result.events_of(&"collect"):
 			var density: int = event["density"]
 			density_total += density
-		parts.append(I18n.tn("%d particle collected, %d density in all.", "%d particles collected, %d density in all.", result.collected_count) % [result.collected_count, density_total])
+		parts.append(I18n.tn("%d particle collected, worth %d in all.", "%d particles collected, worth %d in all.", result.collected_count) % [result.collected_count, density_total])
 	var reasons: Dictionary[StringName, int] = {}
 	for event: Dictionary in result.events_of(&"lost"):
 		var reason: StringName = event["reason"]
@@ -785,7 +819,7 @@ static func _operate_sentence(event: Dictionary, layout: Array[Dictionary]) -> S
 				op_name, _particles(inputs.size()), I18n.join_list(out_parts), GameTypes.dir_word(facing)]
 			var discarded: int = discarded_density(event)
 			if discarded > 0:
-				text += " " + I18n.t("A particle holds at most %d density, so %d density is destroyed.") % [GameTypes.MAX_DENSITY, discarded]
+				text += " " + I18n.t("A particle holds at most %d, so %d is destroyed.") % [GameTypes.MAX_DENSITY, discarded]
 			return text
 		GameTypes.KIND_SHATTER, GameTypes.KIND_REFINE, GameTypes.KIND_COLLAPSE:
 			var removed: Array = event["removed"]
@@ -811,7 +845,7 @@ static func _operate_sentence(event: Dictionary, layout: Array[Dictionary]) -> S
 					pieces.append("%s %d" % [GameTypes.particle_type_name(snapshot["type"]), snapshot["density"]])
 			var whole: int = inputs.size() - removed_ids.size()
 			if not removed_ids.is_empty():
-				var into: String = I18n.tn("%d piece", "%d pieces", pieces.size()) % pieces.size()
+				var into: String = I18n.tn("%d part", "%d parts", pieces.size()) % pieces.size()
 				if whole <= 0:
 					return I18n.t("The %s breaks %s into %s: %s.") % [op_name, _particles(removed_ids.size()), into, I18n.join_list(pieces)]
 				# "it" / "them" follows the number of particles left whole.

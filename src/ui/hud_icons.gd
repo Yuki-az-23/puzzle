@@ -9,6 +9,8 @@ extends RefCounted
 ##     HudIcons.attach_with_word(pulse_button, &"play", I18n.t("Pulse"))
 ##     HudIcons.set_word(pulse_button, "")                 # the icon alone
 ##     HudIcons.attach_labelled(levels_button, &"levels", I18n.t("Levels"))
+##     HudIcons.attach_labelled(hint_button, &"hint", I18n.t("Hint"), 1.0)  # the HUD's low pill
+##     HudIcons.set_pill(hint_button, "", 1.0)             # round again
 ##
 ## IDS        menu (three lines), restart (a ring open on the right that
 ##            turns clockwise into an arrowhead), settings (two slider
@@ -16,8 +18,7 @@ extends RefCounted
 ##            owner's choice over the gear, 2026-12-03), hint (a bulb), tutorial (a "?": hook, stem and a dot;
 ##            no ring, the pill is one), rewind (an arrow up, over the top
 ##            and down on the left), to_first (a bar and a triangle pointing
-##            back), rotate (restart's ring turned half way round, round a
-##            dot), remove (a cross), skip (a triangle pointing forward and
+##            back), skip (a triangle pointing forward and
 ##            a bar), play (a triangle), levels (2 x 2 dots), quit (a door
 ##            with an arrow leaving it), notes (a page with a cut corner and
 ##            two written lines; the board's Notes toggle, spec 15.34; it
@@ -41,10 +42,12 @@ extends RefCounted
 ##            so at 37 degrees or more. Every icon is the same optical size:
 ##            the box round its centre lines and dots has its middle within
 ##            0.04 of (0.5, 0.5) and its longer side from 0.56 to 0.72.
-## THREE FORMS (one per call; attaching again changes the id or the word)
-##   attach()            text "", the round BUTTON_ICON pill (44 px square at
-##                       least, UiStyle.icon_button_side()), SIZE_SHRINK_CENTER;
-##                       the icon in the middle 60% of the button.
+## THE FORMS (one per call; attaching again changes the id or the word)
+##   attach()            text "", the round BUTTON_ICON pill, 44 px square at
+##                       least, SIZE_SHRINK_CENTER; the icon in the middle 60%
+##                       of the button. With a control scale it is that scale's
+##                       size (pill_side()); without one it follows the font
+##                       scale (UiStyle.icon_button_side()).
 ##   attach_with_word()  the icon, then the word, on one line, centred; the
 ##                       button keeps its own variation (Pulse its filled
 ##                       pill). The button's minimum width is set to hold both
@@ -60,7 +63,20 @@ extends RefCounted
 ##                       the button keeps its variation.
 ##                       share_labelled_width(buttons) makes a row of them
 ##                       one width, the widest word's.
-## The word is drawn by HudIcons, so the caller passes it translated
+##   attach_labelled() with a control scale: THE LOW PILL of the board
+##                       screen (E5, mobile audit design 2026-12-22): a
+##                       BUTTON_ICON pill exactly as high as the round button
+##                       of that scale, the icon smaller at its top and the
+##                       word small under it, as wide as the word asks
+##                       (pill_size()). set_pill(button, word, scale) changes
+##                       the word and the scale; with no word it is the round
+##                       button. The word is drawn by a child Control named
+##                       IconWord (never a Label: the page's screen reader
+##                       layer would read the button twice). Nothing depends
+##                       on whether that child is visible, and HudIcons never
+##                       shows or hides it: its user may hide it and draw
+##                       something else in its place (the hint's pips).
+## Every word is drawn by HudIcons, so the caller passes it translated
 ## (I18n.t()); the button's `text` stays "" and its accessibility_name is
 ## never touched: the caller keeps the name, and puts the key into the
 ## tooltip and accessibility_description (an icon button carries no keycap,
@@ -71,9 +87,15 @@ extends RefCounted
 ##      modes and a disabled button follow the theme.
 
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const LineMesh := preload("res://src/ui/look/line_mesh.gd")
+
+## The most icon meshes kept (icon_mesh()): a screen has about a dozen, each
+## in one or two inks.
+const KEEP: int = 48
+static var _kept: Dictionary[int, LineMesh] = {}
 
 ## The ids, in the order of the brief.
-const IDS: Array[StringName] = [&"menu", &"restart", &"settings", &"hint", &"tutorial", &"rewind", &"to_first", &"rotate", &"remove", &"skip", &"play", &"levels", &"quit", &"notes"]
+const IDS: Array[StringName] = [&"menu", &"restart", &"settings", &"hint", &"tutorial", &"rewind", &"to_first", &"skip", &"play", &"levels", &"quit", &"notes"]
 ## settings: the two tracks' heights, each knob's place along its track
 ## and the knobs' radius (unit square; a knob is filled, over its track).
 const SETTINGS_TRACKS: Array[float] = [0.34, 0.66]
@@ -95,10 +117,20 @@ const ARROW_ARM: float = 0.16
 const ROUND_TURN_DEG: float = 20.0
 ## Text size of the labelled form's word before the font scale.
 const LABEL_PX: int = 12
+## THE LOW PILL, as shares of its height: the icon's side and top, the word's
+## baseline; and the word's side padding at control scale 1.0 (it keeps the
+## word inside the pill's round ends).
+const PILL_ICON_SHARE: float = 0.46
+const PILL_ICON_TOP: float = 0.1
+const PILL_BASELINE: float = 0.8
+const PILL_WORD_PAD: float = 8.0
+## The name of the low pill's child that draws the word.
+const WORD_NODE: StringName = &"IconWord"
 
 const FORM_ICON: StringName = &"icon"
 const FORM_WORD: StringName = &"word"
 const FORM_LABELLED: StringName = &"labelled"
+const FORM_PILL: StringName = &"pill"
 
 
 ## What an attached button draws; kept in the button's META.
@@ -114,9 +146,11 @@ class Painter extends RefCounted:
 	## The labelled form's row (share_labelled_width()): weak references to
 	## the buttons whose widest word sets this button's width.
 	var peers: Array[WeakRef] = []
+	## The control scale of a round button or a low pill; 0 = the font scale.
+	var scale: float = 0.0
 
 	func refit() -> void:
-		if button != null and form != FORM_ICON:
+		if button != null:
 			HudIconsScript.refit(button)
 
 	func paint() -> void:
@@ -124,10 +158,12 @@ class Painter extends RefCounted:
 			return
 		var ink: Color = HudIconsScript.ink_of(button)
 		var area: Rect2 = Rect2(Vector2.ZERO, button.size)
-		if form == FORM_ICON:
-			var side: float = minf(area.size.x, area.size.y) * ICON_SHARE
-			var rect: Rect2 = Rect2(area.get_center() - Vector2(side, side) * 0.5, Vector2(side, side))
-			HudIconsScript.draw_icon(button, id, rect, ink, HudIconsScript.stroke_width(side))
+		if form == FORM_ICON or form == FORM_PILL:
+			var rect: Rect2 = HudIconsScript.pill_icon_rect(area.size, form == FORM_PILL)
+			HudIconsScript.draw_icon(button, id, rect, ink, HudIconsScript.stroke_width(rect.size.x))
+			var child: Control = button.get_node_or_null(NodePath(WORD_NODE)) as Control
+			if child != null:
+				child.queue_redraw()
 		elif form == FORM_WORD:
 			var font: Font = button.get_theme_font(&"font")
 			var px: int = button.get_theme_font_size(&"font_size")
@@ -152,6 +188,28 @@ class Painter extends RefCounted:
 			if not word.is_empty():
 				var width: float = font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
 				button.draw_string(font, Vector2((area.size.x - width) * 0.5, top + side + gap + font.get_ascent(px)).round(), word, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px, ink)
+
+
+## Draws the low pill's word (THE LOW PILL in the header), in the ink of its
+## button's state; the painter asks for a redraw whenever the button draws.
+class IconWord extends Control:
+	var button: Button = null
+
+	func _init(p_button: Button = null) -> void:
+		button = p_button
+		name = WORD_NODE
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		set_anchors_preset(Control.PRESET_FULL_RECT)
+
+	func _draw() -> void:
+		if button == null or not button.has_meta(META):
+			return
+		var painter: Painter = button.get_meta(META) as Painter
+		if painter.form != FORM_PILL or painter.word.is_empty():
+			return
+		var place: Rect2 = HudIconsScript.pill_word_rect(painter.word, painter.scale, size)
+		draw_string(HudIconsScript.pill_font(), Vector2(place.position.x, place.end.y).round(), painter.word,
+			HORIZONTAL_ALIGNMENT_LEFT, -1.0, HudIconsScript.pill_word_px(painter.scale), HudIconsScript.ink_of(button))
 
 
 const HudIconsScript := preload("res://src/ui/hud_icons.gd")
@@ -206,13 +264,27 @@ static func ink_box(id: StringName, rect: Rect2) -> Rect2:
 
 ## Draws icon `id` in `rect` on `canvas` with lines `width` px wide.
 static func draw_icon(canvas: CanvasItem, id: StringName, rect: Rect2, ink: Color, width: float) -> void:
+	icon_mesh(id, rect, ink, width).draw(canvas)
+
+
+## That icon as one triangle list, so one draw call (audit 2026-12-22; it
+## was three a stroke and two a round end). The last KEEP icons are kept.
+static func icon_mesh(id: StringName, rect: Rect2, ink: Color, width: float) -> LineMesh:
+	var key: int = hash([id, rect, ink, width])
+	if _kept.has(key):
+		return _kept[key]
+	var mesh: LineMesh = LineMesh.new()
 	for line: PackedVector2Array in strokes(id, rect):
-		canvas.draw_polyline(line, ink, width, true)
+		mesh.soft_line(line, ink, width)
 		# Round ends and joints, so a thick stroke has no notches.
 		for point: Vector2 in round_points(line):
-			canvas.draw_circle(point, width * 0.5, ink, true, -1.0, true)
+			mesh.disc(point, width * 0.5, ink)
 	for dot: Vector3 in dots(id, rect):
-		canvas.draw_circle(Vector2(dot.x, dot.y), dot.z, ink, true, -1.0, true)
+		mesh.disc(Vector2(dot.x, dot.y), dot.z, ink)
+	if _kept.size() >= KEEP:
+		_kept.clear()
+	_kept[key] = mesh
+	return mesh
 
 
 ## The points of polyline `line` that draw_icon() rounds with a circle as
@@ -249,7 +321,7 @@ static func _unit_strokes(id: StringName) -> Array[PackedVector2Array]:
 				out.append(PackedVector2Array([Vector2(0.15, y), Vector2(0.85, y)]))
 		&"restart":
 			# A ring open on the right, turning clockwise into its arrowhead.
-			out.append_array(_turning_arrow(0.0))
+			out.append_array(_turning_arrow())
 		&"settings":
 			# Two slider tracks, edge to edge; their knobs are dots
 			# (_unit_dots()) at different places, so it reads as settings
@@ -286,13 +358,6 @@ static func _unit_strokes(id: StringName) -> Array[PackedVector2Array]:
 		&"to_first":
 			out.append(PackedVector2Array([Vector2(0.18, 0.25), Vector2(0.18, 0.75)]))
 			out.append(PackedVector2Array([Vector2(0.8, 0.25), Vector2(0.4, 0.5), Vector2(0.8, 0.75), Vector2(0.8, 0.25)]))
-		&"rotate":
-			# restart's ring turned half way round (open on the left), round
-			# a dot (_unit_dots()): the thing that turns.
-			out.append_array(_turning_arrow(180.0))
-		&"remove":
-			out.append(PackedVector2Array([Vector2(0.21, 0.21), Vector2(0.79, 0.79)]))
-			out.append(PackedVector2Array([Vector2(0.79, 0.21), Vector2(0.21, 0.79)]))
 		&"skip":
 			out.append(PackedVector2Array([Vector2(0.2, 0.25), Vector2(0.6, 0.5), Vector2(0.2, 0.75), Vector2(0.2, 0.25)]))
 			out.append(PackedVector2Array([Vector2(0.82, 0.25), Vector2(0.82, 0.75)]))
@@ -325,8 +390,6 @@ static func _unit_dots(id: StringName) -> Array[Vector3]:
 					out.append(Vector3(x, y, 0.1))
 		&"tutorial":
 			out.append(Vector3(0.5, 0.8, 0.055))
-		&"rotate":
-			out.append(Vector3(0.5, 0.5, 0.055))
 		&"settings":
 			for index: int in SETTINGS_TRACKS.size():
 				out.append(Vector3(SETTINGS_KNOBS[index], SETTINGS_TRACKS[index], SETTINGS_KNOB_R))
@@ -342,12 +405,11 @@ static func _chevron(tip: Vector2, heading: Vector2) -> PackedVector2Array:
 
 ## A ring of radius 0.30 round the middle, open on one side, that turns
 ## clockwise and leaves the circle straight along its tangent into an
-## arrowhead (so the head stands clear of the ring). `turn` degrees turns
-## the whole picture round the middle (0: open on the right).
-static func _turning_arrow(turn: float) -> Array[PackedVector2Array]:
+## arrowhead (so the head stands clear of the ring), open on the right.
+static func _turning_arrow() -> Array[PackedVector2Array]:
 	var center: Vector2 = Vector2(0.5, 0.5)
-	var ring: PackedVector2Array = _arc(center, 0.3, 35.0 + turn, 315.0 + turn)
-	var heading: Vector2 = Vector2.RIGHT.rotated(deg_to_rad(45.0 + turn))
+	var ring: PackedVector2Array = _arc(center, 0.3, 35.0, 315.0)
+	var heading: Vector2 = Vector2.RIGHT.rotated(deg_to_rad(45.0))
 	var tip: Vector2 = ring[ring.size() - 1] + heading * 0.21
 	ring.append(tip)
 	return [ring, _chevron(tip, heading)]
@@ -371,17 +433,19 @@ static func _arc(center: Vector2, radius: float, from: float, to: float) -> Pack
 # Buttons
 # ----------------------------------------------------------------------------
 
-## Makes `button` a round icon button showing `id` (FORMS in the header).
-static func attach(button: Button, id: StringName) -> void:
+## Makes `button` a round icon button showing `id` (FORMS in the header), as
+## large as `control_scale` asks (0: as the font scale does).
+static func attach(button: Button, id: StringName, control_scale: float = 0.0) -> void:
 	var painter: Painter = _painter(button)
 	painter.id = id
 	painter.word = ""
 	painter.form = FORM_ICON
+	painter.scale = control_scale
 	button.text = ""
 	button.theme_type_variation = UiStyle.BUTTON_ICON
 	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	button.custom_minimum_size = Vector2.ZERO
+	refit(button)
 	button.queue_redraw()
 
 
@@ -394,13 +458,85 @@ static func attach_with_word(button: Button, id: StringName, word: String) -> vo
 	set_word(button, word)
 
 
-## The icon over one small `word` (already translated).
-static func attach_labelled(button: Button, id: StringName, word: String) -> void:
+## The icon over one small `word` (already translated). With a
+## `control_scale` over 0 it is THE LOW PILL of the board screen.
+static func attach_labelled(button: Button, id: StringName, word: String, control_scale: float = 0.0) -> void:
+	if control_scale > 0.0:
+		attach(button, id, control_scale)
+		set_pill(button, word, control_scale)
+		return
 	var painter: Painter = _painter(button)
 	painter.id = id
 	painter.form = FORM_LABELLED
 	button.text = ""
 	set_word(button, word)
+
+
+## Changes the word and the control scale of a round button or low pill: with
+## a word it is the low pill, with "" the round button.
+static func set_pill(button: Button, word: String, control_scale: float) -> void:
+	if not button.has_meta(META):
+		return
+	var painter: Painter = button.get_meta(META) as Painter
+	painter.word = word
+	painter.form = FORM_ICON if word.is_empty() else FORM_PILL
+	painter.scale = control_scale
+	if not word.is_empty() and not button.has_node(NodePath(WORD_NODE)):
+		button.add_child(IconWord.new(button))
+	refit(button)
+	button.queue_redraw()
+
+
+## The height, and the least width, of a round button or low pill at
+## `control_scale` (pure): the 44 px target grown with it, never smaller.
+static func pill_side(control_scale: float) -> float:
+	return maxf(UiStyle.SIZE_TARGET, roundf(UiStyle.SIZE_TARGET * control_scale))
+
+
+## The size of a low pill with `word`, or of the round button with "" (pure).
+static func pill_size(word: String, control_scale: float) -> Vector2:
+	var side: float = pill_side(control_scale)
+	if word.is_empty():
+		return Vector2(side, side)
+	return Vector2(maxf(side, ceilf(_pill_word_width(word, control_scale)) + 2.0 * roundf(PILL_WORD_PAD * maxf(1.0, control_scale))), side)
+
+
+## The text size of a low pill's word (pure).
+static func pill_word_px(control_scale: float) -> int:
+	return maxi(UiStyle.MIN_TEXT_PX, roundi(float(LABEL_PX) * control_scale))
+
+
+## The font of a low pill's word: the weight of every button.
+static func pill_font() -> Font:
+	return UiStyle.font(UiStyle.WEIGHT_SEMIBOLD)
+
+
+## Where the word of a low pill `size` large stands (pure): its width, from
+## the top of its capitals to its baseline.
+static func pill_word_rect(word: String, control_scale: float, size: Vector2) -> Rect2:
+	var width: float = _pill_word_width(word, control_scale)
+	var capitals: float = float(pill_word_px(control_scale)) * 0.7
+	var baseline: float = roundf(size.y * PILL_BASELINE)
+	return Rect2((size.x - width) * 0.5, baseline - capitals, width, capitals)
+
+
+## Where the icon stands in a round button or low pill `size` large (pure):
+## in the middle, or smaller at the top over a word.
+static func pill_icon_rect(size: Vector2, with_word: bool) -> Rect2:
+	if with_word:
+		var side: float = roundf(size.y * PILL_ICON_SHARE)
+		return Rect2(roundf((size.x - side) * 0.5), roundf(size.y * PILL_ICON_TOP), side, side)
+	var alone: float = minf(size.x, size.y) * ICON_SHARE
+	return Rect2((size - Vector2(alone, alone)) * 0.5, Vector2(alone, alone))
+
+
+## Where `button`, a round button or low pill, draws its icon now.
+static func icon_rect(button: Button) -> Rect2:
+	return pill_icon_rect(button.size, button.has_meta(META) and (button.get_meta(META) as Painter).form == FORM_PILL)
+
+
+static func _pill_word_width(word: String, control_scale: float) -> float:
+	return pill_font().get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1.0, pill_word_px(control_scale)).x
 
 
 ## Changes the word of a word or labelled form ("" leaves the icon alone) and
@@ -414,14 +550,22 @@ static func set_word(button: Button, word: String) -> void:
 	button.queue_redraw()
 
 
-## Sets the word or labelled form's minimum size from its theme. Out of the
-## tree the theme is not the window's (the sizes would be the engine's
-## defaults), so it waits: the painter fits it again when the button enters
-## the tree and when its theme changes.
+## Sets a button's minimum size. A round button and a low pill have theirs
+## from their control scale; the word and labelled forms from their theme:
+## out of the tree that is not the window's (the sizes would be the engine's
+## defaults), so they wait. The painter fits every form again when the button
+## enters the tree and when its theme changes.
 static func refit(button: Button) -> void:
-	if not button.has_meta(META) or not button.is_inside_tree():
+	if not button.has_meta(META):
 		return
 	var painter: Painter = button.get_meta(META) as Painter
+	if painter.form == FORM_ICON or painter.form == FORM_PILL:
+		# These sizes come from their own scale, not from the theme.
+		var scale: float = painter.scale if painter.scale > 0.0 else UiStyle.font_scale()
+		button.custom_minimum_size = pill_size(painter.word if painter.form == FORM_PILL else "", scale)
+		return
+	if not button.is_inside_tree():
+		return
 	if painter.form == FORM_WORD:
 		button.custom_minimum_size.x = fit_width(button)
 	elif painter.form == FORM_LABELLED:
@@ -488,7 +632,7 @@ static func word_of(button: Control) -> String:
 	return (button.get_meta(META) as Painter).word if button.has_meta(META) else ""
 
 
-## True for a round icon button (attach()), false for the word forms.
+## True for a round icon button (attach()), false for the forms with a word.
 static func is_icon_only(button: Control) -> bool:
 	return button.has_meta(META) and (button.get_meta(META) as Painter).form == FORM_ICON
 

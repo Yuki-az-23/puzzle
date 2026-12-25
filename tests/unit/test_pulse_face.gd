@@ -1,6 +1,6 @@
 extends "res://tests/test_base.gd"
 ## The Pulse face (src/ui/pulse_face.gd, spec 15.34 / 15.36, Part D):
-## the countdown's pure rules (state(), drop_word(), the time line's text) and
+## the countdown's pure rules (state(), the time line's text) and
 ## that the time and its mark fit the bare Pulse face (no word) at its
 ## narrowest, 96 px, in every language. The last test took over the rule of
 ## test_pulse_timer_cue's test_cue_slot_fits_every_planning_line_in_every_language
@@ -107,12 +107,23 @@ func test_time_line_text() -> void:
 	assert_eq(PulseFace.time_line(PulseFace.state(42.0, 60.0, false, true, false, false)), "")
 
 
-func test_narrow_phones_drop_the_word() -> void:
-	assert_true(PulseFace.drop_word(360.0))
-	assert_true(PulseFace.drop_word(399.0))
-	assert_false(PulseFace.drop_word(400.0))
-	assert_false(PulseFace.drop_word(1280.0))
-	assert_false(PulseFace.drop_word(0.0), "an unmeasured view keeps the word")
+## Pulse's word is as large as its place allows: smaller in a smaller Pulse,
+## at its least WORD_MIN_PX, and gone (0) where even that does not fit; the
+## place it asks for (pulse_size()) always has room for it.
+func test_the_word_takes_the_type_its_place_allows() -> void:
+	var wide: int = PulseFace.word_px("Pulse", Vector2(300.0, 80.0), 1.0, true)
+	assert_eq(wide, UiStyle.type_px_at(&"heading", 1.0), "the heading's type where there is room")
+	var last: int = wide
+	for width: float in [150.0, 120.0, 110.0, 100.0, 90.0, 80.0, 60.0] as Array[float]:
+		var px: int = PulseFace.word_px("Pulse", Vector2(width, 56.0), 1.0, true)
+		assert_true(px <= last, "%.0f wide: %d after %d" % [width, px, last])
+		assert_true(px == 0 or px >= PulseFace.WORD_MIN_PX, "%.0f wide: %d" % [width, px])
+		last = px
+	assert_eq(last, 0, "60 wide: the icon alone")
+	for scale: float in [0.8, 1.0, 1.5, 2.0] as Array[float]:
+		for timed: bool in [true, false] as Array[bool]:
+			assert_true(PulseFace.word_px("Pulse", PulseFace.pulse_size("Pulse", scale, timed), scale, timed) >= PulseFace.WORD_MIN_PX,
+				"scale %.1f, time %s: what it asks for is enough" % [scale, timed])
 
 
 func test_look_level_decides_the_line() -> void:

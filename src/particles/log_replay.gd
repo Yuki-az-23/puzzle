@@ -35,8 +35,11 @@ extends RefCounted
 ## CALLBACKS (each optional; an invalid Callable is skipped):
 ##   on_spawn(particle: Particle, event)   after the particle is spawned
 ##   on_collect(event)                     after it is removed
-##   on_lost(event, at: Vector2)           after it is removed; `at` is where
-##                                         it was (or its cell's centre)
+##   on_lost(event, at: Vector2)           after it is removed; `at` is the
+##                                         middle of its cross: of `lost_spot`,
+##                                         else where it was (or its cell's
+##                                         centre); `lost_box`: that cross's
+##                                         box; `lost_dir`: the way it was going
 ##   on_operate(event)                     after inputs and outputs, also
 ##                                         for a pass (event "kind")
 ##   on_combo(event), on_entropy(event)
@@ -93,6 +96,18 @@ var on_operate: Callable = Callable()
 var on_combo: Callable = Callable()
 var on_entropy: Callable = Callable()
 var on_landed: Callable = Callable()
+
+## During on_lost: the way the lost particle was going (ZERO: unknown). A
+## cell that turned it away shows it on the side it came from:
+## GridCell.refused(-Vector2(lost_dir)).
+var lost_dir: Vector2i = Vector2i.ZERO
+## Where the cross of a particle that is lost in the cell it goes to comes:
+## (particle) -> Rect2, its box. Its slide stops there
+## (ParticleSpawner.stop_short()). Not set, or no area: it goes to the middle
+## of that cell.
+var lost_spot: Callable = Callable()
+## During on_lost: what `lost_spot` said (no area without it).
+var lost_box: Rect2 = Rect2()
 
 var _looks: ReplayLooks = ReplayLooks.new()
 var _result: TurnResult = null
@@ -241,8 +256,11 @@ func start_step(index: int) -> void:
 	_step = index
 	var events: Array = _result.steps[index]
 	var heading: Dictionary[Vector2i, Array] = {}
+	var lost: Dictionary[int, bool] = {}
 	for event: Dictionary in events:
 		var kind: StringName = event["t"]
+		if kind == &"lost" and lost_spot.is_valid():
+			lost[event["id"] as int] = true
 		if kind != &"move":
 			continue
 		var id: int = event["id"]
@@ -263,6 +281,8 @@ func start_step(index: int) -> void:
 			particle.move_from = particle.position
 			particle.move_to = spawner.cell_center(to) + particle.stack_offset
 			_moves.append(particle)
+		if not lost.is_empty():
+			spawner.stop_short(group.filter(func(particle: Particle) -> bool: return lost.has(particle.particle_id)), lost_spot)
 	# After the moves are known: the step's meetings are found from them.
 	_looks.start_step(index)
 	if _moves.is_empty():
@@ -342,6 +362,10 @@ func land() -> void:
 				var lost_pos: Vector2i = event["pos"]
 				var lost: Particle = spawner.get_particle(lost_id)
 				var at: Vector2 = lost.position if lost != null else spawner.cell_center(lost_pos)
+				lost_dir = lost.dir if lost != null else Vector2i.ZERO
+				lost_box = lost_spot.call(lost) if lost != null and lost_spot.is_valid() else Rect2()
+				if lost_box.has_area():
+					at = lost_box.get_center()
 				spawner.remove(lost_id)
 				_call(on_lost, [event, at])
 			&"operate":

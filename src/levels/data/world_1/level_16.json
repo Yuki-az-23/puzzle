@@ -4,20 +4,8 @@
   "name": "Switchback",
   "world": 1,
   "intro": "Two Kin [+] make a corner, turned again each wave.",
-  "hint": "Keep the Kin facing the Observer; move the other onto the live stream and turn it toward the first.",
+  "hint": "One Kin stays beside the Observer; put the other on each wave's stream, turned toward the first.",
   "tutorial": [
-    {
-      "caption": "Tap again, or {key:rotate_operator}: | it turns",
-      "caption_touch": "Tap again: | it turns",
-      "cue": "end",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],
-        "collection_zones": [{"position": [4, 2], "accepts": ["red"]}],
-        "operators": [{"type": "adder", "pos": [2, 0], "dir": "right"}],
-        "turns": [{"actions": [{"op": "rotate", "pos": [2, 0], "dir": "down"}]}]
-      }
-    },
     {
       "caption": "Two [adder:Kin] | make a corner",
       "demo": {

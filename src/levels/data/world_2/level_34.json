@@ -3,25 +3,25 @@
   "number": 34,
   "name": "Fine Grain",
   "world": 2,
-  "intro": "Small particles fall every wave; the Tide follows the dense ones.",
-  "hint": "The Kin under the top Emitter turns the dense particles into the Observer. Each wave, move the Tide onto the dense stream before it reaches the Kin, never onto the small particles' column.",
+  "intro": "1s fall every wave; the Tide follows the 3s and 4s.",
+  "hint": "Keep the Kin above the Observer. Put the Tide on the 3s and 4s: before the Kin in waves 1 and 3, right under the Observer, facing up, in wave 2.",
   "tutorial": [
     {
-      "caption": "The [subtractor:Tide] | [bad:shatters] small particles",
+      "caption": "The 3s change sides: | the [subtractor:Tide] follows",
+      "cue": "place",
       "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [2]}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}],
-        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}]
-      }
-    },
-    {
-      "caption": "Density 3 or 4 | leaves [good:Refined]",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 4}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 4}],
-        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}]
+        "grid_size": [3, 4],
+        "sources": [
+          {"position": [2, 0], "type": "red", "direction": "down", "wave": [1, 1]},
+          {"position": [0, 1], "type": "red", "direction": "right", "density": 3, "wave": [1, 0]},
+          {"position": [2, 3], "type": "red", "direction": "up", "density": 3, "wave": [0, 1]}
+        ],
+        "collection_zones": [{"position": [2, 1], "accepts": ["red"], "required": 8}],
+        "operators": [{"type": "subtractor", "pos": [1, 1], "dir": "right"}],
+        "turns": [
+          {"actions": []},
+          {"actions": [{"op": "move", "from": [1, 1], "to": [2, 2]}, {"op": "rotate", "pos": [2, 2], "dir": "up"}]}
+        ]
       }
     }
   ],

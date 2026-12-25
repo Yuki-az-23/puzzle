@@ -420,3 +420,41 @@ func _drop_font_scale_settings(entry: Array) -> void:
 	if entry[1]:
 		tree.root.remove_child(node)
 		node.free()
+
+
+## WANTED: the tile the next tap goes to wears a line of its own, inside its
+## edge: warm with a soft halo, wider and in the ring's colour with no halo in
+## high contrast, no halo under reduced motion. It rises over LIGHT_EASE_MIN
+## and goes at once.
+func test_the_wanted_tile_has_a_line_of_its_own() -> void:
+	var tray: OperatorTray = OperatorTray.new()
+	tray.set_stock([1, 1, 0, 0] as Array[int], [1, 1, 0, 0] as Array[int])
+	assert_eq(tray.wanted(), -1)
+	tray.step_wanted(1.0)
+	assert_eq(tray.wanted_level(), 0.0, "none is wanted")
+	tray.set_wanted(GameTypes.OpType.SUBTRACTOR)
+	assert_eq(tray.wanted(), GameTypes.OpType.SUBTRACTOR)
+	assert_eq(tray.wanted_level(), 0.0, "it rises")
+	tray.step_wanted(UiStyle.LIGHT_EASE_MIN * 0.5)
+	assert_near(tray.wanted_level(), 0.5, "half way", 0.001)
+	tray.set_wanted(GameTypes.OpType.SUBTRACTOR)
+	assert_near(tray.wanted_level(), 0.5, "asked again it goes on", 0.001)
+	tray.step_wanted(UiStyle.LIGHT_EASE_MIN)
+	assert_eq(tray.wanted_level(), 1.0)
+	tray.set_wanted(GameTypes.OpType.ADDER)
+	assert_eq(tray.wanted_level(), 0.0, "another tile starts again")
+	tray.set_wanted(-1)
+	assert_eq([tray.wanted(), tray.wanted_level()], [-1, 0.0], "gone at once")
+	tray.free()
+	var line: GlassPillBox = OperatorTray.wanted_box(1.0, false, false)
+	assert_eq(line.edge, UiStyle.color(&"light.solus"), "the now frame's light")
+	assert_true(line.edge_width > float(UiStyle.BORDER_CONTROL), "heavier than the edge of the piece in hand")
+	assert_true(line.edge_width <= OperatorTray.SIDE_PAD, "it keeps off the sign and the count")
+	assert_eq([line.fill.a, line.ring.a], [0.0, 0.0], "a line, no box and no focus ring")
+	assert_true(line.halo.a > 0.0)
+	assert_near(OperatorTray.wanted_box(0.5, false, false).edge.a, 0.5, "it eases", 0.001)
+	assert_eq(OperatorTray.wanted_box(1.0, false, true).halo.a, 0.0, "no glow under reduced motion")
+	var strong: GlassPillBox = OperatorTray.wanted_box(1.0, true, false)
+	assert_eq(strong.edge, UiStyle.color(&"focus.ring"))
+	assert_eq(strong.halo.a, 0.0)
+	assert_true(strong.edge_width > line.edge_width, "a shape, not a colour alone")

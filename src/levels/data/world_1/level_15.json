@@ -4,22 +4,12 @@
   "name": "Down, Then Right",
   "world": 1,
   "intro": "Turn the Kin [+] away from the Barrier.",
-  "hint": "Turn the Kin down before the Barrier; next wave, move it to the bottom row and turn it.",
+  "hint": "Put the Kin before the Barrier, facing down; next wave, move it to the bottom row, facing right.",
   "tutorial": [
     {
-      "caption": "[wall:Barriers] stop | every particle",
-      "demo": {
-        "grid_size": [4, 3],
-        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],
-        "collection_zones": [{"position": [2, 2], "accepts": ["red"]}],
-        "obstacles": [{"position": [3, 0], "type": "wall"}],
-        "operators": [{"type": "adder", "pos": [2, 0], "dir": "right"}]
-      }
-    },
-    {
-      "caption": "Tap again, or {key:rotate_operator}: | it turns",
-      "caption_touch": "Tap again: | it turns",
-      "cue": "end",
+      "caption": "Tap the [adder:Kin], or {key:rotate_operator}: | it turns",
+      "caption_touch": "Turn the [adder:Kin] | away from the [wall:Barrier]",
+      "cue": "place",
       "demo": {
         "grid_size": [4, 3],
         "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],
@@ -28,6 +18,10 @@
         "operators": [{"type": "adder", "pos": [2, 0], "dir": "right"}],
         "turns": [{"actions": [{"op": "rotate", "pos": [2, 0], "dir": "down"}]}]
       }
+    },
+    {
+      "caption": "Each unused [adder:Kin] | earns 50 points",
+      "point": "pieces"
     }
   ],
   "grid_size": [4, 4],

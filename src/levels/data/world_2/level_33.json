@@ -3,26 +3,12 @@
   "number": 33,
   "name": "Sift",
   "world": 2,
-  "intro": "Keep the Tide off small particles; let it refine the 3s.",
-  "hint": "Wave 1: the Tide turns the dense particles down one at a time. Wave 2: small particles come down that column, so the Kin takes the corner and the Tide moves back along the row, toward the Emitter.",
+  "intro": "Keep the Tide off the 1s; let it refine the 3s.",
+  "hint": "Wave 1: the Tide turns the 3s down, one at a time. Wave 2: 1s come down that column, so the Kin takes the corner and the Tide moves back along the row.",
   "tutorial": [
     {
-      "caption": "The [subtractor:Tide] | [bad:shatters] small particles",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [2]}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}],
-        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}]
-      }
-    },
-    {
-      "caption": "Density 3 or 4 | leaves [good:Refined]",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 4}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 4}],
-        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}]
-      }
+      "caption": "[good:Refined] earns | three times the points",
+      "point": "score"
     }
   ],
   "grid_size": [4, 4],

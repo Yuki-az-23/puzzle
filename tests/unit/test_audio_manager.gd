@@ -1053,7 +1053,7 @@ func test_synthesis_is_spread_over_frames() -> void:
 	var total_usec: int = Time.get_ticks_usec() - began
 	print("       warm-up: %d frames, %.1f ms of synthesis, slowest frame %.2f ms (budget %.1f ms)" % [
 		frames, float(audio.synthesis_usec) / 1000.0, float(slowest_usec) / 1000.0,
-		float(AudioManagerScript.WARMUP_BUDGET_USEC) / 1000.0,
+		float(audio.synthesis_budget()) / 1000.0,
 	])
 	assert_true(audio.is_synthesis_finished(), "finished after %d frames" % frames)
 	assert_true(frames >= 10, "the work was spread over %d frames" % frames)
@@ -1068,6 +1068,33 @@ func test_synthesis_is_spread_over_frames() -> void:
 	assert_true(eager.play_pitched(&"level_complete"))
 	assert_true(eager.synthesis_usec > 0)
 	assert_false(eager.is_synthesis_finished())
+
+
+func test_a_pulse_gets_the_frame_first() -> void:
+	# While particles move, making the sounds steps back; on a board or a
+	# menu that stands still it takes the time that is spare.
+	var audio: AudioManagerScript = _make()
+	var calm: int = audio.synthesis_budget()
+	_events.emit_signal(&"pulse_started", 0)
+	var moving: int = audio.synthesis_budget()
+	assert_true(moving * 2 <= calm, "at most half as much during a pulse (%d of %d)" % [moving, calm])
+	assert_true(moving >= 1000, "but never nothing")
+	_events.emit_signal(&"turn_finished", null)
+	assert_eq(audio.synthesis_budget(), calm, "and back after it")
+	_events.emit_signal(&"pulse_started", 1)
+	_events.emit_signal(&"level_started", null)
+	assert_eq(audio.synthesis_budget(), calm, "also when another level starts during it")
+	# Left for a menu in the middle of a pulse: no turn_finished comes, the
+	# board clears the session.
+	var session: RefCounted = RefCounted.new()
+	_events.set(&"current_session", session)
+	_events.emit_signal(&"level_started", session)
+	_events.emit_signal(&"pulse_started", 0)
+	audio._process(0.0)
+	assert_eq(audio.synthesis_budget(), moving, "a frame in the pulse keeps it small")
+	_events.set(&"current_session", null)
+	audio._process(0.0)
+	assert_eq(audio.synthesis_budget(), calm, "and back once the level was left")
 
 
 func test_a_music_hold_stops_the_music_from_starting_only() -> void:

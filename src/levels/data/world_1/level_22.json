@@ -4,7 +4,7 @@
   "name": "After the Turn",
   "world": 1,
   "intro": "A stream a Kin [+] has turned can meet another stream at a second Kin.",
-  "hint": "Turn the top stream down the right edge, then put a Kin where another stream meets it.",
+  "hint": "Put a Kin in the top right corner, facing down; put a second below it, where another stream comes in.",
   "tutorial": [
     {
       "caption": "One [adder:Kin] turns, | the next [adder:Kin] joins",

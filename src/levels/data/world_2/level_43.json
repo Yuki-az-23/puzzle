@@ -3,22 +3,18 @@
   "number": 43,
   "name": "Thin Line",
   "world": 2,
-  "intro": "Cool with one Tide, avoid Basis, and end near the top edge.",
-  "hint": "Wave 1: the Tide shrinks the dense particles from above. Wave 2: a Kin, then the Tide, on the Amplitude row. Wave 3: take the Tide off, or Basis. Wave 4: loop that row again; end near the top.",
+  "intro": "Cool with one Tide, avoid Basis, and end near the hot edge.",
+  "hint": "Wave 1: the Tide halves the 6s from above. Wave 2: a Kin, then the Tide, on the Amplitude row. Wave 3: take the Tide off, or Basis. Wave 4: loop that row again; end near the hot edge.",
   "tutorial": [
     {
-      "caption": "The [subtractor:Tide] cools: | too cold is [bad:Basis]",
+      "caption": "This time the hot edge: | [good:bonus points]",
+      "cue": "end",
       "demo": {
         "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
-        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
-        "entropy": {"start": 33}
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [6]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 6}],
+        "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 69, "stagnation_threshold": 35, "start": 53}
       }
-    },
-    {
-      "caption": "End near its edge: | [good:near-miss bonus]",
-      "point": "gauge"
     }
   ],
   "grid_size": [6, 6],

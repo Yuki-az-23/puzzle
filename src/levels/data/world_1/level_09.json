@@ -4,11 +4,11 @@
   "name": "Open Field",
   "world": 1,
   "intro": "A bigger board, with everything you have learned.",
-  "hint": "Send the 3 straight down to its Observer. The 2 goes round the Barrier. Leave the 1 alone.",
+  "hint": "One Kin turns the 3 down to its Observer. Two Kin lead the 2 round the Barrier. Leave the 1.",
   "cue": "New: a bigger board.",
   "tutorial": [
     {
-      "caption": "Route only | what is asked",
+      "caption": "Send only | what is asked",
       "demo": {
         "grid_size": [4, 3],
         "sources": [

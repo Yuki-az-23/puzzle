@@ -20,7 +20,9 @@ extends RefCounted
 ##
 ## THE DIFF (its own, not HintPlanner.corrections_between(), which gives both
 ## a move and a place for one cell, removes a moved source and carries the
-## target facing on a move). For each target entry, in stored order:
+## target facing on a move; the ones it marks `needed` are the moves found
+## here, and test_hint_planner holds the two together). For each target entry,
+## in stored order:
 ##   - same type and facing on the cell: matched, nothing to show;
 ##   - same type, other facing: a TURN;
 ##   - empty cell, or another type on it (that operator is a spare and leaves
@@ -140,6 +142,10 @@ extends RefCounted
 ##           a removal's rest and the beat of a tap that places again
 ##   arrow: {from: Vector2i, to: Vector2i} of a move while its ghost appears
 ##           and slides, else {}
+##   passed: float     how far the last finished step has passed, 0..1: it
+##                     rises while the next step's ghost comes up (its first
+##                     APPEAR_SEC), and over the settle; what that step showed
+##                     only while it played falls with it
 ##   tap:   {pos: Vector2i, t: float 0..1} during a tap beat, else {}
 ##   done:  bool       t has reached duration(): show the still marks
 ## }
@@ -371,12 +377,14 @@ static func pose_at(p_steps: Array, t: float) -> Dictionary:
 		"ghost": {},
 		"arrow": {},
 		"tap": {},
+		"passed": 0.0,
 		"done": false,
 	}
 	var total: float = duration(p_steps)
 	if p_steps.is_empty() or t >= total:
 		pose["done_steps"] = p_steps.size()
 		pose["alpha"] = STILL_ALPHA
+		pose["passed"] = 1.0
 		pose["done"] = true
 		return pose
 	var scale: float = tempo(p_steps)
@@ -390,12 +398,14 @@ static func pose_at(p_steps: Array, t: float) -> Dictionary:
 		var length: float = _step_seconds(step, scale)
 		if now < start + length:
 			pose["done_steps"] = i
+			pose["passed"] = _ease((now - start) / APPEAR_SEC)
 			_fill_step_pose(pose, step, now - start, scale)
 			return pose
 		start += length
 	# The settle: every step is done, the picture eases to its still strength.
 	pose["done_steps"] = p_steps.size()
-	pose["alpha"] = lerpf(PLAY_ALPHA, STILL_ALPHA, _ease(clampf((now - start) / SETTLE_SEC, 0.0, 1.0)))
+	pose["passed"] = _ease((now - start) / SETTLE_SEC)
+	pose["alpha"] = lerpf(PLAY_ALPHA, STILL_ALPHA, float(pose["passed"]))
 	return pose
 
 

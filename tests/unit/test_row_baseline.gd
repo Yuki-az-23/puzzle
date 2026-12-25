@@ -58,7 +58,44 @@ func test_count_line_parts_share_the_score_baseline() -> void:
 		assert_near(float(part.call(&"text_baseline")), row_baseline, "%s draws on the row's baseline" % part.name, 0.001)
 		part.set(&"row_baseline", -1.0)
 		if part != wave:
-			assert_near(float(part.call(&"text_baseline")), RowBaseline.centred(39.0, _face(), int(part.call(&"_font_px"))),
+			assert_near(float(part.call(&"text_baseline")), RowBaseline.centred(39.0, _face(), int(part.call(&"drawn_px"))),
 				"%s without a row baseline centres on its own height" % part.name, 0.001)
 		part.queue_free()
 	score.free()
+
+
+## A row without the score: the lowest of its parts' own first lines
+## (own_baseline()) fits every part, a smaller type and a readout on two lines
+## alike. The rows themselves: test_hud_layout_smoke, ONE BASELINE.
+func test_parts_know_the_baseline_of_a_line_of_their_own() -> void:
+	var face: Font = _face()
+	var wave: WaveIndicator = WaveIndicator.new()
+	var chip: ParChip = ParChip.new()
+	chip.set_par("", 0, 2, 9)
+	var observers: ObserversReadout = ObserversReadout.new()
+	observers.set_zones([
+		{"zone_index": 0, "delivered": 0, "required": 42, "need": 42, "waits": true, "waiting": 0},
+		{"zone_index": 1, "delivered": 0, "required": 36, "need": 36, "waits": true, "waiting": 0},
+	] as Array[Dictionary])
+	for part: Control in [chip, observers] as Array[Control]:
+		tree.root.add_child(part)
+		var line: Vector2 = part.call(&"strip_size", 1000.0)
+		part.size = line
+		var own: float = part.call(&"own_baseline")
+		assert_near(own, RowBaseline.centred(line.y, face, int(part.call(&"drawn_px"))), "centred on its one line", 0.001)
+		assert_near(float(part.call(&"text_baseline")), own, "alone it writes there", 0.001)
+	# In a narrow row the two chips take two lines; the piece count beside
+	# them is as high as both and writes on the first.
+	var narrow: Vector2 = observers.strip_size(200.0)
+	observers.custom_minimum_size.x = narrow.x
+	observers.size = narrow
+	chip.size = Vector2(chip.size.x, narrow.y)
+	assert_true(narrow.y > 30.0, "two lines (%s)" % narrow)
+	var shared: float = maxf(observers.own_baseline(), chip.own_baseline())
+	for part: Control in [chip, observers] as Array[Control]:
+		part.set(&"row_baseline", shared)
+		assert_near(float(part.call(&"text_baseline")), shared, "side by side on one line", 0.001)
+		part.queue_free()
+	wave.size = Vector2(200.0, 24.0)
+	assert_near(wave.text_baseline(), wave.own_baseline(), "the wave readout alone", 0.001)
+	wave.free()

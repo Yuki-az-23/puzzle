@@ -4,7 +4,7 @@
   "name": "High Water",
   "world": 5,
   "intro": "Waves too big to keep: let one chain serve both streams.",
-  "hint": "A Kin holds at most 9, and every particle kept adds chaos. A Tide right in front of an Emitter shatters a light wave calmly. Save chaos for the last wave.",
+  "hint": "A Kin holds at most 9, and every particle kept heats the gauge. A Tide right where the bigger stream starts shatters it and cools. Save the heat for the last wave.",
   "_design": "2026-12-17 exact rule: required set to the stored line's delivery (was 18); redesign in project 2. Teaches planning across waves when the waves are too big to keep. Zone 30-52, start 22. Waves red 6, 15, 9 and blue 12, 6, 12 (since 2026-12-02; before, red 6, 12, 9 and blue 12, 6, 9). Best play found that keeps the slack (6450, ends 47): turn 1 a Subtractor on the blue source's path plus Divider, Adder, Multiplier, Subtractor where the streams cross; turn 2 move that Subtractor in front of the red source; turn 3 remove it and keep the whole wave up to the Kin's cap. This is also the hint route, and it wins with 3 stars. Holding the turn-1 board all level wins with 2 stars (4900, ends 44); holding it in turn 2 and moving the Tide onto red in turn 3 wins with 2 stars (5000, ends 47); the best static layout found is 4900 (2 stars), many others win with 1-2 stars, but about 99 in 100 random layouts fail. Keeping more in early waves ends nearer the top edge, which is the risk the level is about: the greedy line (hold the turn-1 board in turn 2, remove the Tide in turn 3) ends at 54, past the zone, and loses. Stars 2800/4700/6450 are 43/73/100% of the stored line's 6450: the stored line and the hint line reach 3 stars, the held turn-1 board (4900) stays at 2. Required is 18 of about 30 delivered. Auto-pulse 85 s per wave (spec 15.36: World 5 is 90, 85, 80, 70, 60 s): wave 1 places five operators where the streams cross, later waves move one. Stars (owner rule 2026-12-01, spec 15.38): 3_star is the stored solution's score (6450) rounded down to 10, so par and the stars agree; 1_star and 2_star unchanged. Waves: wave 1 asks for the five operators where the streams cross with a Tide shattering the 12 Frequency at the blue Emitter; wave 2 asks to move that Tide in front of the red Emitter, because its plate shows 15 Amplitude: the wave-1 board kept for wave 2 keeps 9 of the 15 (the Kin's cap of 9 takes the rest) and spends 9 more chaos (ends wave 2 at 39 against 30, still inside the zone), so wave 3 can no longer keep its whole wave without ending at 54, and that line still wins but only at 2 stars; wave 3 asks to remove the Tide and keep as much as the Kin holds (9 of the 12 Frequency, all 9 Amplitude), because a Tide still shattering red leaves the last wave short and scores 1 star (4450). Slack 2026-12-02 (level_slack, 30 s): stored line ends 47, 5 below the zone maximum (TOO TIGHT by the tool's 8), closest to overload 15; about 600 static winners found (598 in the latest run), best 4900 (2 stars), none at 3 stars, sloppiest 390 (1 star); stars are 43/73/100% of the best known 6450.",
   "tutorial": [
     {
@@ -17,17 +17,7 @@
       }
     },
     {
-      "caption": "Every particle kept | pushes [chaos:chaos] up",
-      "cue": "collect",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [6]}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 6}],
-        "entropy": {"start": 30}
-      }
-    },
-    {
-      "caption": "Two streams, | one shared chain",
+      "caption": "Two streams, | one shared [adder:Kin]",
       "cue": "turn",
       "demo": {
         "grid_size": [5, 4],

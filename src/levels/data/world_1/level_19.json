@@ -8,11 +8,11 @@
   "cue": "New: two streams can share one Kin.",
   "tutorial": [
     {
-      "caption": "One [adder:Kin] here | turns [bad:one stream]",
+      "caption": "Beside the crossing, | a [adder:Kin] turns one",
       "demo": {
         "grid_size": [5, 4],
         "sources": [
-          {"position": [2, 1], "type": "red", "direction": "right"},
+          {"position": [1, 1], "type": "red", "direction": "right"},
           {"position": [4, 3], "type": "red", "direction": "up"}
         ],
         "collection_zones": [{"position": [0, 1], "accepts": ["red"], "required": 2}],
@@ -20,11 +20,11 @@
       }
     },
     {
-      "caption": "Put it where | streams cross",
+      "caption": "On the crossing | it turns [good:both]",
       "demo": {
         "grid_size": [5, 4],
         "sources": [
-          {"position": [2, 1], "type": "red", "direction": "right"},
+          {"position": [1, 1], "type": "red", "direction": "right"},
           {"position": [4, 3], "type": "red", "direction": "up"}
         ],
         "collection_zones": [{"position": [0, 1], "accepts": ["red"], "required": 2}],

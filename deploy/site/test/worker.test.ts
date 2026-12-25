@@ -1,3 +1,4 @@
+import { brotliCompressSync, gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/worker";
 import {
@@ -8,6 +9,7 @@ import {
   CSP_PAGE,
   MAX_BODY_BYTES,
   UPSTREAM_TIMEOUT_MS,
+  acceptsEncoding,
   cacheControlFor,
   canonicalHtmlPath,
   contentSecurityPolicyFor,
@@ -20,17 +22,23 @@ const ORIGIN = "https://equilibrium.solorpunk.com";
 type Call = { url: string; init: RequestInit };
 
 const WASM_BYTES = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
+const WASM_GZ = new Uint8Array(gzipSync(WASM_BYTES));
+const WASM_BR = new Uint8Array(brotliCompressSync(WASM_BYTES));
 
-function makeEnv(overrides: Partial<Env> = {}, gz: Uint8Array | null = null) {
+/** An environment whose assets hold a packed copy of every game file: gz, br, both or none. */
+function makeEnv(overrides: Partial<Env> = {}, gz: Uint8Array | null = null, br: Uint8Array | null = null) {
   const assetCalls: Request[] = [];
   const assets = {
     fetch: vi.fn(async (req: Request) => {
       assetCalls.push(req);
       const path = new URL(req.url).pathname;
-      if (path.endsWith(".gz")) {
-        if (!gz) return new Response("<h1>404</h1>", { status: 404, headers: { "Content-Type": "text/html" } });
-        if (req.headers.get("if-none-match") === '"gz"') return new Response(null, { status: 304, headers: { ETag: '"gz"' } });
-        return new Response(gz, { status: 200, headers: { "Content-Type": "application/gzip", ETag: '"gz"' } });
+      if (path.endsWith(".gz") || path.endsWith(".br")) {
+        const kind = path.slice(-2);
+        const copy = kind === "gz" ? gz : br;
+        const etag = `"${kind}"`;
+        if (!copy) return new Response("<h1>404</h1>", { status: 404, headers: { "Content-Type": "text/html" } });
+        if (req.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { ETag: etag } });
+        return new Response(copy, { status: 200, headers: { "Content-Type": "application/gzip", ETag: etag } });
       }
       if (path === "/missing") return new Response("<h1>404</h1>", { status: 404, headers: { "Content-Type": "text/html" } });
       return new Response("file:" + path, { status: 200, headers: { "Content-Type": "application/octet-stream", ETag: '"abc"' } });
@@ -435,46 +443,95 @@ describe("static files", () => {
     }
   });
 
-  it("serves the engine from its gzipped copy with Content-Encoding: gzip", async () => {
-    const packed = new Uint8Array(await new Response(
-      new Blob([WASM_BYTES]).stream().pipeThrough(new CompressionStream("gzip")),
-    ).arrayBuffer());
-    const { env, assetCalls } = makeEnv({}, packed);
-    const res = await call("/play/index.wasm", { headers: { "Accept-Encoding": "gzip, deflate, br" } }, env);
+  /** A request as the edge hands it over: Accept-Encoding rewritten, the browser's own in cf. */
+  function fromBrowser(path: string, own: string, env: Env, init: RequestInit = {}) {
+    const request = new Request(ORIGIN + path, { ...init, headers: { ...init.headers, "Accept-Encoding": "gzip, br" } });
+    Object.defineProperty(request, "cf", { value: { clientAcceptEncoding: own } });
+    return worker.fetch(request, env, {} as ExecutionContext);
+  }
+  const paths = (requests: Request[]) => requests.map((r) => new URL(r.url).pathname);
+
+  it("serves the engine and the game package as Brotli, packed as they are", async () => {
+    for (const [path, type] of [["/play/index.wasm", "application/wasm"], ["/play/index.pck", "application/octet-stream"]]) {
+      const { env, assetCalls } = makeEnv({}, WASM_GZ, WASM_BR);
+      const res = await fromBrowser(path, "gzip, deflate, br, zstd", env);
+      expect(res.status, path).toBe(200);
+      expect(paths(assetCalls)).toEqual([path + ".br"]);
+      expect(res.headers.get("content-encoding"), path).toBe("br");
+      expect(res.headers.get("content-type"), path).toBe(type);
+      expect(res.headers.get("cache-control"), path).toBe(CACHE_NO_CACHE);
+      expect(res.headers.get("vary"), path).toContain("Accept-Encoding");
+      expect(res.headers.get("x-content-type-options"), path).toBe("nosniff");
+      expect(res.headers.get("etag"), path).toBe('"br"');
+      expect(new Uint8Array(await res.arrayBuffer()), path).toEqual(WASM_BR);
+    }
+  });
+
+  it("serves gzip to a browser that takes no Brotli, whatever the edge wrote into the header", async () => {
+    for (const own of ["gzip, deflate", "gzip, br;q=0"]) {
+      const { env, assetCalls } = makeEnv({}, WASM_GZ, WASM_BR);
+      const res = await fromBrowser("/play/index.wasm", own, env);
+      expect(paths(assetCalls), own).toEqual(["/play/index.wasm.gz"]);
+      expect(res.headers.get("content-encoding"), own).toBe("gzip");
+      expect(res.headers.get("content-type"), own).toBe("application/wasm");
+      expect(new Uint8Array(await res.arrayBuffer()), own).toEqual(WASM_GZ);
+    }
+  });
+
+  it("goes by the request's own header where there is no edge (wrangler dev)", async () => {
+    const { env, assetCalls } = makeEnv({}, WASM_GZ, WASM_BR);
+    const res = await call("/play/index.wasm", { headers: { "Accept-Encoding": "br" } }, env);
+    expect(paths(assetCalls)).toEqual(["/play/index.wasm.br"]);
+    expect(res.headers.get("content-encoding")).toBe("br");
+  });
+
+  it("unpacks both files for a browser that accepts neither", async () => {
+    for (const path of ["/play/index.wasm", "/play/index.pck"]) {
+      const { env } = makeEnv({}, WASM_GZ, WASM_BR);
+      const res = await fromBrowser(path, "identity", env);
+      expect(res.headers.get("content-encoding"), path).toBeNull();
+      expect(res.headers.get("content-length"), path).toBeNull();
+      expect(new Uint8Array(await res.arrayBuffer()), path).toEqual(WASM_BYTES);
+    }
+  });
+
+  it("answers a revalidation of either copy with 304", async () => {
+    for (const [own, etag] of [["gzip, br", '"br"'], ["gzip", '"gz"']]) {
+      const { env } = makeEnv({}, WASM_GZ, WASM_BR);
+      const res = await fromBrowser("/play/index.wasm", own, env, { headers: { "If-None-Match": etag } });
+      expect(res.status, own).toBe(304);
+      expect(res.headers.get("cache-control"), own).toBe(CACHE_NO_CACHE);
+    }
+  });
+
+  it("sends no body to a HEAD request", async () => {
+    const { env } = makeEnv({}, WASM_GZ, WASM_BR);
+    const res = await fromBrowser("/play/index.wasm", "gzip, br", env, { method: "HEAD" });
     expect(res.status).toBe(200);
-    expect(new URL(assetCalls[0].url).pathname).toBe("/play/index.wasm.gz");
-    expect(res.headers.get("content-encoding")).toBe("gzip");
-    expect(res.headers.get("content-type")).toBe("application/wasm");
-    expect(res.headers.get("cache-control")).toBe(CACHE_NO_CACHE);
-    expect(res.headers.get("vary")).toContain("Accept-Encoding");
-    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
-    expect(new Uint8Array(await res.arrayBuffer())).toEqual(packed);
+    expect(res.headers.get("content-encoding")).toBe("br");
+    expect((await res.arrayBuffer()).byteLength).toBe(0);
   });
 
-  it("unpacks the engine for a browser that does not accept gzip", async () => {
-    const packed = new Uint8Array(await new Response(
-      new Blob([WASM_BYTES]).stream().pipeThrough(new CompressionStream("gzip")),
-    ).arrayBuffer());
-    const { env } = makeEnv({}, packed);
-    const res = await call("/play/index.wasm", { headers: { "Accept-Encoding": "identity" } }, env);
-    expect(res.headers.get("content-encoding")).toBeNull();
-    expect(new Uint8Array(await res.arrayBuffer())).toEqual(WASM_BYTES);
+  it("falls back to gzip and then to the plain file when the packed copies are missing", async () => {
+    const old = makeEnv({}, WASM_GZ);
+    expect((await fromBrowser("/play/index.wasm", "gzip, br", old.env)).headers.get("content-encoding")).toBe("gzip");
+    for (const path of ["/play/index.wasm", "/play/index.pck"]) {
+      const { env, assetCalls } = makeEnv();
+      const res = await fromBrowser(path, "gzip, br", env);
+      expect(res.status, path).toBe(200);
+      expect(paths(assetCalls), path).toEqual([path + ".br", path + ".gz", path]);
+      expect(res.headers.get("content-encoding"), path).toBeNull();
+      expect(await res.text(), path).toBe("file:" + path);
+    }
   });
 
-  it("answers a revalidation of the engine with 304", async () => {
-    const { env } = makeEnv({}, new Uint8Array([1]));
-    const res = await call("/play/index.wasm", { headers: { "If-None-Match": '"gz"', "Accept-Encoding": "gzip" } }, env);
-    expect(res.status).toBe(304);
-    expect(res.headers.get("cache-control")).toBe(CACHE_NO_CACHE);
-  });
-
-  it("falls back to a plain .wasm when there is no .gz", async () => {
-    const { env, assetCalls } = makeEnv();
-    const res = await call("/play/index.wasm", { headers: { "Accept-Encoding": "gzip" } }, env);
-    expect(res.status).toBe(200);
-    expect(assetCalls.map((r) => new URL(r.url).pathname)).toEqual(["/play/index.wasm.gz", "/play/index.wasm"]);
-    expect(res.headers.get("content-encoding")).toBeNull();
-    expect(await res.text()).toBe("file:/play/index.wasm");
+  it("reads an Accept-Encoding value", () => {
+    expect(acceptsEncoding("gzip, deflate, br", "br")).toBe(true);
+    expect(acceptsEncoding("GZIP;q=0.8, BR;q=1.0", "br")).toBe(true);
+    expect(acceptsEncoding("gzip, br;q=0", "br")).toBe(false);
+    expect(acceptsEncoding("gzip, br; q=0.0", "br")).toBe(false);
+    expect(acceptsEncoding("gzip, brotli", "br")).toBe(false);
+    expect(acceptsEncoding("", "gzip")).toBe(false);
   });
 
   it("serves the game's HTML files by name with 200, not the assets layer's redirect", async () => {

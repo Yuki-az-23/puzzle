@@ -506,9 +506,9 @@ static func speed_for_state(state: int) -> int:
 	return EXCITED_SPEED if state == ParticleState.EXCITED else 1
 
 
-## Screen-reader description, e.g. "Amplitude circle particle, density 5, drifting".
+## Screen-reader description, e.g. "Amplitude circle particle worth 5, drifting".
 static func describe_particle(type: int, density: int, state: int) -> String:
-	return I18n.t("%s particle, density %d, %s") % [particle_phrase(type), density, state_word(state)]
+	return I18n.t("%s particle worth %d, %s") % [particle_phrase(type), density, state_word(state)]
 
 
 # ----------------------------------------------------------------------------

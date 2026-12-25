@@ -15,11 +15,11 @@ extends SceneTree
 ##     its tooltip has no "Shortcut:" and no keycap tooltip (the HUD's icon
 ##     buttons, HudIcons, never draw a cap: their key is in the tooltip
 ##     only); the rewind button's tooltip names no key; the status line is
-##     written without key names, and its accessible name keeps them; the
-##     hint overlay's Hide and Restart buttons show no cap
+##     written without key names, and its accessible name keeps them, a
+##     hint's words too
 ##   - the operator tray draws no key numbers (what its last draw put on each
 ##     button, last_drawn_key()) and its tooltips name no key
-##   - level 14's tutorial (opened on request) draws its "caption_touch" on every step that has
+##   - level 15's tutorial (opened on request) draws its "caption_touch" on every step that has
 ##     one (the words the caption control was given), the keyed caption is
 ##     still what the tutorial says aloud, and its buttons show no cap and
 ##     no "Shortcut:" tooltip
@@ -32,8 +32,9 @@ extends SceneTree
 ##     hidden) even for a keyboard player (InputMode keyboard)
 ##   - the splash's Continue button shows no cap
 ##   - touch help on level 14 (spec 15.23; the tap cycle, first world Part C):
-##     the current piece's status reads "Tap to turn. After up, a tap takes
-##     it away. Drag to move." with no key, spoken with the keys; the hold ring (GameBoard.hold_ring_progress(),
+##     the current piece's status reads "Tap the Kin to turn it. All set?
+##     Press Pulse." with no key (phone audit G1), spoken with the keys and
+##     every gesture; the hold ring (GameBoard.hold_ring_progress(),
 ##     the board's _process driven by hand) is hidden for the first
 ##     HOLD_RING_DELAY, fills linearly under reduced motion, is gone on
 ##     release, after the hold removes the operator, when the finger drifts
@@ -90,11 +91,9 @@ const ESSENTIAL: Array[String] = [
 	"RewindButton", "RewindFirstButton",
 ]
 ## ESSENTIAL nodes the level's HudReveal decides (simpler start): the rest
-## are always shown. RotateButton is not here: it stands beside an operator
-## only while one is selected (CONTEXT BUTTONS, spec 15.34), which
-## _test_touch_help() checks on touch.
+## are always shown.
 const REVEAL_OF: Dictionary = {
-	"ScoreDisplay": &"ScoreDisplay",
+	"ScoreDisplay": &"ScoreDisplay", "ObserversReadout": &"ObserversReadout",
 	"RewindButton": &"RewindControl", "RewindFirstButton": &"RewindControl",
 }
 
@@ -290,16 +289,16 @@ func _start_level(n: int) -> Control:
 # ----------------------------------------------------------------------------
 
 func _test_tutorial(where: String) -> void:
-	_section("level 14 tutorial %s" % where)
+	_section("level 15 tutorial %s" % where)
 	# Spec 15.30, 15.40: a level opens its tutorial by itself on the first
 	# visit only; here it is seen, and the Tutorial pill / key opens it.
-	# Level 14's first step has a caption_touch.
+	# Level 15's second step has a caption_touch.
 	_saves.call("reset_tutorials")
 	_saves.call("mark_all_tutorials_seen")
-	var board: Control = await _start_level(14)
+	var board: Control = await _start_level(15)
 	if board != null:
 		board.call("request_tutorial")
-	if not _check(board != null and bool(board.call("is_tutorial_open")), "%s: level 14's tutorial opens on request" % where):
+	if not _check(board != null and bool(board.call("is_tutorial_open")), "%s: level 15's tutorial opens on request" % where):
 		return
 	var tutorial: Control = board.call("get_tutorial")
 	# The steps shown at the run's Standard timer (a step's "timer" mode,
@@ -360,6 +359,9 @@ func _test_cue(where: String) -> void:
 
 func _test_hud(n: int, where: String) -> void:
 	_section("level %d HUD %s" % [n, where])
+	# A won level: "Follow me" plays on a first visit, and on a busy computer it
+	# began by itself between two of these checks and wrote its own line.
+	_saves.call("record_result", n, 100, 1)
 	var board: Control = await _start_level(n)
 	if board == null:
 		_check(false, "%s: level %d opens" % [where, n])
@@ -411,9 +413,10 @@ func _test_hud(n: int, where: String) -> void:
 	var tray: Control = hud.find_child("OperatorTray", true, false) as Control
 	_check(_tray_drawn_keys(tray).is_empty(), "%s level %d: the tray draws no key numbers %s" % [where, n, str(_tray_drawn_keys(tray))])
 	_check(_tray_keyed_tips(tray).is_empty(), "%s level %d: the tray tooltips name no key %s" % [where, n, str(_tray_keyed_tips(tray))])
-	# An armed operator: the status says "Tap an empty cell to place it.",
-	# with no key, written or spoken (every placement faces right, THE TAP
-	# CYCLE: no key turns an armed type). A level with one stocked type
+	# An armed operator: the status says "Tap an empty cell to place Kin
+	# [+].", spoken "Kin armed, facing right. ..." (phone audit G2: "armed" and
+	# the facing are for screen readers), with no key in either (every
+	# placement faces right, THE TAP CYCLE: no key turns an armed type). A level with one stocked type
 	# starts with it armed (simpler start, GameBoard._arm_silently());
 	# arm_operator() toggles, so that is cleared first, as silently as it came.
 	if int(board.call("get_armed_operator")) >= 0:
@@ -423,23 +426,40 @@ func _test_hud(n: int, where: String) -> void:
 	await _frames(2)
 	var status: Label = hud.find_child("Status", true, false) as Label
 	var rotate: String = "(%s " % KeyBindings.label(&"rotate_operator")
-	_check(status != null and status.text.find("armed") >= 0 and status.text.find(rotate) < 0,
-		"%s level %d: the status names no key ('%s')" % [where, n, status.text if status != null else ""])
+	_check(status != null and status.text == "Tap an empty cell to place \u2066Kin\u00a0[+]\u2069.",
+		"%s level %d: the status names no key and says what to tap ('%s')" % [where, n, status.text if status != null else ""])
 	var armed_line: String = I18n.t("%s armed, facing %s. Tap an empty cell to place it.") % [GameTypes.op_name(GameTypes.OpType.ADDER), GameTypes.dir_word(GameTypes.DIR_RIGHT)]
-	_check(status != null and status.text == armed_line and status.accessibility_name.find(rotate) < 0,
-		"%s level %d: the armed line faces right and names no turning key, written or spoken ('%s' / '%s')" % [where, n, status.text if status != null else "", status.accessibility_name if status != null else ""])
+	_check(status != null and status.accessibility_name == armed_line and status.accessibility_name.find(rotate) < 0,
+		"%s level %d: the armed line is spoken, faces right and names no turning key ('%s')" % [where, n, status.accessibility_name if status != null else ""])
 	board.call("arm_operator", GameTypes.OpType.ADDER)
 	await _frames(2)
-	_check(status != null and status.accessibility_name != status.text and status.accessibility_name.find(KeyBindings.label(KeyBindings.SELECT_OPS[0])) >= 0,
-		"%s level %d: the plan status is written without keys and spoken with them ('%s' / '%s')" % [where, n, status.text if status != null else "", status.accessibility_name if status != null else ""])
+	if _tray_types(level) == 1:
+		# The only type stays in hand (audit design 2026-12-22, A2).
+		_check(int(board.call("get_armed_operator")) == GameTypes.OpType.ADDER and status != null and status.accessibility_name == armed_line,
+			"%s level %d: picked again, the only type stays in hand ('%s')" % [where, n, status.accessibility_name if status != null else ""])
+	else:
+		_check(status != null and status.accessibility_name != status.text and status.accessibility_name.find(KeyBindings.label(KeyBindings.SELECT_OPS[0])) >= 0,
+			"%s level %d: the plan status is written without keys and spoken with them ('%s' / '%s')" % [where, n, status.text if status != null else "", status.accessibility_name if status != null else ""])
 	if n == TOUCH_HELP_LEVEL:
-		board.call("show_hint")
-		await _frames(3)
-		var overlay: Control = board.call("get_hint_overlay")
-		_check_capless(overlay, ["HideButton", "HintRestartButton"], "%s level %d hint" % [where, n])
+		# The hint speaks on the status line (spec 15.17): finger words, no key.
+		var keys: PackedStringArray = PackedStringArray(["(", "Press ", "Enter"])
+		while int(board.call("show_hint")) != 0:
+			await _frames(1)
+			var named: bool = false
+			for key: String in keys:
+				named = named or status.text.contains(key)
+			_check(not status.text.is_empty() and not named, "%s level %d: a hint names no key ('%s')" % [where, n, status.text])
 		board.call("close_dialog")
 		await _frames(2)
 		await _test_touch_help(board, hud, where)
+
+
+## How many operator types `level` has in stock.
+static func _tray_types(level: LevelData) -> int:
+	var types: int = 0
+	for op_type: int in level.operators_available:
+		types += 1 if int(level.operators_available[op_type]) > 0 else 0
+	return types
 
 
 ## The touch status line and the hold ring on level 14 (see the header;
@@ -460,7 +480,7 @@ func _test_touch_help(board: Control, hud: Control, where: String) -> void:
 				cell = pos
 			elif cell.x >= 0 and empty.x < 0 and session.call("get_operator", pos) == null:
 				empty = pos
-	if not _check(cell.x >= 0 and empty.x >= 0, "%s: an operator is placed (%s), an empty cell left (%s)" % [where, cell, empty]):
+	if not _check(cell.x >= 0 and empty.x >= 0, "%s: a piece is placed (%s), an empty cell left (%s)" % [where, cell, empty]):
 		board.set_process(true)
 		return
 	var center: Vector2 = (board.call("_cell_rect", cell) as Rect2).get_center()
@@ -472,24 +492,19 @@ func _test_touch_help(board: Control, hud: Control, where: String) -> void:
 	# Placing makes it the current piece (the placement message shows first;
 	# the plan status follows): the touch line, no key; spoken with the keys.
 	_check(board.get("_selected") == cell, "%s: placing makes the operator the current piece" % where)
-	# CONTEXT BUTTONS (spec 15.34): on touch too, Turn stands beside the
-	# selected operator (level 14 reveals Turn, not Remove), 44 px, on screen,
-	# with no keycap and no key in its tooltip.
+	# A FINGER'S CELL (audit 2026-12-22): no HUD button lies on a cell.
 	await _frames(2)
-	var context: Control = hud.get("context_buttons")
-	var turn: Button = hud.get("rotate_button")
-	var turn_rect: Rect2 = turn.get_global_rect() if turn != null else Rect2()
-	_check(context != null and context.is_visible_in_tree() and turn.is_visible_in_tree() and not (hud.get("remove_button") as Control).visible,
-		"%s: Turn shows beside the selected operator on touch (Remove not revealed)" % where)
-	_check(turn_rect.size.x >= 43.5 and turn_rect.size.y >= 43.5 and root.get_visible_rect().grow(0.5).encloses(turn_rect),
-		"%s: Turn is at least 44 px and on screen (%s)" % [where, turn_rect])
-	_check(turn != null and turn.icon == null and turn.tooltip_text.find("Shortcut") < 0,
-		"%s: Turn shows no key on touch ('%s')" % [where, turn.tooltip_text if turn != null else ""])
+	var on_board: PackedStringArray = PackedStringArray()
+	for node: Node in hud.find_children("*", "Button", true, false):
+		var button: Button = node as Button
+		if button.is_visible_in_tree() and button.get_global_rect().grow(-0.5).intersects((board.call("get_cell_rect", cell) as Rect2).merge(board.call("get_cell_rect", empty) as Rect2)):
+			on_board.append(String(button.name))
+	_check(on_board.is_empty(), "%s: no button lies on the board's cells %s" % [where, on_board])
 	board.call("_set_plan_status")
 	await _frames(2)
 	var display: String = (session.call("get_operator", cell) as RefCounted).call("get_display_name")
-	var want: String = I18n.t("Tap to turn. After up, a tap takes it away. Drag to move.")
-	_check(status != null and status.text == want, "%s: the current piece's status is the touch line of the tap cycle ('%s', %s)" % [where, status.text if status != null else "", display])
+	var want: String = "Tap the Kin to turn it. Like this, the Observer ends with 2 of 3 at best."
+	_check(status != null and status.text == want, "%s: the current piece's status says turn, then send ('%s', %s)" % [where, status.text if status != null else "", display])
 	var remove_key: String = KeyBindings.label(&"remove_operator")
 	_check(status != null and status.accessibility_name != status.text and status.accessibility_name.find(remove_key) >= 0,
 		"%s: spoken with the keys ('%s')" % [where, status.accessibility_name if status != null else ""])
@@ -575,14 +590,19 @@ func _test_portrait_touch() -> void:
 					cell = pos
 			elif target.x < 0 and absi(pos.x - cell.x) + absi(pos.y - cell.y) >= 2:
 				target = pos
-	if not _check(cell.x >= 0 and target.x >= 0, "portrait: an operator is placed (%s), a cell to move it to (%s)" % [cell, target]):
+	if not _check(cell.x >= 0 and target.x >= 0, "portrait: a piece is placed (%s), a cell to move it to (%s)" % [cell, target]):
 		board.set_process(true)
 		await _restore_landscape()
 		return
 	var status: Label = hud.find_child("Status", true, false) as Label
 	board.call("_set_plan_status")
 	await _frames(3)
-	var want: String = I18n.t("Tap to turn. After up, a tap takes it away. Drag to move.")
+	# Level 62 upright: Pulse shows no word there, or it does (the plan says
+	# which); the line names what is on screen.
+	var pulse_word: bool = hud.call("pulse_word_shown")
+	var want: String = "Tap the Kin to turn it. Chaos ends at 80%: too much."
+	if not pulse_word and (session.get("grid").get("collectors") as Array).size() == 1:
+		want = "Tap the Kin to turn it. All\u00a0set? Tap the Observer."
 	var view: Rect2 = root.get_visible_rect()
 	var hidden_lines: int = status.get_line_count() - status.get_visible_line_count() if status != null else -1
 	# Where the layout plan gives the help one line (help_one_line, spec
@@ -595,7 +615,7 @@ func _test_portrait_touch() -> void:
 	var shown_area: Rect2 = page.get_global_rect() if page != null else view
 	var cut_ok: bool = status != null and (hidden_lines == 0 if not one_line
 		else (status.max_lines_visible == 1 and status.tooltip_text == want and status.accessibility_name.find("After up, a tap takes it away.") >= 0))
-	_check(status != null and status.text == want and status.is_visible_in_tree()
+	_check(status != null and str(hud.call("status_text")) == want and status.is_visible_in_tree()
 		and (view.grow(0.5).encloses(status.get_global_rect()) or page != null) and cut_ok,
 		"portrait: the touch status line is on screen, whole or cut with its whole text in the tooltip ('%s', %s, %d lines hidden, one line %s, page %s, tip %s, name %s)"
 		% [status.text if status != null else "", str(status.get_global_rect()) if status != null else "", hidden_lines, str(one_line), str(shown_area), status.tooltip_text if status != null else "", status.accessibility_name if status != null else ""])

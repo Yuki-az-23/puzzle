@@ -403,6 +403,15 @@ func test_box_builders_return_chamfer_boxes() -> void:
 		assert_eq(back.border_color, front.border_color, "%s edge colour" % pair[1])
 		assert_true(back.border_width >= front.border_width)
 	assert_true(UiStyle.panel_box(&"row_back").border_width > UiStyle.panel_box(&"row").border_width, "a heavier edge")
+	# A heavier outline can leave the size alone (slim padding, phones).
+	var plain: ChamferStyleBox = UiStyle.panel_box(&"row")
+	var ringed: ChamferStyleBox = UiStyle.panel_box(&"row_active")
+	for slim: ChamferStyleBox in [plain, ringed]:
+		slim.content_margin_top = 2.0
+		slim.content_margin_bottom = 2.0
+	assert_true(ringed.get_minimum_size().y > plain.get_minimum_size().y, "the outline counts for the size")
+	ringed.sized_border = plain.border_width
+	assert_eq(ringed.get_minimum_size(), plain.get_minimum_size(), "unless the box says which width counts")
 	var focus: ChamferStyleBox = UiStyle.focus_box()
 	assert_false(focus.draw_center, "a focus ring is an outline")
 	assert_true(focus.expand_margin > 0.0, "drawn outside the control")

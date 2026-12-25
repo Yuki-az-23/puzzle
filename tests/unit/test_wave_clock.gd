@@ -287,8 +287,6 @@ func test_texts() -> void:
 	var entry: Dictionary = {"wave": 2, "plan": 12.0, "replay": 4.0, "auto": true}
 	assert_eq(WaveClock.wave_text(entry), "0:12 planning + 0:04 replay = 0:16 (auto-pulse)")
 	var summary: Dictionary = {"waves": [{"wave": 1, "plan": 15.0, "replay": 0.0}, entry], "total": 31.0, "plan_total": 27.0, "replay_total": 4.0}
-	assert_eq(WaveClock.banner_line(summary), "Wave 2: 0:12 planning + 0:04 replay (auto).  Total 0:31")
-	assert_eq(WaveClock.banner_line(summary, false), "0:12 planning + 0:04 replay (auto).  Total 0:31")
 	assert_true(WaveClock.spoken_wave(summary).contains("Wave 2 took 16 seconds"), "Wave 2 took 16 seconds")
 	assert_true(WaveClock.spoken_wave(summary).contains("auto-pulse"), "auto-pulse")
 	var rows: Array[PackedStringArray] = WaveClock.result_rows(summary)
@@ -297,4 +295,4 @@ func test_texts() -> void:
 	assert_eq(rows[2][0], "Total time")
 	assert_eq(rows[2][1], "0:31 (planning 0:27, replay 0:04)")
 	assert_true(WaveClock.result_rows({}).is_empty())
-	assert_eq(WaveClock.banner_line({}), "")
+	assert_eq(WaveClock.spoken_wave({}), "")

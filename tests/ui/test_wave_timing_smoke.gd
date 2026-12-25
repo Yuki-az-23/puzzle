@@ -10,9 +10,12 @@ extends SceneTree
 ## level from the countdown step, GameTypes.FIRST_COUNTDOWN_LEVEL (14),
 ## spec 15.36 as moved by the first world Part A; levels 1-13 have no
 ## countdown); playing the
-## stored solution moves the indicator wave by wave, the turn banner and its
-## announcement carry the wave's time, and the &"level_complete" navigation
-## carries a "timing" summary with one record per wave.
+## stored solution moves the indicator wave by wave, the wave's announcement
+## carries its time and the turn banner does not (phone audit G4: it has the
+## score and "PERFECT WAVE"), and the &"level_complete" navigation
+## carries a "timing" summary with one record per wave. A try that ends in
+## wave 2 of 4 (level 35, chaos forced past Overlord) keeps that wave on the
+## indicator, with a pip of its own (fault M18).
 ## Part 2, the timing metric on level 60: planning and replay time, held while
 ## the hint, the tutorial or a test hold is up, the resume state, and the
 ## free of the pacer with the board.
@@ -41,7 +44,7 @@ extends SceneTree
 ## wave 1 clock waits for the first placement (the guide hold,
 ## _test_guide_hold(), also after a Settings visit that turns the timer from
 ## Off to Standard). Then level 29 with the countdown reaching
-## 0:00 mid-drag, mid-hold and with a context button focused: one pulse,
+## 0:00 mid-drag, mid-hold and with a HUD button focused: one pulse,
 ## the operator on its old cell or its drop cell, no refusal in the log.
 ## Follow me (spec 15.30 / 15.36 as amended 2026-12-11, _test_follow_hold()):
 ## on level 16 after one try that was not won the clock is held
@@ -73,6 +76,7 @@ const HudIcons := preload("res://src/ui/hud_icons.gd")
 const LookLevel := preload("res://src/ui/look/look_level.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const TapGuard := preload("res://src/ui/tap_guard.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const MAIN_SCENE: String = "res://src/main/main.tscn"
@@ -124,6 +128,8 @@ var _navigations: Array[Dictionary] = []
 
 
 func _initialize() -> void:
+	# This test taps faster than a person can.
+	TapGuard.off = true
 	_catcher = ErrorCatcher.new()
 	OS.add_logger(_catcher)
 	process_frame.connect(_run, CONNECT_ONE_SHOT)
@@ -214,6 +220,7 @@ func _run() -> void:
 		_navigations.append({"screen": screen, "params": params}))
 
 	await _test_every_level()
+	await _test_ended_early()
 	await _test_timing_metric()
 	await _test_cue_holds_nothing()
 	await _test_auto_pulse_fires()
@@ -417,10 +424,10 @@ func _test_every_level() -> void:
 			if not session.is_finished:
 				moved = moved and indicator.current == turn and indicator.pip_state(turn - 1) == WaveIndicator.STATE_DONE \
 					and indicator.pip_state(turn) == WaveIndicator.STATE_CURRENT and indicator.title_text() == "Wave %d of %d" % [turn + 1, total]
-				banners = banners and _banner_text(board).begins_with("Wave %d: +" % turn) and _banner_text(board).contains("\n0:01 planning") \
+				banners = banners and _banner_text(board).begins_with("Wave %d: +" % turn) and not _banner_text(board).contains("planning") \
 					and _last_announcement().contains("Wave %d took" % turn) and _last_announcement().contains("Next: wave %d of %d" % [turn + 1, total])
 		_check(session.is_finished and moved, "%s: the indicator follows every wave (%d)" % [label, turn])
-		_check(banners, "%s: the turn banner and its announcement carry the wave's time" % label)
+		_check(banners, "%s: the wave's announcement carries its time, the turn banner the score alone" % label)
 		_check(indicator.finished and indicator.pip_state(0) == WaveIndicator.STATE_DONE, "%s: all pips done at the end ('%s')" % [label, indicator.title_text()])
 		# The result navigation (the end banner is skipped).
 		board.call("skip_replay")
@@ -436,6 +443,33 @@ func _test_every_level() -> void:
 		await _free(board)
 	_check(played == count, "every level was checked (%d of %d)" % [played, count])
 	_check_no_errors("on every level")
+
+
+func _test_ended_early() -> void:
+	_section("a try that ends before its last wave")
+	var board: Control = await _make_board({"level_number": 35})
+	var session: GameSession = _session_of(board)
+	var indicator: WaveIndicator = _indicator_of(board)
+	_ready_to_plan(board)
+	for turn: int in 2:
+		board.call("play_solution_step")
+		if turn == 1:
+			session.entropy.chaos = 95.0
+		board.call("start_pulse")
+		board.call("skip_replay")
+	var total: int = session.turns_total
+	_check(session.is_finished and session.turn_index == 2 and total > 2, "the try ended in wave 2 of %d (%s)" % [total, session.outcome])
+	var states: Array[StringName] = []
+	for index: int in total:
+		states.append(indicator.pip_state(index))
+	var wanted: Array[StringName] = [WaveIndicator.STATE_DONE, WaveIndicator.STATE_ENDED]
+	while wanted.size() < total:
+		wanted.append(WaveIndicator.STATE_UPCOMING)
+	_check(states == wanted, "ticks before it, its own mark on it, empty after it (%s)" % str(states))
+	_check(indicator.caption_text() == "Wave" and indicator.short_title_text() == "2 of %d" % total, "it reads '%s %s'" % [indicator.caption_text(), indicator.short_title_text()])
+	_check(indicator.accessibility_name.begins_with("Wave 2 of %d, the try ended here." % total), "and says so ('%s')" % indicator.accessibility_name)
+	await _free(board)
+	_check_no_errors("on a try that ended early")
 
 
 # ----------------------------------------------------------------------------
@@ -486,7 +520,7 @@ func _test_timing_metric() -> void:
 	var records: Array[Dictionary] = pacer.clock.records
 	_check(records.size() == 1 and is_equal_approx(float(records[0]["plan"]), 3.0) and is_equal_approx(float(records[0]["replay"]), 1.5)
 		and not bool(records[0]["auto"]), "wave 1 is recorded: %s" % str(records))
-	_check(_banner_text(board).begins_with("Wave 1: +") and _banner_text(board).contains("\n0:03 planning + 0:01 replay.  Total 0:04"), "the turn banner: '%s'" % _banner_text(board).replace("\n", " | "))
+	_check(_banner_text(board).begins_with("Wave 1: +") and not _banner_text(board).contains("planning") and not _banner_text(board).contains("0:0"), "the turn banner has no times: '%s'" % _banner_text(board).replace("\n", " | "))
 	_check(_last_announcement().contains("Wave 1 took 4 seconds: 3 seconds planning, 1 second replay"), "the turn announcement: '%s'" % _last_announcement())
 	# Resume after Settings keeps the records and the time of the wave being planned.
 	pacer.step(2.0)
@@ -585,8 +619,7 @@ func _test_auto_pulse_fires() -> void:
 	_check(pacer.fired_count == 1 and _pulses == pulses_before + 1, "no second pulse in the same wave")
 	board.call("skip_replay")
 	var records: Array[Dictionary] = pacer.clock.records
-	_check(records.size() == 1 and bool(records[0]["auto"]) and _banner_text(board).contains("(auto)"),
-		"the record says auto-pulse (%s)" % _banner_text(board).replace("\n", " | "))
+	_check(records.size() == 1 and bool(records[0]["auto"]), "the record says auto-pulse (%s)" % str(records))
 	_check(pacer.clock.phase == WaveClock.PHASE_BREAK and is_equal_approx(pacer.clock.time_left(), float(AUTO_SECONDS)),
 		"after the replay the next wave starts with a visible pause")
 	_check(_last_announcement().contains("Its countdown of 20 seconds starts in 2 seconds."), "the next countdown is announced with the turn ('%s')" % _last_announcement())
@@ -1118,12 +1151,12 @@ func _refusals(board: Control) -> int:
 
 
 ## Review Focus 5: the countdown reaches 0:00 while the player's hand is on
-## the board (a drag, a hold to remove, a focused context button). The pulse
+## the board (a drag, a hold to remove, a focused HUD button). The pulse
 ## fires once, the operator ends on its old cell or its drop cell, and the
 ## action log records no refusal.
 func _test_auto_pulse_mid_drag() -> void:
 	_section("the auto-pulse while the hand is on the board (level 29)")
-	for case_name: String in ["drag", "hold", "context"]:
+	for case_name: String in ["drag", "hold", "button"]:
 		var board: Control = await _make_board({"level_number": 29})
 		var pacer: WavePacer = _inject_auto(board, AUTO_SECONDS)
 		board.set_process(false)
@@ -1142,7 +1175,7 @@ func _test_auto_pulse_mid_drag() -> void:
 		var armed: int = int(board.call("get_armed_operator"))
 		var placed: bool = armed >= 0 and bool(board.call("place_operator_at", from))
 		_check(placed and session.get_operator(from) != null and to != Vector2i(-1, -1),
-			"%s: an operator on %s, a free cell %s" % [case_name, from, to])
+			"%s: a piece on %s, a free cell %s" % [case_name, from, to])
 		if not placed:
 			await _free(board)
 			continue
@@ -1160,14 +1193,11 @@ func _test_auto_pulse_mid_drag() -> void:
 				board.call("_pointer_press", from_px)
 				board.call("_process", 0.45)
 				_check(float(board.call("hold_ring_progress")) > 0.0, "hold: the hold ring is filling")
-			"context":
+			"button":
 				var hud: Node = board.find_child("HUD", true, false)
-				var remove: Button = hud.get("remove_button")
-				board.call("_refresh_context")
-				await _frames(1)
-				if remove.is_visible_in_tree():
-					remove.grab_focus()
-				_check(remove.has_focus(), "context: Remove beside the operator has the focus")
+				var restart: Button = hud.get("restart_button")
+				restart.grab_focus()
+				_check(restart.has_focus(), "button: Restart has the focus")
 		pacer.step(float(AUTO_SECONDS) + 0.5)
 		_check(pacer.fired_count == 1 and _pulses == pulses_before + 1 and bool(board.call("is_replaying")),
 			"%s: at 0:00 the pulse fires once (%d)" % [case_name, _pulses - pulses_before])
@@ -1397,14 +1427,23 @@ func _test_result_rows() -> void:
 			root.add_child(screen)
 			await _frames(2)
 			var grid: GridContainer = screen.find_child("WaveTimes", true, false) as GridContainer
+			# A row is a sum; the heading says of what, a screen reader hears
+			# the words.
 			var texts: PackedStringArray = PackedStringArray()
+			var spoken: PackedStringArray = PackedStringArray()
 			if grid != null:
 				for child: Node in grid.get_children():
 					if child is Label:
-						texts.append((child as Label).text)
-			_check(texts.size() == 6 and texts[0] == "Wave 1" and texts[1] == "0:12 planning + 0:04 replay = 0:16"
-				and texts[3] == "1:05 planning + 0:03 replay = 1:08" and texts[4] == "Total time" and texts[5] == "1:24 (planning 1:17, replay 0:07)",
+						texts.append((child as Label).text.replace("\u2066", "").replace("\u2069", "").replace("\u00a0", " "))
+						spoken.append((child as Label).accessibility_name)
+			_check(texts.size() == 6 and texts[0] == "Wave 1" and texts[1] == "0:12 + 0:04 = 0:16"
+				and texts[3] == "1:05 + 0:03 = 1:08" and texts[4] == "Total" and texts[5] == "1:17 + 0:07 = 1:24",
 				"%s at font scale %.1f: time rows %s" % [case["name"], scale, str(texts)])
+			_check(spoken.size() == 6 and spoken[0] == "Wave 1" and spoken[1] == "0:12 planning + 0:04 replay = 0:16"
+				and spoken[4] == "Total time" and spoken[5] == "1:24 (planning 1:17, replay 0:07)",
+				"%s at font scale %.1f: spoken time rows %s" % [case["name"], scale, str(spoken)])
+			var heading: Label = screen.find_child("WaveTimesTitle", true, false) as Label
+			_check(heading != null and heading.text == "Time: planning + pulse", "%s: the heading says what is added" % case["name"])
 			var view: Rect2 = root.get_visible_rect()
 			var rect: Rect2 = grid.get_global_rect() if grid != null else Rect2()
 			_check(grid != null and rect.position.x >= -1.0 and rect.end.x <= view.size.x + 1.0,
@@ -1478,7 +1517,7 @@ func _test_through_main() -> void:
 		"the result screen shows a row per wave and the total (%d labels)" % (grid.get_child_count() if grid != null else -1))
 	if grid != null:
 		var first_value: Label = grid.get_child(1) as Label
-		_check(first_value != null and first_value.text.begins_with("0:06 planning"), "wave 1 kept its time across Settings ('%s')" % (first_value.text if first_value != null else ""))
+		_check(first_value != null and first_value.text.begins_with("\u20660:06\u00a0+"), "wave 1 kept its time across Settings ('%s')" % (first_value.text if first_value != null else ""))
 	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_STANDARD)
 	await _free(main)
 	_check_no_errors("through Main")

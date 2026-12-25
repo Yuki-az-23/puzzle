@@ -4,20 +4,11 @@
   "name": "Wave Collapse",
   "world": 2,
   "intro": "Kin, then Tide, on the same particles: Perfect Loop, x2.",
-  "hint": "Merge the busier stream with a Kin, then refine it with the Tide. When the other stream gets busier, move both to it: the Tide shrinks density 5 or more to half.",
+  "hint": "Merge the busier stream with a Kin, then refine it with the Tide. When the other stream gets busier, move both to it: the Tide halves 5 and up.",
   "cue": "New: Kin, then Tide: a Perfect Loop.",
   "tutorial": [
     {
-      "caption": "The [subtractor:Tide] | [bad:shatters] small particles",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [3]}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
-        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}]
-      }
-    },
-    {
-      "caption": "[adder:Kin], then [subtractor:Tide]: | [combo:Perfect Loop]",
+      "caption": "This level needs a [combo:Perfect Loop]: | [adder:Kin], then [subtractor:Tide]",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [3]}],
@@ -29,7 +20,7 @@
       }
     },
     {
-      "caption": "5 or more | [subtractor:collapses] to half",
+      "caption": "5 and up: | the [subtractor:Tide] halves them",
       "cue": "collect",
       "demo": {
         "grid_size": [5, 3],

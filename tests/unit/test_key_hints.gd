@@ -157,3 +157,23 @@ func test_static_visible_reads_the_shared_instance() -> void:
 func test_detect_is_false_off_the_web_on_desktop() -> void:
 	# Headless desktop: neither the web nor a mobile OS.
 	assert_false(KeyHints.detect_touch_only())
+
+
+## What each kind of device answers to the page's media queries, and whether
+## it is touch only. The main pointer decides: a phone with a pen (Galaxy
+## Ultra, Note) has a fine pointer too, and used to get the desktop layout
+## scaled down with key caps on it (audit 2026-12-22).
+const DEVICES: Array[Dictionary] = [
+	{"name": "a phone", "coarse": true, "any_fine": false, "touch_only": true},
+	{"name": "a phone with a pen", "coarse": true, "any_fine": true, "touch_only": true},
+	{"name": "a tablet with a trackpad", "coarse": true, "any_fine": true, "touch_only": true},
+	{"name": "a laptop with a touch screen", "coarse": false, "any_fine": true, "touch_only": false},
+	{"name": "a desktop", "coarse": false, "any_fine": true, "touch_only": false},
+]
+
+
+func test_the_main_pointer_decides_touch_only() -> void:
+	for device: Dictionary in DEVICES:
+		var answers: Dictionary = {"(pointer: coarse)": device["coarse"], "(any-pointer: fine)": device["any_fine"]}
+		var matches: Callable = func(query: String) -> bool: return bool(answers.get(query, false))
+		assert_eq(KeyHints.touch_only_for(matches), device["touch_only"], str(device["name"]))

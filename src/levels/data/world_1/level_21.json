@@ -4,7 +4,7 @@
   "name": "Crossroads",
   "world": 1,
   "intro": "One Kin [+] where two streams cross takes them both home.",
-  "hint": "Find the cell where a waking stream crosses the row of the Observer, and put a Kin there facing it.",
+  "hint": "Put a Kin wherever a stream crosses the Observer's row, facing the Observer.",
   "tutorial": [
     {
       "caption": "One [adder:Kin] where | two streams cross",

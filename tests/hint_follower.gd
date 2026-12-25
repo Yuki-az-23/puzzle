@@ -44,9 +44,11 @@ extends RefCounted
 ##    failed_turn: int (0-based turn where it first went wrong, -1 = never),
 ##    reason: String ("" when won), told_lost: bool (the hint said that no
 ##    way to win is known), hints: int (plans asked for),
-##    changes: int (changes made), log: PackedStringArray (every hint, change
-##    and pulse, in order), attempt: Dictionary (the session's
-##    get_attempt_record() at the end; missing when the level never started)}
+##    changes: int (changes made), pieces: int (the most pieces on the board
+##    at a pulse), best: int (the stored line's, ParCount), log:
+##    PackedStringArray (every hint, change and pulse, in order), attempt:
+##    Dictionary (the session's get_attempt_record() at the end; missing when
+##    the level never started)}
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
@@ -54,6 +56,7 @@ const GameSession := preload("res://src/systems/game_session.gd")
 const TurnResult := preload("res://src/systems/turn_result.gd")
 const OperatorBase := preload("res://src/operators/operator_base.gd")
 const HintPlanner := preload("res://src/systems/hint_planner.gd")
+const ParCount := preload("res://src/systems/par_count.gd")
 
 ## More changes than this on one turn means the hints go in circles.
 const MAX_CHANGES_PER_TURN: int = 80
@@ -65,7 +68,8 @@ static func play(level: LevelData, options: Dictionary = {}) -> Dictionary:
 		"number": 0, "name": "", "won": false, "outcome": GameTypes.OUTCOME_NONE, "stars": 0,
 		"score": 0, "chaos": 0.0, "entropy_enabled": false, "equilibrium_min": 0.0,
 		"equilibrium_max": 0.0, "turns_played": 0, "turns_total": 0, "failed_turn": -1,
-		"reason": "", "told_lost": false, "hints": 0, "changes": 0, "log": PackedStringArray(),
+		"reason": "", "told_lost": false, "hints": 0, "changes": 0, "pieces": 0, "best": 0,
+		"log": PackedStringArray(),
 	}
 	if level == null or not level.is_valid():
 		report["reason"] = "the level is missing or invalid"
@@ -77,6 +81,7 @@ static func play(level: LevelData, options: Dictionary = {}) -> Dictionary:
 	report["entropy_enabled"] = level.entropy_enabled
 	report["equilibrium_min"] = level.equilibrium_min
 	report["equilibrium_max"] = level.equilibrium_max
+	report["best"] = ParCount.of_solution(level)
 	var session: GameSession = GameSession.create(level)
 	if session == null:
 		report["reason"] = "the level cannot be started"
@@ -157,6 +162,7 @@ static func play(level: LevelData, options: Dictionary = {}) -> Dictionary:
 	report["score"] = session.score
 	report["chaos"] = session.chaos
 	report["turns_played"] = session.turn_index
+	report["pieces"] = session.pieces_used()
 	if following and session.outcome != GameTypes.OUTCOME_WIN:
 		report["failed_turn"] = session.turn_index - 1
 		if int(report["hints"]) == 0:
@@ -247,7 +253,7 @@ static func scramble_board(session: GameSession, rng: RandomNumberGenerator) -> 
 
 
 ## The one-line result of a report, e.g.
-##   "L10 Balance Act           WIN   3 stars  score 2670  chaos 66.0 [30-70]  hints 10  changes 6"
+##   "L10 Balance Act           WIN   3 stars  score 2670  chaos 66.0 [30-70]  hints 10  changes 6  pieces 3 (best 3)"
 ##   "L10 Balance Act           FAIL  incomplete  0 stars  score 2380  chaos 74.0 [30-70]  wrong at turn 3: ..."
 ## LOST instead of FAIL when the hint itself said that no way to win is known.
 static func summary_line(report: Dictionary) -> String:
@@ -256,8 +262,9 @@ static func summary_line(report: Dictionary) -> String:
 		chaos = "chaos %.1f [%d-%d]" % [float(report["chaos"]), roundi(float(report["equilibrium_min"])), roundi(float(report["equilibrium_max"]))]
 	var head: String = "L%02d %-26s" % [int(report["number"]), str(report["name"]).left(26)]
 	if bool(report["won"]):
-		return "%s WIN   %d stars  score %d  %s  hints %d  changes %d" % [
-			head, int(report["stars"]), int(report["score"]), chaos, int(report["hints"]), int(report["changes"])]
+		return "%s WIN   %d stars  score %d  %s  hints %d  changes %d  pieces %d (best %d)" % [
+			head, int(report["stars"]), int(report["score"]), chaos, int(report["hints"]), int(report["changes"]),
+			int(report["pieces"]), int(report["best"])]
 	return "%s %s  %s  %d stars  score %d  %s  wrong at turn %d: %s" % [
 		head, "LOST" if bool(report["told_lost"]) else "FAIL",
 		str(report["outcome"]) if not str(report["outcome"]).is_empty() else "not played", int(report["stars"]),

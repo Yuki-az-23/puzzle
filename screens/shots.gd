@@ -25,11 +25,16 @@ extends SceneTree
 ##   try that was not won and no star, motion on and its animation frozen
 ##   by hand at a fixed time (board_follow: wave 1, the first Kin being
 ##   turned, FollowPlan times; board_follow_move: wave 2, the Kin half way
-##   along its slide), the result
-##   screen of three attempts
-##   (each with an analysis: a failure, a win below 3 stars and a 3-star win;
-##   both tabs, Summary and What went wrong, where the screen has them: a
-##   3-star win has only Summary), and every step of a tutorial (--tutorial,
+##   along its slide), a hint press by press (HINT_SHOTS: board_hint_1, _2
+##   and _3 on level HINT_LEVEL, board_hint_move, the last press of level
+##   HINT_MOVE_LEVEL's second wave, which moves a piece, board_hint_ready
+##   and board_hint_lost, where the help line says how to send the wave and
+##   the way back), the result
+##   screen of four attempts
+##   (each with an analysis: a failure, a win below 3 stars and a 3-star win
+##   on levels that give stars by points, both tabs, Summary and What
+##   happened, where the screen has them: a 3-star win has only Summary; and
+##   result_pieces, a win with a piece too many on a level that counts them), and every step of a tutorial (--tutorial,
 ##   default level 29: three steps, one with key and touch captions).
 ## The run marks every tutorial seen (SaveManager.mark_all_tutorials_seen(),
 ## spec 15.40), so no board opens its tutorial for a first visit by itself.
@@ -42,8 +47,8 @@ extends SceneTree
 ## Vertical scrolling is allowed only in the regions spec section 4 / 5.4
 ## names (SCROLL_OK; the board screen's PageScroll only where the HUD's
 ## layout_plan() took page_scroll, or above font scale 1.0; the result's
-## outcome column only above font scale 1.0; the HUD's wing parts where its
-## plan took wing_scroll, spec 15.35;
+## outcome column only above font scale 1.0; the readouts where the HUD's
+## plan took wing_scroll or header_scroll, spec 15.35;
 ## upright, above font scale 1.0, also the splash and title pages and the
 ## play data question's text, SCROLL_OK_PORTRAIT_LARGE; the play data
 ## cards' text where card_may_scroll() says so, SCROLL_OK_CARD, spec 15.28
@@ -106,6 +111,9 @@ const GameTypes := preload("res://src/systems/game_types.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
 const TitleStage := preload("res://src/systems/title_stage.gd")
 const FollowPlan := preload("res://src/systems/follow_plan.gd")
+const HintPlanner := preload("res://src/systems/hint_planner.gd")
+const HudReveal := preload("res://src/systems/hud_reveal.gd")
+const WaveClock := preload("res://src/systems/wave_clock.gd")
 ## Where title_living freezes the stage: the lead of dark, then five steps
 ## (the pulses in the glass, about to cross).
 const STAGE_FREEZE_AT: float = TitleStage.LEAD_SECONDS + 5.0 * TitleStage.STEP_SECONDS
@@ -124,6 +132,12 @@ const WATCHDOG_SEC: float = 900.0
 ## The result attempts and tabs, in shot names result_<tag>_<tab>.
 const RESULT_TAGS: Array[String] = ["fail", "win", "win3"]
 const RESULT_TABS: Array[String] = ["summary", "mistakes"]
+## A win on a level that counts pieces: no tab, one shot, result_pieces.
+const RESULT_PIECES: String = "pieces"
+## The seconds of planning (x) and of the pulse (y) of each wave of a result.
+const RESULT_WAVE_SEC: Vector2 = Vector2(72.0, 9.0)
+## The most frames the fit of a result screen may take (_settle_result()).
+const RESULT_SETTLE_FRAMES: int = 40
 ## The level of the failure and the 3-star win (level 1 is guided and one move).
 const ATTEMPT_LEVEL: int = 29
 const MAX_TUTORIAL_STEPS: int = 12
@@ -194,6 +208,20 @@ const WAITING_UNFED: Array = [{"op": "remove", "pos": [4, 7]}]
 ## level whose follow-me demo is shot (wave 1: two placements, one turned;
 ## wave 2: a move).
 const FOLLOW_LEVEL: int = 14
+## board_hint_*: the level of the hint pictures (its first wave: one Kin to
+## place; the Rewind button is shown, so a try that can't be won lights it),
+## and one whose second wave moves a Kin.
+const HINT_LEVEL: int = 29
+const HINT_MOVE_LEVEL: int = 14
+## The shot -> the hint tier it must show (HintPlanner.TIER_*).
+const HINT_SHOTS: Dictionary[String, int] = {
+	"board_hint_1": HintPlanner.TIER_BROAD,
+	"board_hint_2": HintPlanner.TIER_CELL,
+	"board_hint_3": HintPlanner.TIER_EXACT,
+	"board_hint_move": HintPlanner.TIER_EXACT,
+	"board_hint_ready": HintPlanner.TIER_SOLVED,
+	"board_hint_lost": HintPlanner.TIER_LOST,
+}
 ## Short regions the sideways phone tutorial may still have at font scale
 ## 2.0 (spec 15.35), by name: size -> {tutorial level: {"<region> <node>":
 ## px}}. The region is a measurer row ("page", "parent", "squeeze", "text")
@@ -203,9 +231,9 @@ const FOLLOW_LEVEL: int = 14
 ## fall: a region short by more than its pin, or with no pin, fails;
 ## test_hud_layout_smoke's SIDEWAYS TUTORIAL pass opens every step of every
 ## level at SIDEWAYS_TUTORIAL_SIZES (font 1.0 and 2.0, en) and also fails a
-## pin that is no longer taken. Empty since the R3 pre-fix: on a sideways
-## phone the caption gives way last (tutorial_player.gd, SIDEWAYS PHONES),
-## so every step fits, the SE 1st gen (568x270) included.
+## pin that is no longer taken. Empty: the card is planned to hold every
+## step (src/ui/tutorial_layout.gd, two columns on a sideways phone), the SE
+## 1st gen (568x270) included.
 const SIDEWAYS_TUTORIAL_PINS: Dictionary = {}
 ## The sideways phones of that gate: the Galaxy S20 (752x290), the iPhone
 ## SE 2nd gen (667x325) and the named exception, the SE 1st gen (568x270).
@@ -265,8 +293,8 @@ static func measure_screen(screen: Control, view: Rect2, kind: StringName, shot:
 		allowed.append_array(PackedStringArray(SCROLL_OK_LARGE.get(kind, [])))
 		if portrait:
 			allowed.append_array(PackedStringArray(SCROLL_OK_PORTRAIT_LARGE.get(kind, [])))
-	# A wing that scrolls (BoardLayout's wing_scroll, spec 15.35) moves its
-	# parts past the window's edges by design: they count as scrolled.
+	# Readouts that scroll (BoardLayout's wing_scroll and header_scroll, spec
+	# 15.35) lie past their pane's edges by design: they count as scrolled.
 	var scrolled: Array[Control] = []
 	if (kind == &"game" or kind == &"tutorial") and hud != null and hud.has_method(&"wing_scrolls"):
 		var wings: Dictionary = hud.call(&"wing_scrolls") as Dictionary
@@ -487,7 +515,7 @@ func _run() -> void:
 		if not _only_matched.has(part):
 			unmatched.append(part)
 	if not unmatched.is_empty():
-		print("FAIL  --only %s matched no shot (names: splash, title, title_quiet, title_still, title_living, title_consent, title_age, title_terms, level_select, settings_<tab>, game_level_NN, board_waiting, board_cue, board_tutorial_pill, board_follow, board_follow_move, result_<fail|win|win3>_<summary|mistakes>, tutorial_level_NN_step_N)" % ",".join(unmatched))
+		print("FAIL  --only %s matched no shot (names: splash, title, title_quiet, title_still, title_living, title_consent, title_age, title_terms, level_select, settings_<tab>, game_level_NN, board_waiting, board_cue, board_tutorial_pill, board_follow, board_follow_move, board_hint_<1|2|3|move|ready|lost>, result_<fail|win|win3>_<summary|mistakes>, tutorial_level_NN_step_N)" % ",".join(unmatched))
 		quit(253)
 		return
 	quit(mini(_short, 250))
@@ -667,10 +695,14 @@ func _visit_all() -> void:
 		await _visit_board_pill()
 	if _any_wanted(PackedStringArray(["board_follow", "board_follow_move"])):
 		await _visit_board_follow()
+	for shot: String in HINT_SHOTS:
+		if _wanted(shot):
+			await _visit_board_hint(shot, HINT_SHOTS[shot])
 	var result_shots: PackedStringArray = PackedStringArray()
 	for tag: String in RESULT_TAGS:
 		for tab: String in RESULT_TABS:
 			result_shots.append("result_%s_%s" % [tag, tab])
+	result_shots.append("result_" + RESULT_PIECES)
 	if _any_wanted(result_shots):
 		await _visit_results()
 	if _any_wanted(_tutorial_shots()):
@@ -849,6 +881,37 @@ func _follow_freeze(board: Control, seconds: float, shot: String) -> void:
 	await _shoot(shot, &"game")
 
 
+## A hint on the board (spec 15.17), pressed until `tier` shows: from the
+## empty board, from the second wave of HINT_MOVE_LEVEL, from the stored
+## moves of the wave (ready), or after a wave with nothing on the board, which
+## no later wave makes good (lost). Reported as short when the presses end on
+## another tier.
+func _visit_board_hint(shot: String, tier: int) -> void:
+	await _navigate(&"game", {"level_number": HINT_MOVE_LEVEL if shot == "board_hint_move" else HINT_LEVEL})
+	var board: Control = _screen()
+	if board == null:
+		_report_missing(shot)
+		return
+	_hold_board(board)
+	if tier == HintPlanner.TIER_SOLVED or shot == "board_hint_move":
+		board.call(&"play_solution_step")
+	if tier == HintPlanner.TIER_LOST or shot == "board_hint_move":
+		board.call(&"start_pulse")
+		board.call(&"skip_replay")
+		board.call(&"_process", 10.0)
+	await _frames(3)
+	var shown: int = int(board.call(&"show_hint"))
+	while shown != tier and shown != HintPlanner.TIER_NONE:
+		shown = int(board.call(&"show_hint"))
+	if shown != tier:
+		_note_match(shot)
+		_short += 1
+		print("  SHORT %s: the board opened, but no press of the hint shows it" % shot)
+		return
+	await _frames(3)
+	await _shoot(shot, &"game")
+
+
 ## Plays level `number` headless: `plan` "none" (nothing placed) or
 ## "solution" (the stored solution, re-planned every turn). Returns the
 ## finished session, or null.
@@ -866,16 +929,17 @@ func _play(number: int, plan: String) -> GameSession:
 	return session if session.is_finished else null
 
 
-## A real win below 3 stars (the header): for each level in order, the stored
-## solution with one spare operator of its stock placed on wave 1 and kept
+## A real win below 3 stars (the header): for each level in order that gives
+## its stars by points (`pieces`: that counts pieces instead; its result has
+## no tab, RESULT_PIECES), the stored solution with one spare operator of its stock placed on wave 1 and kept
 ## (the types in OpType order, the empty cells row-major, facing right, down,
 ## left, up), else the stored solution with one wave's actions left out (the
 ## board stays as it was). The first finished session that wins with fewer
 ## than 3 stars; null when no level has one.
-func _win_below_three() -> GameSession:
+func _win_below_three(pieces: bool = false) -> GameSession:
 	for number: int in range(1, GameTypes.LEVEL_COUNT + 1):
 		var level: LevelData = _levels.call(&"load_level", number) as LevelData
-		if level == null:
+		if level == null or level.stars_by_pieces != pieces:
 			continue
 		var spare: GameSession = _spare_operator_win(level)
 		if spare != null:
@@ -932,7 +996,8 @@ func _play_skipping(level: LevelData, skipped: int) -> GameSession:
 
 
 ## The attempts the result screen is measured on, as [tag, session] pairs:
-## "fail", "win" (below 3 stars) and "win3". A missing one counts as short.
+## "fail", "win" (below 3 stars), "win3" and RESULT_PIECES (a win with a piece
+## too many on a level that counts pieces). A missing one counts as short.
 func _result_attempts() -> Array[Array]:
 	var attempts: Array[Array] = []
 	var fail: GameSession = _play(ATTEMPT_LEVEL, "none")
@@ -954,31 +1019,78 @@ func _result_attempts() -> Array[Array]:
 		attempts.append(["win3", full])
 	else:
 		_report_missing("result_win3")
+	var by_pieces: GameSession = _win_below_three(true)
+	if by_pieces != null:
+		attempts.append([RESULT_PIECES, by_pieces])
+	else:
+		_report_missing("result_" + RESULT_PIECES)
 	return attempts
+
+
+## What the board hands to the result screen (GameBoard's result params), so
+## that a shot holds all a player gets: the points table, the count of pieces
+## where the board shows it, and the times of the waves (made up:
+## RESULT_WAVE_SEC each, the last one sent by the clock where there is one).
+func _result_params(session: GameSession) -> Dictionary:
+	var summary: Dictionary = session.get_summary()
+	var played: int = session.pieces_at_pulse.size()
+	var waves: Array[Dictionary] = []
+	for index: int in played:
+		waves.append({"wave": index + 1, "plan": RESULT_WAVE_SEC.x, "replay": RESULT_WAVE_SEC.y,
+			"auto": index == played - 1 and session.level.has_auto_pulse()})
+	var params: Dictionary = {
+		"level_number": session.level.number,
+		"outcome": summary.get("outcome", &"incomplete"),
+		"score": summary.get("score", 0),
+		"stars": summary.get("stars", 0),
+		"best_score": summary.get("score", 0),
+		"summary": summary,
+		"analysis": AttemptAnalysis.analyse_session(session),
+		"timing": WaveClock.clean_summary({"waves": waves, "turns_total": session.level.turns}),
+		"attempt_record": session.get_attempt_record(),
+		"by_pieces": session.level.stars_by_pieces,
+	}
+	if HudReveal.shown(&"ParChip", session.level, false, false, true):
+		params["par"] = {"used": session.pieces_used(), "best": session.par_best}
+	return params
+
+
+## Waits until the result screen has taken the steps of its fit, one a frame
+## (level_complete.gd fit_pending()); false when that takes longer than
+## RESULT_SETTLE_FRAMES.
+func _settle_result(screen: Control) -> bool:
+	await _frames(3)
+	var frames: int = 3
+	while bool(screen.call(&"fit_pending")) and frames < RESULT_SETTLE_FRAMES:
+		await _frames(1)
+		frames += 1
+	if _verbose:
+		print("  result settled after %d frames" % frames)
+	return frames < RESULT_SETTLE_FRAMES
 
 
 func _visit_results() -> void:
 	for attempt: Array in _result_attempts():
 		var tag: String = attempt[0]
 		var session: GameSession = attempt[1]
-		if not _wanted("result_%s_summary" % tag) and not _wanted("result_%s_mistakes" % tag):
+		if tag == RESULT_PIECES:
+			if not _wanted("result_" + tag):
+				continue
+		elif not _wanted("result_%s_summary" % tag) and not _wanted("result_%s_mistakes" % tag):
 			continue
-		var summary: Dictionary = session.get_summary()
-		await _navigate(&"level_complete", {
-			"level_number": session.level.number,
-			"outcome": summary.get("outcome", &"incomplete"),
-			"score": summary.get("score", 0),
-			"stars": summary.get("stars", 0),
-			"best_score": summary.get("score", 0),
-			"summary": summary,
-			"analysis": AttemptAnalysis.analyse_session(session),
-		})
+		await _navigate(&"level_complete", _result_params(session))
 		var screen: Control = _screen()
 		if screen == null:
 			_report_missing("result_%s" % tag)
 			continue
 		if _verbose:
 			print("  result_%s: level %d, %s, %d star(s)" % [tag, session.level.number, session.outcome, session.stars])
+		if not await _settle_result(screen):
+			_report_missing("result_%s (its fit never ends)" % tag)
+			continue
+		if tag == RESULT_PIECES:
+			await _shoot("result_" + tag, &"level_complete")
+			continue
 		for tab: String in RESULT_TABS:
 			var shot: String = "result_%s_%s" % [tag, tab]
 			if not _wanted(shot):
@@ -988,7 +1100,9 @@ func _visit_results() -> void:
 				if tag != "win3" or tab != &"mistakes":
 					_report_missing(shot)
 				continue
-			await _frames(3)
+			if not await _settle_result(screen):
+				_report_missing("%s (its fit never ends)" % shot)
+				continue
 			await _shoot(shot, &"level_complete")
 
 

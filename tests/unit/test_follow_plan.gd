@@ -39,10 +39,11 @@ const WAVES: Dictionary[int, int] = {
 }
 ## The teaching levels after 28 (the CUE_LEVELS of
 ## test_level_progression_format from 29 on), whose first visit plays the
-## demo too (owner 2026-12-12), with their waves. With WAVES they are every
-## level the demo is pinned on.
+## demo too (owner 2026-12-12), with their waves; 46, 55 and 58 since the
+## audit of 2026-12-22 (H). Not 47 (TutorialPolicy.DEMO_TOO_LONG). With WAVES
+## they are every level the demo is pinned on.
 const TEACH: Dictionary[int, int] = {
-	29: 3, 32: 2, 35: 4, 38: 3, 41: 3, 45: 3, 48: 3, 51: 3, 54: 2, 57: 4,
+	29: 3, 32: 2, 35: 4, 38: 3, 41: 3, 45: 3, 46: 2, 48: 3, 51: 3, 54: 2, 55: 3, 57: 4, 58: 3,
 }
 
 
@@ -119,7 +120,7 @@ func _apply(session: GameSession, steps: Array[Dictionary]) -> void:
 		elif kind == FollowPlan.KIND_REMOVE:
 			assert_eq(from, pos, "a removal has from == pos")
 			var removed: OperatorBase = session.get_operator(pos)
-			assert_not_null(removed, "a removal has an operator on %s" % pos)
+			assert_not_null(removed, "a removal has a piece on %s" % pos)
 			if removed == null:
 				continue
 			assert_eq(removed.type, type, "a removal names the type on its cell")
@@ -128,7 +129,7 @@ func _apply(session: GameSession, steps: Array[Dictionary]) -> void:
 			want = Vector2i.ZERO
 		elif kind == FollowPlan.KIND_MOVE:
 			var moved: OperatorBase = session.get_operator(from)
-			assert_not_null(moved, "a move has an operator on its source %s" % from)
+			assert_not_null(moved, "a move has a piece on its source %s" % from)
 			if moved == null:
 				continue
 			assert_eq(step["dir_from"], moved.dir, "a move keeps its source's facing")
@@ -137,7 +138,7 @@ func _apply(session: GameSession, steps: Array[Dictionary]) -> void:
 			assert_eq(kind, FollowPlan.KIND_TURN)
 			assert_eq(from, pos, "a turn has from == pos")
 			var turned: OperatorBase = session.get_operator(pos)
-			assert_not_null(turned, "a turn has an operator on %s" % pos)
+			assert_not_null(turned, "a turn has a piece on %s" % pos)
 			if turned == null:
 				continue
 			assert_eq(step["dir_from"], turned.dir, "a turn starts from the facing on the board")
@@ -619,6 +620,10 @@ func _teach_pins() -> Dictionary:
 			[5.8, [[move, MULTIPLIER, Vector2i(6, 2), Vector2i(2, 2), DOWN, LEFT, 1], [place, ADDER, Vector2i(2, 2), Vector2i(2, 2), RIGHT, DOWN, 1], [move, MULTIPLIER, Vector2i(5, 2), Vector2i(1, 2), RIGHT, UP, 3]]],
 			[6.31, [[remove, ADDER, Vector2i(2, 2), Vector2i(2, 2), DOWN, DOWN, 3], [move, MULTIPLIER, Vector2i(2, 2), Vector2i(6, 2), LEFT, DOWN, 4]]],
 		],
+		46: [
+			[4.6, [[place, MULTIPLIER, Vector2i(2, 0), Vector2i(2, 0), RIGHT, DOWN, 1], [place, ADDER, Vector2i(2, 5), Vector2i(2, 5), RIGHT, DOWN, 1], [place, SUBTRACTOR, Vector2i(2, 7), Vector2i(2, 7), RIGHT, RIGHT, 0]]],
+			[2.6, [[move, ADDER, Vector2i(2, 3), Vector2i(2, 5), DOWN, DOWN, 0]]],
+		],
 		48: [
 			[5.05, [[place, ADDER, Vector2i(2, 4), Vector2i(2, 4), RIGHT, RIGHT, 0], [place, MULTIPLIER, Vector2i(6, 6), Vector2i(6, 6), RIGHT, UP, 3], [place, SUBTRACTOR, Vector2i(6, 4), Vector2i(6, 4), RIGHT, RIGHT, 0]]],
 			[5.8, [[move, ADDER, Vector2i(3, 4), Vector2i(2, 4), RIGHT, RIGHT, 0], [move, MULTIPLIER, Vector2i(2, 4), Vector2i(6, 6), UP, RIGHT, 2]]],
@@ -633,11 +638,21 @@ func _teach_pins() -> Dictionary:
 			[2.35, [[place, DIVIDER, Vector2i(6, 2), Vector2i(6, 2), RIGHT, DOWN, 1]]],
 			[5.3, [[move, DIVIDER, Vector2i(5, 6), Vector2i(6, 2), DOWN, UP, 2], [place, ADDER, Vector2i(5, 0), Vector2i(5, 0), RIGHT, LEFT, 2]]],
 		],
+		55: [
+			[5.05, [[place, DIVIDER, Vector2i(4, 6), Vector2i(4, 6), RIGHT, RIGHT, 0], [place, ADDER, Vector2i(8, 6), Vector2i(8, 6), RIGHT, UP, 3], [place, SUBTRACTOR, Vector2i(8, 5), Vector2i(8, 5), RIGHT, RIGHT, 0]]],
+			[2.6, [[move, DIVIDER, Vector2i(5, 6), Vector2i(4, 6), RIGHT, RIGHT, 0]]],
+			[5.8, [[move, DIVIDER, Vector2i(7, 4), Vector2i(5, 6), RIGHT, DOWN, 1], [move, ADDER, Vector2i(7, 5), Vector2i(8, 6), UP, RIGHT, 2]]],
+		],
 		57: [
 			[5.5, [[place, SUBTRACTOR, Vector2i(1, 1), Vector2i(1, 1), RIGHT, UP, 3], [place, MULTIPLIER, Vector2i(4, 7), Vector2i(4, 7), RIGHT, UP, 3]]],
 			[5.8, [[remove, SUBTRACTOR, Vector2i(1, 1), Vector2i(1, 1), UP, UP, 1], [move, MULTIPLIER, Vector2i(1, 1), Vector2i(4, 7), UP, UP, 0], [place, DIVIDER, Vector2i(4, 7), Vector2i(4, 7), RIGHT, UP, 3]]],
 			[5.8, [[remove, DIVIDER, Vector2i(4, 7), Vector2i(4, 7), UP, UP, 1], [move, MULTIPLIER, Vector2i(4, 7), Vector2i(1, 1), UP, UP, 0], [place, SUBTRACTOR, Vector2i(1, 1), Vector2i(1, 1), RIGHT, UP, 3]]],
 			[5.8, [[remove, MULTIPLIER, Vector2i(4, 7), Vector2i(4, 7), UP, UP, 1], [move, SUBTRACTOR, Vector2i(4, 7), Vector2i(1, 1), UP, UP, 0], [place, MULTIPLIER, Vector2i(1, 1), Vector2i(1, 1), RIGHT, UP, 3]]],
+		],
+		58: [
+			[5.8, [[place, MULTIPLIER, Vector2i(8, 1), Vector2i(8, 1), RIGHT, UP, 3], [place, DIVIDER, Vector2i(4, 4), Vector2i(4, 4), RIGHT, DOWN, 1], [place, ADDER, Vector2i(4, 6), Vector2i(4, 6), RIGHT, DOWN, 1], [place, SUBTRACTOR, Vector2i(4, 8), Vector2i(4, 8), RIGHT, DOWN, 1]]],
+			[5.05, [[move, MULTIPLIER, Vector2i(4, 7), Vector2i(8, 1), UP, DOWN, 3]]],
+			[3.5, [[move, MULTIPLIER, Vector2i(8, 1), Vector2i(4, 7), DOWN, UP, 2]]],
 		],
 	}
 
@@ -677,12 +692,32 @@ func test_teaching_levels_are_won_by_following_and_pinned() -> void:
 	_check_pins(pins)
 
 
+## A teaching level without a first-visit demo is one whose demo would play
+## longer than MAX_SEC in some wave, and no other (audit 2026-12-22, H).
+func test_only_a_demo_that_is_too_long_is_left_out() -> void:
+	for number: int in TutorialPolicy.DEMO_TOO_LONG:
+		var level: LevelData = _level(number)
+		assert_true(level.has_cue(), "level %d is a teaching level" % number)
+		var session: GameSession = GameSession.create(level)
+		var longest: float = 0.0
+		for turn: int in level.turns:
+			var target: Array[Dictionary] = HintPlanner.target_arrangement(level, turn)
+			var steps: Array[Dictionary] = FollowPlan.steps(HintPlanner.arrangement_of(session), target, session)
+			longest = maxf(longest, FollowPlan.duration(steps))
+			_apply(session, steps)
+			session.resolve_pulse()
+			if not session.is_finished:
+				session.begin_plan()
+		assert_true(longest > FollowPlan.MAX_SEC, "level %d: its longest wave plays %.2f s" % [number, longest])
+
+
 ## TEACH is the teaching levels from 29 on, read from the level files' cue
 ## ("New: ..."), and each pin covers every wave of its file.
 func test_teach_covers_every_teaching_level() -> void:
 	for number: int in range(TutorialPolicy.FOLLOW_LAST_LEVEL + 1, GameTypes.LEVEL_COUNT + 1):
 		var level: LevelData = _level(number)
-		assert_eq(TEACH.has(number), level.has_cue(), "level %d: pinned exactly when it teaches" % number)
+		var plays: bool = level.has_cue() and not TutorialPolicy.DEMO_TOO_LONG.has(number)
+		assert_eq(TEACH.has(number), plays, "level %d: pinned exactly when it teaches" % number)
 		if TEACH.has(number):
 			assert_eq(TEACH[number], level.turns, "level %d: one demo per wave" % number)
 
@@ -883,7 +918,7 @@ func test_no_place_without_stock() -> void:
 	assert_eq(FollowPlan.steps(current, target, session).size(), 0, "nothing in stock, nothing spare: no step")
 	assert_false(FollowPlan.matches(current, target))
 	var marks: Array[Dictionary] = FollowPlan.marks(current, target, session)
-	assert_eq(marks.size(), 1, "the cell still shows where an operator is wanted")
+	assert_eq(marks.size(), 1, "the cell still shows where a piece is wanted")
 	assert_eq(marks[0]["state"], FollowPlan.STATE_EMPTY)
 	assert_eq(marks[0]["pos"], other)
 	assert_eq(marks[0]["from"], other)
@@ -1487,7 +1522,7 @@ func test_every_ghost_fades_no_faster_than_the_stage_allows() -> void:
 					seen.append("%d.%d" % [number, w + 1])
 					whole_at = -1.0
 				t += DT
-	assert_eq(seen, ["15.2", "16.3", "17.2", "24.2", "25.3", "26.2", "28.2", "35.2", "38.3", "41.2", "45.3", "45.3", "48.2", "57.2", "57.3", "57.4"] as Array[String],
+	assert_eq(seen, ["15.2", "16.3", "17.2", "24.2", "25.3", "26.2", "28.2", "35.2", "38.3", "41.2", "45.3", "45.3", "48.2", "55.3", "57.2", "57.3", "57.4", "58.2"] as Array[String],
 		"the turns through up and the removals of the pinned waves")
 
 
@@ -1515,7 +1550,7 @@ func test_the_fit_plays_long_waves_faster_and_never_the_short_ones() -> void:
 				assert_true(FollowPlan.duration(steps) <= FollowPlan.FIT_SEC + 0.0005, "level %d.%d fits FIT_SEC" % [number, w + 1])
 				if scale < 1.0:
 					assert_near(FollowPlan.duration(steps), FollowPlan.FIT_SEC, "level %d: a fitted wave lasts FIT_SEC" % number, 0.0005)
-	assert_eq(fitted, ["26.2", "28.2", "35.1", "45.2", "45.3", "48.2", "57.2", "57.3", "57.4"] as Array[String], "the waves THE FIT plays faster")
+	assert_eq(fitted, ["26.2", "28.2", "35.1", "45.2", "45.3", "48.2", "55.3", "57.2", "57.3", "57.4", "58.1"] as Array[String], "the waves THE FIT plays faster")
 	assert_eq(held, ["45.3"] as Array[String], "the waves held at MIN_TEMPO")
 	assert_near(FollowPlan.MIN_TEMPO, 0.6, "the owner's MIN_TEMPO (ruling of 2026-12-17)")
 	var long_wave: Array[Dictionary] = _play_level(45)[1]

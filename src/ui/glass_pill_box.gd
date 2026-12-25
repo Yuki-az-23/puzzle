@@ -17,6 +17,11 @@ extends StyleBox
 ## With `edge_dash` above 0 the edge is drawn in dashes (`edge_dash` long,
 ## EDGE_GAP apart, both shortened a little so that a whole number of them
 ## goes round the outline, fitted_dash()): a disabled pill's shape cue.
+## ONE MESH (audit 2026-12-22): all of it is one triangle list (mesh(),
+## LineMesh), so one draw call. It was one per part, and three per soft
+## line: a greyed-out button with its twenty dashes took more than 60, and
+## the HUD's buttons half of a phone's frame. A box keeps the meshes of the
+## last KEEP rects and looks, so drawing a button again computes nothing.
 ## SMOOTH EDGES (no MSAA in this project, so triangles alone are stepped):
 ## the edge, solid or dashed, is an antialiased polyline centred half an
 ## edge_width inside the shape, as wide as stroke_width(edge_width) so
@@ -37,6 +42,8 @@ extends StyleBox
 ## never crosses its curved ends (UiStyle.pill_button_box() uses it).
 ## SIZE: the minimum size is the content margins, never less than
 ## `min_size` (so a pill keeps the exact size of the box it replaces).
+
+const LineMesh := preload("res://src/ui/look/line_mesh.gd")
 
 ## Glass fill.
 @export var fill: Color = Color(0, 0, 0, 0.62)
@@ -77,6 +84,12 @@ const HIGHLIGHT_MIN: float = 10.0
 const HIGHLIGHT_FADE: float = 0.25
 ## A fill at least this opaque gets a smooth rim of its own colour.
 const OPAQUE_FILL: float = 0.99
+## The most meshes a box keeps (buttons of a few sizes share one box; an
+## animated colour makes a new mesh every frame).
+const KEEP: int = 8
+
+## The kept meshes by the hash of their rect and look (mesh()).
+var _kept: Dictionary[int, LineMesh] = {}
 
 
 ## The outline of a capsule in `rect` (corners of half the short side).
@@ -151,37 +164,53 @@ func _test_mask(point: Vector2, rect: Rect2) -> bool:
 
 
 func _draw(to_canvas_item: RID, rect: Rect2) -> void:
-	if rect.size.x < 2.0 or rect.size.y < 2.0:
-		return
+	if rect.size.x >= 2.0 and rect.size.y >= 2.0:
+		mesh(rect).draw_to(to_canvas_item)
+
+
+## The whole pill in `rect` as one triangle list (ONE MESH in the header).
+## Kept while the rect and the look are the same.
+func mesh(rect: Rect2) -> LineMesh:
+	var key: int = hash([rect, fill, highlight, edge, edge_width, edge_dash, lift, ring, ring_width, ring_gap, gap_color, halo, halo_width, max_radius])
+	if _kept.has(key):
+		return _kept[key]
+	var made: LineMesh = LineMesh.new(FEATHER)
 	var shape: PackedVector2Array = shape_points(rect)
 	var has_ring: bool = ring.a > 0.0 and ring_width > 0.0
 	var ring_reach: float = ring_gap + ring_width if has_ring else 0.0
 	if halo.a > 0.0 and halo_width > 0.0:
-		_add_band(to_canvas_item, shape_points(rect, ring_reach + halo_width), shape_points(rect, ring_reach), Color(halo, 0.0), halo)
+		made.band(shape_points(rect, ring_reach + halo_width), shape_points(rect, ring_reach), Color(halo, 0.0), halo)
 	if has_ring:
-		_add_band(to_canvas_item, shape_points(rect, ring_reach), shape_points(rect, ring_gap), ring, ring)
+		made.band(shape_points(rect, ring_reach), shape_points(rect, ring_gap), ring, ring)
 		if ring_gap > 0.0 and gap_color.a > 0.0:
-			_add_band(to_canvas_item, shape_points(rect, ring_gap), shape, gap_color, gap_color)
+			made.band(shape_points(rect, ring_gap), shape, gap_color, gap_color)
 	if fill.a >= OPAQUE_FILL:
 		# An opaque fill: the fan ends 1 px inside and a soft line of the
 		# fill colour carries it to the outline (its fade is centred there).
-		_add_fan(to_canvas_item, shape_points(rect, -1.0), fill)
-		_add_outline(to_canvas_item, shape_points(rect, -(0.5 + FEATHER * 0.5)), fill, 1.0)
+		made.shape(shape_points(rect, -1.0), fill)
+		_add_outline(made, shape_points(rect, -(0.5 + FEATHER * 0.5)), fill, 1.0)
 	elif fill.a > 0.0:
-		_add_fan(to_canvas_item, shape, fill)
+		made.shape(shape, fill)
 	if lift.a > 0.0:
-		_add_fan(to_canvas_item, shape, lift)
+		made.shape(shape, lift)
 	if highlight.a > 0.0:
-		var line: PackedVector2Array = highlight_line(rect)
-		if line.size() == 4:
-			var clear: Color = Color(highlight, 0.0)
-			RenderingServer.canvas_item_add_polyline(to_canvas_item, line, PackedColorArray([clear, highlight, highlight, clear]), 1.0, true)
+		_add_highlight(made, highlight_line(rect), highlight)
 	if edge.a > 0.0 and edge_width > 0.0:
 		var centre: PackedVector2Array = shape_points(rect, -edge_width * 0.5)
 		if edge_dash > 0.0:
-			_add_dashes(to_canvas_item, centre, edge, stroke_width(edge_width), edge_dash, EDGE_GAP)
+			for dash: PackedVector2Array in dash_runs(centre, edge_dash, EDGE_GAP):
+				made.soft_line(without_repeats(dash), edge, stroke_width(edge_width))
 		else:
-			_add_outline(to_canvas_item, centre, edge, stroke_width(edge_width))
+			_add_outline(made, centre, edge, stroke_width(edge_width))
+	if _kept.size() >= KEEP:
+		_kept.clear()
+	_kept[key] = made
+	return made
+
+
+## How many meshes are kept (tests).
+func kept() -> int:
+	return _kept.size()
 
 
 ## The highlight: a straight line just inside the top edge, from 0.9 of
@@ -278,66 +307,42 @@ static func _point_along(points: PackedVector2Array, along: PackedFloat32Array, 
 	return a.lerp(b, clampf((at - along[segment]) / length, 0.0, 1.0))
 
 
-static func _add_dashes(canvas: RID, points: PackedVector2Array, color: Color, width: float, on: float, off: float) -> void:
-	for dash: PackedVector2Array in dash_runs(points, on, off):
-		var run: PackedVector2Array = _without_repeats(dash)
-		if run.size() >= 2:
-			RenderingServer.canvas_item_add_polyline(canvas, run, PackedColorArray([color]), width, true)
-
-
 ## The closed outline `points` as one antialiased line `width` wide. The
 ## line starts and ends at the first point, where the top's straight part
 ## meets a corner (on a circle: the top), so both ends have one direction
 ## and the joint does not show.
-static func _add_outline(canvas: RID, points: PackedVector2Array, color: Color, width: float) -> void:
+static func _add_outline(to: LineMesh, points: PackedVector2Array, color: Color, width: float) -> void:
 	if points.size() < 3 or width <= 0.0:
 		return
 	var closed: PackedVector2Array = PackedVector2Array(points)
 	closed.append(points[0])
-	closed = _without_repeats(closed)
+	closed = without_repeats(closed)
 	if closed.size() >= 3:
-		RenderingServer.canvas_item_add_polyline(canvas, closed, PackedColorArray([color]), width, true)
+		to.soft_line(closed, color, width)
+
+
+## The highlight line (highlight_line(): four points on one level), 1 px
+## high with soft sides, clear at its two outer points.
+static func _add_highlight(to: LineMesh, line: PackedVector2Array, color: Color) -> void:
+	if line.size() != 4:
+		return
+	var rows: Array[float] = [-(0.5 + FEATHER), -0.5, 0.5, 0.5 + FEATHER]
+	var row_alpha: Array[float] = [0.0, 1.0, 1.0, 0.0]
+	var end_alpha: Array[float] = [0.0, 1.0, 1.0, 0.0]
+	for i: int in 3:
+		for row: int in 3:
+			var corners: Array[Vector2i] = [Vector2i(i, row), Vector2i(i + 1, row), Vector2i(i + 1, row + 1), Vector2i(i, row), Vector2i(i + 1, row + 1), Vector2i(i, row + 1)]
+			for corner: Vector2i in corners:
+				to.points.append(line[corner.x] + Vector2(0.0, rows[corner.y]))
+				to.colors.append(Color(color, color.a * end_alpha[corner.x] * row_alpha[corner.y]))
 
 
 ## `points` without a point that repeats the one before it (a capsule has
 ## no straight part between two of its corners, so their arcs share a
 ## point; a line of no length has no direction to draw).
-static func _without_repeats(points: PackedVector2Array) -> PackedVector2Array:
+static func without_repeats(points: PackedVector2Array) -> PackedVector2Array:
 	var out: PackedVector2Array = PackedVector2Array()
 	for point: Vector2 in points:
 		if out.is_empty() or not out[out.size() - 1].is_equal_approx(point):
 			out.append(point)
 	return out
-
-
-## Fills a convex polygon as a triangle fan.
-static func _add_fan(canvas: RID, points: PackedVector2Array, color: Color) -> void:
-	if points.size() < 3:
-		return
-	var indices: PackedInt32Array = PackedInt32Array()
-	for i: int in range(1, points.size() - 1):
-		indices.append_array([0, i, i + 1])
-	var colors: PackedColorArray = PackedColorArray()
-	colors.resize(points.size())
-	colors.fill(color)
-	RenderingServer.canvas_item_add_triangle_array(canvas, indices, points, colors)
-
-
-## Fills the band between `outer` and `inner` (same point count), `outer_color`
-## at the outer edge and `inner_color` at the inner one.
-static func _add_band(canvas: RID, outer: PackedVector2Array, inner: PackedVector2Array, outer_color: Color, inner_color: Color) -> void:
-	var count: int = outer.size()
-	if count < 3 or inner.size() != count:
-		return
-	var vertices: PackedVector2Array = PackedVector2Array(outer)
-	vertices.append_array(inner)
-	var colors: PackedColorArray = PackedColorArray()
-	for i: int in count:
-		colors.append(outer_color)
-	for i: int in count:
-		colors.append(inner_color)
-	var indices: PackedInt32Array = PackedInt32Array()
-	for i: int in count:
-		var j: int = (i + 1) % count
-		indices.append_array([i, j, count + j, i, count + j, count + i])
-	RenderingServer.canvas_item_add_triangle_array(canvas, indices, vertices, colors)

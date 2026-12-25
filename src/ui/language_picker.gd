@@ -25,18 +25,33 @@ extends BoxContainer
 ##               line's Down. Wider, it is one row again.
 ##   compact     (compact = true; the game HUD) one flag button showing the
 ##               active language with a small chevron; pressing it opens a
-##               popup with the same seven flags, focus on the active one.
+##               popup, the LIST below, focus on the active language.
 ##               The button is a black-glass pill (FlagButton.glass, Dark
 ##               Stage Phase 2: UiStyle.pill_box()) as tall as the button
 ##               (FlagButton.full_pill: 44 px, like the round Settings
-##               button beside it), the flag in a thin edge_token rim, its
+##               button beside it; control_scale makes both larger
+##               together), the flag in a thin edge_token rim, its
 ##               focus ring shown for keyboard focus only.
-##               Escape or a click outside closes it without a change.
-##               The popup opens under the button, or above it when there
-##               is no room below; it is never wider than the window - 32
-##               (spec 15.25, a phone held upright): when the seven flags in a
-##               row would be, they sit in two rows of four and three (Up / Down
-##               move between the rows).
+##               Escape or a click outside closes it without a change; the
+##               second tap of a double tap on the flag does not
+##               (_on_flag_input()).
+##               LIST (mobile audit design 2026-12-22, faults 191 and 192):
+##               one line per language, FlagButton.list_item: the flag, the
+##               language's own name (I18n.native_name(), never translated)
+##               and, on the active one, a check mark (a shape, with a
+##               bolder name), at least 44 px high. popup_rect() (pure)
+##               places it: under its button, or above it when there is
+##               more room there, its outer edge on the button's, POPUP_EDGE
+##               (8) px inside the window; where the seven lines are higher
+##               than the room the list scrolls inside itself: it then ends
+##               in the middle of a line, so that a finger sees that it goes
+##               on, and opens with the active language in its middle. The
+##               names take the largest type, up to the text size, that fits
+##               the window (FlagButton.list_px_for()). A finger scrolls it
+##               from any line (FingerScroll). Up / Down walk it
+##               and wrap; the focus ring, on the line itself (list_ground(),
+##               the pane would cut what reaches past it), shows for
+##               keyboard focus only.
 ##   collapsible (collapsible = true; the title screen's bar at the bottom)
 ##               the row, folded to one "LanguageToggle" button (the active
 ##               flag with an upward open mark) while collapsed. The toggle
@@ -84,8 +99,8 @@ extends BoxContainer
 ## the new language (main.gd, "Language"); the picker itself changes nothing
 ## else. Without the autoload (a --script test) only the signal is emitted.
 ##
-## The row form (Settings) and the compact form's popup keep the Synth
-## Console look below until the rest of Phase 3.
+## The row form (Settings) and the compact form's list keep the Synth
+## Console look until the rest of Phase 3.
 ##
 ## Accessibility: each flag button is a real Button of at least 44 x 44
 ## (ThemePalette.MIN_TOUCH_TARGET), reached with Tab and the arrow keys,
@@ -113,6 +128,8 @@ const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const LanguageFlags := preload("res://src/ui/language_flags.gd")
 const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
+const TapGuard := preload("res://src/ui/tap_guard.gd")
+const FingerScroll := preload("res://src/ui/finger_scroll.gd")
 
 ## Flag picture size before the font scale (3:2).
 const FLAG_BASE: Vector2 = Vector2(30.0, 20.0)
@@ -122,6 +139,13 @@ const FIRST_SHOW_SECONDS: float = 4.0
 ## flags, and the gap between two flags.
 const BAR_PAD: float = 6.0
 const BAR_GAP: int = 2
+## The compact form's list (LIST in the header): the room kept to the
+## window's edges, the gap to its button, the list's padding and the gap
+## between two lines.
+const POPUP_EDGE: float = 8.0
+const POPUP_GAP: float = 4.0
+const LIST_FRAME: float = 8.0
+const LIST_GAP: int = 2
 
 ## The collapsible form has had its first show in this launch.
 static var _first_show_done: bool = false
@@ -133,6 +157,7 @@ class FlagButton:
 	extends Button
 
 	const UiStyleRef := preload("res://src/ui/ui_style.gd")
+	const I18nRef := preload("res://src/systems/i18n.gd")
 	const LanguageFlagsRef := preload("res://src/ui/language_flags.gd")
 	const ThemePaletteRef := preload("res://src/ui/theme_palette.gd")
 	const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
@@ -159,6 +184,12 @@ class FlagButton:
 	const NAME_PAD_END: float = 14.0
 	const NAME_GAP: float = 8.0
 	const NAME_TEXT_PX: int = 13
+	## A line of the HUD's list (LIST in the picker's header): its side
+	## padding, the gaps round the name, and the name's size before the font
+	## scale.
+	const LIST_PAD: float = 12.0
+	const LIST_NAME_GAP: float = 12.0
+	const LIST_TEXT_PX: int = 16
 
 	var code: StringName = &"en"
 	## The active language: thicker rim and the LED bar.
@@ -186,6 +217,17 @@ class FlagButton:
 	var bar_item: bool = false:
 		set(value):
 			bar_item = value
+			queue_redraw()
+	## A line of the HUD's list: the flag, `label` beside it and the check
+	## mark of the active one.
+	var list_item: bool = false:
+		set(value):
+			list_item = value
+			queue_redraw()
+	## The type a line of the list draws its name in (0: list_text_px()).
+	var list_type_px: int = 0:
+		set(value):
+			list_type_px = value
 			queue_redraw()
 	## The language's own name drawn right of the flag, before a thin caret
 	## (the title's toggle, NAMED in the picker's header); "" for none.
@@ -262,6 +304,57 @@ class FlagButton:
 		var caret: float = roundf(flag.y * 0.5)
 		return 4.0 + NAME_PAD_START + flag.x + NAME_GAP + label_width(text) + NAME_GAP + caret + NAME_PAD_END
 
+	## The font size of a list line's name.
+	static func list_text_px() -> int:
+		return UiStyleRef.text_px(LIST_TEXT_PX)
+
+	## The type this line draws its name in.
+	func list_px() -> int:
+		return list_type_px if list_type_px > 0 else list_text_px()
+
+	## The largest type from `px` down to MIN_TEXT_PX in which the line of
+	## every language is at most `room` wide with a `flag` picture (pure).
+	static func list_px_for(room: float, flag: Vector2, px: int) -> int:
+		for tried: int in range(px, UiStyleRef.MIN_TEXT_PX, -1):
+			var widest: float = 0.0
+			for language: StringName in I18nRef.LANGUAGES:
+				widest = maxf(widest, list_width(flag, I18nRef.native_name(language), tried))
+			if widest <= room:
+				return tried
+		return UiStyleRef.MIN_TEXT_PX
+
+	static func _list_name_width(text: String, px: int) -> float:
+		return ceilf(UiStyleRef.font(UiStyleRef.WEIGHT_BOLD).get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x)
+
+	## The least width of a list line with a `flag` picture and `text` in
+	## `px`: the pads, the flag, the name (in the active one's bolder type,
+	## so every line has the room) and the check mark.
+	static func list_width(flag: Vector2, text: String, px: int) -> float:
+		return ceilf(2.0 * LIST_PAD + flag.x + 2.0 * LIST_NAME_GAP + _list_name_width(text, px) + float(px))
+
+	## The ground of a list line `line_size` large (pure): the focus ring
+	## round it stays on the line.
+	static func list_ground(line_size: Vector2) -> Rect2:
+		return Rect2(Vector2.ZERO, line_size).grow(-UiStyleRef.focus_box(UiStyleRef.CUT_S).expand_margin)
+
+	## Where a list line `line_size` large draws its parts (pure): &"flag",
+	## &"name" (its line box) and &"mark", from the leading edge, mirrored
+	## right to left.
+	static func list_places(line_size: Vector2, flag: Vector2, text: String, px: int, mirrored: bool) -> Dictionary:
+		var tall: float = UiStyleRef.font(UiStyleRef.WEIGHT_BOLD).get_height(px)
+		var mark: float = roundf(float(px) * 0.8)
+		var places: Dictionary = {
+			&"flag": Rect2(Vector2(LIST_PAD, (line_size.y - flag.y) * 0.5).round(), flag.round()),
+			&"name": Rect2(LIST_PAD + flag.x + LIST_NAME_GAP, (line_size.y - tall) * 0.5, _list_name_width(text, px), tall),
+			&"mark": Rect2(line_size.x - LIST_PAD - mark, roundf((line_size.y - mark) * 0.5), mark, mark),
+		}
+		if mirrored:
+			for id: StringName in places.keys():
+				var place: Rect2 = places[id]
+				place.position.x = line_size.x - place.end.x
+				places[id] = place
+		return places
+
 	## The glass pill's rect in the button: GLASS_INSET from the top and
 	## bottom and GLASS_SIDE from the sides, or with full_pill the button.
 	func pill_rect() -> Rect2:
@@ -301,6 +394,9 @@ class FlagButton:
 		var ci: RID = get_canvas_item()
 		if bar_item:
 			_draw_bar_item(ci)
+			return
+		if list_item:
+			_draw_list_item(ci)
 			return
 		if glass:
 			# The state box, then the focus box over it (the focus box paints
@@ -362,6 +458,38 @@ class FlagButton:
 		var arm_y: float = cy + half * 0.5 * -chevron_dir.y
 		draw_polyline(PackedVector2Array([Vector2(cx - half, arm_y), Vector2(cx, tip_y), Vector2(cx + half, arm_y)]),
 			UiStyleRef.color(&"stage.muted"), 2.0 if hc else 1.6, true)
+
+	## A line of the HUD's list: a light ground on hover and under the
+	## active one, the flag in its thin rim, the name, and the active one's
+	## check mark.
+	func _draw_list_item(ci: RID) -> void:
+		var hc: bool = UiStyleRef.high_contrast()
+		var inner: Rect2 = list_ground(size)
+		if is_hovered() or active:
+			UiStyleRef.box(UiStyleRef.color(&"surface.hover"), Color(0, 0, 0, 0), 0, UiStyleRef.CUT_S, 0.0, 0.0).draw(ci, inner)
+		var px: int = list_px()
+		var places: Dictionary = list_places(size, flag_size, label, px, is_layout_rtl())
+		var flag: Rect2 = places[&"flag"]
+		LanguageFlagsRef.draw_flag(self, code, flag)
+		var rim_width: float = 2.0 if hc else 1.0
+		draw_rect(flag.grow(rim_width * 0.5), UiStyleRef.color(edge_token), false, rim_width)
+		var ink: Color = UiStyleRef.color(&"text.primary")
+		var face: Font = UiStyleRef.font(UiStyleRef.WEIGHT_BOLD if active else UiStyleRef.WEIGHT_MEDIUM)
+		var place: Rect2 = places[&"name"]
+		var at: Vector2 = Vector2(place.position.x, place.position.y + face.get_ascent(px)).round()
+		if is_layout_rtl():
+			# The name ends beside its flag, whatever its own type's width.
+			at.x = roundf(place.end.x - face.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x)
+		draw_string(face, at, label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px, ink)
+		if active:
+			var mark: Rect2 = places[&"mark"]
+			var width: float = maxf(2.0, float(px) * 0.14)
+			var points: PackedVector2Array = PackedVector2Array([mark.position + mark.size * Vector2(0.08, 0.55), mark.position + mark.size * Vector2(0.38, 0.85), mark.position + mark.size * Vector2(0.94, 0.18)])
+			draw_polyline(points, ink, width, true)
+			for point: Vector2 in points:
+				draw_circle(point, width * 0.5, ink, true, -1.0, true)
+		if has_focus(true):
+			UiStyleRef.focus_box(UiStyleRef.CUT_S).draw(ci, inner)
 
 	## A flag on the glass bar: a faint glass light on hover, the flag and
 	## its thin rim, the active ring and LED, the focus ring inside the
@@ -442,7 +570,22 @@ var _countdown: float = -1.0
 var _blocked: bool = false
 var _fade: Tween = null
 var _popup: PopupPanel = null
-var _popup_row: GridContainer = null
+## When the list opened (Time.get_ticks_msec()), whether a key opened it, and
+## whether it opens again when it closes (_on_flag_input()).
+var _popup_since: int = 0
+var _popup_by_key: bool = false
+var _popup_stays: bool = false
+## The popup's scrolling list (LIST in the header).
+var _popup_list: VBoxContainer = null
+## The compact form's scale (the HUD's control scale, BoardLayout); 0: the
+## font scale.
+var control_scale: float = 0.0:
+	set(value):
+		if is_equal_approx(value, control_scale):
+			return
+		control_scale = value
+		if is_node_ready():
+			_size_buttons()
 ## The row form wrapped: its lines top to bottom (empty: one row), and how
 ## many flags a full line holds (0: one row).
 var _lines: Array[HBoxContainer] = []
@@ -636,40 +779,105 @@ func choose(code: StringName) -> void:
 	language_chosen.emit(code)
 
 
-## Opens the compact form's popup (focus on the active flag).
+## Opens the compact form's list of languages (focus on the active one).
 func open_popup() -> void:
 	if _opener == null:
 		return
 	if _popup == null:
 		_popup = PopupPanel.new()
 		_popup.name = "LanguagePopup"
-		_popup.add_theme_stylebox_override(&"panel", UiStyle.panel_box())
-		_popup_row = GridContainer.new()
-		_popup_row.name = "Flags"
-		_popup_row.add_theme_constant_override(&"h_separation", 2)
-		_popup_row.add_theme_constant_override(&"v_separation", 2)
-		_popup.add_child(_popup_row)
+		var scroll: ScrollContainer = ScrollContainer.new()
+		scroll.name = "Scroll"
+		# The HUD's parts are pinned left to right; a list of names is text.
+		scroll.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		_popup.add_child(scroll)
+		_popup_list = VBoxContainer.new()
+		_popup_list.name = "Flags"
+		_popup_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_popup_list.add_theme_constant_override(&"separation", LIST_GAP)
+		scroll.add_child(_popup_list)
 		_popup.popup_hide.connect(_on_popup_hidden)
+		# A key in the list makes it a keyboard's: the flag gets its ring back.
+		_popup.window_input.connect(func(event: InputEvent) -> void:
+			if event is InputEventKey or event is InputEventJoypadButton:
+				_popup_by_key = true)
 		add_child(_popup)
-	_popup_row.columns = I18n.LANGUAGES.size()
-	_fill(_popup_row, false)
-	var view: Vector2 = get_viewport_rect().size
-	_popup.reset_size()
-	if _popup.get_contents_minimum_size().x > view.x - 32.0:
-		_popup_row.columns = ceili(float(I18n.LANGUAGES.size()) / 2.0)
-		_link_rows(_popup_row.columns)
+	var box: StyleBox = UiStyle.panel_box()
+	for side: Side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM] as Array[Side]:
+		box.set_content_margin(side, LIST_FRAME)
+	_popup.add_theme_stylebox_override(&"panel", box)
+	_fill(_popup_list, false)
+	FingerScroll.open(_popup.get_node(^"Scroll") as ScrollContainer)
 	_apply_blocked()
-	var window_rect: Rect2 = _opener.get_global_rect()
-	_popup.reset_size()
-	var wanted: Vector2 = _popup.get_contents_minimum_size()
-	var x: float = clampf(window_rect.end.x - wanted.x, 0.0, maxf(0.0, view.x - wanted.x))
-	var y: float = window_rect.end.y + 4.0
-	if y + wanted.y > view.y:
-		y = maxf(0.0, window_rect.position.y - wanted.y - 4.0)
-	_popup.popup(Rect2i(Vector2i(int(x), int(y)), Vector2i(wanted.ceil())))
+	var view: Vector2 = get_viewport_rect().size
+	var frame: Vector2 = box.get_minimum_size()
+	var bar: float = (_popup.get_node(^"Scroll") as ScrollContainer).get_v_scroll_bar().get_combined_minimum_size().x
+	_fit_list(view.x - 2.0 * POPUP_EDGE - frame.x - bar)
+	# The pane keeps the scroll bar's width free whether it shows or not.
+	var content: Vector2 = _popup_list.get_combined_minimum_size() + frame + Vector2(bar, 0.0)
+	var step: float = _buttons[0].get_combined_minimum_size().y + float(LIST_GAP) if not _buttons.is_empty() else 0.0
+	var place: Rect2i = Rect2i(popup_rect(_opener.get_global_rect(), content, view, frame.y, step))
+	# Placed before it opens: popup(rect) would shrink the window to its
+	# contents' least size, and a scroll pane's least height is 0.
+	_popup.position = place.position
+	_popup.size = place.size
+	_popup_since = Time.get_ticks_msec()
+	_popup_by_key = _opener.has_focus(true)
+	_popup.popup()
 	var target: Control = focus_target_in_popup()
 	if target != null:
-		target.grab_focus.call_deferred()
+		# A finger or a mouse that opened the list sees no ring; a key does.
+		target.grab_focus.call_deferred(not _popup_by_key)
+		_show_chosen.call_deferred()
+
+
+## Scrolls the open list so that the active language stands in its middle,
+## as far as the list's ends allow.
+func _show_chosen() -> void:
+	var line: Control = focus_target_in_popup()
+	if line == null or not popup_open():
+		return
+	var scroll: ScrollContainer = _popup.get_node(^"Scroll") as ScrollContainer
+	scroll.scroll_vertical = roundi(line.position.y + (line.size.y - scroll.size.y) * 0.5)
+
+
+## A key brings the line it goes to into view. A finger that lands on a line
+## moves nothing: it may be the start of a swipe.
+func _on_line_focused(line: FlagButton) -> void:
+	if line.has_focus(true) and popup_open():
+		(_popup.get_node(^"Scroll") as ScrollContainer).ensure_control_visible(line)
+
+
+## Every line of the list in one type and as wide as the widest needs, at
+## most `room`.
+func _fit_list(room: float) -> void:
+	for button: FlagButton in _buttons:
+		if button.list_item:
+			button.list_type_px = FlagButton.list_px_for(room, button.flag_size, FlagButton.list_text_px())
+			button.custom_minimum_size.x = FlagButton.list_width(button.flag_size, button.label, button.list_px())
+
+
+## Where the list stands (pure, LIST in the header): `content` large with its
+## frame, its button at `button` in a window of `view`. Its outer edge, the
+## one on the button's side of the window, is the button's (in Hebrew the
+## button stands left, so the left one). Lower than its content where the
+## room is less, and then, with lines `step` apart in a frame `frame` high,
+## it ends in the middle of a line.
+static func popup_rect(button: Rect2, content: Vector2, view: Vector2, frame: float = 0.0, step: float = 0.0) -> Rect2:
+	var below: float = view.y - POPUP_EDGE - button.end.y - POPUP_GAP
+	var above: float = button.position.y - POPUP_GAP - POPUP_EDGE
+	var up: bool = content.y > below and above > below
+	var room: float = above if up else below
+	var tall: float = ceilf(content.y)
+	if tall > room:
+		tall = floorf(room)
+		if step > 0.0 and tall - frame > 1.5 * step:
+			tall = floorf(frame + (floorf((tall - frame) / step - 0.5) + 0.5) * step)
+	var wide: float = minf(ceilf(content.x), view.x - 2.0 * POPUP_EDGE)
+	var x: float = button.position.x if button.get_center().x < view.x * 0.5 else button.end.x - wide
+	x = clampf(roundf(x), POPUP_EDGE, maxf(POPUP_EDGE, view.x - POPUP_EDGE - wide))
+	return Rect2(x, floorf(button.position.y - POPUP_GAP - tall) if up else ceilf(button.end.y + POPUP_GAP), wide, tall)
 
 
 func focus_target_in_popup() -> Control:
@@ -701,6 +909,7 @@ func _rebuild() -> void:
 		_opener.accessibility_description = "%s. %s" % [I18n.native_name(I18n.language()), I18n.t("Opens the list of languages.")]
 		_opener.tooltip_text = I18n.t("Language: %s") % I18n.native_name(I18n.language())
 		_opener.pressed.connect(open_popup)
+		_opener.gui_input.connect(_on_flag_input)
 		add_child(_opener)
 	elif collapsible:
 		_toggle = _make_button(I18n.language(), true)
@@ -735,6 +944,7 @@ func _rebuild() -> void:
 func _apply_open() -> void:
 	if not collapsible:
 		return
+	TapGuard.changed()
 	if _toggle != null:
 		_toggle.visible = not _open
 	if _bar != null:
@@ -807,17 +1017,6 @@ func _apply_blocked() -> void:
 		button.focus_mode = Control.FOCUS_NONE if _blocked else Control.FOCUS_ALL
 
 
-## Up / Down between the rows of the popup's flags when they wrap to
-## `columns` per row (the order of _buttons is the reading order).
-func _link_rows(columns: int) -> void:
-	for i: int in _buttons.size():
-		var here: FlagButton = _buttons[i]
-		var above: int = i - columns
-		var below: int = i + columns
-		here.focus_neighbor_top = here.get_path_to(_buttons[above]) if above >= 0 else NodePath(".")
-		here.focus_neighbor_bottom = here.get_path_to(_buttons[below]) if below < _buttons.size() else NodePath(".")
-
-
 func _fill(row: Container, own_row: bool) -> void:
 	if not own_row:
 		for child: Node in row.get_children():
@@ -830,14 +1029,19 @@ func _fill(row: Container, own_row: bool) -> void:
 		button.bar_item = collapsible and own_row
 		if button.bar_item:
 			button.edge_token = UiStyle.PILL_EDGE_STAGE
+		button.list_item = not own_row
+		if button.list_item:
+			button.label = I18n.native_name(code)
 		button.active = code == I18n.language()
 		button.accessibility_name = I18n.t("Language: %s") % I18n.native_name(code)
 		button.accessibility_description = I18n.t("Active language.") if button.active else I18n.t("Switches the game to this language.")
 		button.tooltip_text = I18n.native_name(code)
 		button.pressed.connect(choose.bind(code))
+		if button.list_item:
+			button.focus_entered.connect(_on_line_focused.bind(button))
 		row.add_child(button)
 		_buttons.append(button)
-	_link_buttons(own_row and vertical and not _wrapped, row.is_layout_rtl())
+	_link_buttons(not own_row or (vertical and not _wrapped), row.is_layout_rtl())
 	_size_buttons()
 
 
@@ -870,6 +1074,8 @@ func _link_buttons(along_column: bool, mirrored: bool) -> void:
 		if along_column:
 			here.focus_neighbor_top = before
 			here.focus_neighbor_bottom = after
+			here.focus_neighbor_left = NodePath(".")
+			here.focus_neighbor_right = NodePath(".")
 		else:
 			here.focus_neighbor_left = after if mirrored else before
 			here.focus_neighbor_right = before if mirrored else after
@@ -913,6 +1119,18 @@ func _arrange_lines(per_line: int) -> void:
 	lines_changed.emit()
 
 
+## The size of the compact form's button at a control scale (pure): as high
+## as the round Settings button beside it, wide enough for the flag and its
+## chevron inside the pill's round ends; the flag grows to 1.5 times.
+static func opener_size(scale: float) -> Vector2:
+	var target: float = ThemePalette.MIN_TOUCH_TARGET
+	var flag: Vector2 = (FLAG_BASE * clampf(scale, 1.0, 1.5)).round()
+	var height: float = maxf(target, roundf(target * scale))
+	var content: Vector2 = Vector2(flag.x + flag.y * 0.7, flag.y)
+	# A whole number: a fractional width put the pill's edge between pixels.
+	return Vector2(ceilf(maxf(maxf(target, content.x + 14.0), FlagButton.glass_width(content, height, true))), height)
+
+
 func _make_button(code: StringName, as_opener: bool) -> FlagButton:
 	var button: FlagButton = FlagButton.new()
 	button.code = code
@@ -951,6 +1169,19 @@ func _size_buttons() -> void:
 		_arrange_lines(0)
 	var flag: Vector2 = (FLAG_BASE * scale).round()
 	for button: FlagButton in all_buttons():
+		if button.list_item:
+			# The list has room for flags and names at the font scale.
+			var flag_px: Vector2 = (FLAG_BASE * clampf(UiStyle.font_scale(), 1.0, 1.5)).round()
+			button.flag_size = flag_px
+			button.custom_minimum_size = Vector2(FlagButton.list_width(flag_px, button.label, button.list_px()), maxf(target, flag_px.y + 20.0))
+			button.queue_redraw()
+			continue
+		if button == _opener:
+			var own_scale: float = control_scale if control_scale > 0.0 else UiStyle.font_scale()
+			button.flag_size = (FLAG_BASE * clampf(own_scale, 1.0, 1.5)).round()
+			button.custom_minimum_size = opener_size(own_scale)
+			button.queue_redraw()
+			continue
 		button.flag_size = flag
 		var extra: float = flag.y * 0.7 if button.chevron else 0.0
 		var height: float = maxf(target, flag.y + 20.0)
@@ -964,10 +1195,24 @@ func _size_buttons() -> void:
 		button.queue_redraw()
 
 
+## A double tap does what one tap does (TapGuard, which does not see the press
+## that shuts a popup). The second tap on the flag lies outside the list, and
+## the engine shuts the list for it, a moment after this touch: it opens again.
+func _on_flag_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed and popup_open():
+		_popup_stays = Time.get_ticks_msec() - _popup_since < int(TapGuard.TWICE_SEC * 1000.0)
+
+
 func _on_popup_hidden() -> void:
 	_buttons.clear()
-	if _opener != null and is_instance_valid(_opener) and _opener.is_inside_tree():
-		_opener.grab_focus()
+	if _opener == null or not is_instance_valid(_opener) or not _opener.is_inside_tree():
+		return
+	if _popup_stays:
+		_popup_stays = false
+		open_popup.call_deferred()
+		return
+	# The ring goes back to a keyboard player only.
+	_opener.grab_focus(not _popup_by_key)
 
 
 func _on_setting_changed(_key: StringName, _value: Variant) -> void:

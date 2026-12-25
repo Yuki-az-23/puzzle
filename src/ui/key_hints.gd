@@ -18,11 +18,15 @@ extends RefCounted
 ##   visible() is false only while the device is TOUCH ONLY and no physical
 ##   key has been pressed in this launch. Everything else shows the hints.
 ##   TOUCH ONLY (detect_touch_only()): on the web, the page's media queries
-##   say no input can point finely and the main pointer is coarse
-##   (matchMedia('(any-pointer: fine)') false, '(pointer: coarse)' true): a
-##   phone or a tablet without a mouse. Natively, OS.has_feature("mobile").
-##   A desktop, and the web on a desktop or a laptop with a touch screen,
-##   is never touch only.
+##   say the MAIN pointer is coarse (matchMedia('(pointer: coarse)'), the
+##   pure touch_only_for()): a phone or a tablet. What else it has does not
+##   count. Phones with a pen (Galaxy Ultra, Note) also answer
+##   '(any-pointer: fine)'; that used to make them a desktop, with key caps
+##   on the screen and, held sideways, the 960x540 layout scaled down to 29 px
+##   buttons (audit 2026-12-22). A tablet with a trackpad is touch only until
+##   its first key. Natively, OS.has_feature("mobile").
+##   A desktop, and the web on a desktop or a laptop with a touch screen
+##   (their main pointer is fine), is never touch only.
 ##   A KEY: an InputEventKey press that is not an echo and names a key
 ##   (keycode or physical_keycode not KEY_NONE; a phone's virtual keyboard
 ##   sends key events without one), or a gamepad button press. From then
@@ -65,12 +69,17 @@ static func shown() -> bool:
 	return (shared() as Self).visible()
 
 
-## True when this device has a touch screen and nothing that types or
-## points finely (see TOUCH ONLY in the header). Main calls it once.
+## True when a finger is this device's main pointer (see TOUCH ONLY in the
+## header). Main calls it once.
 static func detect_touch_only() -> bool:
 	if OS.has_feature("web"):
-		return not _media_query_matches("(any-pointer: fine)") and _media_query_matches("(pointer: coarse)")
+		return touch_only_for(_media_query_matches)
 	return OS.has_feature("mobile")
+
+
+## The rule itself, pure: `matches` answers a media query (String -> bool).
+static func touch_only_for(matches: Callable) -> bool:
+	return bool(matches.call("(pointer: coarse)"))
 
 
 static func _media_query_matches(query: String) -> bool:

@@ -66,7 +66,7 @@ func test_placement_problem_messages() -> void:
 	assert_eq(grid.placement_problem(ADDER, Vector2i(9, 9)), "outside the grid")
 	assert_eq(grid.placement_problem(DIVIDER, Vector2i(1, 1)), "no Prism left in stock")
 	grid.place(ADDER, Vector2i(1, 1), UP)
-	assert_eq(grid.placement_problem(ADDER, Vector2i(1, 1)), "This cell is taken. Pick an empty cell, or move the operator first.")
+	assert_eq(grid.placement_problem(ADDER, Vector2i(1, 1)), "This cell is taken. Pick an empty cell, or move the piece first.")
 
 
 func test_placement_code_agrees_with_placement_problem() -> void:
@@ -176,7 +176,7 @@ func test_get_operator_and_rotate() -> void:
 	assert_false(grid.rotate(Vector2i(2, 4), Vector2i(2, 0)), "invalid direction")
 	assert_false(grid.rotate(Vector2i(5, 5), DOWN), "no operator")
 	assert_eq(grid.stock_remaining(SUBTRACTOR), 0, "rotating does not touch stock")
-	assert_eq(grid.cell_kind(Vector2i(2, 4)), GameTypes.CellKind.EMPTY, "an operator cell is still an EMPTY cell")
+	assert_eq(grid.cell_kind(Vector2i(2, 4)), GameTypes.CellKind.EMPTY, "a piece cell is still an EMPTY cell")
 	assert_false(grid.is_free(Vector2i(2, 4)))
 
 

@@ -5,6 +5,7 @@
   "world": 3,
   "intro": "Echo copies move two cells per step: count steps, not cells.",
   "hint": "A Kin merges only what arrives in the same step. Two copies and one slow particle make 3, enough for the Tide. On wave 2, move only the Kin to the new row.",
+  "cue": "New: copies move twice as fast.",
   "tutorial": [
     {
       "caption": "[multiplier:Copies] are fast: | two cells per step",
@@ -24,13 +25,6 @@
         "collection_zones": [{"position": [2, 4], "accepts": ["red"], "required": 3}],
         "operators": [{"type": "multiplier", "pos": [2, 0], "dir": "down"}, {"type": "adder", "pos": [2, 2], "dir": "down"}]
       }
-    },
-    {
-      "caption": "Count steps, | not cells"
-    },
-    {
-      "caption": "Wave 2: new row, | move the Kin",
-      "point": "wave"
     }
   ],
   "grid_size": [8, 8],

@@ -109,7 +109,7 @@ func test_shapes_are_distinct_per_type() -> void:
 	assert_eq(GameTypes.particle_shape(BLUE), &"square")
 	assert_eq(GameTypes.particle_shape(GREEN), &"triangle")
 	assert_eq(GameTypes.particle_shape(YELLOW), &"diamond")
-	assert_eq(GameTypes.describe_particle(RED, 5, DRIFTING), "Amplitude circle particle, density 5, drifting")
+	assert_eq(GameTypes.describe_particle(RED, 5, DRIFTING), "Amplitude circle particle worth 5, drifting")
 
 
 func test_speed_for_state() -> void:

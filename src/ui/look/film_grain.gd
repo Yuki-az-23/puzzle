@@ -25,7 +25,13 @@ extends RefCounted
 ## "image" importer: an Image resource holding the PNG's own bytes, so no
 ## compression, no mipmaps and no alpha-border fix touch the premultiplied
 ## values, and the export carries them (the Web preset's include filter adds
-## stats.json). The bake tool also writes a copy into the showcase's own
+## stats.json; it leaves the 3x tile out, since its page tells the engine at
+## most 2 pixels a point). SMALL FILES (audit 2026-12-22): noise cannot be packed, and
+## with every shade the three files were 1954 KB, a third of the game's
+## download. So white and black specks have STEPS (16) even steps of
+## strength, which leaves the light a tile adds and takes as it was (within
+## 1%), and the files are palette PNGs (`palette_png()`, one byte a texel
+## before packing): 390 KB together. The bake tool also writes a copy into the showcase's own
 ## grain folder (with a .gdignore: plain PNGs to open from Finder).
 ## `baked_image()` takes the imported Image when there is one, else reads the
 ## PNG as a plain file; both are lossless.
@@ -53,6 +59,8 @@ const _RAND_R: int = 2836
 
 const BAKED_DIR: String = "res://assets/look/grain/"
 const BAKED_SIDES: Array[int] = [220, 440, 660]
+## Shades of a speck, clear and full included (SMALL FILES in the header).
+const STEPS: int = 16
 
 ## Texel count -> ImageTexture, texel count -> stats, and texel count ->
 ## [task id, result Array] of a tile being made on a worker thread.
@@ -111,9 +119,11 @@ static func bake(dir: String = BAKED_DIR) -> Error:
 	var all: Dictionary = {}
 	for side: int in BAKED_SIDES:
 		var made: Dictionary = _make(side)
-		var error: Error = (made["image"] as Image).save_png(dir.path_join("grain_%d.png" % side))
-		if error != OK:
-			return error
+		var tile_file: FileAccess = FileAccess.open(dir.path_join("grain_%d.png" % side), FileAccess.WRITE)
+		if tile_file == null:
+			return FileAccess.get_open_error()
+		tile_file.store_buffer(palette_png(made["image"]))
+		tile_file.close()
 		all[str(side)] = made["stats"]
 	var file: FileAccess = FileAccess.open(dir.path_join("stats.json"), FileAccess.WRITE)
 	if file == null:
@@ -121,6 +131,67 @@ static func bake(dir: String = BAKED_DIR) -> Error:
 	file.store_string(JSON.stringify(all, "\t") + "\n")
 	file.close()
 	return OK
+
+
+## `image` (RGBA8, at most 256 different colours) as the bytes of a palette
+## PNG with alpha. Godot's own save_png() writes four bytes a texel, which
+## for noise packs to three times the size. Empty when there are more colours.
+static func palette_png(image: Image) -> PackedByteArray:
+	var side: Vector2i = image.get_size()
+	var texels_in: PackedInt32Array = image.get_data().to_int32_array()
+	var index_of: Dictionary[int, int] = {}
+	var palette: PackedByteArray = PackedByteArray()
+	var alphas: PackedByteArray = PackedByteArray()
+	var rows: PackedByteArray = PackedByteArray()
+	rows.resize((side.x + 1) * side.y)
+	for y: int in side.y:
+		for x: int in side.x:
+			var texel: int = texels_in[y * side.x + x]
+			if not index_of.has(texel):
+				if index_of.size() == 256:
+					return PackedByteArray()
+				index_of[texel] = index_of.size()
+				for shift: int in [0, 8, 16]:
+					palette.append((texel >> shift) & 0xff)
+				alphas.append((texel >> 24) & 0xff)
+			# Each row starts with its filter byte, 0: none.
+			rows[y * (side.x + 1) + x + 1] = index_of[texel]
+	var head: PackedByteArray = PackedByteArray()
+	head.resize(13)
+	_put_big_endian(head, 0, side.x)
+	_put_big_endian(head, 4, side.y)
+	head[8] = 8
+	head[9] = 3
+	var out: PackedByteArray = PackedByteArray([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+	out.append_array(_png_chunk("IHDR", head))
+	out.append_array(_png_chunk("PLTE", palette))
+	out.append_array(_png_chunk("tRNS", alphas))
+	# COMPRESSION_DEFLATE is a zlib stream, as IDAT wants it.
+	out.append_array(_png_chunk("IDAT", rows.compress(FileAccess.COMPRESSION_DEFLATE)))
+	out.append_array(_png_chunk("IEND", PackedByteArray()))
+	return out
+
+
+static func _png_chunk(type: String, data: PackedByteArray) -> PackedByteArray:
+	var body: PackedByteArray = type.to_ascii_buffer()
+	body.append_array(data)
+	var crc: int = 0xffffffff
+	for byte: int in body:
+		crc ^= byte
+		for bit: int in 8:
+			crc = (crc >> 1) ^ (0xedb88320 if crc & 1 else 0)
+	var out: PackedByteArray = PackedByteArray()
+	out.resize(4)
+	_put_big_endian(out, 0, data.size())
+	out.append_array(body)
+	out.resize(out.size() + 4)
+	_put_big_endian(out, out.size() - 4, crc ^ 0xffffffff)
+	return out
+
+
+static func _put_big_endian(bytes: PackedByteArray, at: int, value: int) -> void:
+	for i: int in 4:
+		bytes[at + i] = (value >> (24 - 8 * i)) & 0xff
 
 
 ## The image a bake wrote for `side` in `dir`: the imported Image resource
@@ -184,8 +255,10 @@ static func _make(side: int) -> Dictionary:
 			var index: int = y * side + x
 			var white: float = clampf(1.7 * light[index] - 0.78, 0.0, 1.0)
 			var black: float = clampf(0.92 - 2.0 * dark[index], 0.0, 1.0)
-			var value: float = white * (1.0 - black)
-			var alpha: float = 1.0 - (1.0 - white) * (1.0 - black)
+			# SMALL FILES: STEPS even shades. value never passes alpha.
+			var last: float = float(STEPS - 1)
+			var value: float = roundf(white * (1.0 - black) * last) / last
+			var alpha: float = roundf((1.0 - (1.0 - white) * (1.0 - black)) * last) / last
 			image.set_pixel(x, y, Color(value, value, value, alpha))
 			lift += value * OPACITY
 			peak = maxf(peak, value * OPACITY)

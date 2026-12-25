@@ -3,55 +3,36 @@
   "number": 47,
   "name": "Quantum Collapse",
   "world": 3,
-  "intro": "Echo, then Tide: Quantum Collapse doubles the turn's score.",
+  "intro": "Echo, then Tide: Quantum Collapse doubles the wave's score.",
   "hint": "A Tide shrinks big particles to half but refines 3s and 4s whole. Split big ones into threes with an Echo first. The Observer needs all 70: merge Frequency 2s before the Tide.",
+  "cue": "New: Echo, then Tide: Quantum Collapse.",
   "tutorial": [
     {
-      "caption": "A [subtractor:Tide] shrinks | big particles to half",
+      "caption": "This [collector:Observer] | takes both types",
+      "cue": "collect",
       "demo": {
         "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 9}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 5}],
-        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}]
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}, {"position": [4, 2], "type": "blue", "direction": "up"}],
+        "collection_zones": [{"position": [4, 0], "accepts": ["red", "blue"], "required": 2}]
       }
     },
     {
-      "caption": "[multiplier:Split] it first: | [combo:Quantum Collapse]",
+      "caption": "An [multiplier:Echo] splits | a 9 into 3s",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 9}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 9}],
+        "operators": [{"type": "multiplier", "pos": [2, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "[multiplier:Echo], then [subtractor:Tide]: | a combo, [combo:Quantum Collapse]",
       "cue": "combo",
       "demo": {
         "grid_size": [6, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 9}],
         "collection_zones": [{"position": [5, 1], "accepts": ["red"], "required": 9}],
-        "operators": [
-          {"type": "multiplier", "pos": [1, 1], "dir": "right"},
-          {"type": "subtractor", "pos": [3, 1], "dir": "right"}
-        ]
-      }
-    },
-    {
-      "caption": "Small ones: | [adder:merge] before the [subtractor:Tide]",
-      "demo": {
-        "grid_size": [6, 3],
-        "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "density": 2, "wave": [2]}],
-        "collection_zones": [{"position": [5, 1], "accepts": ["blue"], "required": 4}],
-        "operators": [
-          {"type": "adder", "pos": [1, 1], "dir": "right"},
-          {"type": "subtractor", "pos": [3, 1], "dir": "right"}
-        ]
-      }
-    },
-    {
-      "caption": "Six? [adder:Merge], [multiplier:split], | then [subtractor:refine]",
-      "cue": "combo",
-      "demo": {
-        "grid_size": [7, 3],
-        "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "density": 2, "wave": [3]}],
-        "collection_zones": [{"position": [6, 1], "accepts": ["blue"], "required": 6}],
-        "operators": [
-          {"type": "adder", "pos": [1, 1], "dir": "right"},
-          {"type": "multiplier", "pos": [3, 1], "dir": "right"},
-          {"type": "subtractor", "pos": [5, 1], "dir": "right"}
-        ]
+        "operators": [{"type": "multiplier", "pos": [1, 1], "dir": "right"}, {"type": "subtractor", "pos": [3, 1], "dir": "right"}]
       }
     }
   ],

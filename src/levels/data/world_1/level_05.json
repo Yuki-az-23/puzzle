@@ -4,7 +4,7 @@
   "name": "Just Enough",
   "world": 1,
   "intro": "An Observer asks for exactly its number; more is too many.",
-  "hint": "Only one Emitter sends the Observer's number. Turn just that stream into it.",
+  "hint": "Only one stream has the Observer's number. Put one Kin on it, under the Observer, facing up.",
   "cue": "New: exactly the number, no more.",
   "tutorial": [
     {
@@ -14,7 +14,7 @@
         "grid_size": [4, 3],
         "sources": [
           {"position": [0, 0], "type": "red", "direction": "down", "wave": [2]},
-          {"position": [1, 0], "type": "red", "direction": "down", "wave": [1]}
+          {"position": [1, 0], "type": "red", "direction": "right", "wave": [1]}
         ],
         "collection_zones": [{"position": [3, 2], "accepts": ["red"], "required": 2}],
         "turns": [{"actions": [{"op": "place", "type": "adder", "pos": [0, 2], "dir": "right"}]}]

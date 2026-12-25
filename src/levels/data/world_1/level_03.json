@@ -4,8 +4,8 @@
   "name": "Full Circle",
   "world": 1,
   "intro": "Each tap turns a Kin; a tap after up takes it away.",
-  "hint": "Only the bottom Emitter sends the Observer's number: put the Kin on its stream in the Observer's column, facing up.",
-  "cue": "New: after up, a tap takes it away.",
+  "hint": "Only the bottom stream has the Observer's number. Put the Kin on it, under the Observer, facing up.",
+  "cue": "New: keep tapping a Kin to remove it.",
   "tutorial": [
     {
       "caption": "Tap, tap, tap: | down, left, up",

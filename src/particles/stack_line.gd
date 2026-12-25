@@ -53,15 +53,17 @@ extends RefCounted
 ##     string of density 1 at the board's scale 0.62 is 0.774 cell long,
 ##     not 0.8.
 ##
-## DIGITS. Up to 4 on an axis every digit is drawn. In a string (5 and more)
+## DIGITS. Up to 4 on an axis every digit is shown. In a string (5 and more)
 ## a lead shows its digit, and a bead behind shows one only when its density
 ## differs from the bead in front of it and the strip of it that shows (the
 ## spacing) is at least as wide as its digit (digit_width()). So a wave of
 ## twelve equal particles shows one number (the owner's answer, 2026-11-27).
+## Where the digits stand, on the beads or on one plate beside a line of
+## small ones, is BeadNumbers' to say.
 ##
 ## radius() repeats Particle.radius_for() so that this file knows no node;
-## tests/unit/test_stack_line.gd compares the two, and checks the digit's
-## size rule against Particle.draw_labels().
+## tests/unit/test_stack_line.gd compares the two, and
+## tests/unit/test_bead_numbers.gd the digit's size with BeadNumbers.text_px().
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 
@@ -83,7 +85,7 @@ const DIGIT_ASPECT: float = 0.62
 
 const RADIUS_BASE: float = 0.16
 const RADIUS_PER_DENSITY: float = 0.022
-const DIGIT_MIN_PX: float = 8.0
+const DIGIT_MIN_PX: float = 12.0
 const DIGIT_PER_RADIUS: float = 1.15
 
 
@@ -103,10 +105,10 @@ static func radius(density: int, cell: float, scale: float = 1.0) -> float:
 	return cell * (RADIUS_BASE + RADIUS_PER_DENSITY * float(clampi(density, 1, GameTypes.MAX_DENSITY))) * scale
 
 
-## The drawn width of a particle's digit in pixels.
+## The width of a particle's digit in pixels, as it is drawn: the stack's
+## scale makes the bead smaller, its digit never less than DIGIT_MIN_PX high.
 static func digit_width(density: int, cell: float, scale: float = 1.0) -> float:
-	var unscaled: float = cell * (RADIUS_BASE + RADIUS_PER_DENSITY * float(clampi(density, 1, GameTypes.MAX_DENSITY)))
-	return maxf(DIGIT_MIN_PX, roundf(unscaled * DIGIT_PER_RADIUS)) * DIGIT_ASPECT * scale
+	return maxf(DIGIT_MIN_PX, roundf(radius(density, cell, scale) * DIGIT_PER_RADIUS)) * DIGIT_ASPECT
 
 
 ## The largest scale, at most `scale`, at which each short line of one

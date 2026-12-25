@@ -209,11 +209,11 @@ func can_place(op_type: int, pos: Vector2i) -> bool:
 ## readers and verifier messages. "" when placement is allowed.
 func placement_problem(op_type: int, pos: Vector2i) -> String:
 	if not GameTypes.is_valid_op_type(op_type):
-		return I18n.t("unknown operator type")
+		return I18n.t("unknown piece type")
 	if not in_bounds(pos):
 		return I18n.t("outside the grid")
 	if _operators.has(pos):
-		return I18n.t("This cell is taken. Pick an empty cell, or move the operator first.")
+		return I18n.t("This cell is taken. Pick an empty cell, or move the piece first.")
 	match cell_kind(pos):
 		GameTypes.CellKind.WALL:
 			return I18n.t("cell is a %s") % Names.BARRIER

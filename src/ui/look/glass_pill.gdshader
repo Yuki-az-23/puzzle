@@ -29,6 +29,10 @@ uniform vec4 u_sheen_a;
 uniform vec4 u_sheen_b;
 // radial-gradient(130% 58% at 50% 112%, idle, clear 72%)
 uniform vec4 u_idle;
+// the idle pill's rim in the operator's own colour (PillColors.rim()); its
+// width: a share of the half length, its least, its most
+uniform vec4 u_rim;
+uniform vec3 u_rim_width = vec3(.116, 1.25, 2.5);
 // high contrast: a flat fill and a white edge
 uniform float u_hc = 0.;
 uniform vec4 u_flat;
@@ -62,6 +66,9 @@ void fragment(){
   // rgba(255,255,255,.12): painted last to first
   idle = mix(idle, vec3(1.), .12*inset(q - vec2(0., 1.), h, 0., 0.));
   idle = mix(idle, vec3(1.), .07*inset(q, h, 1., 0.));
+  // the rim, over both: a placed piece keeps the colour of its tile
+  float rim = clamp(h.y*u_rim_width.x, u_rim_width.y, u_rim_width.z);
+  idle = mix(idle, u_rim.rgb, inset(q, h, rim, 0.));
   // lit: the fill
   float y = u.y;
   vec3 fill = y < .20 ? mix(u_stops[0].rgb, u_stops[1].rgb, y/.20)

@@ -3,12 +3,12 @@
   "number": 32,
   "name": "Clean Cut",
   "world": 2,
-  "intro": "Tide [-] shatters small particles and refines 3s and 4s.",
-  "hint": "Wave 1 needs only the Kin. In wave 2, add the Tide where the dense particle must turn toward the Kin.",
-  "cue": "New: a Tide shatters small particles.",
+  "intro": "Tide [-] shatters 1s and 2s, and refines 3s and 4s.",
+  "hint": "Wave 1 needs only the Kin. In wave 2, add the Tide where the 4 must turn toward the Kin.",
+  "cue": "New: a Tide shatters 1s and 2s.",
   "tutorial": [
     {
-      "caption": "The [subtractor:Tide] | [bad:shatters] small particles",
+      "caption": "New piece: [subtractor:Tide]. | It [bad:shatters] 1s and 2s",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [2]}],
@@ -17,17 +17,13 @@
       }
     },
     {
-      "caption": "Density 3 or 4 | leaves [good:Refined]",
+      "caption": "[good:Refined] 3s and 4s | earn three times the points",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 4}],
         "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 4}],
         "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}]
       }
-    },
-    {
-      "caption": "[good:Refined] scores | three times as much",
-      "point": "score"
     }
   ],
   "grid_size": [4, 3],

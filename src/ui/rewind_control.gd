@@ -19,14 +19,18 @@ extends HBoxContainer
 ##                      alone). No number is
 ##                      drawn: the count is in the accessible description
 ##                      ("2 of 3 left"). The NARROW form is the word
-##                      "Rewind" over the pips; in the WIDE form (`wide`; no
+##                      "Rewind" over the pips; where the row has no room for
+##                      that word (set_controls(), `word`) it is BARE: a round
+##                      button like its neighbours, the icon over the pips
+##                      (bare_places()). In the WIDE form (`wide`; no
 ##                      HUD sets it at present) the icon has the
 ##                      word beside it, with the pips on a second line. The key is never on the
 ##                      button: it is in the tooltip (drawn as a keycap) and
 ##                      in the accessible description.
 ##   RewindFirstButton  "To wave 1": a round icon button like Hint
 ##                      (HudIcons.attach(), &"to_first", a bar and a
-##                      triangle pointing left), alone:
+##                      triangle pointing left), with its small word under
+##                      the icon where the row has room (set_controls()):
 ##                      its cost (2; 1 while wave 2 is planned) is in the
 ##                      tooltip and the accessible description. The second way to the
 ##                      hold action, for players who cannot hold (switch
@@ -52,7 +56,8 @@ extends HBoxContainer
 ##   held for RewindStamina.HOLD_SECONDS (0.7 s)  -> rewind_requested(true),
 ##                                                   once, while still down
 ##   From RewindStamina.HOLD_BAR_DELAY on a bar fills along the bottom of
-##   the button (hold_fraction()); it is a plain bar in every mode, steps
+##   the button (hold_fraction(), hold_track()); it is a plain bar in every
+##   mode, steps
 ##   with the frames and never flashes. When the hold completes without
 ##   enough stamina for wave 1, refused(true) is emitted instead. An
 ##   activation that comes without a press (an accessibility click) is a tap.
@@ -78,7 +83,11 @@ extends HBoxContainer
 ## Time moves with step(delta); _process() calls it. Tests call
 ## set_process(false) and step() themselves, never a real wait.
 ##
-## Sizes follow the font scale (narrow_size(), wide_size()); call
+## Sizes follow the control scale the HUD gives (set_controls(), E1: at a
+## large font scale the controls are held back to 44 px before one of them
+## would leave the screen), or the font scale while nobody gave one
+## (narrow_size(), wide_size(); size_at() is the narrow Rewind button's size
+## at any scale). Call
 ## apply_theme() after a settings change and refresh_key_hints() after the
 ## bindings change or when key hints come back (KeyHints, spec 15.23: while
 ## they are hidden the tooltip has no "Shortcut:"; the accessible
@@ -105,6 +114,8 @@ const StepProgress := preload("res://src/ui/step_progress.gd")
 ## The word on the wide Rewind button and its accessible name (English, the
 ## catalog key; shown through I18n.t()).
 const REWIND_WORD: String = "Rewind"
+## The word under the To wave 1 icon and its accessible name.
+const FIRST_WORD: String = "To wave 1"
 
 ## Text size of the word on the narrow button before the font scale.
 const NUMBER_PX: int = 12
@@ -112,17 +123,23 @@ const NUMBER_PX: int = 12
 const PIP_WIDTH: float = 8.0
 const PIP_HEIGHT: float = 6.0
 const PIP_GAP: float = 3.0
-## Between the two buttons: the gap between the buttons of the HUD's control
-## row (Hud.ROW_GAP), so the row has one gap.
+## Between the two buttons while nobody gave another gap: the gap between
+## the buttons of the HUD's control row (Hud.ROW_GAP). Where the row gives
+## some of its gap the HUD gives that here too (set_controls()), so the row
+## has one gap.
 const BUTTON_GAP: int = UiStyle.SPACE_2
 ## Padding inside the narrow button (the button box draws its own edge):
-## the rail buttons' side padding, so the word never touches the edge.
-const PAD_X: float = 12.0
+## the side padding of the round buttons' low pills with a word, its
+## neighbours in the row.
+const PAD_X: float = HudIcons.PILL_WORD_PAD
 const PAD_Y: float = 3.0
 ## Side padding of the wide button.
 const WIDE_PAD_X: float = 8.0
 ## Height of the hold bar.
 const HOLD_BAR: float = 3.0
+## From the bare button's bottom edge to its hold bar: at the very bottom the
+## round shape is too narrow for one.
+const BARE_BAR_BOTTOM: float = 4.0
 
 var rewind_button: Button = null
 var first_button: Button = null
@@ -135,6 +152,12 @@ var wide: bool = false:
 			wide = value
 			_update_sizes()
 
+## The scale of both buttons (set_controls()); 0: the font scale.
+var _control_scale: float = 0.0
+## Whether To wave 1 shows its word.
+var _first_word: bool = false
+## Whether the narrow Rewind button shows its word (else it is bare).
+var _word: bool = true
 var _wave_index: int = 0
 var _turns_total: int = 0
 var _planning: bool = false
@@ -168,7 +191,7 @@ func _init() -> void:
 	first_button = Keycap.KeyButton.new()
 	first_button.name = "RewindFirstButton"
 	_setup_button(first_button)
-	first_button.accessibility_name = I18n.t("To wave 1")
+	first_button.accessibility_name = I18n.t(FIRST_WORD)
 	# A round icon button like Hint, Tutorial and Restart (its own theme
 	# variation, size and focus look).
 	HudIcons.attach(first_button, &"to_first")
@@ -327,19 +350,65 @@ func refresh_key_hints() -> void:
 	_refresh()
 
 
-## Size of the narrow Rewind button at the current font scale: the word
-## over the pips.
-func narrow_size() -> Vector2:
+## Gives both buttons their scale (over 0), each its word (`first_word`: To
+## wave 1's, `word`: Rewind's) and the pair its gap (the HUD, from the plan).
+## A press that is down goes on (MOVING).
+func set_controls(control_scale: float, first_word: bool, gap: int = BUTTON_GAP, word: bool = true) -> void:
+	if gap != get_theme_constant(&"separation"):
+		add_theme_constant_override(&"separation", gap)
+	if is_equal_approx(control_scale, _control_scale) and first_word == _first_word and word == _word:
+		return
+	_control_scale = control_scale
+	_first_word = first_word
+	_word = word
+	_update_sizes()
+
+
+## Size of the narrow Rewind button at a control scale: the word over the
+## pips, in the active language; without `worded` a round button (pure).
+static func size_at(control_scale: float, worded: bool = true) -> Vector2:
+	if not worded:
+		return HudIcons.pill_size("", control_scale)
 	var face: Font = UiStyle.font(UiStyle.WEIGHT_SEMIBOLD)
-	var word: Vector2 = face.get_string_size(label_text(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _number_px())
-	var content: float = maxf(word.x, _pips_width())
-	var tall: float = PAD_Y * 2.0 + ceilf(face.get_height(_number_px())) + 3.0 + _unit(PIP_HEIGHT)
+	var px: int = _text_at(NUMBER_PX, control_scale)
+	var word: float = face.get_string_size(I18n.t(REWIND_WORD), HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
+	var content: float = maxf(word, _pips_width_at(control_scale))
+	var tall: float = PAD_Y * 2.0 + _narrow_tall(control_scale)
 	# At least the round icon buttons' height, so the row keeps its height
 	# and the hold bar has room under the pips.
-	return Vector2(maxf(UiStyle.SIZE_TARGET, ceilf(content + PAD_X * 2.0)), maxf(UiStyle.icon_button_side(), ceilf(tall)))
+	return Vector2(maxf(UiStyle.SIZE_TARGET, ceilf(content + PAD_X * 2.0)), maxf(HudIcons.pill_side(control_scale), ceilf(tall)))
 
 
-## Size of the wide Rewind button at the current font scale: the icon and
+## Where the bare Rewind button draws (pure): &"icon" where a low pill has
+## its icon, &"pips" under it, and &"bar", the hold's, as long as the round
+## shape is wide there.
+static func bare_places(control_scale: float) -> Dictionary:
+	var size: Vector2 = size_at(control_scale, false)
+	var icon: Rect2 = HudIcons.pill_icon_rect(size, true)
+	var pips: Vector2 = Vector2(_pips_width_at(control_scale), _unit_at(PIP_HEIGHT, control_scale))
+	var bottom: float = size.y - _unit_at(BARE_BAR_BOTTOM, control_scale)
+	# One pixel inside the round edge.
+	var radius: float = size.y * 0.5 - 1.0
+	var down: float = bottom - size.y * 0.5
+	var half: float = floorf(sqrt(maxf(0.0, radius * radius - down * down)))
+	return {
+		&"icon": icon,
+		&"pips": Rect2(Vector2(roundf((size.x - pips.x) * 0.5), icon.end.y + 3.0), pips),
+		&"bar": Rect2(size.x * 0.5 - half, bottom - HOLD_BAR - 2.0, half * 2.0, HOLD_BAR + 2.0),
+	}
+
+
+## Height of the narrow button's word and pips.
+static func _narrow_tall(control_scale: float) -> float:
+	return ceilf(UiStyle.font(UiStyle.WEIGHT_SEMIBOLD).get_height(_text_at(NUMBER_PX, control_scale))) + 3.0 + _unit_at(PIP_HEIGHT, control_scale)
+
+
+## Size of the narrow Rewind button now.
+func narrow_size() -> Vector2:
+	return size_at(_scale(), _word)
+
+
+## Size of the wide Rewind button now: the icon and
 ## the word on one line, the pips on a second.
 func wide_size() -> Vector2:
 	var face: Font = UiStyle.font(UiStyle.WEIGHT_SEMIBOLD)
@@ -349,7 +418,7 @@ func wide_size() -> Vector2:
 	var bottom: Vector2 = Vector2(_pips_width(), _unit(PIP_HEIGHT))
 	return Vector2(
 		maxf(UiStyle.SIZE_TARGET, ceilf(maxf(top.x, bottom.x) + WIDE_PAD_X * 2.0)),
-		maxf(UiStyle.icon_button_side(), ceilf(top.y + 2.0 + bottom.y + PAD_Y * 2.0)))
+		maxf(HudIcons.pill_side(_scale()), ceilf(top.y + 2.0 + bottom.y + PAD_Y * 2.0)))
 
 
 ## Width of the whole control in its wide form at the current font scale.
@@ -476,31 +545,53 @@ func _update_sizes() -> void:
 	if rewind_button == null or first_button == null:
 		return
 	rewind_button.custom_minimum_size = wide_size() if wide else narrow_size()
-	_style_pill(rewind_button, WIDE_PAD_X if wide else PAD_X)
+	HudIcons.set_pill(first_button, I18n.t(FIRST_WORD) if _first_word else "", _scale())
+	# The narrow button's content stands in its middle: with that much room
+	# over and under it the ends can be as round as its neighbours'.
+	if wide:
+		_style_pill(rewind_button, WIDE_PAD_X, PAD_Y)
+	elif not _word:
+		# Round, as its neighbours: what it draws lies inside the circle.
+		var half: float = floorf(rewind_button.custom_minimum_size.y * 0.5)
+		_style_pill(rewind_button, half, half)
+	else:
+		_style_pill(rewind_button, PAD_X, maxf(PAD_Y, floorf((rewind_button.custom_minimum_size.y - _narrow_tall(_scale())) * 0.5)))
 	rewind_button.queue_redraw()
 	first_button.queue_redraw()
 
 
 ## A black-glass pill for `button` (Dark Stage Phase 2): its corners no
-## rounder than keeps the drawn content (inset `pad_x` x PAD_Y) inside the
-## shape, so the two-line buttons are rounded rectangles; their size comes
-## from custom_minimum_size, never from the box.
-func _style_pill(button: Button, pad_x: float) -> void:
+## rounder than keeps the drawn content (inset `pad_x` x `pad_y`) inside the
+## shape; its size comes from custom_minimum_size, never from the box.
+func _style_pill(button: Button, pad_x: float, pad_y: float) -> void:
 	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]:
-		button.add_theme_stylebox_override(state, UiStyle.pill_button_box(&"glass", state, pad_x, PAD_Y))
+		button.add_theme_stylebox_override(state, UiStyle.pill_button_box(&"glass", state, pad_x, pad_y))
 
 
-## A size that grows with the font scale and never shrinks below its base.
-static func _unit(base: float) -> float:
-	return roundf(base * maxf(1.0, ThemePalette.font_scale()))
+## The scale the buttons have: the HUD's, or the font scale.
+func _scale() -> float:
+	return _control_scale if _control_scale > 0.0 else ThemePalette.font_scale()
+
+
+## A size that grows with a scale and never shrinks below its base.
+static func _unit_at(base: float, control_scale: float) -> float:
+	return roundf(base * maxf(1.0, control_scale))
+
+
+func _unit(base: float) -> float:
+	return _unit_at(base, _scale())
+
+
+static func _text_at(base: int, control_scale: float) -> int:
+	return maxi(UiStyle.MIN_TEXT_PX, roundi(float(base) * control_scale))
 
 
 func _number_px() -> int:
-	return ThemePalette.font_size(NUMBER_PX)
+	return _text_at(NUMBER_PX, _scale())
 
 
 func _label_px() -> int:
-	return UiStyle.text_px(UiStyle.RAIL_BUTTON_PX)
+	return _text_at(UiStyle.RAIL_BUTTON_PX, _scale())
 
 
 ## The side of the icon beside the word in the wide form.
@@ -514,14 +605,18 @@ func label_text() -> String:
 	return I18n.t(REWIND_WORD)
 
 
-func _pips_width() -> float:
+static func _pips_width_at(control_scale: float) -> float:
 	var count: float = float(RewindStamina.MAX_STAMINA)
-	return count * _unit(PIP_WIDTH) + (count - 1.0) * _unit(PIP_GAP)
+	return count * _unit_at(PIP_WIDTH, control_scale) + (count - 1.0) * _unit_at(PIP_GAP, control_scale)
 
 
-## Width of the To wave 1 button: a round icon button.
+func _pips_width() -> float:
+	return _pips_width_at(_scale())
+
+
+## Width of the To wave 1 button now.
 func _first_width() -> float:
-	return UiStyle.icon_button_side()
+	return HudIcons.pill_size(I18n.t(FIRST_WORD) if _first_word else "", _scale()).x
 
 
 ## The cost shown on the To wave 1 button ("2"; "1" while wave 2 is planned).
@@ -576,6 +671,11 @@ func _draw_rewind() -> void:
 		button.draw_string(face, Vector2(x + icon + _unit(4.0), baseline).round(), word_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px, ink)
 		y += top_height + 2.0
 		_draw_pips(button, Vector2((area.x - _pips_width()) * 0.5, y).round(), button.disabled)
+	elif not _word:
+		# Bare: the icon over the pips.
+		var places: Dictionary = bare_places(_scale())
+		_draw_glyph(button, &"rewind", places[&"icon"], ink)
+		_draw_pips(button, (places[&"pips"] as Rect2).position, button.disabled)
 	else:
 		# Narrow: the word over the pips.
 		var face: Font = UiStyle.font(UiStyle.WEIGHT_SEMIBOLD)
@@ -595,6 +695,17 @@ func _draw_hold_bar(button: Button) -> void:
 	var fraction: float = hold_fraction()
 	if fraction <= 0.0:
 		return
+	var track: Rect2 = hold_track()
+	button.draw_rect(track, UiStyle.color(&"signal.off"), true)
+	button.draw_rect(Rect2(track.position + Vector2.ONE, Vector2((track.size.x - 2.0) * fraction, HOLD_BAR)), ThemePalette.text(), true)
+	button.draw_rect(track.grow(-0.5), UiStyle.color(&"line.control"), false, 1.0)
+
+
+## Where the hold bar's track lies on the Rewind button now.
+func hold_track() -> Rect2:
+	if not wide and not _word:
+		return bare_places(_scale())[&"bar"]
+	var button: Button = rewind_button
 	# Kept inside the pill's rounded corners: the inset is where the
 	# corner's arc crosses the track's lowest row (1 px above the edge),
 	# plus 1 px so the outline clears the glass edge too.
@@ -605,9 +716,6 @@ func _draw_hold_bar(button: Button) -> void:
 		var r: float = float(box.call(&"corner_radius", Rect2(Vector2.ZERO, button.size)))
 		var up: float = minf(r, bottom)
 		inset = maxf(inset, ceilf(r - sqrt(maxf(0.0, r * r - (r - up) * (r - up)))) + 1.0)
-	var track: Rect2 = Rect2(inset, button.size.y - bottom - HOLD_BAR - 2.0, maxf(0.0, button.size.x - 2.0 * inset), HOLD_BAR + 2.0)
-	button.draw_rect(track, UiStyle.color(&"signal.off"), true)
-	button.draw_rect(Rect2(track.position + Vector2.ONE, Vector2((track.size.x - 2.0) * fraction, HOLD_BAR)), ThemePalette.text(), true)
-	button.draw_rect(track.grow(-0.5), UiStyle.color(&"line.control"), false, 1.0)
+	return Rect2(inset, button.size.y - bottom - HOLD_BAR - 2.0, maxf(0.0, button.size.x - 2.0 * inset), HOLD_BAR + 2.0)
 
 

@@ -122,7 +122,7 @@ func get_id_name() -> String:
 ## Screen-reader description, e.g. "Kin, plus, operator facing right, row 3,
 ## column 4" (rows and columns are 1-based for speech).
 func describe() -> String:
-	return I18n.t("%s, operator facing %s, row %d, column %d") % [
+	return I18n.t("%s, piece facing %s, row %d, column %d") % [
 		Names.spoken(type), GameTypes.dir_word(dir), pos.y + 1, pos.x + 1,
 	]
 

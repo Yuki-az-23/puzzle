@@ -3,11 +3,11 @@
   "number": 56,
   "name": "Two Notes Away",
   "world": 4,
-  "intro": "Prism, Kin, Prism: shift a note two steps along.",
-  "hint": "Each Observer takes one note. Frequency pieces come from Amplitude, Resonance pieces from Frequency. On the last wave only the lower Amplitude comes: Prism, then Kin, then Prism makes Resonance.",
+  "intro": "Prism, Kin, Prism: shift a type two steps on.",
+  "hint": "Each Observer takes one type. Frequency parts come from Amplitude, Resonance parts from Frequency. On the last wave only the lower Amplitude comes: Prism, then Kin, then Prism makes Resonance.",
   "tutorial": [
     {
-      "caption": "[red:Amplitude] pieces | shift to [blue:Frequency]",
+      "caption": "Half the [red:Amplitude] | shifts to [blue:Frequency]",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 4}],

@@ -23,9 +23,6 @@ extends RefCounted
 ##         &"word": "Pulse", or "Skip" in the replay (English; the view
 ##                  translates it)}
 ##   time_line(state)  the time line as drawn: "0:42", "0:08!", "‖ 0:42", ""
-##   drop_word(width)  true on a view narrower than WORD_MIN_WIDTH: narrow
-##                     phones drop Pulse's word before the time (the time is
-##                     the information)
 ##   time_size() / time_width() / face_width() / time_samples()  the
 ##                     reserved line's size: the widest time line Pulse can
 ##                     show ("‖ 10:00", "10:00!" and "‖ 0:10" with the
@@ -33,8 +30,15 @@ extends RefCounted
 ##                     the line under it. The triangle is part of a line's
 ##                     width whenever the state warns (face_width()), held
 ##                     too, exactly as _paint() draws it
+##   Every size takes a control scale (BoardLayout, E1: the controls are held
+##   back at a large font scale before one would leave the screen); without
+##   one, or with 0, it follows the font scale. pulse_size() is what Pulse
+##   needs at a scale for its icon, its word and the time, and word_px() the
+##   largest type of its word that fits a given Pulse (0: none does, the icon
+##   stands alone over the time, which is the information)
 ##
-## THE VIEW (an instance; not a node). attach() connects to the button's
+## THE VIEW (an instance; not a node; `control_scale` is its scale, set by
+## the HUD). attach() connects to the button's
 ## `draw` signal after HudIcons, which draws the icon and the word, and
 ## reserves the time line under them with HudIcons.set_sub_line(): its width
 ## counts in Pulse's minimum width whether the time shows or not, so Pulse
@@ -77,11 +81,10 @@ const LookLevel := preload("res://src/ui/look/look_level.gd")
 
 ## The warning starts with this many seconds left (shown time 0:10).
 const WARN_SECONDS: float = 10.0
-## A view narrower than this drops Pulse's word (narrow phones; it was the
-## HUD's PULSE_WORD_MIN_WIDTH).
-const WORD_MIN_WIDTH: float = 400.0
 ## Text size of the time before the font scale (mono).
 const TIME_PX: int = 12
+## The side padding of Pulse's box (UiStyle, BUTTON_PULSE).
+const SIDE_PAD: float = 16.0
 ## The line's height, its gap under the time and its distance from the
 ## pill's bottom edge, before the font scale (small_px(): never floored at
 ## 8 like UiStyle.px(), whose floor made 2 + 3 + 4 into 24 and pushed the
@@ -96,6 +99,8 @@ const TRACK_OUTLINE: int = UiStyle.BORDER_CONTROL
 ## The marks.
 const MARK_WARN: String = "!"
 const MARK_HELD: String = "‖"
+## The least type of Pulse's word: smaller, and the icon stands alone.
+const WORD_MIN_PX: int = 14
 ## The meta on the Pulse button that holds its face (read by tests and by
 ## the pseudo-locale sweep).
 const META: StringName = &"pulse_face"
@@ -109,6 +114,12 @@ var revealed: bool = false:
 	set(value):
 		if revealed != value:
 			revealed = value
+			_shown_key = "-"
+## The scale of the time and its line (see THE VIEW); 0: the font scale.
+var control_scale: float = 0.0:
+	set(value):
+		if not is_equal_approx(control_scale, value):
+			control_scale = value
 			_shown_key = "-"
 var clock: WaveClock = null
 var button: Button = null
@@ -150,11 +161,6 @@ static func time_line(face_state: Dictionary) -> String:
 	return time + mark
 
 
-## True on a view too narrow for Pulse's word (0 = not measured: keep it).
-static func drop_word(width: float) -> bool:
-	return width > 0.0 and width < WORD_MIN_WIDTH - 0.5
-
-
 ## The widest time lines Pulse can show (minutes up to 10), as face states
 ## ({time, mark, warn}): held, warning, and held in the warning (the line
 ## "‖ 0:10" with the triangle).
@@ -168,8 +174,13 @@ static func time_samples() -> Array[Dictionary]:
 	]
 
 
-static func time_px() -> int:
-	return UiStyle.text_px(TIME_PX)
+## The scale a size is asked at: `scale`, or the font scale with 0.
+static func _at(scale: float) -> float:
+	return scale if scale > 0.0 else UiStyle.font_scale()
+
+
+static func time_px(scale: float = 0.0) -> int:
+	return maxi(UiStyle.MIN_TEXT_PX, roundi(float(TIME_PX) * _at(scale)))
 
 
 static func time_font() -> Font:
@@ -177,37 +188,67 @@ static func time_font() -> Font:
 
 
 ## The side of the warning triangle and its gap before the time.
-static func warn_shape_side() -> float:
-	return roundf(float(time_px()) * 0.8)
+static func warn_shape_side(scale: float = 0.0) -> float:
+	return roundf(float(time_px(scale)) * 0.8)
 
 
-static func warn_shape_gap() -> float:
-	return roundf(float(time_px()) * 0.3)
+static func warn_shape_gap(scale: float = 0.0) -> float:
+	return roundf(float(time_px(scale)) * 0.3)
 
 
 ## Width of `line` as drawn, the warning triangle included when `warn` is
 ## true or the line ends with the warning mark.
-static func time_width(line: String, warn: bool = false) -> float:
-	var width: float = ceilf(time_font().get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1.0, time_px()).x)
+static func time_width(line: String, warn: bool = false, scale: float = 0.0) -> float:
+	var width: float = ceilf(time_font().get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1.0, time_px(scale)).x)
 	if warn or line.ends_with(MARK_WARN):
-		width += warn_shape_side() + warn_shape_gap()
+		width += warn_shape_side(scale) + warn_shape_gap(scale)
 	return width
 
 
 ## Width of a face state's time line as _paint() draws it: the triangle
 ## whenever the state warns, also while held ("‖ 0:08").
-static func face_width(face_state: Dictionary) -> float:
-	return time_width(time_line(face_state), bool(face_state.get(&"warn", false)))
+static func face_width(face_state: Dictionary, scale: float = 0.0) -> float:
+	return time_width(time_line(face_state), bool(face_state.get(&"warn", false)), scale)
 
 
 ## The reserved line under Pulse's icon and word: the widest sample, and the
 ## time's height plus the line under it.
-static func time_size() -> Vector2:
+static func time_size(scale: float = 0.0) -> Vector2:
 	var widest: float = 0.0
 	for sample: Dictionary in time_samples():
-		widest = maxf(widest, face_width(sample))
-	var tall: float = ceilf(time_font().get_height(time_px())) + float(small_px(LINE_GAP_PX) + small_px(LINE_PX) + small_px(LINE_BOTTOM_PX))
+		widest = maxf(widest, face_width(sample, scale))
+	var tall: float = ceilf(time_font().get_height(time_px(scale))) + float(small_px(LINE_GAP_PX, scale) + small_px(LINE_PX, scale) + small_px(LINE_BOTTOM_PX, scale))
 	return Vector2(widest, tall)
+
+
+## The type of Pulse's `word` in a Pulse `size` large (pure): the heading
+## step at the control scale, smaller where the width or the height (with
+## the time under it, `with_time`) asks for it; 0 when even WORD_MIN_PX does
+## not fit and the icon stands alone.
+static func word_px(word: String, size: Vector2, scale: float, with_time: bool) -> int:
+	var px: int = maxi(WORD_MIN_PX, UiStyle.type_px_at(&"heading", scale))
+	while px >= WORD_MIN_PX:
+		var need: Vector2 = _need(word, px, scale, with_time)
+		if need.x <= size.x + 0.5 and need.y <= size.y + 0.5:
+			return px
+		px -= 1
+	return 0
+
+
+## What Pulse needs at a control scale (pure) for its icon, `word` and the
+## time, as large as word_px() may make the word at least.
+static func pulse_size(word: String, scale: float, with_time: bool = true) -> Vector2:
+	return _need(word, WORD_MIN_PX if scale <= 1.0 else roundi(float(WORD_MIN_PX) * scale), scale, with_time)
+
+
+## The room of the icon and `word` in `px` (HudIcons' word form), the time
+## under them and the button's side padding.
+static func _need(word: String, px: int, scale: float, with_time: bool) -> Vector2:
+	var font: Font = UiStyle.font(UiStyle.WEIGHT_BOLD)
+	var icon: float = roundf(float(px) * HudIcons.WORD_ICON_SHARE)
+	var line: float = icon + roundf(float(px) * HudIcons.WORD_GAP_SHARE) + ceilf(font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x)
+	var time: Vector2 = time_size(scale) if with_time else Vector2.ZERO
+	return Vector2(ceilf(maxf(line, time.x)) + 2.0 * SIDE_PAD, maxf(icon, ceilf(font.get_height(px))) + time.y)
 
 
 # ----------------------------------------------------------------------------
@@ -227,7 +268,7 @@ func refresh() -> void:
 	if button == null or not is_instance_valid(button):
 		return
 	_state = current_state()
-	var reserve: Vector2 = time_size() if has_time() else Vector2.ZERO
+	var reserve: Vector2 = time_size(control_scale) if has_time() else Vector2.ZERO
 	var shown: bool = not String(_state[&"time"]).is_empty()
 	var key: String = "%s|%s|%s|%s" % [str(reserve), time_line(_state), str(_state[&"warn"]), _line_key()]
 	if key == _shown_key:
@@ -289,8 +330,8 @@ func track_rect() -> Rect2:
 		return Rect2()
 	var area: Vector2 = button.size
 	var inset: float = roundf(area.y * LINE_INSET_SHARE)
-	var tall: float = float(small_px(LINE_PX))
-	return Rect2(inset, area.y - float(small_px(LINE_BOTTOM_PX)) - tall, maxf(0.0, area.x - inset * 2.0), tall)
+	var tall: float = float(small_px(LINE_PX, control_scale))
+	return Rect2(inset, area.y - float(small_px(LINE_BOTTOM_PX, control_scale)) - tall, maxf(0.0, area.x - inset * 2.0), tall)
 
 
 ## The colour of the track's outline on a Pulse filled with `fill`:
@@ -327,18 +368,18 @@ func _paint() -> void:
 	var ink: Color = HudIcons.ink_of(button)
 	var sub: Rect2 = HudIcons.sub_rect(button)
 	var font: Font = time_font()
-	var px: int = time_px()
+	var px: int = time_px(control_scale)
 	var warn: bool = bool(face[&"warn"])
-	var width: float = face_width(face)
+	var width: float = face_width(face, control_scale)
 	var x: float = roundf((button.size.x - width) * 0.5)
 	if warn:
-		var side: float = warn_shape_side()
+		var side: float = warn_shape_side(control_scale)
 		var top: float = sub.position.y + roundf((font.get_height(px) - side) * 0.5)
 		var tri: PackedVector2Array = PackedVector2Array([
 			Vector2(x + side * 0.5, top), Vector2(x + side, top + side), Vector2(x, top + side)])
 		button.draw_colored_polygon(tri, ink)
 		_log({"kind": "warn_shape", "rect": Rect2(x, top, side, side)})
-		x += side + warn_shape_gap()
+		x += side + warn_shape_gap(control_scale)
 	var pos: Vector2 = Vector2(x, sub.position.y + font.get_ascent(px)).round()
 	button.draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px, ink)
 	_log({"kind": "time", "text": text, "pos": pos, "px": px,
@@ -375,7 +416,7 @@ func _log(entry: Dictionary) -> void:
 		draw_log.append(entry)
 
 
-## A small size of the face (gap, line, bottom distance) scaled with the font
-## scale, never below 1.
-static func small_px(base: int) -> int:
-	return maxi(1, roundi(float(base) * UiStyle.font_scale()))
+## A small size of the face (gap, line, bottom distance) at a scale, never
+## below 1.
+static func small_px(base: int, scale: float = 0.0) -> int:
+	return maxi(1, roundi(float(base) * _at(scale)))

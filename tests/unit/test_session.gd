@@ -1423,3 +1423,94 @@ func test_would_win_matches_resolve() -> void:
 			var result: TurnResult = session.resolve_pulse()
 			assert_eq(predicted, result.outcome == &"win")
 	assert_false(fixtures[0].would_win(null))
+
+
+# ----------------------------------------------------------------------------
+# THE PLAIN SUM (most_at_end())
+# ----------------------------------------------------------------------------
+
+func _shipped(number: int) -> GameSession:
+	for world: int in range(1, 6):
+		var path: String = "res://src/levels/data/world_%d/level_%02d.json" % [world, number]
+		if FileAccess.file_exists(path):
+			return GameSession.create(LevelData.load_from_file(path))
+	return null
+
+
+func test_most_at_end_counts_what_is_still_to_leave() -> void:
+	# Level 14: one particle in wave 1, two in wave 2, the Observer asks for 3.
+	var session: GameSession = _shipped(14)
+	assert_eq(session.most_at_end(0, 0, 0), 3, "nothing sent yet")
+	assert_eq(session.most_at_end(0, 0, 1), 2, "wave 1 lost: two are left")
+	assert_eq(session.most_at_end(0, 1, 1), 3, "wave 1 arrived")
+	assert_eq(session.most_at_end(0, 3, 2), 3, "nothing left to send")
+
+
+func test_most_at_end_counts_a_zone_s_own_types() -> void:
+	# Level 24: two Observers, one type each, and no Prism that changes one.
+	var session: GameSession = _shipped(24)
+	for zone: int in 2:
+		var own: int = 0
+		for source: LevelData.SourceDef in session.level.sources:
+			if session.level.collectors[zone].accepts.has(source.type):
+				for turn: int in session.turns_total:
+					own += source.count_for_turn(turn) * source.density
+		assert_eq(session.most_at_end(zone, 0, 0), own, "Observer %d" % (zone + 1))
+
+
+## Levels 51 and 53: two Observers share one supply with nothing to spare. What
+## is lost is missing for both together, though each alone could still fill.
+func test_too_little_left_counts_the_observers_together() -> void:
+	for number: int in [51, 53]:
+		var session: GameSession = _shipped(number)
+		var none: PackedInt32Array = PackedInt32Array([0, 0])
+		assert_false(session.too_little_left(none, 0), "level %d: nothing sent yet" % number)
+		assert_true(session.too_little_left(none, 1), "level %d: wave 1 lost" % number)
+		for zone: int in 2:
+			assert_true(session.most_at_end(zone, 0, 1) >= session.level.collectors[zone].required, "level %d: Observer %d alone could still fill" % [number, zone + 1])
+	# What one of them holds over its number helps the other nothing.
+	var both: GameSession = _shipped(51)
+	assert_true(both.too_little_left(PackedInt32Array([27, 0]), 2) == (21 > both.most_at_end(1, 0, 2)), "a surplus counts for nobody else")
+
+
+func test_too_little_left_of_one_observer_and_with_an_echo() -> void:
+	var session: GameSession = _shipped(14)
+	assert_false(session.too_little_left(PackedInt32Array([0]), 0))
+	assert_true(session.too_little_left(PackedInt32Array([0]), 1), "wave 1 lost: two are left for 3")
+	assert_false(session.too_little_left(PackedInt32Array([1]), 1))
+	assert_false(session.too_little_left(PackedInt32Array([3]), 2), "filled: nothing more is needed")
+	assert_false(_shipped(45).too_little_left(PackedInt32Array([0, 0]), 2), "an Echo makes more: nothing is sure")
+
+
+func test_most_at_end_with_operators_that_change_the_sum() -> void:
+	# An Echo makes more: no sum. A Prism turns types into others: all count.
+	var echo: int = 0
+	var prism: int = 0
+	for number: int in range(1, GameTypes.LEVEL_COUNT + 1):
+		var session: GameSession = _shipped(number)
+		if session.level.stock_of(GameTypes.OpType.MULTIPLIER) > 0:
+			echo += 1
+			assert_eq(session.most_at_end(0, 0, 0), -1, "level %d has an Echo" % number)
+		elif session.level.stock_of(GameTypes.OpType.DIVIDER) > 0:
+			prism += 1
+			var all: int = 0
+			for source: LevelData.SourceDef in session.level.sources:
+				for turn: int in session.turns_total:
+					all += source.count_for_turn(turn) * source.density
+			assert_eq(session.most_at_end(0, 0, 0), all, "level %d has a Prism" % number)
+	assert_true(echo > 0 and prism > 0, "both kinds are shipped (%d, %d)" % [echo, prism])
+
+
+## The sum never says "lost" about a try the stored line still wins.
+func test_most_at_end_holds_along_every_stored_line() -> void:
+	for number: int in range(1, GameTypes.LEVEL_COUNT + 1):
+		var session: GameSession = _shipped(number)
+		while not session.is_finished:
+			var held: Array[Dictionary] = session.zone_progress()
+			for zone: int in held.size():
+				var most: int = session.most_at_end(zone, held[zone]["delivered"], session.turn_index)
+				assert_true(most < 0 or most >= session.level.collectors[zone].required, "level %d, wave %d, Observer %d: %d of %d" % [number, session.turn_index + 1, zone + 1, most, session.level.collectors[zone].required])
+			session.apply_actions(session.solution_actions_for_current_turn())
+			session.resolve_pulse()
+			session.begin_plan()
+		assert_eq(session.outcome, GameTypes.OUTCOME_WIN, "level %d: the stored line wins" % number)

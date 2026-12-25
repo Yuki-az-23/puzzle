@@ -1,9 +1,10 @@
 extends "res://tests/test_base.gd"
 ## The HUD parts' pure rules: flow_lines() matches HFlowContainer (the
-## header's count and combo lines are HFlowContainers), portrait_floor() the
-## cell floor an upright board keeps, the wave readout's spoken wave and its
-## narrow forms (no heading before a pip wraps), and the level line's short
-## form ("Lv 25: ...") only when the full one does not fit. Also the Dark
+## header's count and combo lines are HFlowContainers) and flow_size() its
+## size, portrait_floor() the cell floor an upright board keeps, the wave
+## readout's spoken wave (its narrow forms: test_readout_types), title_fit(),
+## the level's name whole in the box it has (E4 of the mobile audit design
+## 2026-12-22), and pane_more(), where scrolling readouts go on. Also the Dark
 ## Stage boxes: UiStyle.calm_box() (never bordered, a soft edge no wider than
 ## its padding, flat in high contrast) and UiStyle.pill_box() (the glass
 ## pill, focus ring with a gap, no halo in high contrast or under reduced
@@ -30,6 +31,74 @@ func test_flow_lines_wrap_like_hflowcontainer() -> void:
 	var wide: Array[float] = [400.0, 50.0]
 	assert_eq(Hud.flow_lines(wide, 300.0, 10.0), [0, 1] as Array[int], "a line's first part always goes on it")
 	assert_eq(Hud.flow_lines([] as Array[float], 300.0, 10.0), [] as Array[int])
+
+
+## Where the lines of the count line end: a pane that scrolls ends at one of
+## them where it can (A WHOLE LINE in board_layout.gd).
+func test_flow_ends() -> void:
+	var sizes: Array[Vector2] = [Vector2(100.0, 20.0), Vector2(60.0, 30.0), Vector2(90.0, 40.0)]
+	assert_eq(Hud.flow_ends(sizes, 400.0, 10.0, 6.0), [40.0] as Array[float], "one line")
+	assert_eq(Hud.flow_ends(sizes, 170.0, 10.0, 6.0), [30.0, 76.0] as Array[float], "two lines, 6 apart")
+	assert_eq(Hud.flow_ends(sizes, 170.0, 10.0, 6.0, {2: 25.0}), [30.0, 61.0, 76.0] as Array[float], "the last part has a line of its own inside")
+	assert_eq(Hud.flow_ends(sizes, 400.0, 10.0, 6.0, {2: 25.0}), [40.0] as Array[float], "not where a part beside it goes on")
+	assert_eq(Hud.flow_ends([] as Array[Vector2], 400.0, 10.0, 6.0), [] as Array[float])
+
+
+## flow_size(): as wide as the widest line, every line as high as its highest
+## part, the lines `v_gap` apart; line_count() the number of them.
+func test_flow_size() -> void:
+	var sizes: Array[Vector2] = [Vector2(100.0, 20.0), Vector2(60.0, 44.0), Vector2(120.0, 17.0)]
+	assert_eq(Hud.flow_size(sizes, 400.0, 10.0, 6.0), Vector2(300.0, 44.0), "one line")
+	assert_eq(Hud.line_count(sizes, 400.0, 10.0), 1)
+	assert_eq(Hud.flow_size(sizes, 200.0, 10.0, 6.0), Vector2(170.0, 44.0 + 6.0 + 17.0), "the third wraps")
+	assert_eq(Hud.line_count(sizes, 200.0, 10.0), 2)
+	assert_eq(Hud.flow_size(sizes, 120.0, 10.0, 6.0), Vector2(120.0, 20.0 + 44.0 + 17.0 + 12.0), "each on a line of its own")
+	assert_eq(Hud.line_count(sizes, 120.0, 10.0), 3)
+	assert_eq(Hud.flow_size([] as Array[Vector2], 120.0, 10.0, 6.0), Vector2.ZERO)
+	assert_eq(Hud.line_count([] as Array[Vector2], 120.0, 10.0), 0)
+
+
+## line_spare(): what a part can grow by without moving any other to another
+## line, in whole pixels.
+func test_line_spare() -> void:
+	var sizes: Array[Vector2] = [Vector2(226.0, 23.0), Vector2(83.0, 17.0), Vector2(75.0, 17.0), Vector2(235.0, 37.0)]
+	assert_eq(Hud.line_spare(sizes, 1, 340.0, 12.0), 340.0 - 226.0 - 12.0 - 83.0, "beside the wave")
+	assert_eq(Hud.line_spare(sizes, 2, 340.0, 12.0), 340.0 - 75.0 - 12.0 - 235.0, "on the second line")
+	assert_eq(Hud.line_spare(sizes, 1, 340.7, 12.0), 19.0, "whole pixels")
+	assert_eq(Hud.line_spare(sizes, 0, 200.0, 12.0), 0.0, "wider than the line")
+	var before: Array[int] = Hud.flow_lines([226.0, 83.0, 75.0, 235.0] as Array[float], 340.0, 12.0)
+	assert_eq(Hud.flow_lines([226.0, 102.0, 75.0, 235.0] as Array[float], 340.0, 12.0), before, "grown by it: the same lines")
+
+
+## count_place(): the piece count takes the first of its sizes (in full,
+## shortened, then in a smaller type) that gives the line the fewest lines,
+## as near the score as it can stand. The numbers are those of level 41 at
+## 800x360 and font scale 2.0: a side column 205 px wide with the wave, the
+## Observers and the score.
+func test_the_piece_count_gives_way_before_its_row_breaks() -> void:
+	var line: Array[Vector2] = [Vector2(205.0, 59.0), Vector2(73.0, 34.0), Vector2(202.0, 45.0)]
+	var choices: Array[Vector2] = [Vector2(219.0, 34.0), Vector2(146.0, 34.0), Vector2(132.0, 31.0), Vector2(116.0, 27.0), Vector2(74.0, 17.0)]
+	assert_eq(Hud.count_place(choices, line, 2, 205.0, 12.0), Vector2i(3, 2), "beside the Observers in the largest type that fits there")
+	assert_eq(Hud.count_place(choices.slice(0, 2), line, 2, 205.0, 12.0), Vector2i(0, 2), "no choice saves the line: the first one")
+	assert_eq(Hud.count_place(choices, line, 2, 800.0, 12.0), Vector2i(0, 2), "room enough: in full, before the score")
+	assert_eq(Hud.count_place(choices, line, 2, 720.0, 12.0), Vector2i(1, 2), "shortened before its type is lowered")
+	var free_wave: Array[Vector2] = [Vector2(118.0, 24.0), Vector2(190.0, 34.0), Vector2(202.0, 45.0)]
+	assert_eq(Hud.count_place(choices, free_wave, 2, 205.0, 12.0), Vector2i(4, 1), "beside the wave where only that saves the line")
+
+
+## row_gap(): the buttons keep ROW_GAP (8) and give of it, never under 6,
+## only where that saves the row a line; a pair inside the row keeps the
+## same gap (`sizes` is asked again at every gap).
+func test_row_gap_gives_way_before_a_line_breaks() -> void:
+	var three: Callable = func(_gap: float) -> Array[Vector2]: return [Vector2(100.0, 44.0), Vector2(100.0, 44.0), Vector2(100.0, 44.0)] as Array[Vector2]
+	assert_eq(Hud.row_gap(three, 400.0), 8.0, "room enough")
+	assert_eq(Hud.row_gap(three, 316.0), 8.0, "just enough")
+	assert_eq(Hud.row_gap(three, 315.0), 7.0, "one pixel each saves the line")
+	assert_eq(Hud.row_gap(three, 312.0), 6.0, "two pixels each")
+	assert_eq(Hud.row_gap(three, 311.0), 8.0, "it breaks at any gap: the full gap")
+	assert_eq(Hud.row_gap(three, 90.0), 8.0, "one on each line")
+	var pair: Callable = func(gap: float) -> Array[Vector2]: return [Vector2(100.0 + gap + 100.0, 44.0), Vector2(100.0, 44.0)] as Array[Vector2]
+	assert_eq(Hud.row_gap(pair, 314.0), 7.0, "the pair's own gap gives way with the row's")
 
 
 func test_portrait_floor_by_phone_and_level() -> void:
@@ -69,7 +138,7 @@ func test_wave_readout_speaks_the_wave() -> void:
 	var indicator: WaveIndicator = WaveIndicator.new()
 	indicator.set_wave_particles(entries)
 	assert_eq(indicator.accessibility_description,
-		"Next wave: 3 Amplitude circle particles from Emitter 1, moving right; 1 Frequency square particle of density 2 from Emitter 2, moving right.")
+		"Next wave: 3 Amplitude circle particles from Emitter 1, moving right; 1 Frequency square particle worth 2 from Emitter 2, moving right.")
 	indicator.set_wave_particles(entries, "This wave")
 	assert_true(indicator.accessibility_description.begins_with("This wave: "), "the replay's caption")
 	indicator.set_wave_particles([] as Array[Dictionary])
@@ -79,49 +148,17 @@ func test_wave_readout_speaks_the_wave() -> void:
 	indicator.free()
 
 
-## NARROW (WaveIndicator's header): too narrow for one line, the readout
-## drops its heading before a pip wraps; narrower still, the heading stays
-## and all the pips go under the text together.
-func test_wave_readout_drops_its_heading_before_a_pip_wraps() -> void:
+## The heading stands apart from the count at every text size: at twice the
+## type "NEXT WAVE" ran into "1 of 3" with a gap made for the usual size.
+func test_the_wave_heading_stands_apart_from_its_count() -> void:
+	assert_near(WaveIndicator.heading_gap(12), 8.0, "small type")
+	assert_near(WaveIndicator.heading_gap(15), 8.0, "the usual type")
+	for px: int in [20, 23, 30]:
+		assert_true(WaveIndicator.heading_gap(px) >= float(px) * 0.5 - 0.5, "%d px type: %.1f px" % [px, WaveIndicator.heading_gap(px)])
 	var indicator: WaveIndicator = WaveIndicator.new()
 	indicator.set_waves(0, 3)
-	var full: Vector2 = indicator.strip_size(INF)
-	assert_eq(indicator.narrow_form(full.x), &"line", "its natural width: one line with the heading")
-	var one_line: float = full.y
-	var layout: Dictionary = indicator._layout(full.x)
-	assert_true(float(layout["heading_w"]) > 0.0, "the heading is drawn")
-	# A wing: narrower than the heading + readout + pips.
-	var wing: float = full.x - 20.0
-	assert_eq(indicator.narrow_form(wing), &"bare", "20 px short: the heading goes")
-	var bare: Vector2 = indicator.strip_size(wing)
-	assert_eq(bare.y, one_line, "still one line high")
-	assert_true(bare.x <= wing, "inside the width given (%s)" % str(bare))
-	layout = indicator._layout(bare.x)
-	assert_eq(float(layout["heading_w"]), 0.0, "no heading")
-	assert_eq(float(layout["text_x"]), 0.0, "the readout leads")
-	var pips: Array = layout["pips"]
-	assert_eq(pips.size(), 3)
-	for pip: Rect2 in pips:
-		assert_eq(pip.position.y, (pips[0] as Rect2).position.y, "every pip on the text's line")
-		assert_true(pip.end.x <= bare.x + 0.5, "every pip inside the width (%s in %.0f)" % [str(pip), bare.x])
-	# The same form in every state of the level.
-	indicator.set_waves(1, 3, true)
-	assert_eq(indicator.narrow_form(wing), &"bare", "the replay keeps the form")
-	indicator.set_waves(3, 3, false, true)
-	assert_eq(indicator.narrow_form(wing), &"bare", "the level's end keeps the form")
-	assert_true(indicator.describe().length() > 0, "the accessible name is still said")
-	# Too narrow even without the heading: heading back, all pips under.
-	indicator.set_waves(0, 8)
-	var tight: float = 110.0
-	assert_eq(indicator.narrow_form(tight), &"under", "8 waves in 110 px")
-	layout = indicator._layout(tight)
-	assert_true(float(layout["heading_w"]) > 0.0, "the heading is back")
-	pips = layout["pips"]
-	var line_h: float = float(layout["line_h"])
-	for pip: Rect2 in pips:
-		assert_true(pip.position.y >= line_h, "no pip is left beside the text (%s)" % str(pip))
-		assert_true(pip.end.x <= tight + 0.5, "every pip inside the width (%s)" % str(pip))
-	assert_eq(indicator.strip_size(tight).y, float(layout["height"]), "strip_size() gives that height")
+	var layout: Dictionary = indicator.call("_layout", 1000.0)
+	assert_near(float(layout["text_x"]) - float(layout["heading_w"]), WaveIndicator.heading_gap(int(layout["px"])), "and that gap is drawn")
 	indicator.free()
 
 
@@ -274,18 +311,61 @@ func test_waiting_readout_says_how_long_it_waited() -> void:
 	hud.free()
 
 
-func test_level_title_shortens_only_when_it_does_not_fit() -> void:
+## E4 (faults 22, 107, 130, 161, 218): the level's name stands whole in any
+## box a phone has for it: "Level 25: ..." in its full type where that fits,
+## else on two lines or smaller, then "Lv 25: ...", never under 12 px, never a
+## word broken inside and never cut.
+func test_the_levels_name_stands_whole_in_its_box() -> void:
 	var font: Font = UiStyle.font(UiStyle.WEIGHT_BOLD)
-	var px: int = 24
-	var name_text: String = "Fragment, Gather, Resolve"
-	var full: String = "Level 25: %s" % name_text
-	var full_width: float = font.get_string_size(full, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
-	assert_eq(Hud.short_level_title(25, name_text, font, px, full_width + 10.0), full, "fits: full form")
-	assert_eq(Hud.short_level_title(25, name_text, font, px, full_width - 10.0), "Lv 25: %s" % name_text, "too wide: short form")
-	assert_eq(Hud.short_level_title(25, name_text, font, px, 20.0), "Lv 25: %s" % name_text, "far too wide: short form (the label adds ...)")
-	assert_eq(Hud.short_level_title(3, "Two Gaps", null, px, 10.0), "Level 3: Two Gaps", "no font yet: full form")
-	assert_eq(Hud.short_level_title(3, "Two Gaps", font, px, 0.0), "Level 3: Two Gaps", "not laid out yet: full form")
+	var names: Array[String] = ["Turn", "Hold Equilibrium", "Fragment, Gather, Resolve", "Der Weg des geringsten Widerstands", "Коллапс волновой функции"]
+	for name_text: String in names:
+		var full: String = "Level 25: %s" % name_text
+		var short: String = "Lv 25: %s" % name_text
+		for wanted: int in [18, 24, 36]:
+			for box: Vector2 in [Vector2(134.0, 48.0), Vector2(170.0, 44.0), Vector2(230.0, 44.0), Vector2(370.0, INF)] as Array[Vector2]:
+				var fit: Dictionary = Hud.title_fit(full, short, font, wanted, box.x, box.y, 0.9)
+				var label: String = "%s, %d px in %s: %s" % [name_text, wanted, box, fit]
+				assert_true(fit[&"fits"], label)
+				assert_true(String(fit[&"text"]) == full or String(fit[&"text"]) == short, label)
+				var px: int = fit[&"px"]
+				assert_true(px >= UiStyle.MIN_TEXT_PX and px <= wanted, label)
+				var size: Vector2 = fit[&"size"]
+				assert_true(size.x <= box.x + 0.01 and size.y <= box.y + 0.01, label)
+				for word: String in String(fit[&"text"]).split(" ", false):
+					assert_true(font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x <= box.x, "%s: '%s' whole on a line" % [label, word])
+				# What a Label of that width would draw.
+				assert_true(Hud.title_lines(fit[&"text"], font, px, size.x) in range(1, int(fit[&"lines"]) + 1), "%s: %d lines at %.0f" % [label, Hud.title_lines(fit[&"text"], font, px, size.x), size.x])
 
+
+func test_the_levels_name_shrinks_only_as_far_as_it_must() -> void:
+	var font: Font = UiStyle.font(UiStyle.WEIGHT_BOLD)
+	var full: String = "Level 25: Hold Equilibrium"
+	var short: String = "Lv 25: Hold Equilibrium"
+	var full_w: float = font.get_string_size(full, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 24).x
+	var fit: Dictionary = Hud.title_fit(full, short, font, 24, full_w + 1.0, INF, 0.9)
+	assert_eq(fit[&"text"], full, "it fits: the full name")
+	assert_eq(int(fit[&"px"]), 24, "in its own type")
+	assert_eq(int(fit[&"rank"]), 0, "nothing was given up")
+	assert_eq(int(fit[&"lines"]), 1)
+	# A narrower box: a rank grows as the name gets smaller.
+	var last: int = 0
+	for share: float in [0.95, 0.8, 0.6, 0.45] as Array[float]:
+		fit = Hud.title_fit(full, short, font, 24, full_w * share, 30.0, 0.9)
+		assert_true(int(fit[&"rank"]) >= last, "%.2f: %s" % [share, fit])
+		last = fit[&"rank"]
+	assert_true(last > 0)
+	# Where nothing fits (no phone has such a box) it says so.
+	assert_false(Hud.title_fit(full, short, font, 24, 20.0, 12.0, 0.9)[&"fits"])
+
+
+## THE READOUTS SCROLL (Hud's header): the pane shows more above it (x), more
+## below it (y), or neither where it holds everything.
+func test_pane_more() -> void:
+	assert_eq(Hud.pane_more(100.0, 100.0, 0.0), Vector2i(0, 0), "all of it shows")
+	assert_eq(Hud.pane_more(160.0, 100.0, 0.0), Vector2i(0, 1), "at its top: more below")
+	assert_eq(Hud.pane_more(160.0, 100.0, 30.0), Vector2i(1, 1), "between")
+	assert_eq(Hud.pane_more(160.0, 100.0, 60.0), Vector2i(1, 0), "at its end: more above")
+	assert_eq(Hud.pane_more(160.0, 100.0, 59.8), Vector2i(1, 0), "half a pixel is no more")
 
 
 ## THE SCORE'S ROOM (Hud's HEADER TEXT): a centred one-line count line

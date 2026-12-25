@@ -4,10 +4,27 @@
   "name": "Balance Act",
   "world": 2,
   "intro": "Frequency has no Observer here; past 9, split the streams.",
-  "hint": "The Tide shatters Frequency before the Observer. Past 9, give each stream its own Kin. In wave 3 dense Amplitude climbs that column: clear it, and let the Tide halve both streams where they meet.",
+  "hint": "The Tide shatters Frequency before the Observer. Past 9, give each stream its own Kin. In wave 3 the big Amplitude climbs that column: clear it, and let the Tide halve both streams where they meet.",
   "tutorial": [
     {
-      "caption": "At most 9: | the rest is [bad:destroyed]",
+      "caption": "[blue:Frequency] has no [collector:Observer]: | it is [bad:lost]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "blue", "direction": "right"}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}]
+      }
+    },
+    {
+      "caption": "The [subtractor:Tide] | [bad:shatters] 1s and 2s",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "wave": [2]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}],
+        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "A [adder:Kin] holds 9: | more is [bad:lost]",
       "demo": {
         "grid_size": [5, 3],
         "sources": [
@@ -16,51 +33,6 @@
         ],
         "collection_zones": [{"position": [2, 2], "accepts": ["red"], "required": 9}],
         "operators": [{"type": "adder", "pos": [2, 0], "dir": "down"}]
-      }
-    },
-    {
-      "caption": "Give each stream | its own [adder:Kin]",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [
-          {"position": [0, 0], "type": "red", "direction": "right", "wave": [6]},
-          {"position": [4, 0], "type": "red", "direction": "left", "wave": [6]}
-        ],
-        "collection_zones": [
-          {"position": [1, 2], "accepts": ["red"], "required": 6},
-          {"position": [3, 2], "accepts": ["red"], "required": 6}
-        ],
-        "operators": [
-          {"type": "adder", "pos": [1, 0], "dir": "down"},
-          {"type": "adder", "pos": [3, 0], "dir": "down"}
-        ]
-      }
-    },
-    {
-      "caption": "The [subtractor:Tide] cools: | too cold is [bad:Basis]",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
-        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
-        "entropy": {"start": 33}
-      }
-    },
-    {
-      "caption": "[blue:Any other type] | is [bad:lost]",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "blue", "direction": "right"}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}]
-      }
-    },
-    {
-      "caption": "The [subtractor:Tide] | [bad:shatters] small particles",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "wave": [2]}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}],
-        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}]
       }
     }
   ],

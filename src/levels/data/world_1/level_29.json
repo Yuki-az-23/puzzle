@@ -4,11 +4,11 @@
   "name": "At Most Nine",
   "world": 1,
   "intro": "A particle holds at most 9.",
-  "hint": "Over 9, the rest is lost: give one stream its own road. Rewind takes back a wave.",
+  "hint": "Does a Kin get more than 9? Send one of its streams another way.",
   "cue": "New: at most 9; the rest is lost.",
   "tutorial": [
     {
-      "caption": "At most 9: | the rest is [bad:destroyed]",
+      "caption": "A [adder:Kin] holds 9: | more is [bad:lost]",
       "demo": {
         "grid_size": [5, 3],
         "sources": [
@@ -36,9 +36,6 @@
           {"type": "adder", "pos": [3, 0], "dir": "down"}
         ]
       }
-    },
-    {
-      "caption": "Rewind takes back | a wave"
     }
   ],
   "grid_size": [4, 4],

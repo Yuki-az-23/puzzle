@@ -198,7 +198,7 @@ const VARIANTS: Dictionary = {
 	"768x1024 font 2.0 touch": ["top", 1],
 	"1280x720 font 2.0 he": ["side", 2],
 	"1024x600 font 2.0 he": ["quiet", 3],
-	"960x540 font 2.0 he": ["quiet", 3],
+	"960x540 font 2.0 he": ["quiet", 4],
 	"1366x1024 font 2.0 he": ["side", 0],
 	"1280x720 font 2.0 he touch": ["side", 1],
 	"1024x600 font 1.5 he touch": ["side", 1],
@@ -440,6 +440,11 @@ func _state(size: Vector2i, scale: float, hc: bool, language: String, touch: boo
 	var may_scroll: bool = upright and scale > 1.0
 	if not may_scroll:
 		_check(overflow <= 0.5, "%s: fits without scrolling (overflow %.0f px)" % [where, overflow])
+	# A page higher than its parts need stands lower than its scroll bar says
+	# and jumps at the first swipe.
+	var page: Control = screen.get(&"_frame") as Control
+	var least: float = maxf(scroll.size.y, page.get_combined_minimum_size().y)
+	_check(absf(page.size.y - least) <= 1.0, "%s: the page is as high as its parts need (%.0f of %.0f)" % [where, page.size.y, least])
 	var wide: PackedStringArray = PackedStringArray()
 	var small: PackedStringArray = PackedStringArray()
 	var low: PackedStringArray = PackedStringArray()
@@ -457,6 +462,21 @@ func _state(size: Vector2i, scale: float, hc: bool, language: String, touch: boo
 	_check(wide.is_empty(), "%s: nothing sticks out at the side %s" % [where, str(wide)])
 	_check(small.is_empty(), "%s: no text under %d px %s" % [where, UiStyle.MIN_TEXT_PX, str(small)])
 	_check(low.is_empty(), "%s: every button on screen and at least 44 px %s" % [where, str(low)])
+	# A page that scrolls ends above its footer: the stars and the language
+	# button never lie over Play, Levels or Settings (and take their touch).
+	var over: PackedStringArray = PackedStringArray()
+	var foot: Control = screen.find_child("Footer", true, false) as Control
+	for node: Node in (screen.find_child("Column", true, false) as Control).find_children("*", "Control", true, false):
+		var part: Control = node as Control
+		if not part.is_visible_in_tree():
+			continue
+		var seen: Rect2 = part.get_global_rect().intersection(scroll.get_global_rect())
+		for fixed: Control in [foot, picker]:
+			if fixed != null and fixed.is_visible_in_tree() and seen.has_area() and fixed.get_global_rect().grow(-0.5).intersects(seen):
+				over.append("%s over %s" % [fixed.name, part.name])
+	_check(over.is_empty(), "%s: the footer lies over nothing of the page %s" % [where, str(over)])
+	if overflow > 0.5:
+		_check(scroll.size.y >= 2.0 * UiStyle.SIZE_TARGET, "%s: a page that scrolls shows two buttons' height (%.0f px)" % [where, scroll.size.y])
 
 	var shown: bool = bool(screen.call(&"stage_shown"))
 	_check(shown == (arrangement != "quiet"), "%s: the stage shows exactly in SIDE and TOP" % where)

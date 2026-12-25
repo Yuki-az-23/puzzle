@@ -26,10 +26,10 @@ extends RefCounted
 ## drew them in, so blending gives the same pixels. An antialiased line is
 ## its core at full alpha plus FEATHER px on each side fading to 0, mitred
 ## joints and ends that run on FEATHER px: the geometry of the renderer's
-## own antialiased polyline. That it gives the same pixels was checked once
-## by hand (2026-11-26, a screenshot diff against draw_polyline() in a
-## SubViewport); no test repeats it, because a headless run has no
-## renderer. tests/unit/test_grid_glass.gd guards only the geometry (the
+## own antialiased polyline (LineMesh.add_line()). That it gives the same
+## pixels was checked once by hand (2026-11-26, a screenshot diff against
+## draw_polyline() in a SubViewport); no test repeats it, because a headless
+## run has no renderer. tests/unit/test_grid_glass.gd guards only the geometry (the
 ## feather's reach, the mitres, the ends, the parts and their colours), so a
 ## change to FEATHER, the mitre clamp or the ends needs that screenshot
 ## check again. Nothing of it moves, glows or changes in a frame: the board
@@ -39,10 +39,11 @@ extends RefCounted
 ## Pure: static functions, no scene tree. The colours come from UiStyle.
 
 const GridCell := preload("res://src/grid/grid_cell.gd")
+const LineMesh := preload("res://src/ui/look/line_mesh.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 
 ## The antialiasing feather of a line, in px on each side.
-const FEATHER: float = 1.25
+const FEATHER: float = LineMesh.FEATHER
 ## A cell smaller than this draws nothing (as GridCell._draw()).
 const MIN_EXTENT: float = 4.0
 
@@ -82,20 +83,20 @@ static func cell_template(cell_px: float, is_wall: bool, high_contrast: bool, gr
 	var outline: PackedVector2Array = shape.duplicate()
 	outline.append(shape[0])
 	if is_wall:
-		_add_fan(points, colors, shape, UiStyle.color(&"wall.fill"))
+		LineMesh.add_fan(points, colors, shape, UiStyle.color(&"wall.fill"))
 		var hatch: Color = UiStyle.color(&"wall.hatch")
 		var step: float = inner.size.y / 3.0
 		for row: int in range(1, 3):
 			var y: float = inner.position.y + step * float(row)
-			_add_segment(points, colors, Vector2(inner.position.x, y), Vector2(inner.end.x, y), hatch, 2.0)
+			LineMesh.add_segment(points, colors, Vector2(inner.position.x, y), Vector2(inner.end.x, y), hatch, 2.0)
 		for row: int in 3:
 			var shift: float = 0.33 if row % 2 == 0 else 0.66
 			var x: float = inner.position.x + inner.size.x * shift
 			var top: float = inner.position.y + step * float(row)
-			_add_segment(points, colors, Vector2(x, top), Vector2(x, top + step), hatch, 2.0)
+			LineMesh.add_segment(points, colors, Vector2(x, top), Vector2(x, top + step), hatch, 2.0)
 		add_line(points, colors, outline, UiStyle.color(&"wall.edge"), 2.0)
 		return {"points": points, "colors": colors}
-	_add_fan(points, colors, shape, UiStyle.color(&"cell.glass"))
+	LineMesh.add_fan(points, colors, shape, UiStyle.color(&"cell.glass"))
 	if high_contrast:
 		add_line(points, colors, outline, UiStyle.color(&"cell.edge"), 2.0)
 		return {"points": points, "colors": colors}
@@ -126,93 +127,9 @@ static func draw(canvas: RID, mesh: Dictionary) -> void:
 
 ## An antialiased line through `path`, `width` px wide in `color`,
 ## appended as triangles, the way the renderer draws draw_polyline(path,
-## color, width, true): the core at the colour's alpha and FEATHER px on
-## each side fading to 0, mitred at every inner point, and at each end
-## the line runs on FEATHER px more, fading to 0. A path whose last point
-## is its first (a closed outline, as GridCell drew it) is a loop: mitred
-## at every point and with no ends, as the renderer draws it.
+## color, width, true) (LineMesh.add_line(), which holds the geometry).
 static func add_line(points: PackedVector2Array, colors: PackedColorArray, path: PackedVector2Array, color: Color, width: float) -> void:
-	var count: int = path.size()
-	if count < 2 or color.a <= 0.0:
-		return
-	# A path that ends where it starts is a loop (as the renderer treats
-	# it): mitred at every point, the first too, and no ends.
-	var closed: bool = count > 3 and path[0].is_equal_approx(path[count - 1])
-	if closed:
-		path = path.slice(0, count - 1)
-		count -= 1
-	var half: float = width * 0.5
-	var offsets: Array[float] = [-(half + FEATHER), -half, half, half + FEATHER]
-	var clear: Color = Color(color.r, color.g, color.b, 0.0)
-	var tints: Array[Color] = [clear, color, color, clear]
-	var normals: PackedVector2Array = PackedVector2Array()
-	for i: int in count:
-		normals.append(_miter(path, i, closed))
-	for i: int in (count if closed else count - 1):
-		var j: int = (i + 1) % count
-		for band: int in 3:
-			var a0: Vector2 = path[i] + normals[i] * offsets[band]
-			var a1: Vector2 = path[i] + normals[i] * offsets[band + 1]
-			var b0: Vector2 = path[j] + normals[j] * offsets[band]
-			var b1: Vector2 = path[j] + normals[j] * offsets[band + 1]
-			var ca0: Color = tints[band]
-			var ca1: Color = tints[band + 1]
-			points.append_array([a0, b0, b1, a0, b1, a1])
-			colors.append_array([ca0, ca0, ca1, ca0, ca1, ca1])
-	if closed:
-		return
-	# The ends: the core runs on FEATHER px, fading out.
-	for end: int in [0, count - 1]:
-		var inward: int = 1 if end == 0 else count - 2
-		var along: Vector2 = path[end] - path[inward]
-		if along.length_squared() < 0.000001:
-			continue
-		# A mitred frame: the core's end fades along the line, its feathers
-		# across it, and the two meet on the diagonals.
-		var at: Vector2 = path[end]
-		var out: Vector2 = along.normalized() * FEATHER
-		var core: Vector2 = normals[end] * half
-		var rim: Vector2 = normals[end] * (half + FEATHER)
-		points.append_array([at - core, at + core, at + out + rim, at - core, at + out + rim, at + out - rim,
-			at - core, at - rim, at + out - rim, at + core, at + rim, at + out + rim])
-		colors.append_array([color, color, clear, color, clear, clear, color, clear, clear, color, clear, clear])
-
-
-## The mitred normal at point `i` of `path`, scaled so that a line keeps
-## its width through the joint (at most twice the width at a sharp turn);
-## at an end of an open path, the end segment's normal. `closed`: the path
-## runs on from its last point to its first.
-static func _miter(path: PackedVector2Array, i: int, closed: bool = false) -> Vector2:
-	var count: int = path.size()
-	if not closed and i == 0:
-		return _normal(path[0], path[1])
-	if not closed and i == count - 1:
-		return _normal(path[i - 1], path[i])
-	var n_prev: Vector2 = _normal(path[(i - 1 + count) % count], path[i])
-	var n_next: Vector2 = _normal(path[i], path[(i + 1) % count])
-	var sum: Vector2 = n_prev + n_next
-	if sum.length_squared() < 0.000001:
-		return n_next
-	var miter: Vector2 = sum.normalized()
-	return miter / maxf(miter.dot(n_next), 0.5)
-
-
-static func _normal(a: Vector2, b: Vector2) -> Vector2:
-	var d: Vector2 = b - a
-	if d.length_squared() < 0.000001:
-		return Vector2.ZERO
-	return Vector2(-d.y, d.x).normalized()
-
-
-## A straight line of `width` without antialiasing (as draw_line()).
-static func _add_segment(points: PackedVector2Array, colors: PackedColorArray, a: Vector2, b: Vector2, color: Color, width: float) -> void:
-	var d: Vector2 = b - a
-	if d.length_squared() < 0.000001:
-		return
-	var n: Vector2 = Vector2(-d.y, d.x).normalized() * width * 0.5
-	points.append_array([a - n, b - n, b + n, a - n, b + n, a + n])
-	for k: int in 6:
-		colors.append(color)
+	LineMesh.add_line(points, colors, path, color, width, FEATHER)
 
 
 static func _add_rect(points: PackedVector2Array, colors: PackedColorArray, rect: Rect2, color: Color) -> void:
@@ -223,10 +140,3 @@ static func _add_rect(points: PackedVector2Array, colors: PackedColorArray, rect
 	points.append_array([a, b, c, a, c, d])
 	for k: int in 6:
 		colors.append(color)
-
-
-## A convex polygon as a fan from its first point.
-static func _add_fan(points: PackedVector2Array, colors: PackedColorArray, shape: PackedVector2Array, color: Color) -> void:
-	for i: int in range(1, shape.size() - 1):
-		points.append_array([shape[0], shape[i], shape[i + 1]])
-		colors.append_array([color, color, color])

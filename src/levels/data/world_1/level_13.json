@@ -4,10 +4,10 @@
   "name": "Top Shelf",
   "world": 1,
   "intro": "The streams rise; the Observer waits at the top.",
-  "hint": "Each wave, put the Kin in the top row, right where the stream rises.",
+  "hint": "Each wave, put the Kin in the top row, above the stream that rises.",
   "tutorial": [
     {
-      "caption": "[red:Particles] rise | a [adder:Kin] turns them",
+      "caption": "This [red:stream] rises: | a [adder:Kin] turns it",
       "demo": {
         "grid_size": [
           5,
@@ -47,8 +47,8 @@
       }
     },
     {
-      "caption": "A new stream | slide the [adder:Kin] over",
-      "cue": "end",
+      "caption": "A new stream: | slide the [adder:Kin] over",
+      "cue": "place",
       "demo": {
         "grid_size": [
           5,

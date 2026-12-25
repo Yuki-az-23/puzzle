@@ -1,6 +1,7 @@
 extends SceneTree
 ## Headless check of fairness rule F1: "following the in-game hints, turn
-## after turn, wins the level".
+## after turn, wins the level", and does it with no more pieces than the
+## stored line, so that a hint never costs a star or the "best".
 ##
 ## Usage (from the project folder; quote the path if it contains spaces):
 ##   godot --headless --path . --script res://tests/hint_player.gd
@@ -30,18 +31,21 @@ extends SceneTree
 ## asks again, and pulses when the hint says nothing is left to change.
 ##
 ## Output, one line per level, then a summary:
-##   L10 Balance Act   WIN   3 stars  score 2670  chaos 66.0 [30-70]  hints 10  changes 6
+##   L10 Balance Act   WIN   3 stars  score 2670  chaos 66.0 [30-70]  hints 10  changes 6  pieces 3 (best 3)
 ##   L10 Balance Act   FAIL  incomplete  0 stars  score 2380  chaos 74.0 [30-70]  wrong at turn 3: <why>
 ##   L10 Balance Act   LOST  incomplete  ...  (the hint itself said: no known way to win)
 ##       turn 1: Hint: row 8, column 6, a Kin facing right.  [place, route solution]
 ##       turn 1: pulse with Kin [5,5] down, ...: +330 points, 5 collected, 1 lost, chaos 55.0
 ##   === hint player: 64 won, 0 failed ===
 ## "chaos 66.0 [30-70]" is the final chaos and the equilibrium zone; "hints"
-## counts the times the hint was asked, "changes" the changes made.
+## counts the times the hint was asked, "changes" the changes made, "pieces"
+## the most pieces on the board at a pulse, "best" the stored line's.
 ##
 ## Exit code = number of levels the hint-follower does not win (capped at
-## 100; bad arguments = 100). A missing level file counts as a failure. With
-## --late, levels listed as LOST are not counted.
+## 100; bad arguments = 100). A missing level file counts as a failure, and so
+## does a level won with more pieces than the best (not with --scramble or
+## --late, which spoil the board themselves). With --late, levels listed as
+## LOST are not counted.
 
 const LevelData := preload("res://src/levels/level_data.gd")
 const LevelArgs := preload("res://tests/level_args.gd")
@@ -86,7 +90,9 @@ func _initialize() -> void:
 		var report: Dictionary = HintFollower.play(level, {"scramble": scramble, "seed": seed_value, "late": late})
 		for line: String in HintFollower.report_lines(report, verbose):
 			print(line)
-		if bool(report["won"]):
+		if bool(report["won"]) and not scramble and late == 0 and int(report["pieces"]) > int(report["best"]):
+			failed.append("%s (%d pieces, the best is %d)" % [label, int(report["pieces"]), int(report["best"])])
+		elif bool(report["won"]):
 			won += 1
 		elif late > 0 and bool(report["told_lost"]):
 			lost += 1

@@ -5,46 +5,23 @@
   "world": 4,
   "intro": "An Observer you leave waiting asks for one more.",
   "hint": "Both gauge ends are close: Echo heats, Tide cools, a Prism turns particles too small to break. Feed the waiting Amplitude Observer. When many Amplitude come, move the Echo onto Frequency; when few come, move it back.",
-  "cue": "New: Observers that wait.",
+  "cue": "New: a skipped Observer asks for more.",
   "tutorial": [
     {
-      "caption": "Two limits: | [chaos:too hot], [order:too cold]",
-      "point": "gauge"
-    },
-    {
-      "caption": "The [subtractor:Tide] cools: | too cold is [bad:Basis]",
-      "cue": "end",
+      "caption": "Skip an [collector:Observer]: | it asks for one more",
+      "cue": "collect",
       "demo": {
         "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "density": 6, "wave": [3]}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["blue"], "required": 9}],
-        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
-        "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 70, "stagnation_threshold": 30, "start": 44}
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [1, 1, 1]}],
+        "collection_zones": [
+          {"position": [4, 1], "accepts": ["red"], "required": 3},
+          {"position": [2, 0], "accepts": ["red"], "required": 2, "waiting": true}
+        ],
+        "turns": [{"actions": []}, {"actions": []}, {"actions": []}]
       }
     },
     {
-      "caption": "The [multiplier:Echo] heats: | too hot is [bad:Overlord]",
-      "cue": "end",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [6]}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 12}],
-        "operators": [{"type": "multiplier", "pos": [2, 1], "dir": "right"}],
-        "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 70, "stagnation_threshold": 30, "start": 56}
-      }
-    },
-    {
-      "caption": "Too small? | A [divider:Prism] just turns it",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "wave": [3]}],
-        "collection_zones": [{"position": [2, 2], "accepts": ["red"], "required": 3}],
-        "operators": [{"type": "divider", "pos": [2, 0], "dir": "down"}],
-        "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 70, "stagnation_threshold": 30, "start": 50}
-      }
-    },
-    {
-      "caption": "Unfed: one more. | Fed: one back.",
+      "caption": "Feed it: | it asks for one less",
       "cue": "place",
       "demo": {
         "grid_size": [5, 3],
@@ -55,14 +32,20 @@
         ],
         "turns": [
           {"actions": []},
-          {"actions": [{"op": "place", "type": "adder", "pos": [2, 1], "dir": "up"}]},
+          {"actions": [{"op": "place", "type": "divider", "pos": [2, 1], "dir": "up"}]},
           {"actions": []}
         ]
       }
     },
     {
-      "caption": "Swap the Echo | when the wave changes",
-      "point": "tray"
+      "caption": "1s and 2s: | a [divider:Prism] only turns them",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "wave": [3]}],
+        "collection_zones": [{"position": [2, 2], "accepts": ["red"], "required": 3}],
+        "operators": [{"type": "divider", "pos": [2, 0], "dir": "down"}],
+        "entropy": {"equilibrium_min": 38, "equilibrium_max": 60, "overload_threshold": 70, "stagnation_threshold": 30, "start": 50}
+      }
     }
   ],
   "grid_size": [10, 10],

@@ -84,6 +84,15 @@ static func parts(rect: Rect2) -> Array[Dictionary]:
 	return out
 
 
+## The capsule's closed line in `rect`. No point stands in it twice: where two
+## arcs meet at the left and the right end the renderer left a small notch
+## (phone audit, 24 December).
+static func outline(rect: Rect2) -> PackedVector2Array:
+	var points: PackedVector2Array = GlassPillBox.capsule_points(rect)
+	points.append(points[0])
+	return GlassPillBox.without_repeats(points)
+
+
 ## The colour a part's token is drawn in, for a contrast mode and a
 ## colour-blind mode.
 static func color_of(token: StringName, hc: bool, mode: StringName) -> Color:
@@ -96,9 +105,7 @@ func _draw() -> void:
 	for part: Dictionary in parts(Rect2(Vector2.ZERO, size)):
 		var tint: Color = color_of(part["token"], hc, mode)
 		if part.has("rect"):
-			var outline: PackedVector2Array = GlassPillBox.capsule_points(part["rect"])
-			outline.append(outline[0])
-			draw_polyline(outline, tint, float(part["width"]), true)
+			draw_polyline(outline(part["rect"]), tint, float(part["width"]), true)
 		else:
 			draw_circle(part["centre"], float(part["radius"]), tint, true, -1.0, true)
 

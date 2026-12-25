@@ -52,6 +52,17 @@ func test_parts_are_the_svg_shapes() -> void:
 	assert_near(float(left["radius"]), float(right["radius"]), "the side dots alike")
 
 
+## A point that stands twice in a line leaves a notch where the arcs meet, at
+## the left and the right end.
+func test_the_outline_is_one_closed_line_with_no_point_twice() -> void:
+	for width: float in [84.0, 104.0, 156.0]:
+		var capsule: Dictionary = _by_name(BrandSymbol.parts(Rect2(Vector2.ZERO, BrandSymbol.size_for(width, 1.0))), &"capsule")
+		var points: PackedVector2Array = BrandSymbol.outline(capsule["rect"])
+		assert_true(points.size() > 40 and points[0].is_equal_approx(points[-1]), "closed, and round (%d points)" % points.size())
+		for i: int in points.size() - 1:
+			assert_false(points[i].is_equal_approx(points[i + 1]), "%.0f wide: point %d stands twice" % [width, i])
+
+
 func test_tokens_follow_high_contrast() -> void:
 	var parts: Array[Dictionary] = BrandSymbol.parts(Rect2(Vector2.ZERO, Vector2(86.0, 40.0)))
 	var tokens: Dictionary = {}

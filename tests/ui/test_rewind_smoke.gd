@@ -3,6 +3,7 @@ extends SceneTree
 ## board.
 ##
 ##   godot --headless --path . --script res://tests/ui/test_rewind_smoke.gd
+##   ... -- --exact | --rules | --controls | --look | --main   (one part)
 ##
 ## Part 1, exact state. On level 44 (entropy), level 55 (a source inside the
 ## grid, a required combo) and level 60 (auto-pulse): play two waves of the
@@ -94,6 +95,7 @@ const GameBoardScript := preload("res://src/main/game_board.gd")
 const DebugCommands := preload("res://src/debug/debug_commands.gd")
 const LevelComplete := preload("res://src/menus/level_complete.gd")
 const StageLight := preload("res://src/ui/stage_light.gd")
+const TapGuard := preload("res://src/ui/tap_guard.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const MAIN_SCENE: String = "res://src/main/main.tscn"
@@ -103,7 +105,8 @@ const SCRATCH_SETTINGS: String = "user://test_rewind_settings.cfg"
 const LEVEL_ENTROPY: int = 44
 const LEVEL_INTERIOR: int = 55
 const LEVEL_TIMED: int = 60
-const LEVEL_PLAIN: int = 29
+## Rewind shows from level 30 (HudReveal; mobile audit 2026-12-22).
+const LEVEL_PLAIN: int = 30
 ## A 12 by 10 grid: the wings at 1024x600 (design B.2).
 const LEVEL_WINGS: int = 62
 ## A level whose stored solution leaves operators in stock while wave 3 is
@@ -163,6 +166,8 @@ var _stamina: RewindStamina = null
 
 
 func _initialize() -> void:
+	# This test taps faster than a person can.
+	TapGuard.off = true
 	_catcher = ErrorCatcher.new()
 	OS.add_logger(_catcher)
 	process_frame.connect(_run, CONNECT_ONE_SHOT)
@@ -235,28 +240,35 @@ func _run() -> void:
 	_events.connect("wave_rewound", func(turn: int, to_first: bool) -> void:
 		_rewound.append({"turn": turn, "to_first": to_first}))
 
-	for n: int in [LEVEL_ENTROPY, LEVEL_INTERIOR, LEVEL_TIMED]:
-		await _test_exact_state(n)
-	await _test_waiting_marks()
-	await _test_refusals()
-	await _test_stamina()
-	await _test_wave_two_cost()
-	await _test_hint_state()
-	await _test_follow_me_rewind()
-	await _test_views_after_rewind()
-	await _test_controls()
-	await _test_slide_off()
-	await _test_refit_mid_press()
-	await _test_refit_keeps_the_press()
-	await _test_lost_tray_release()
-	await _test_lost_release()
-	await _test_disabled_says_why()
-	await _test_sizes(Vector2(1280.0, 720.0))
-	await _test_sizes(Vector2(960.0, 540.0))
-	await _test_look()
-	await _test_rewind_fades_the_light()
-	await _test_result_row()
-	await _test_through_main()
+	# With a part's name only that part runs (the header); without one, all.
+	var asked: PackedStringArray = OS.get_cmdline_user_args()
+	if asked.is_empty() or asked.has("--exact"):
+		for n: int in [LEVEL_ENTROPY, LEVEL_INTERIOR, LEVEL_TIMED]:
+			await _test_exact_state(n)
+	if asked.is_empty() or asked.has("--rules"):
+		await _test_waiting_marks()
+		await _test_refusals()
+		await _test_stamina()
+		await _test_wave_two_cost()
+		await _test_hint_state()
+		await _test_follow_me_rewind()
+		await _test_views_after_rewind()
+	if asked.is_empty() or asked.has("--controls"):
+		await _test_controls()
+		await _test_slide_off()
+		await _test_refit_mid_press()
+		await _test_refit_keeps_the_press()
+		await _test_lost_tray_release()
+		await _test_lost_release()
+		await _test_disabled_says_why()
+	if asked.is_empty() or asked.has("--look"):
+		await _test_sizes(Vector2(1280.0, 720.0))
+		await _test_sizes(Vector2(960.0, 540.0))
+		await _test_look()
+		await _test_rewind_fades_the_light()
+	if asked.is_empty() or asked.has("--main"):
+		await _test_result_row()
+		await _test_through_main()
 	_finish()
 
 
@@ -456,9 +468,11 @@ func _state(board: Control) -> Dictionary:
 		delivered.append(int(zone["delivered"]))
 	var indicator: WaveIndicator = hud.get("wave_indicator") as WaveIndicator
 	var pacer: WavePacer = _pacer_of(board)
-	# What the board itself shows and says: the path preview (brought up to
-	# date the way the board's own frame does it) and every focusable cell.
+	# What the board itself shows and says: the path preview, the rings and the
+	# header's count of them (brought up to date the way the board's own frame
+	# does it) and every focusable cell.
 	board.call("_ensure_preview")
+	board.call("_feed_observer_cells")
 	var cell_texts: PackedStringArray = PackedStringArray()
 	var cells: Dictionary = board.get("_cells")
 	for pos: Vector2i in cells:
@@ -473,8 +487,6 @@ func _state(board: Control) -> Dictionary:
 			selected_views.append(pos)
 	return {
 		"selected views": selected_views,
-		"rotate disabled": (hud.get("rotate_button") as Button).disabled,
-		"remove disabled": (hud.get("remove_button") as Button).disabled,
 		"board description": board.accessibility_description,
 		"cell texts": cell_texts,
 		"path segments": (board.get("_path_segments") as Array).duplicate(true),
@@ -1005,10 +1017,12 @@ func _test_follow_me_rewind() -> void:
 	_follow_past_banner(board)
 	_check(session.get_operator(FIRST) != null and session.get_operator(SECOND) != null and bool(board.call("follow_active")) and bool(board.call("follow_ready")),
 		"rewind: wave 1 is back as it was fired, the stored wave, so it is ready")
-	# The status line keeps the rewind's own sentence, as after any rewind;
-	# the ready cue is Pulse's lifted halo.
-	_check(_status_of(board).begins_with("Rewound to wave 1 of 2.") and bool(_hud_of(board).call("pulse_ready")),
-		"rewind: the status is the rewind's own line and Pulse is lifted ('%s')" % _status_of(board))
+	# The status line begins with the rewind's own sentence, as after any
+	# rewind; with the board ready and Pulse lifted it says how to send it and
+	# asks for no change (fourth review, 2026-12-24: a player who followed
+	# "Change the board" spoiled the right board).
+	_check(_status_of(board) == "Back at wave 1 of 2. Now Pulse, or tap the Observer." and bool(_hud_of(board).call("pulse_ready")),
+		"rewind: the status is the rewind's own line, then the ready line, and Pulse is lifted ('%s')" % _status_of(board))
 	_check(not bool(board.call("follow_hold")) and (board.call("follow_marks_now") as Array).is_empty() and _follow_said(from).is_empty(),
 		"rewind: with nothing left to do, nothing plays and nothing is announced (%s)" % [_follow_said(from)])
 	# Wave 2 again: its demo plays a second time.
@@ -1072,15 +1086,15 @@ func _test_views_after_rewind() -> void:
 	var banner: Control = _banner_of(board)
 	_check(banner != null and banner.visible, "the banner of wave 2 is showing while wave 3 is planned")
 	var placed: Vector2i = _place_extra(board)
-	_check(placed != NO_CELL, "an operator is placed in wave 3 only (%s)" % str(placed))
+	_check(placed != NO_CELL, "a piece is placed in wave 3 only (%s)" % str(placed))
 	if placed == NO_CELL:
 		await _free_board(board)
 		return
 	board.call("_activate_cell", placed)
 	_check(board.call("get_selected_cell") == placed and banner.visible, "it is selected, the banner still shows")
 	var with_extra: Dictionary = _state(board)
-	_check(with_extra["selected views"] == [placed] and not bool(with_extra["rotate disabled"]) and bool(want["rotate disabled"]),
-		"its view is drawn selected and Rotate / Remove are enabled for it (they were not while wave 2 was planned)")
+	_check(with_extra["selected views"] == [placed] and (want["selected views"] as Array).is_empty(),
+		"its view is drawn selected (none was while wave 2 was planned)")
 	_check(with_extra["cell texts"] != want["cell texts"], "the cell texts name the extra operator")
 	_check(with_extra["path segments"] != want["path segments"] or with_extra["path heat"] != want["path heat"] or with_extra["path ends"] != want["path ends"]
 		or with_extra["layout"] != want["layout"], "the board is not that of wave 2's planning")
@@ -1408,7 +1422,7 @@ func _test_refit_keeps_the_press() -> void:
 			# The last free cell in reading order, far from the first.
 			if from != NO_CELL and pos != from and session.move_code(from, pos) == &"":
 				to = pos
-	_check(from != NO_CELL and to != NO_CELL, "an operator to drag (%s -> %s)" % [str(from), str(to)])
+	_check(from != NO_CELL and to != NO_CELL, "a piece to drag (%s -> %s)" % [str(from), str(to)])
 	if from != NO_CELL and to != NO_CELL:
 		var start: Vector2 = (cells[from] as Control).get_global_rect().get_center()
 		_mouse_button(start, true)
@@ -1478,6 +1492,10 @@ func _test_lost_tray_release() -> void:
 	await _frames(3)
 	_check((hud.get("_plan_for") as Vector2).is_equal_approx(Vector2(1024.0, 600.0)) and hud.call("arrangement") == &"wings",
 		"the next resize is followed: wings for 1024x600 (%s, %s)" % [str(hud.get("_plan_for")), str(hud.call("arrangement"))])
+	# The next press can only come after the pointer was up: the tile stays
+	# where it is in the tree, so it still knows the first press.
+	_mouse_button(at, false)
+	await _frames(1)
 	# The same for the application, and for a tile that loses focus.
 	for how: String in ["application focus out", "the tile loses focus"]:
 		tile = _visible_tray_tile(tray)
@@ -1603,7 +1621,7 @@ func _test_disabled_says_why() -> void:
 	_mouse_button(first_at, true)
 	_mouse_button(first_at, false)
 	_check(_said("Not enough stamina: going back to wave 1 costs 2, 1 of 3 left.", mark), "a click on the disabled To wave 1 says the cost and what is left (%s)" % _last_announcement())
-	_check(_status_of(board).begins_with("Not enough stamina: going back to wave 1 costs 2"), "on the status line too ('%s')" % _status_of(board).left(60))
+	_check(_status_of(board).begins_with("Rewind has too few dots left."), "on the status line too, in the word of level 30's lesson, without the prices ('%s')" % _status_of(board))
 	_check(_session_of(board).turn_index == 2 and _stamina.stamina == 1, "and nothing is rewound")
 	_stamina.set_stamina(0)
 	mark = _announced.size()
@@ -1737,6 +1755,8 @@ func _test_look() -> void:
 	var effect: RewindEffect = _effect_of(board)
 	_check(not effect.is_playing() and not effect.visible, "nothing is shown before a rewind")
 	board.call("rewind", false)
+	# Only step() moves the time here: on a busy computer two frames are long.
+	effect.set_process(false)
 	_check(effect.is_playing() and effect.visible and effect.time_left() <= 0.6, "a rewind starts the effect (%.2f s)" % effect.time_left())
 	await _frames(2)
 	_check(effect.draw_calls > 0 and effect.peak_alpha <= RewindEffect.MAX_ALPHA + 0.001,
@@ -1785,7 +1805,7 @@ func _test_look() -> void:
 	crystal.set_process(false)
 	crystal.step(0.4)
 	var bright: float = board.call("get_crystal_state")["flood_alpha"]
-	_check(crystal.is_active() and bright > 0.2, "a perfect turn's flood is on the grid (fill alpha %.2f)" % bright)
+	_check(crystal.is_active() and bright > CrystalField.FLOOD_PEAK * 0.7, "a perfect turn's flood is on the grid (fill alpha %.2f)" % bright)
 	_check(bool(board.call("rewind", false)), "a rewind during the flood")
 	crystal.set_process(false)
 	var now: float = board.call("get_crystal_state")["flood_alpha"]

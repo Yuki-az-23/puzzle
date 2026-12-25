@@ -32,8 +32,15 @@ extends Control
 ## == 0) Levels and the whole StarsRow are hidden; both appear with the
 ## first star (progress_changed refreshes, links and fits again), so a save
 ## with old stars shows them at once. Quit is shown on desktop builds only.
-## On Safari (web) a note recommends another browser; it never
-## blocks the game and can be dismissed.
+##
+## THE NOTE (web only, spec 13.1). In Safari one short sentence says where
+## the game runs more smoothly (browser_note(): on a computer another
+## browser; on an iPhone or iPad, where every browser is Safari's engine, a
+## computer) with a Dismiss that is kept. It is as wide as its text needs
+## (_fit_note()), stands above the footer, under the column, and its height
+## is kept free there (note_room()), so it covers nothing. It gives way to
+## the menu: where the title does not fit with it (every phone held
+## sideways, a small window with large text) it stays away (_fit()).
 ##
 ## PLAY DATA (spec 15.21, 15.28 4.4): on the web version, while
 ## PlayDataConsent.mode_to_ask() names a question (never asked: "Help test
@@ -188,10 +195,10 @@ extends Control
 ## column) wide; at font scale 1.0 it fits 360x560 and up without
 ## scrolling; above 1.0 the ScrollContainer may scroll. The language bar's
 ## flags grow less with the font scale so the open row fits the window
-## (LanguagePicker.max_row_width). The browser note stacks its Dismiss
-## button under its text, is NOTE_PORTRAIT_SHARE of the window high at most
-## (its text scrolls inside "NoteScroll" beyond that) and, while shown, its
-## height is kept free under the column (note_room()). The stars line wraps
+## (LanguagePicker.max_row_width). The browser note is as wide as the
+## window less its gutters and stacks its Dismiss button under its text; it
+## is NOTE_SHARE of the window high at most (its text scrolls inside
+## "NoteScroll" beyond that). The stars line wraps
 ## when it is wider than its room (_fit_stars_label()). The play data
 ## question survives a flip: reload_params() carries it ({"consent": true,
 ## "consent_mode": its mode, "consent_age_for": the choice its age question
@@ -236,23 +243,26 @@ const FilmLayer := preload("res://src/ui/look/film_layer.gd")
 const BrandSymbol := preload("res://src/ui/brand_symbol.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
 const TitleStageView := preload("res://src/menus/title_stage_view.gd")
+const ScreenWarmer := preload("res://src/main/screen_warmer.gd")
 const BalancedText := preload("res://src/ui/balanced_text.gd")
 const AriaSupport := preload("res://src/ui/aria_support.gd")
 const HudIcons := preload("res://src/ui/hud_icons.gd")
+const TapGuard := preload("res://src/ui/tap_guard.gd")
+const FingerScroll := preload("res://src/ui/finger_scroll.gd")
 
 const GAME_NAME: String = Names.GAME_TITLE
 const GAME_SUBTITLE: String = Names.GAME_SUBTITLE
 ## The pitch line (spec 15.39); it names nothing, so it has no placeholder.
 const PITCH: String = "Guide light into calm. Your first win takes a minute."
-const NOTE_SAFARI: String = "Safari has known WebGL 2 problems and supports single-finger touch only. The game still runs, but Chrome, Firefox or Edge will give you a smoother experience."
-const NOTE_IOS: String = "On iPhone and iPad every browser uses Safari's engine, which has known WebGL 2 problems and supports single-finger touch only. The game still runs; a desktop browser gives the smoothest experience."
+const NOTE_SAFARI: String = "The game works in Safari. It runs more smoothly in Chrome, Firefox or Edge."
+const NOTE_IOS: String = "The game works here. It runs more smoothly on a computer."
 const NOTE_SECTION: String = "web"
 const NOTE_KEY: String = "browser_note_dismissed"
 
 const MENU_WIDTH: float = TitleLayout.MENU_WIDTH
 const PITCH_WIDTH: float = float(TitleLayout.PITCH_WIDTH)
-## Upright, the browser note is at most this share of the window's height.
-const NOTE_PORTRAIT_SHARE: float = 0.45
+## The browser note is at most this share of the window's height.
+const NOTE_SHARE: float = 0.45
 
 ## QUIET's fit tiers (TitleLayout), in the order tried.
 const FIT_NORMAL: int = TitleLayout.FIT_NORMAL
@@ -271,6 +281,8 @@ const PILL_CELL_SMALL: int = 52
 ## The QUIET pills' gap (with PILL_CELL the mock's 94 px from pill to pill);
 ## the one-line legend keeps UiStyle.SPACE_4.
 const PILL_GAP: int = UiStyle.SPACE_2
+## Longest the stage's first cycle waits for the next screens to load.
+const WARM_WAIT_MSEC: int = 6000
 ## Seconds between two QUIET pills lighting.
 const PILL_TURN_SECONDS: float = 3.0
 ## The subtitle's letter spacing in px.
@@ -303,6 +315,8 @@ static var _visit_count: int = 0
 
 var _ground: EntropyBackdrop = null
 var _stage: TitleStageView = null
+## When this title was built (WARM_WAIT_MSEC counts from here).
+var _opened_msec: int = 0
 var _film: FilmLayer = null
 ## THE GROUND'S LIGHT: the pills the ground is fed from (the stage band's,
 ## the QUIET row's, or none), whether they are the QUIET row's, and what was
@@ -406,6 +420,7 @@ func _ready() -> void:
 		_visit_count += 1
 	layout_kind = _current_stage_kind()
 	_build()
+	FingerScroll.open(_scroll)
 	_refresh_progress()
 	_apply_settings()
 	resized.connect(_on_resized)
@@ -582,6 +597,18 @@ func pills_turning() -> bool:
 	return not Shell.is_reduced_motion() and not Shell.is_high_contrast()
 
 
+## Nothing moves that a short stop would spoil (Main loads the next screens
+## meanwhile, src/main/screen_warmer.gd). QUIET's pills light slowly: calm.
+func calm_now() -> bool:
+	return not _stage.visible or _stage.calm_now()
+
+
+# The stage's cycle waits in its dark while the next screens are being
+# loaded, at most WARM_WAIT_MSEC: Play then answers at once.
+func _next_screens_loading() -> bool:
+	return ScreenWarmer.busy(get_tree()) and Time.get_ticks_msec() - _opened_msec < WARM_WAIT_MSEC
+
+
 func _current_stage_kind() -> StringName:
 	return LookLevel.title_stage(LookLevel.of_settings(ThemePalette.settings()))
 
@@ -718,21 +745,23 @@ static func is_safari_user_agent(user_agent: String) -> bool:
 
 
 ## The browser recommendation for `user_agent` (spec 13.1), "" when none is
-## needed.
-static func browser_note(user_agent: String) -> String:
+## needed. `touch_points` is the page's navigator.maxTouchPoints: an iPad
+## calls itself a Mac, but no Mac has a touch screen.
+static func browser_note(user_agent: String, touch_points: int = 0) -> String:
 	var lower: String = user_agent.to_lower()
-	if lower.contains("iphone") or lower.contains("ipad") or lower.contains("ipod"):
+	if lower.contains("iphone") or lower.contains("ipad") or lower.contains("ipod") or (lower.contains("macintosh") and touch_points > 1):
 		return I18n.t(NOTE_IOS)
 	if is_safari_user_agent(user_agent):
 		return I18n.t(NOTE_SAFARI)
 	return ""
 
 
-## Shows the browser note with `text` ("" hides it). Called at startup on web;
-## public so the note can be checked without a browser.
+## Shows the browser note with `text` ("" hides it) where the title has room
+## for it (THE NOTE). Called at startup on web; public so the note can be
+## checked without a browser.
 func show_browser_note(text: String) -> void:
-	_note_panel.visible = not text.is_empty()
 	_note_label.text = text
+	_note_panel.visible = not text.is_empty()
 	_link_focus()
 	_fit.call_deferred()
 
@@ -882,6 +911,8 @@ func _build() -> void:
 	_stage = TitleStageView.new()
 	_stage.visible = false
 	_stage.hold_check = func() -> bool: return consent_dialog() != null
+	_opened_msec = Time.get_ticks_msec()
+	_stage.wait_check = _next_screens_loading
 	_stage.after_step = _feed_ground
 	_stage.start(stage_visit, _current_stage_kind())
 	add_child(_stage)
@@ -890,8 +921,9 @@ func _build() -> void:
 	_film.use_title_film()
 	add_child(_film)
 
-	# A safety net: at large font scales the column can be taller than the
-	# window; then it scrolls, and the focused button stays in view.
+	# A safety net: at large font scales the column can be taller than its
+	# room; then it scrolls above the footer (_apply()), from a button too,
+	# and the focused button stays in view.
 	_scroll = ScrollContainer.new()
 	_scroll.name = "Scroll"
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -995,6 +1027,12 @@ func _build() -> void:
 	_icon_row.name = "IconRow"
 	_icon_row.alignment = FlowContainer.ALIGNMENT_CENTER
 	_icon_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# The row knows how many lines it needs only once it has been laid out.
+	# While _fit() tries a narrow column it stands on two lines, and a page
+	# laid out in that moment kept that height (the engine tells the page
+	# only of a least height that ends up another than before): the column
+	# stood 25 px too low until the first swipe made it jump.
+	_icon_row.sort_children.connect(_on_icon_row_sorted)
 	_menu.add_child(_icon_row)
 
 	_level_select_button = _icon_button(I18n.t("Levels"), &"levels", I18n.t("Choose any unlocked level."))
@@ -1086,25 +1124,13 @@ func _fit() -> void:
 	var touch: bool = not Keycap.hints_shown()
 	if narrow_form():
 		language_picker.max_row_width = view.x - float(UiStyle.SPACE_2 * 2)
-	if upright:
-		_fit_note(view)
-	var list: Array[Dictionary] = TitleLayout.candidates(view, upright, layout_kind, touch)
-	var chosen: Dictionary = list[list.size() - 1]
-	for candidate: Dictionary in list:
-		chosen = candidate
-		var fitted: bool = false
-		# The QUIET pills at the mock's size first, then at PILL_CELL_SMALL,
-		# before the candidate gives way to the next.
-		for cell: int in ([PILL_CELL, PILL_CELL_SMALL] if bool(candidate[&"pills"]) else [PILL_CELL]):
-			_pill_cell = cell
-			if _apply(view, candidate, upright):
-				fitted = true
-				break
-		if fitted:
-			break
-		var quiet: bool = candidate[&"arrangement"] == TitleLayout.QUIET
-		if quiet and int(candidate[&"tier"]) == FIT_HEADING and not _row_fits(_column_w):
-			break
+	_note_panel.visible = not _note_label.text.is_empty()
+	_fit_note(view)
+	var chosen: Dictionary = _choose(view, upright, touch)
+	if _note_panel.visible and not bool(chosen[&"fitted"]):
+		# No room for both: the note gives way, never the menu (THE NOTE).
+		_note_panel.visible = false
+		chosen = _choose(view, upright, touch)
 	fit_arrangement = chosen[&"arrangement"]
 	fit_tier = int(chosen[&"tier"])
 	_link_focus()
@@ -1126,12 +1152,36 @@ func _fit() -> void:
 		if was_shown:
 			_stage.stop()
 		_band = {}
-	if upright:
-		_fit_note(view)
+	_fit_note(view)
 	_place_bar()
 	_choose_ground_pills()
 	_update_processing()
 	_fitting = false
+
+
+## The page is laid out after its row of buttons (see _build()).
+func _on_icon_row_sorted() -> void:
+	_scroll.queue_sort()
+
+
+## Applies the candidates in order until one fits; the last one tried, with
+## "fitted" (false: none fits, the page scrolls).
+func _choose(view: Vector2, upright: bool, touch: bool) -> Dictionary:
+	var chosen: Dictionary = {}
+	for candidate: Dictionary in TitleLayout.candidates(view, upright, layout_kind, touch):
+		chosen = candidate.duplicate()
+		chosen[&"fitted"] = false
+		# The QUIET pills at the mock's size first, then at PILL_CELL_SMALL,
+		# before the candidate gives way to the next.
+		for cell: int in ([PILL_CELL, PILL_CELL_SMALL] if bool(candidate[&"pills"]) else [PILL_CELL]):
+			_pill_cell = cell
+			if _apply(view, candidate, upright):
+				chosen[&"fitted"] = true
+				return chosen
+		var quiet: bool = candidate[&"arrangement"] == TitleLayout.QUIET
+		if quiet and int(candidate[&"tier"]) == FIT_HEADING and not _row_fits(_column_w):
+			break
+	return chosen
 
 
 ## Applies `c` (a TitleLayout candidate) for a window of `view`; true when
@@ -1291,8 +1341,12 @@ func _apply(view: Vector2, c: Dictionary, upright: bool) -> bool:
 	_frame.add_theme_constant_override(&"margin_left", edge)
 	_frame.add_theme_constant_override(&"margin_right", edge)
 	_frame.add_theme_constant_override(&"margin_top", int(top))
-	_frame.add_theme_constant_override(&"margin_bottom", int(ceilf(bottom)))
-	return fits and top + needed + bottom <= view.y + 0.5
+	# A column taller than its room scrolls in a page that ends above the
+	# footer (and the note): nothing there may lie over a button of the menu.
+	var room_enough: bool = top + needed + bottom <= view.y + 0.5
+	_scroll.offset_bottom = 0.0 if room_enough else -ceilf(bottom)
+	_frame.add_theme_constant_override(&"margin_bottom", int(ceilf(bottom)) if room_enough else 0)
+	return fits and room_enough
 
 
 ## A copy of `base` with `spacing` px between glyphs (cached per base).
@@ -1472,6 +1526,11 @@ func _fit_stars_label(room: float) -> void:
 	var wrap: bool = natural > avail + 0.5 and avail > 0.0
 	_stars_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if wrap else TextServer.AUTOWRAP_OFF
 	_stars_label.custom_minimum_size = Vector2(avail if wrap else 0.0, 0.0)
+	if wrap:
+		# Its height at this width now, not a frame later: the footer is
+		# measured from it.
+		_stars_label.size = Vector2(avail, _stars_label.size.y)
+	_stars_label.update_minimum_size()
 
 
 ## The menu's width upright: MENU_WIDTH_UPRIGHT, or `room` when that is narrower.
@@ -1551,17 +1610,9 @@ func _build_note() -> void:
 	_note_panel.name = "BrowserNote"
 	_note_panel.visible = false
 	add_child(_note_panel)
-	_note_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	_note_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	# Upright the note keeps the 16 px gutter and stacks Dismiss under its
-	# text (see PORTRAIT in the header).
-	var portrait: bool = UiStyle.portrait_form()
-	var side: float = float(UiStyle.SPACE_4 if portrait else UiStyle.SPACE_6)
-	_note_panel.offset_left = side
-	_note_panel.offset_right = -side
-	_note_panel.offset_bottom = -(_footer_h + float(UiStyle.SPACE_2))
-	_note_panel.offset_top = _note_panel.offset_bottom
 
+	# Upright Dismiss stands under the text (PORTRAIT), else beside it.
+	var portrait: bool = UiStyle.portrait_form()
 	var row: BoxContainer = VBoxContainer.new() if portrait else HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", UiStyle.SPACE_2 if portrait else UiStyle.SPACE_4)
 	_note_panel.add_child(row)
@@ -1570,25 +1621,21 @@ func _build_note() -> void:
 	_note_label.name = "NoteLabel"
 	_note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_note_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if portrait:
-		_note_scroll = ScrollContainer.new()
-		_note_scroll.name = "NoteScroll"
-		_note_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		_note_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(_note_scroll)
-		_note_scroll.add_child(_note_label)
-	else:
-		_note_label.custom_minimum_size = Vector2(320.0, 0.0)
-		row.add_child(_note_label)
+	_note_scroll = ScrollContainer.new()
+	_note_scroll.name = "NoteScroll"
+	_note_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_note_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_note_scroll.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(_note_scroll)
+	_note_scroll.add_child(_note_label)
 
 	_dismiss_button = _button(I18n.t("Dismiss"), UiStyle.BUTTON_GLASS, I18n.t("Hides the browser recommendation."))
 	_dismiss_button.name = "DismissNoteButton"
 	_dismiss_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	if portrait:
-		_dismiss_button.size_flags_horizontal = Control.SIZE_SHRINK_END
-		# One short word: a wrapping button reports no minimum width, so in
-		# a shrinking slot it would fall to 44 px and break letter by letter.
-		_dismiss_button.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_dismiss_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	# One short word: a wrapping button reports no minimum width, so in a
+	# shrinking slot it would fall to 44 px and break letter by letter.
+	_dismiss_button.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_dismiss_button.pressed.connect(_on_dismiss_note)
 	row.add_child(_dismiss_button)
 
@@ -1600,9 +1647,10 @@ func _build_note() -> void:
 		if dismissed is bool and dismissed:
 			return
 	var user_agent: Variant = JavaScriptBridge.eval("navigator.userAgent", true)
+	var touch_points: Variant = JavaScriptBridge.eval("navigator.maxTouchPoints || 0", true)
 	if user_agent is String:
 		var agent_text: String = user_agent
-		show_browser_note(browser_note(agent_text))
+		show_browser_note(browser_note(agent_text, int(touch_points) if touch_points is int or touch_points is float else 0))
 
 
 ## The focus links of the menu (LANGUAGE in the header): Play, the icon
@@ -1652,19 +1700,25 @@ func _link_focus() -> void:
 		each.focus_neighbor_top = each.get_path_to(menu_last[menu_last.size() - 1])
 
 
-## Places the note above the footer; upright it also gives the note's text
-## scroll the height of the text at the note's width, at most what keeps the
-## note NOTE_PORTRAIT_SHARE of `view` high.
+## Gives the note its size and its place above the footer (THE NOTE): its
+## text is as wide as its one line or what the window leaves it, as high as
+## its lines at that width, at most what keeps the note NOTE_SHARE of `view`
+## high. It stands under the column: at the column's edge in SIDE, else in
+## the middle.
 func _fit_note(view: Vector2) -> void:
-	_note_panel.offset_bottom = -(_footer_h + float(UiStyle.SPACE_2))
-	if _note_scroll == null:
-		_note_panel.offset_top = _note_panel.offset_bottom
+	if not _note_panel.visible:
 		return
+	var upright: bool = UiStyle.portrait_form()
 	var box: StyleBox = _note_panel.get_theme_stylebox(&"panel")
 	var pad: Vector2 = box.get_minimum_size() if box != null else Vector2.ZERO
-	var inner: float = maxf(120.0, view.x - 2.0 * float(UiStyle.SPACE_4) - pad.x)
-	var gap: float = float(UiStyle.SPACE_2)
-	var cap: float = maxf(UiStyle.SIZE_TARGET, view.y * NOTE_PORTRAIT_SHARE - pad.y - gap - _dismiss_button.get_combined_minimum_size().y)
+	var side: float = float(UiStyle.SPACE_4 if narrow_form() else UiStyle.SPACE_6)
+	var button: Vector2 = _dismiss_button.get_combined_minimum_size()
+	var gap: float = float(UiStyle.SPACE_2 if upright else UiStyle.SPACE_4)
+	var inner: float = maxf(120.0, view.x - 2.0 * side - pad.x - (0.0 if upright else gap + button.x))
+	if not upright:
+		var line: float = _note_label.get_theme_font(&"font").get_string_size(_note_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, _note_label.get_theme_font_size(&"font_size")).x
+		inner = minf(inner, ceilf(line) + 2.0)
+	var cap: float = maxf(UiStyle.SIZE_TARGET, view.y * NOTE_SHARE - pad.y - (gap + button.y if upright else 0.0))
 	_note_label.size = Vector2(inner, _note_label.size.y)
 	var need: float = maxf(_note_label.get_minimum_size().y, _note_label.custom_minimum_size.y)
 	if need > cap:
@@ -1672,15 +1726,20 @@ func _fit_note(view: Vector2) -> void:
 		var bar_width: float = _note_scroll.get_v_scroll_bar().get_combined_minimum_size().x
 		_note_label.size = Vector2(inner - bar_width, _note_label.size.y)
 		need = maxf(_note_label.get_minimum_size().y, _note_label.custom_minimum_size.y)
-	_note_scroll.custom_minimum_size = Vector2(0.0, minf(need, cap))
-	_note_panel.offset_top = _note_panel.offset_bottom - _note_panel.get_combined_minimum_size().y
+	_note_scroll.custom_minimum_size = Vector2(inner, minf(need, cap))
+	var note: Vector2 = _note_panel.get_combined_minimum_size()
+	var x: float = floorf((view.x - note.x) * 0.5)
+	if fit_arrangement == TitleLayout.SIDE:
+		x = view.x - float(_edge) - note.x if is_layout_rtl() else float(_edge)
+	x = clampf(x, 0.0, maxf(0.0, view.x - note.x))
+	_note_panel.size = note
+	_note_panel.position = Vector2(x, view.y - _footer_h - float(UiStyle.SPACE_2) - note.y)
 
 
-## The height the browser note keeps free under the column: upright, while
-## it is shown, its height and a gap; 0 otherwise (sideways it sits over
-## the window's lower part, above the footer).
+## The height the browser note keeps free under the column: while it is
+## shown its height and a gap, else 0.
 func note_room() -> int:
-	if not UiStyle.portrait_form() or _note_panel == null or not _note_panel.visible:
+	if _note_panel == null or not _note_panel.visible:
 		return 0
 	return int(ceilf(_note_panel.get_combined_minimum_size().y)) + UiStyle.SPACE_4 + UiStyle.SPACE_2
 
@@ -1830,10 +1889,15 @@ func _on_key_hints_changed() -> void:
 ## A card was answered: the next question when there is one (age first,
 ## then terms), else the menu again with Play focused.
 func _on_consent_answered(_choice: StringName) -> void:
-	# The answered card frees itself; out of the tree now, so the next card
-	# gets the name "PlayDataConsent" (screen readers and tests find it so).
+	# An answer is one the player has read the question of.
+	TapGuard.changed()
+	# The answered card frees itself at the end of the frame. It stays in the
+	# tree until then (the finger that answered is still on it, and the engine
+	# asks it), hidden and under another name: the next card gets the name
+	# "PlayDataConsent" (screen readers and tests find it so).
 	if _consent != null and _consent.get_parent() == self:
-		remove_child(_consent)
+		_consent.name = "AnsweredConsent"
+		_consent.hide()
 	_consent = null
 	var next: StringName = PlayDataConsent.mode_to_ask()
 	if next != PlayDataConsent.MODE_NONE:

@@ -79,7 +79,7 @@ class FakeBoard:
 
 	func get_cell_info(_pos: Vector2i) -> Dictionary:
 		return {
-			"particles": [{"id": 7, "type": 0, "density": 3, "state": 0, "description": "Amplitude circle particle, density 3, drifting"}],
+			"particles": [{"id": 7, "type": 0, "density": 3, "state": 0, "description": "Amplitude circle particle worth 3, drifting"}],
 			"particle_count": 1,
 			"predicted_visits": 4,
 		}
@@ -630,7 +630,7 @@ func test_cell_inspector_lists_the_particles_the_board_reports() -> void:
 	var board: FakeBoard = _board(session)
 	var text: String = DebugCommands.describe_cell(session, board, Vector2i(2, 2))
 	_has(text, "particles here now: 1")
-	_has(text, "#7 Amplitude circle particle, density 3, drifting")
+	_has(text, "#7 Amplitude circle particle worth 3, drifting")
 	_has(text, "next pulse: 4 particles predicted to pass")
 	assert_eq(DebugCommands.describe_cell(null, board, Vector2i(2, 2)), NO_LEVEL)
 

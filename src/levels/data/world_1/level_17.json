@@ -4,103 +4,16 @@
   "name": "Upstream",
   "world": 1,
   "intro": "The streams rise from the bottom; the Observer waits in the middle.",
-  "hint": "Turn the Kin left over the rising stream; next wave, move it across and turn it right.",
+  "hint": "Each wave, put the Kin on the rising stream, in the Observer's row, facing the Observer.",
   "tutorial": [
     {
-      "caption": "Tap again, or {key:rotate_operator}: | it turns",
-      "caption_touch": "Tap again: | it turns",
-      "cue": "end",
+      "caption": "Turn the [adder:Kin] | toward the [collector:Observer]",
       "demo": {
-        "grid_size": [
-          4,
-          3
-        ],
-        "sources": [
-          {
-            "position": [
-              3,
-              2
-            ],
-            "type": "red",
-            "direction": "up"
-          }
-        ],
-        "collection_zones": [
-          {
-            "position": [
-              1,
-              0
-            ],
-            "accepts": [
-              "red"
-            ]
-          }
-        ],
-        "operators": [
-          {
-            "type": "adder",
-            "pos": [
-              3,
-              0
-            ],
-            "dir": "right"
-          }
-        ],
-        "turns": [
-          {
-            "actions": [
-              {
-                "op": "rotate",
-                "pos": [
-                  3,
-                  0
-                ],
-                "dir": "left"
-              }
-            ]
-          }
-        ],
-        "pulse": false
-      }
-    },
-    {
-      "caption": "A [adder:Kin] | turns them its way",
-      "demo": {
-        "grid_size": [
-          4,
-          3
-        ],
-        "sources": [
-          {
-            "position": [
-              3,
-              2
-            ],
-            "type": "red",
-            "direction": "up"
-          }
-        ],
-        "collection_zones": [
-          {
-            "position": [
-              1,
-              0
-            ],
-            "accepts": [
-              "red"
-            ]
-          }
-        ],
-        "operators": [
-          {
-            "type": "adder",
-            "pos": [
-              3,
-              0
-            ],
-            "dir": "left"
-          }
-        ]
+        "grid_size": [4, 3],
+        "sources": [{"position": [3, 2], "type": "red", "direction": "up"}],
+        "collection_zones": [{"position": [1, 0], "accepts": ["red"]}],
+        "operators": [{"type": "adder", "pos": [3, 0], "dir": "right"}],
+        "turns": [{"actions": [{"op": "rotate", "pos": [3, 0], "dir": "left"}]}]
       }
     }
   ],

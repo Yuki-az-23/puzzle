@@ -4,20 +4,11 @@
   "name": "Three Streams",
   "world": 1,
   "intro": "Each wave the stream comes from somewhere new.",
-  "hint": "Each wave, move the Kin onto the live stream, in the Observer's row.",
+  "hint": "Each wave, put the Kin on the stream, in the Observer's row.",
   "tutorial": [
     {
-      "caption": "From below too, | a [adder:Kin] turns them",
-      "demo": {
-        "grid_size": [4, 3],
-        "sources": [{"position": [1, 2], "type": "red", "direction": "up"}],
-        "collection_zones": [{"position": [3, 0], "accepts": ["red"]}],
-        "operators": [{"type": "adder", "pos": [1, 0], "dir": "right"}]
-      }
-    },
-    {
-      "caption": "Next wave | move the [adder:Kin]",
-      "cue": "end",
+      "caption": "Next wave: | move the [adder:Kin]",
+      "cue": "place",
       "demo": {
         "grid_size": [4, 3],
         "sources": [
@@ -31,6 +22,10 @@
           {"actions": [{"op": "move", "from": [1, 0], "to": [0, 0]}]}
         ]
       }
+    },
+    {
+      "caption": "Now your score | earns the stars",
+      "point": "score"
     }
   ],
   "grid_size": [4, 4],

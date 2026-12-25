@@ -609,7 +609,7 @@ func _test_routed_start_survives_reloads() -> void:
 	await _frames(2)
 	_check(not bool(board.call(&"is_tutorial_open")), "(the tutorial is closed)")
 	var cell: Vector2i = board.call(&"guide_cell")
-	_check(bool(board.call(&"place_operator_at", cell)), "an operator is placed on %s" % cell)
+	_check(bool(board.call(&"place_operator_at", cell)), "a piece is placed on %s" % cell)
 	var placed: int = (board.call(&"get_resume_state") as Dictionary).get("current", []).size()
 	_check(placed == 1, "one operator is on the board (%d)" % placed)
 

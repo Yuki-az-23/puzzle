@@ -4,10 +4,10 @@
   "name": "Meeting Point",
   "world": 1,
   "intro": "One Kin [+] can take two streams that meet.",
-  "hint": "Put the Kin where two streams arrive together, facing the Observer; next wave, find the new meeting cell.",
+  "hint": "Put the Kin where two streams meet, facing the Observer; next wave, move it to the new meeting cell.",
   "tutorial": [
     {
-      "caption": "Streams that meet | leave as one",
+      "caption": "[red:1] and [red:1] meet: | one [red:2] leaves",
       "cue": "operate",
       "demo": {
         "grid_size": [5, 4],

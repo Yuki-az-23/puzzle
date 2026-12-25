@@ -4,26 +4,26 @@
   "name": "Boiling Point",
   "world": 2,
   "intro": "Lost particles heat the gauge most; a Tide can shatter Frequency first.",
-  "hint": "Each wave, put the Tide on the dense column and the Kin where it meets the middle row. When Frequency comes, a second Tide in its column shatters those particles before they are lost.",
+  "hint": "Each wave, put the Tide on the column of 3s and the Kin where it meets the middle row. When Frequency comes, a second Tide in its column shatters those particles before they are lost.",
   "tutorial": [
     {
-      "caption": "Every particle in | pushes [chaos:chaos] up",
+      "caption": "Lost particles | [chaos:heat] the gauge most",
+      "cue": "lost",
       "demo": {
         "grid_size": [5, 3],
-        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "density": 4}],
-        "collection_zones": [{"position": [3, 2], "accepts": ["red"], "required": 4}],
-        "operators": [{"type": "adder", "pos": [3, 0], "dir": "down"}],
-        "entropy": {"start": 50}
+        "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "wave": [4]}],
+        "collection_zones": [{"position": [4, 0], "accepts": ["blue"], "required": 4}],
+        "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 70, "stagnation_threshold": 30, "start": 48}
       }
     },
     {
-      "caption": "The [subtractor:Tide] | brings it back down",
+      "caption": "A [subtractor:Tide] can | shatter them first",
       "demo": {
         "grid_size": [5, 3],
-        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "density": 4}],
-        "collection_zones": [{"position": [3, 2], "accepts": ["red"], "required": 4}],
-        "operators": [{"type": "subtractor", "pos": [3, 0], "dir": "down"}],
-        "entropy": {"start": 50}
+        "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "wave": [4]}],
+        "collection_zones": [{"position": [4, 0], "accepts": ["blue"], "required": 4}],
+        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
+        "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 70, "stagnation_threshold": 30, "start": 48}
       }
     }
   ],

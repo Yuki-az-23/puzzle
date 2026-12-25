@@ -26,14 +26,15 @@ extends SceneTree
 ##     and focused (the language it found is put back after);
 ##   - the HUD picker on a board level (level 44, one wave played, the next
 ##     wave's operators placed): Confirm on the HUD's language button opens
-##     the popup with the focus on the active flag, Right + Confirm chooses
-##     Hebrew; the board comes back on the same wave with the same placed
+##     the list with the focus on the active language, Down + Confirm
+##     chooses Hebrew; the board comes back on the same wave with the same placed
 ##     operators (resume state: turns and current layout), the focus is on
 ##     the language button again;
 ##   - the HUD popup upright (spec 15.25, 390x664, level 44, one wave
-##     played): the language button and the six flags are at least 44 x 44,
-##     the popup is inside the window and at most the window width less
-##     32 px, the focus starts on the active flag; Right + Confirm picks the
+##     played): the language button is at least 44 x 44 and the list is what
+##     language_list_checks.gd asks (a line per language with its flag and
+##     name, inside the window, lined up with its button),
+##     the focus starts on the active language; Down + Confirm picks the
 ##     next language and the board comes back upright on the same wave with
 ##     the same placed operators and the focus on the language button (the
 ##     language it found is put back after);
@@ -71,6 +72,7 @@ extends SceneTree
 ## Exit code = number of failed checks (99 = the run hung).
 
 const I18n := preload("res://src/systems/i18n.gd")
+const LanguageListChecks := preload("res://tests/ui/language_list_checks.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
@@ -582,24 +584,13 @@ func _test_hud_portrait() -> void:
 	await _frames(3)
 	_check(bool(picker.call(&"popup_open")), "upright, Confirm on the language button opens the popup")
 	var view: Vector2 = root.get_visible_rect().size
-	var popup: Window = picker.find_child("LanguagePopup", true, false) as Window
-	if popup != null:
-		var box: Rect2 = Rect2(Vector2(popup.position), Vector2(popup.size))
-		_check(Rect2(Vector2.ZERO, view).grow(0.5).encloses(box), "the popup is inside the window (%s in %s)" % [box, view])
-		_check(box.size.x <= view.x - 32.0 + 0.5, "the popup is at most the window width less 32 px (%.0f <= %.0f)" % [box.size.x, view.x - 32.0])
-	else:
-		_check(false, "the popup window is found")
+	var wrong: PackedStringArray = LanguageListChecks.problems(picker as Control, view)
+	_check(wrong.is_empty(), "upright, the list of languages is whole and in its place %s" % str(wrong))
 	var flags: Array = picker.call(&"flag_buttons")
-	_check(flags.size() == I18n.LANGUAGES.size(), "the popup holds six flags (%d)" % flags.size())
-	var small: PackedStringArray = PackedStringArray()
-	for button: Button in flags:
-		if button.size.x < 43.5 or button.size.y < 43.5:
-			small.append("%s %s" % [_code_of(button), button.size])
-	_check(small.is_empty(), "every flag in the popup is at least 44 x 44 %s" % str(small))
-	_check(_focused_flag(flags) == old_language, "the focus is on the active flag (%s)" % _focused_flag(flags))
-	await _tap(&"ui_right")
+	_check(_focused_flag(flags) == old_language, "the focus is on the active language (%s)" % _focused_flag(flags))
+	await _tap(&"ui_down")
 	var pick: StringName = _focused_flag(flags)
-	_check(pick != old_language and pick != &"", "Right moves to another flag (%s)" % pick)
+	_check(pick != old_language and pick != &"", "Down moves to another language (%s)" % pick)
 	await _tap(&"ui_accept")
 	await _await_reload()
 	_check(I18n.language() == pick, "the language is %s (%s)" % [pick, I18n.language()])
@@ -666,11 +657,11 @@ func _test_hud_picker() -> void:
 	# The action log (spec 15.28) as it is when the language changes.
 	var log_before: Array = _log_events(board)
 	var flags: Array = picker.call(&"flag_buttons")
-	_check(flags.size() == I18n.LANGUAGES.size(), "the popup holds seven flags (%d)" % flags.size())
-	_check(_focused_flag(flags) == &"nl", "the focus is on the active flag in the popup (%s)" % _focused_flag(flags))
+	_check(flags.size() == I18n.LANGUAGES.size(), "the list holds seven languages (%d)" % flags.size())
+	_check(_focused_flag(flags) == &"nl", "the focus is on the active language in the list (%s)" % _focused_flag(flags))
 	for i: int in 4:
-		await _tap(&"ui_right")
-	_check(_focused_flag(flags) == &"he", "Right four times walks to Hebrew, past Polish, Ukrainian and English (%s)" % _focused_flag(flags))
+		await _tap(&"ui_down")
+	_check(_focused_flag(flags) == &"he", "Down four times walks to Hebrew, past Polish, Ukrainian and English (%s)" % _focused_flag(flags))
 	await _tap(&"ui_accept")
 	await _await_reload()
 	_check(I18n.language() == &"he", "the language is Hebrew (%s)" % I18n.language())
@@ -696,6 +687,13 @@ func _test_hud_picker() -> void:
 	var new_opener: Button = new_picker.call(&"opener") if new_picker != null else null
 	_check(new_opener != null and _focus() == new_opener, "the focus is back on the language button (%s)" % _focus())
 	_check(new_opener != null and _code_of(new_opener) == &"he", "the language button shows the Hebrew flag")
+	if new_picker != null:
+		new_picker.call(&"open_popup")
+		await _frames(3)
+		var wrong: PackedStringArray = LanguageListChecks.problems(new_picker as Control, root.get_visible_rect().size)
+		_check(wrong.is_empty(), "in Hebrew the list of languages is whole, mirrored and lined up with its button %s" % str(wrong))
+		(new_picker.find_child("LanguagePopup", true, false) as Window).hide()
+		await _frames(2)
 
 	_section("Hebrew: right to left, the board stays left to right")
 	_check(root.is_layout_rtl(), "the root is right to left")
@@ -803,13 +801,19 @@ func _check_leading_rtl(board: Control, hud: Control, grid_rect: Rect2) -> void:
 	for span: Vector2 in spans:
 		ends_right = ends_right and absf(span.y - caption.size.x) <= 1.0
 	_check(caption.is_layout_rtl() and ends_right, "Hebrew: every caption line leads from the right (%s, width %.0f)" % [str(spans), caption.size.x])
+	# The step line is as wide as what it shows: the caption above it says
+	# where the card's words begin. First pip rightmost, then the text.
 	var progress: Control = player.call("get_progress") as Control
-	var shown: Rect2 = (progress.call("label") as Control).get_global_rect()
-	for pip: Button in progress.call("pips"):
+	var step_text: Rect2 = (progress.call("label") as Control).get_global_rect()
+	var shown: Rect2 = step_text
+	var pips: Array = progress.call("pips")
+	for pip: Button in pips:
 		shown = shown.merge(pip.get_global_rect())
-	var row: Rect2 = progress.get_global_rect()
-	_check(absf(shown.end.x - row.end.x) <= 3.0 and shown.get_center().x > row.get_center().x,
-		"Hebrew: the pips and the step line lead from the right (%s in %s)" % [shown, row])
+	var column: Rect2 = caption.get_global_rect()
+	_check(absf(shown.end.x - column.end.x) <= 3.0 and shown.get_center().x > column.get_center().x,
+		"Hebrew: the pips and the step line lead from the right (%s under the caption %s)" % [shown, column])
+	_check(absf((pips[0] as Button).get_global_rect().end.x - shown.end.x) <= 1.0 and step_text.end.x <= (pips[-1] as Button).get_global_rect().position.x - 3.0,
+		"Hebrew: the first pip is the rightmost, the text stands left of the last one (%s)" % step_text)
 	player.call("skip")
 	await _frames(2)
 
@@ -1179,13 +1183,11 @@ func _check_reveal_two(when: String) -> void:
 	if not _check(_screen_id() == &"game" and board != null, "level 14 is open %s" % when):
 		return
 	board.call(&"close_dialog")
-	var rotate: Control = board.find_child("RotateButton", true, false) as Control
-	var remove: Control = board.find_child("RemoveButton", true, false) as Control
-	# CONTEXT BUTTONS: Rotate stands beside an operator only while it has a
-	# target, so the reveal is its own `visible` (test_board_smoke
-	# _test_context_buttons() checks it on screen).
-	_check(rotate != null and rotate.visible, "level 14 reveals Rotate %s" % when)
-	_check(remove != null and not remove.visible, "level 14 hides Remove %s" % when)
+	# The reveal: level 14 has the score (from 12), and no par chip yet (15).
+	var par: Control = board.find_child("ParChip", true, false) as Control
+	var score: Control = board.find_child("ScoreDisplay", true, false) as Control
+	_check(par != null and not par.visible, "level 14 hides the par chip %s" % when)
+	_check(score != null and score.visible, "level 14 reveals the score %s" % when)
 
 
 ## The follow-me note of cell `pos` as the board should write it now, in the

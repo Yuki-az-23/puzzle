@@ -26,9 +26,9 @@ extends RefCounted
 ##      "allow_static" changes nothing and draws no warning either way
 ##      (report["static_skipped"]);
 ##   7. PAR (spec 15.38, never a failure): a score level that shows the par
-##      chip (from level 14) has its 3_star above the solution's score - 50
+##      chip (from level 15) has its 3_star above the solution's score - 50
 ##      (par_star_warning()). A warning on every level that shows par
-##      (14-64; owner, 2026-12-01: stars fit par everywhere, so a full run
+##      (15-64; owner, 2026-12-01: stars fit par everywhere, so a full run
 ##      prints none). Not on a level that stars by pieces: there the stars
 ##      are the par itself, and check 10 holds its best true instead;
 ##   9. EXACT DEMOS (2026-12-17, first world): a tutorial demo that ends with
@@ -376,7 +376,7 @@ static func demo_over_problems(level: LevelData) -> PackedStringArray:
 
 
 ## PAR (spec 15.38): the warning for a score level that shows the par chip
-## (HudReveal, from level 14) and whose 3_star is at or under the solution's
+## (HudReveal, from level 15) and whose 3_star is at or under the solution's
 ## score - PAR_STAR_MARGIN, because then par and the stars could disagree
 ## ("" when there is nothing to say). Never on a level that stars by pieces:
 ## there the stars ARE the par (ScoreManager.stars_for_pieces() against

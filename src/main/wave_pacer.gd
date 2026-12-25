@@ -14,7 +14,7 @@ extends Node
 ##     _pacer.attach(self, _hud.wave_indicator, _hud.pulse_face)
 ##     _pacer.level_loaded(session, level, resume.get("timing"))   # load_level()
 ##     _pacer.pulse_started()                    # start_pulse(), after resolve_pulse()
-##     var lines: Dictionary = _pacer.replay_finished()   # _finish_replay(): {banner, spoken}
+##     var spoken: String = _pacer.replay_finished()   # _finish_replay()
 ##     _pacer.summary() / _pacer.resume_data()   # navigate params / resume state
 ##     _pacer.stop()                             # _stop_everything()
 ##     _pacer.rewound(session)                   # the board rewound (spec 15.19)
@@ -261,13 +261,12 @@ func pulse_started() -> void:
 
 
 ## The replay of a wave ended. Starts the next wave (or ends the clock) and
-## returns {banner: String, times: String, spoken: String}: the timing line
-## ("Wave 2: 0:12 planning + ..."), the same without "Wave 2: " for the
-## board's banner (which names the wave itself), and the sentence for the
-## screen reader (this wave's time, then the next wave and its countdown).
-func replay_finished() -> Dictionary:
+## returns the sentence for the screen reader: this wave's time, then the
+## next wave and its countdown. The board's banner has no times (phone audit
+## 2026-12-22, G4); the result screen has them all (summary()).
+func replay_finished() -> String:
 	if _stopped or _session == null:
-		return {"banner": "", "times": "", "spoken": ""}
+		return ""
 	clock.mark_replay_done()
 	var data: Dictionary = clock.summary()
 	var spoken: String = WaveClock.spoken_wave(data)
@@ -281,7 +280,7 @@ func replay_finished() -> Dictionary:
 			next += " " + I18n.t("Its countdown of %s starts in %s.") % [WaveClock.spoken_time(clock.limit), WaveClock.spoken_time(WaveClock.BREAK_SECONDS)]
 		spoken = (spoken + " " + next).strip_edges()
 	_refresh_views(true)
-	return {"banner": WaveClock.banner_line(data), "times": WaveClock.banner_line(data, false), "spoken": spoken}
+	return spoken
 
 
 ## The board rewound to the planning of an earlier wave and now plays on

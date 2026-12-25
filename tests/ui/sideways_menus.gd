@@ -43,9 +43,9 @@ extends RefCounted
 ##   - outcome_problems(screen): on the result screen, the score (and a
 ##     win's stars) are wholly inside the outcome column as it shows on
 ##     entry (OutcomeScroll at its top), not below its fold;
-##   - card_problems(screen): level select's lock captions are whole or
-##     cut after a whole word with "…", and no card name breaks inside a
-##     word;
+##   - card_problems(screen): every locked card of level select says what
+##     opens it, whole, and every card's name is whole and never breaks
+##     inside a word;
 ##   - splash_problems(screen): the splash's heading and first line show
 ##     on entry;
 ##   - consent_problems(dialog): the play data card's text shows at least
@@ -58,6 +58,7 @@ extends RefCounted
 
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 const Shots := preload("res://screens/shots.gd")
 
 ## The sideways phones of every pass, in window points.
@@ -68,6 +69,8 @@ const SCALES: Array[float] = [1.0, 1.5, 2.0]
 const HEBREW_SIZE: Vector2i = Vector2i(844, 390)
 ## Slack of the measurer rows, px.
 const SLACK: float = 0.5
+## LevelSelect.CardState.LOCKED.
+const LOCKED: int = 1
 
 
 ## A touch phone with no key pressed (KeyHints), so a short window is the
@@ -219,46 +222,66 @@ static func page_problems(screen: Control) -> PackedStringArray:
 	return out
 
 
-## Level select's cards: a shown lock caption is whole or ends after a whole
-## word with "…" and fits its label; a name that wraps never breaks inside a
-## word (each word fits the label's width). Empty = all good.
+## Level select's cards (phone audit 2026-12-22, #193): every locked card says
+## what opens it, whole, all of them in the same words; every name is whole
+## and never breaks inside a word. Empty = all good.
 static func card_problems(screen: Control) -> PackedStringArray:
 	var out: PackedStringArray = PackedStringArray()
 	if screen == null:
 		out.append("no screen")
 		return out
-	for node: Node in screen.find_children("LockCaption", "Label", true, false):
-		var caption: Label = node as Label
-		if not caption.is_visible_in_tree() or caption.text.is_empty():
+	var forms: Dictionary = {}
+	for node: Node in screen.find_children("Level_*", "Button", true, false):
+		var number: int = int(String(node.name).trim_prefix("Level_"))
+		var caption: Label = node.find_child("LockCaption", true, false) as Label
+		if int(screen.call(&"state_of", number)) != LOCKED:
+			if caption != null and caption.is_visible_in_tree():
+				out.append("%s is not locked and says '%s'" % [node.name, caption.text])
 			continue
-		var full: String = String(caption.get_meta(&"full", caption.text))
-		var text: String = caption.text
-		var whole: bool = text == full
-		if not whole and text.ends_with("…"):
-			var start: String = text.trim_suffix("…")
-			whole = full.begins_with(start) and full.length() > start.length() and " ,.;:".contains(full[start.length()])
-		if not whole:
-			out.append("%s/%s shows \"%s\": not whole, not cut after a whole word with …" % [caption.get_parent().get_parent().get_parent().get_parent().name, caption.name, text])
-		var face: Font = caption.get_theme_font(&"font")
-		var width: float = face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, caption.get_theme_font_size(&"font_size")).x if face != null else 0.0
-		var style: StyleBox = caption.get_theme_stylebox(&"normal")
-		var room: float = caption.size.x - (style.get_minimum_size().x if style != null else 0.0)
-		if width > room + SLACK:
-			out.append("lock caption \"%s\" is %.0f px in %.0f px: cut by the label" % [text, width, room])
+		if caption == null or not caption.is_visible_in_tree():
+			out.append("%s is locked and does not say why" % node.name)
+			continue
+		var brief: bool = caption.text == I18n.t("Win %d first") % (number - 1)
+		forms[brief] = true
+		if not brief and caption.text != I18n.t("Win level %d first") % (number - 1):
+			out.append("%s says '%s'" % [node.name, caption.text])
+		if not _whole(caption):
+			out.append("%s: the caption '%s' is cut" % [node.name, caption.text])
+		if not (node as Control).get_global_rect().grow(SLACK).encloses(caption.get_global_rect()):
+			out.append("%s: the caption leaves its card" % node.name)
+	if forms.size() > 1:
+		out.append("the locked cards do not all say it in the same words")
 	for node: Node in screen.find_children("LevelName", "Label", true, false):
 		var label: Label = node as Label
-		if not label.is_visible_in_tree() or label.autowrap_mode == TextServer.AUTOWRAP_OFF:
+		if not label.is_visible_in_tree():
 			continue
-		var face: Font = label.get_theme_font(&"font")
-		if face == null:
+		if not _whole(label):
+			out.append("the name '%s' is cut (%d of %d lines in %s)" % [label.text, label.get_visible_line_count(), label.get_line_count(), label.size])
+		if label.autowrap_mode == TextServer.AUTOWRAP_OFF:
 			continue
-		var style: StyleBox = label.get_theme_stylebox(&"normal")
-		var room: float = label.size.x - (style.get_minimum_size().x if style != null else 0.0)
 		for word: String in label.text.split(" ", false):
-			var width: float = face.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1.0, label.get_theme_font_size(&"font_size")).x
-			if width > room + SLACK:
-				out.append("name \"%s\": the word \"%s\" (%.0f px) breaks in a %.0f px line" % [label.text, word, width, room])
+			var width: float = _text_width(label, word)
+			if width > _room(label) + SLACK:
+				out.append("name \"%s\": the word \"%s\" (%.0f px) breaks in a %.0f px line" % [label.text, word, width, _room(label)])
 	return out
+
+
+## The label shows all of its text: every line where it wraps, else its one
+## line across.
+static func _whole(label: Label) -> bool:
+	if label.autowrap_mode != TextServer.AUTOWRAP_OFF:
+		return label.get_visible_line_count() >= label.get_line_count()
+	return _text_width(label, label.text) <= _room(label) + SLACK
+
+
+static func _text_width(label: Label, text: String) -> float:
+	var face: Font = label.get_theme_font(&"font")
+	return face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, label.get_theme_font_size(&"font_size")).x if face != null else 0.0
+
+
+static func _room(label: Label) -> float:
+	var style: StyleBox = label.get_theme_stylebox(&"normal")
+	return label.size.x - (style.get_minimum_size().x if style != null else 0.0)
 
 
 ## The play data card ("PlayDataConsent"): its text ("Body") shows at least

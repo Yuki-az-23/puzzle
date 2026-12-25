@@ -1,8 +1,8 @@
-extends HFlowContainer
+extends HBoxContainer
 ## Step progress of the tutorial (spec 15.10): one pip per step and the text
 ## "Step 2 of 5", at the leading edge of the tutorial panel (the left in left
-## to right, the right in Hebrew: FlowContainer.ALIGNMENT_BEGIN mirrors on its
-## own; owner 2026-12-02, the step line leads like the caption above it)
+## to right, the right in Hebrew, where the row mirrors on its own; owner
+## 2026-12-02, the step line leads like the caption above it)
 ## under the picture and above its buttons. Pure UI; the tutorial player owns it.
 ##
 ##     const StepProgress := preload("res://src/ui/step_progress.gd")
@@ -29,12 +29,13 @@ extends HFlowContainer
 ## The text is a UiStyle.LABEL_STEP label (JetBrains Mono, the numeric step
 ## of the type scale), so it takes its look from the UiStyle Theme above it.
 ##
-## The flow wraps on a narrow panel: the text then goes under the pips, and
-## with many steps at font scale 2.0 the pips wrap too, every line leading.
-## `tight` (the tutorial's last density, a phone upright at a large font
-## scale) makes every pip exactly the touch target, so more fit a row, and
-## hides the "Step 2 of 5" text (the pips show the same; each pip's
-## accessible name still says it, and the player announces every step).
+## It is always one row, and gives way to a narrow card by itself (`room`,
+## size_in()): first every pip is exactly the touch target with no gap, and
+## the text as large as the rest of the row lets it be, never under
+## UiStyle.MIN_TEXT_PX (its distance from the pips closes up from TEXT_GAP to
+## TEXT_GAP_TIGHT only to keep it there); then the text goes (the pips show
+## the same; each pip's accessible name still says it, and the player
+## announces every step).
 
 ## A pip was pressed (click, tap or Confirm): show step `index` (from 0).
 signal step_chosen(index: int)
@@ -65,6 +66,11 @@ const STATE_SENTENCES: Dictionary = {
 const PIP_UNIT: int = 15
 ## The current pip's size in units.
 const CURRENT_PIP: Vector2 = Vector2(2.6, 1.3)
+## Between two pips; free before the text (with the font scale where there
+## is room), and the least of it.
+const PIP_GAP: int = 2
+const TEXT_GAP: int = 8
+const TEXT_GAP_TIGHT: int = 4
 
 
 ## One pip: a flat Button that draws its shape.
@@ -180,37 +186,37 @@ static func draw_capsule_pip(canvas: CanvasItem, rect: Rect2, color: Color, on: 
 
 var _pips: Array[Pip] = []
 var _label: Label = null
-var _label_box: MarginContainer = null
+## The free room before the text: a part of the row, so it stands between the
+## pips and the text in both directions (a container's margins never mirror).
+var _air: Control = null
 var _index: int = 0
 var _total: int = 0
 
-## Pips at the touch target's size (see the header).
-var tight: bool = false:
+## The width the row may take (see the header); INF: all it wants.
+var room: float = INF:
 	set(value):
-		if tight != value:
-			tight = value
+		if room != value:
+			room = value
 			if _total > 0:
 				show_step(_index, _total)
 
 
 func _init() -> void:
 	name = "StepProgress"
-	alignment = FlowContainer.ALIGNMENT_BEGIN
+	alignment = BoxContainer.ALIGNMENT_BEGIN
 	mouse_filter = Control.MOUSE_FILTER_PASS
-	size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	add_theme_constant_override(&"h_separation", 2)
-	add_theme_constant_override(&"v_separation", 2)
-	_label_box = MarginContainer.new()
-	_label_box.name = "LabelBox"
-	_label_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_theme_constant_override(&"separation", PIP_GAP)
+	_air = Control.new()
+	_air.name = "Air"
+	_air.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_air)
 	_label = Label.new()
 	_label.name = "StepLabel"
 	# "Step 2 of 5": a mono readout (UiStyle.LABEL_STEP, from the Theme).
 	_label.theme_type_variation = UiStyle.LABEL_STEP
 	_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_label_box.add_child(_label)
-	add_child(_label_box)
+	add_child(_label)
 
 
 ## Shows step `index` (from 0) of `total`: rebuilds the pips when the number
@@ -232,24 +238,67 @@ func show_step(index: int, total: int) -> void:
 		move_child(pip, at)
 		_pips.append(pip)
 	_label.text = I18n.t("Step %d of %d") % [_index + 1, _total] if _total > 0 else ""
-	_label_box.visible = not tight
 	_label.accessibility_name = _label.text
-	_label_box.add_theme_constant_override(&"margin_left", UiStyle.px(8))
-	var unit: float = float(UiStyle.px(PIP_UNIT))
-	if tight:
-		unit = minf(unit, floorf(float(ThemePalette.MIN_TOUCH_TARGET) / 1.9))
-	var side: Vector2 = Vector2(maxf(ThemePalette.MIN_TOUCH_TARGET, unit * 1.9), maxf(ThemePalette.MIN_TOUCH_TARGET, unit * 1.9))
+	var look: Dictionary = _look(room)
+	_label.visible = int(look["px"]) > 0
+	_air.visible = _label.visible
+	if _label.visible and _label.get_theme_font_size(&"font_size") != int(look["px"]):
+		_label.add_theme_font_size_override(&"font_size", look["px"])
+		# A Label keeps the least size of its old font until the next frame.
+		_label.update_minimum_size()
+	_air.custom_minimum_size.x = maxf(0.0, float(look["margin"]) - float(look["gap"]))
+	add_theme_constant_override(&"separation", look["gap"])
 	for i: int in _pips.size():
 		var pip: Pip = _pips[i]
 		pip.state = state_of(i)
-		pip.unit = unit
-		pip.custom_minimum_size = Vector2(maxf(side.x, unit * 3.0), side.y) if pip.state == STATE_CURRENT else side
+		pip.unit = look["unit"]
+		pip.custom_minimum_size = Vector2(look["current"] if pip.state == STATE_CURRENT else look["side"], look["side"])
 		pip.accessibility_name = I18n.t("Step %d of %d") % [i + 1, _total]
 		var words: String = I18n.t(str(STATE_WORDS[pip.state]))
 		var action: String = I18n.t("Plays this step again.") if pip.state == STATE_CURRENT else I18n.t("Shows this step.")
 		pip.accessibility_description = "%s %s" % [I18n.t(str(STATE_SENTENCES[pip.state])), action]
 		pip.tooltip_text = I18n.t("Step %d of %d, %s") % [i + 1, _total, words]
 		pip.queue_redraw()
+
+
+## The size of the row where it may take `width` px.
+func size_in(width: float) -> Vector2:
+	return _look(width)["size"]
+
+
+## The row in `width` px (see the header): {unit, side and current (a pip's
+## square, the current one's width), gap, margin (before the text), px (of
+## the text; 0: without it), size}.
+func _look(width: float) -> Dictionary:
+	var touch: float = float(ThemePalette.MIN_TOUCH_TARGET)
+	var count: int = _total
+	var unit: float = float(UiStyle.px(PIP_UNIT))
+	var side: float = maxf(touch, unit * 1.9)
+	var current: float = maxf(side, unit * 3.0)
+	var margin: int = UiStyle.px(TEXT_GAP)
+	var px: int = UiStyle.type_px(&"numeric")
+	var words: Vector2 = _words(px)
+	var full: Vector2 = Vector2(side * float(count - 1) + current + float(PIP_GAP * count + margin) + words.x, maxf(side, words.y))
+	if full.x <= width + 0.01:
+		return {"unit": unit, "side": side, "current": current, "gap": PIP_GAP, "margin": margin, "px": px, "size": full}
+	# The current pip's pill stays inside the touch target.
+	unit = minf(unit, floorf((touch - 4.0) / CURRENT_PIP.x))
+	var pips: float = touch * float(count)
+	for air: int in [TEXT_GAP, TEXT_GAP_TIGHT]:
+		px = UiStyle.type_px(&"numeric")
+		while px >= UiStyle.MIN_TEXT_PX and _words(px).x > width - pips - float(air) + 0.01:
+			px -= 1
+		if px >= UiStyle.MIN_TEXT_PX:
+			words = _words(px)
+			margin = clampi(floori(width - pips - words.x), air, margin)
+			return {"unit": unit, "side": touch, "current": touch, "gap": 0, "margin": margin, "px": px,
+				"size": Vector2(pips + float(margin) + words.x, maxf(touch, words.y))}
+	return {"unit": unit, "side": touch, "current": touch, "gap": 0, "margin": 0, "px": 0, "size": Vector2(pips, touch)}
+
+
+## The size of "Step 2 of 5" at `px`.
+func _words(px: int) -> Vector2:
+	return _label.get_theme_font(&"font").get_string_size(_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).ceil()
 
 
 ## &"done", &"current" or &"upcoming" for step `index`.

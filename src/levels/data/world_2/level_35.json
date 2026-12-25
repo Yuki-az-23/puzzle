@@ -3,33 +3,41 @@
   "number": 35,
   "name": "Pressure",
   "world": 2,
-  "intro": "End in Equilibrium: Overlord above and Basis below end the try.",
-  "hint": "Wave 1 needs three Kin in a loop. When the dense particles come, swap one Kin of the loop for a Tide: refined particles cool the gauge. Catch each new stream before it is lost.",
-  "cue": "New: too much chaos ends the try.",
+  "intro": "End in Equilibrium; too hot (Overlord) or too cold (Basis) ends it.",
+  "hint": "Wave 1 needs three Kin in a loop. When the 3s and 4s come, swap one Kin of the loop for a Tide: it cools the gauge. Catch each new stream before it is lost.",
+  "cue": "New: a gauge. Too hot ends the try.",
   "tutorial": [
     {
-      "caption": "Every particle in | pushes [chaos:chaos] up",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "density": 4}],
-        "collection_zones": [{"position": [3, 2], "accepts": ["red"], "required": 4}],
-        "operators": [{"type": "adder", "pos": [3, 0], "dir": "down"}],
-        "entropy": {"start": 50}
-      }
-    },
-    {
-      "caption": "The [subtractor:Tide] | brings it back down",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "density": 4}],
-        "collection_zones": [{"position": [3, 2], "accepts": ["red"], "required": 4}],
-        "operators": [{"type": "subtractor", "pos": [3, 0], "dir": "down"}],
-        "entropy": {"start": 50}
-      }
-    },
-    {
-      "caption": "End the [chaos:gauge] | in the [good:Equilibrium zone]",
+      "caption": "[chaos:Chaos] is heat: | this gauge shows it",
       "point": "gauge"
+    },
+    {
+      "caption": "To win, end in the | middle: [good:Equilibrium]",
+      "point": "gauge"
+    },
+    {
+      "caption": "Particles heat the gauge: | [bad:too hot] ends the try",
+      "cue": "end",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [
+          {"position": [0, 0], "type": "red", "direction": "right", "density": 4},
+          {"position": [0, 2], "type": "red", "direction": "right", "wave": [3]}
+        ],
+        "collection_zones": [{"position": [4, 0], "accepts": ["red"], "required": 4}],
+        "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 62, "stagnation_threshold": 30, "start": 56}
+      }
+    },
+    {
+      "caption": "The [subtractor:Tide] | [order:cools] it down",
+      "cue": "end",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 4, "wave": [6]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 24}],
+        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
+        "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 70, "stagnation_threshold": 30, "start": 63}
+      }
     }
   ],
   "grid_size": [5, 5],

@@ -22,7 +22,10 @@ extends RefCounted
 ## CAPTION MARKUP (Step.words)
 ##   "A [adder:Kin] turns them | [good:collected]"
 ##   [KIND:words]    emphasised words, drawn in the colour and with the shape
-##                   of the thing they name; KIND is one of EMPHASIS_KINDS
+##                   of the thing they name; KIND is one of EMPHASIS_KINDS.
+##                   [good:...] draws a tick and [chaos:...] a red arrow:
+##                   they say how something went. The Pulse button's name is
+##                   [pulse:Pulse], the gauge's [gauge:gauge]
 ##   {key:ACTION}    the key bound to an action right now, drawn as a key cap
 ##   {keys:ACTION}   all keys of that action
 ##   |               splits the caption in two parts; the second part appears
@@ -78,17 +81,20 @@ const KIND_TEXT: StringName = &"text"
 const WORD_KEY: StringName = &"key"
 
 ## What "[KIND:words]" may name: the four operators, the four particle types,
-## the cell kinds, the two sides of the gauge, good / bad outcomes and combos.
+## the cell kinds, the two sides of the gauge, good / bad outcomes, combos,
+## and two controls: the Pulse button and the chaos gauge itself.
 const EMPHASIS_KINDS: Array[StringName] = [
 	&"adder", &"subtractor", &"multiplier", &"divider",
 	&"red", &"blue", &"green", &"yellow",
 	&"wall", &"source", &"collector",
 	&"chaos", &"order", &"good", &"bad", &"combo",
+	&"pulse", &"gauge",
 ]
 
 ## HUD elements a step can point at.
 const POINT_TARGETS: Array[StringName] = [
-	&"tray", &"wave", &"pulse", &"gauge", &"score", &"collectors", &"hint",
+	&"tray", &"wave", &"pulse", &"gauge", &"score", &"collectors", &"hint", &"rewind",
+	&"pieces",
 ]
 
 ## When the second part of a caption ("a | b") appears:

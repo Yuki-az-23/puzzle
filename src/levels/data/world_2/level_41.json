@@ -3,44 +3,31 @@
   "number": 41,
   "name": "Close Call",
   "world": 2,
-  "intro": "End near an Equilibrium edge for a 200 bonus.",
-  "hint": "The Tide cools the first burst. Take it away before the gauge sinks to Basis, then bring it back for the big last wave. End just inside the top edge for the near-miss bonus.",
-  "cue": "New: too much order ends the try too.",
+  "intro": "Too cold (Basis) ends the try too: take the Tide away.",
+  "hint": "The Tide cools the first wave. Take it away in wave 2, before the gauge sinks to Basis, then bring it back for the big last wave. End just inside the hot edge for bonus points.",
+  "cue": "New: too cold ends the try too.",
   "tutorial": [
     {
-      "caption": "The [subtractor:Tide] cools: | too cold is [bad:Basis]",
+      "caption": "The [subtractor:Tide] cools: | [bad:too cold] ends the try",
+      "cue": "end",
       "demo": {
         "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
-        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
-        "entropy": {"start": 33}
-      }
-    },
-    {
-      "caption": "Remove the [subtractor:Tide]: | tap it until it goes.",
-      "caption_touch": "Remove the [subtractor:Tide]: | tap it until it goes.",
-      "cue": "place",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6, "wave": [1, 1]}],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6, "wave": [3]}],
         "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 9}],
         "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
-        "turns": [{"actions": []}, {"actions": [{"op": "remove", "pos": [2, 1]}]}]
+        "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 70, "stagnation_threshold": 30, "start": 44}
       }
     },
     {
-      "caption": "Every particle in | pushes [chaos:chaos] up",
+      "caption": "Take the [subtractor:Tide] away: | tap it until it goes",
+      "cue": "place",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6}],
         "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 6}],
-        "entropy": {"start": 33}
+        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
+        "turns": [{"actions": [{"op": "remove", "pos": [2, 1]}]}]
       }
-    },
-    {
-      "caption": "End near its edge: | [good:near-miss bonus]",
-      "point": "gauge"
     }
   ],
   "grid_size": [5, 5],

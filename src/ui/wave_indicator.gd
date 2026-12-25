@@ -1,7 +1,8 @@
 extends Control
 ## Wave indicator of the HUD (spec 15.14, 5.3): the game's one wave / turn
 ## readout. One line: a heading ("NEXT WAVE" while planning, "THIS WAVE"
-## while that wave's pulse replays, "WAVES" once the level is over), the wave
+## while that wave's pulse replays, "WAVES" once the level is played to its
+## end, "WAVE" once the try has ended in an earlier wave), the wave
 ## number ("4 of 5") and one pip per wave. Pure UI: the board's WavePacer
 ## (src/main/wave_pacer.gd) feeds it.
 ##
@@ -9,7 +10,7 @@ extends Control
 ##     var indicator: WaveIndicator = WaveIndicator.new()
 ##     indicator.set_waves(session.turn_index, session.turns_total)   # planning wave 1
 ##     indicator.set_waves(turn, total, true)                         # wave `turn` replays
-##     indicator.set_waves(total, total, false, true)                 # level over
+##     indicator.set_waves(turn, total, false, true)                  # over, in wave `turn`
 ##     indicator.extra_speech = "Auto-pulse in 23 seconds."           # optional
 ##
 ## What the wave brings is SPOKEN here, not drawn (spec 15.34: the per-source
@@ -27,17 +28,24 @@ extends Control
 ##   current   a wide chamfered pill with an outline; while its replay runs it
 ##             carries a "play" arrow head
 ##   upcoming  a dark, unlit LED socket with a rim (hollow)
-##   The same shapes as the tutorial's StepProgress (StepProgress.draw_pip()). They follow the text on
-##   the same line.
-## NARROW (a wing 186 px wide, font scale 2.0, many waves; _layout()): when
-##   the heading, the readout and the pips do not fit on one line, the
-##   heading is dropped first ("4 of 5" and the pips on one line; the
-##   heading stays in the accessible name, and the current pip's play arrow
-##   still tells a replay). When even that does not fit, the heading comes
-##   back and ALL the pips go under the text, on rows of their own: a pip is
-##   never left alone beside the text. The choice uses the widest heading and
-##   readout of the level (as strip_size()), so it does not change between
-##   planning, replay and the end. heading_shown() tells which form is drawn.
+##   ended     THE ENDED WAVE (fault M18): the current wave's pill with a
+##             "stop" square cut into it. A try that ended before the last
+##             wave keeps the wave it ended in ("WAVE 3 of 4"), ticks before
+##             it, empty sockets after it.
+##   The same shapes as the tutorial's StepProgress (StepProgress.draw_pip(),
+##   which has no ended step). They follow the text on the same line.
+## NARROW (a wing 186 px wide, font scale 2.0, many waves; narrow_form(),
+##   _fit()): a count without its word tells a newcomer nothing (mobile audit
+##   design 2026-12-22, E6), so every form keeps one. &"line": heading,
+##   readout and pips on one line. Where that does not fit, &"word": "Wave 1
+##   of 3" and the pips on one line, the type down to WORD_SHARE of the
+##   wanted one (the current pip's play arrow still tells a replay). Where
+##   that does not fit either, &"under": the heading and the readout, their
+##   type lowered until they fit, and ALL the pips on rows of their own under
+##   them: a pip is never left alone beside the text. No type goes under
+##   UiStyle.MIN_TEXT_PX. The choice uses the widest texts of the level (as
+##   strip_size()), so it does not change between planning, replay and the
+##   end.
 ##
 ## Focusable (an info control of the HUD, reached by Tab after the score, the
 ## required combos and the entropy gauge, those that are shown). Its
@@ -53,9 +61,11 @@ extends Control
 ## count line gives it the width of strip_size() (the same all level long;
 ## total_changed tells the HUD when it changes).
 ## BASELINE: in the count line the heading and the readout are drawn on the
-## row's baseline (row_baseline, the score's), see text_baseline().
+## row's baseline (row_baseline, set by the HUD), see text_baseline().
 ## Every text (heading, readout, speech) is in the active language (I18n,
-## spec 15.22); `extra_speech` is read as given, so pass it translated.
+## spec 15.22); `extra_speech` is read as given, so pass it translated. The
+## drawn "Next wave" is a key of its own (next_caption()), so a language with
+## a long word for it can shorten what is drawn and still speak it in full.
 ## Right to left (is_layout_rtl(), Hebrew) the line is mirrored: heading at
 ## the right edge, the readout left of it, the pips running leftwards.
 
@@ -76,10 +86,16 @@ const Names := preload("res://src/systems/names.gd")
 const STATE_DONE: StringName = &"done"
 const STATE_CURRENT: StringName = &"current"
 const STATE_UPCOMING: StringName = &"upcoming"
+const STATE_ENDED: StringName = &"ended"
 const BASE_FONT: int = 15
 ## The heading's size: UiStyle.TYPE_SCALE's "section" step (tested equal).
 const HEADING_FONT: int = 12
 const GAP: float = 6.0
+## NARROW, the word form: the least share of the wanted type, and the gaps
+## between the pips and before them.
+const WORD_SHARE: float = 0.75
+const WORD_PIP_GAP: float = 4.0
+const WORD_GAP: float = 10.0
 ## The caption of a wave sentence when set_wave_particles() is given none.
 const DEFAULT_CAPTION: String = "Next wave"
 ## The sentence of a level with no wave left (passed translated by callers
@@ -88,11 +104,12 @@ const EMPTY_TEXT: String = "Nothing enters this turn."
 
 ## Waves of the level.
 var total: int = 0
-## The wave being planned or replayed (0-based); `total` once the level is over.
+## The wave being planned or replayed, or the one the try ended in (0-based);
+## `total` once the level is played to its end.
 var current: int = 0
 ## True while the current wave's replay runs.
 var replaying: bool = false
-## True once the level is over: every pip is done.
+## True once the level is over: every pip is done, or ended_early().
 var finished: bool = false
 ## Appended to the accessible text (the pacer puts the timer there).
 var extra_speech: String = "":
@@ -142,12 +159,13 @@ func _notification(what: int) -> void:
 # ----------------------------------------------------------------------------
 
 ## Which wave is shown and how: `index` 0-based, `p_replaying` while its pulse
-## replays, `p_finished` once the level is over.
+## replays, `p_finished` once the level is over (`index` is then the wave it
+## ended in).
 func set_waves(index: int, p_total: int, p_replaying: bool = false, p_finished: bool = false) -> void:
 	var was: int = total
 	total = maxi(0, p_total)
 	finished = p_finished
-	current = total if finished else clampi(index, 0, maxi(0, total - 1))
+	current = total if finished and index >= total - 1 else clampi(index, 0, maxi(0, total - 1))
 	replaying = p_replaying and not finished
 	_refresh()
 	if total != was:
@@ -191,7 +209,7 @@ static func wave_spoken(entries: Array[Dictionary], caption: String = DEFAULT_CA
 		var dir: Vector2i = entry.get("dir", GameTypes.DIR_RIGHT)
 		var text: String = I18n.tn("%d %s particle", "%d %s particles", count) % [count, GameTypes.particle_phrase(type)]
 		if density > 1:
-			text = I18n.t("%s of density %d") % [text, density]
+			text = I18n.tn("%s worth %d", "%s worth %d each", count) % [text, density]
 		if source_index >= 0:
 			text = I18n.t("%s from %s %d") % [text, Names.EMITTER, source_index + 1]
 		text = I18n.t("%s, moving %s") % [text, GameTypes.dir_word(dir)]
@@ -204,12 +222,17 @@ func apply_theme() -> void:
 	_refresh()
 
 
-## STATE_DONE, STATE_CURRENT or STATE_UPCOMING for pip `index`.
+## THE ENDED WAVE: the try is over, and wave `current` was not the last.
+func ended_early() -> bool:
+	return finished and current < total
+
+
+## STATE_DONE, STATE_CURRENT, STATE_ENDED or STATE_UPCOMING for pip `index`.
 func pip_state(index: int) -> StringName:
-	if finished or index < current:
+	if index < current:
 		return STATE_DONE
 	if index == current:
-		return STATE_CURRENT
+		return STATE_ENDED if finished else STATE_CURRENT
 	return STATE_UPCOMING
 
 
@@ -217,31 +240,39 @@ func pip_state(index: int) -> StringName:
 func title_text() -> String:
 	if total <= 0:
 		return I18n.t("No waves")
-	if finished:
+	if finished and not ended_early():
 		if total == 1:
 			return I18n.t("The wave is done")
 		return I18n.tn("All %d wave done", "All %d waves done", total) % total
 	return I18n.t("Wave %d of %d") % [current + 1, total]
 
 
-## The heading: "Next wave" / "This wave" / "Waves" (level over). Drawn in
-## capitals.
+## The heading: "Next wave" / "This wave" / "Waves" (level over) / "Wave"
+## (over before its last wave). Drawn in capitals.
 func caption_text() -> String:
+	if ended_early():
+		return I18n.t("Wave")
 	if finished or total <= 0:
 		return I18n.t("Waves")
 	if replaying:
 		return I18n.t("This wave")
-	return I18n.t("Next wave")
+	return next_caption()
 
 
-## The readout after the heading: "4 of 5", "none". A finished level keeps
-## the planning form ("5 of 5", all pips done; "done" for one wave), so the
+## The heading while planning, as drawn. It is the widest of the four
+## headings, so its length decides what stands beside the readout on a phone.
+static func next_caption() -> String:
+	return I18n.t_noted("Next wave (the heading over the board, short)")
+
+
+## The readout after the heading: "4 of 5", "none". A level played to its
+## end keeps the planning form ("5 of 5", all pips done; "done" for one wave), so the
 ## count line keeps no room for a longer end text; title_text() and
 ## describe() still say "All 5 waves done".
 func short_title_text() -> String:
 	if total <= 0:
 		return I18n.t("none")
-	if finished:
+	if finished and not ended_early():
 		if total == 1:
 			return I18n.t("done")
 		return I18n.t("%d of %d") % [total, total]
@@ -251,7 +282,9 @@ func short_title_text() -> String:
 ## Everything as one sentence group for screen readers.
 func describe() -> String:
 	var parts: PackedStringArray = PackedStringArray()
-	if total > 0 and not finished:
+	if ended_early():
+		parts.append(I18n.t("%s, the try ended here. %d done.") % [title_text(), current])
+	elif total > 0 and not finished:
 		if replaying:
 			parts.append(I18n.t("%s, its pulse is running.") % title_text())
 		else:
@@ -331,77 +364,111 @@ func _font_px() -> int:
 	return ThemePalette.font_size(BASE_FONT)
 
 
-func _heading_px() -> int:
-	return ThemePalette.font_size(HEADING_FONT)
+## The heading's type beside a readout in `px`.
+func _heading_px(px: int) -> int:
+	return maxi(UiStyle.MIN_TEXT_PX, roundi(float(ThemePalette.font_size(HEADING_FONT)) * float(px) / float(_font_px())))
 
 
-func _pip_side() -> float:
-	return maxf(12.0, float(_font_px()) * 0.85)
+## The gap between the heading and a readout in `px`: it grows with the type,
+## so the two never read as one word.
+static func heading_gap(px: int) -> float:
+	return maxf(8.0, roundf(float(px) * 0.5))
 
 
-func _pip_width(index: int) -> float:
-	var side: float = _pip_side()
-	return side * 2.2 if pip_state(index) == STATE_CURRENT else side
+static func _pip_side(px: int) -> float:
+	return maxf(12.0, float(px) * 0.85)
+
+
+func _pip_width(index: int, px: int) -> float:
+	var side: float = _pip_side(px)
+	return side * 2.2 if index == current else side
 
 
 ## The widest heading and the widest readout of the level, in px (the
 ## headings of planning, replay and level over; "N of N" and "done").
-func _widest_texts() -> Vector2:
+func _widest_texts(px: int) -> Vector2:
 	var heading: float = 0.0
-	for caption: String in [I18n.t("Next wave"), I18n.t("This wave"), I18n.t("Waves")]:
-		heading = maxf(heading, _heading_face().get_string_size(caption.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _heading_px()).x)
+	for caption: String in [next_caption(), I18n.t("This wave"), I18n.t("Waves"), I18n.t("Wave")]:
+		heading = maxf(heading, _text_width(_heading_face(), caption.to_upper(), _heading_px(px)))
 	var readouts: Array[String] = [I18n.t("%d of %d") % [total, total]]
 	if total == 1:
 		readouts.append(I18n.t("done"))
 	var text_w: float = 0.0
 	for readout: String in readouts:
-		text_w = maxf(text_w, _number_face().get_string_size(readout, HORIZONTAL_ALIGNMENT_LEFT, -1.0, _font_px()).x)
+		text_w = maxf(text_w, _text_width(_number_face(), readout, px))
 	return Vector2(heading, text_w)
 
 
 ## The width of all the pips on one line: one current pip (2.2 sides wide),
-## the rest one side, GAP apart.
-func _pips_width() -> float:
-	var side: float = _pip_side()
-	return side * (2.2 + float(maxi(0, total - 1))) + GAP * float(maxi(0, total - 1))
+## the rest one side, `gap` apart.
+func _pips_width(px: int, gap: float = GAP) -> float:
+	return _pip_side(px) * (2.2 + float(maxi(0, total - 1))) + gap * float(maxi(0, total - 1))
 
 
-## NARROW: the form for `width`: &"line" (heading, readout and pips on one
-## line), &"bare" (no heading: readout and pips on one line) or &"under"
-## (heading and readout, all the pips on rows under them). Pure in the
-## level's widest texts, so the form holds through a level.
+## The widths of the three forms (NARROW) with the readout in `px`; 2 px stay
+## free at the end.
+func _line_width(px: int) -> float:
+	var widest: Vector2 = _widest_texts(px)
+	return ceilf(widest.x + heading_gap(px) + widest.y + 12.0 + _pips_width(px) + 2.0)
+
+
+func _word_width(px: int) -> float:
+	return ceilf(_text_width(_number_face(), I18n.t("Wave %d of %d") % [total, total], px) + WORD_GAP + _pips_width(px, WORD_PIP_GAP) + 2.0)
+
+
+func _under_width(px: int) -> float:
+	var widest: Vector2 = _widest_texts(px)
+	return ceilf(widest.x + heading_gap(px) + widest.y)
+
+
+## NARROW: {form, px} for `width`: &"line", &"word" or &"under", and the
+## readout's type.
+func _fit(width: float) -> Dictionary:
+	var wanted: int = _font_px()
+	if total <= 0 or _line_width(wanted) <= width + 0.5:
+		return {"form": &"line", "px": wanted}
+	var px: int = wanted
+	while px >= UiStyle.MIN_TEXT_PX and float(px) >= float(wanted) * WORD_SHARE:
+		if _word_width(px) <= width + 0.5:
+			return {"form": &"word", "px": px}
+		px -= 1
+	px = wanted
+	while px > UiStyle.MIN_TEXT_PX and _under_width(px) > width + 0.5:
+		px -= 1
+	return {"form": &"under", "px": px}
+
+
+## NARROW: the form drawn at `width`.
 func narrow_form(width: float) -> StringName:
-	if total <= 0:
-		return &"line"
-	var widest: Vector2 = _widest_texts()
-	var pips_w: float = _pips_width()
-	if widest.x + 8.0 + widest.y + 12.0 + pips_w + 2.0 <= width + 0.5:
-		return &"line"
-	if widest.y + 12.0 + pips_w + 2.0 <= width + 0.5:
-		return &"bare"
-	return &"under"
+	return _fit(width)["form"]
 
 
-## Whether the heading is drawn at the indicator's own width (NARROW).
-func heading_shown() -> bool:
-	return narrow_form(size.x) != &"bare"
+static func _text_width(face: Font, text: String, px: int) -> float:
+	return face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
 
 
-## Lays the line out for width `width`: {line_h, heading_w (0 when the
-## heading is dropped), text_x, pips: [Rect2], height, form} (NARROW in the
+## Lays the line out for width `width`: {line_h, px (the readout's type),
+## heading_w (0 when the readout carries its word itself), text (the
+## readout), text_x, text_w, pips: [Rect2], height, form} (NARROW in the
 ## header: the pips follow the text on its line, or all go under it).
 func _layout(width: float) -> Dictionary:
 	var face: Font = _number_face()
-	var line_h: float = face.get_height(_font_px())
-	var form: StringName = narrow_form(width)
+	var fit: Dictionary = _fit(width)
+	var px: int = fit["px"]
+	var form: StringName = fit["form"]
+	var line_h: float = face.get_height(px)
 	var heading_w: float = 0.0
-	if form != &"bare":
-		heading_w = _heading_face().get_string_size(caption_text().to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _heading_px()).x
-	var text_x: float = heading_w + 8.0 if heading_w > 0.0 else 0.0
-	var text_w: float = face.get_string_size(short_title_text(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _font_px()).x
-	var side: float = _pip_side()
+	var text: String = short_title_text()
+	if form == &"word":
+		text = I18n.t("Wave %d of %d") % [mini(current + 1, total), total]
+	else:
+		heading_w = _text_width(_heading_face(), caption_text().to_upper(), _heading_px(px))
+	var text_x: float = heading_w + heading_gap(px) if heading_w > 0.0 else 0.0
+	var text_w: float = _text_width(face, text, px)
+	var side: float = _pip_side(px)
+	var gap: float = WORD_PIP_GAP if form == &"word" else GAP
 	var pips: Array[Rect2] = []
-	var x: float = text_x + text_w + 12.0
+	var x: float = text_x + text_w + (WORD_GAP if form == &"word" else 12.0)
 	var y: float = (line_h - side) * 0.5
 	var bottom: float = line_h
 	if form == &"under":
@@ -410,21 +477,21 @@ func _layout(width: float) -> Dictionary:
 		y = bottom + GAP * 0.5
 	var avail: float = maxf(side * 3.0, width - 2.0)
 	for index: int in total:
-		var w: float = _pip_width(index)
+		var w: float = _pip_width(index, px)
 		if form == &"under" and x > 2.0 and x + w > avail:
 			# More rows of pips: each starts at the leading edge.
 			x = 2.0
 			y = bottom + GAP * 0.5
 		pips.append(Rect2(x, y, w, side))
 		bottom = maxf(bottom, y + side)
-		x += w + GAP
+		x += w + gap
 	if is_layout_rtl():
 		# Right to left (Hebrew): heading at the right, the pips run leftwards.
 		for index: int in pips.size():
 			var rect: Rect2 = pips[index]
 			rect.position.x = width - rect.end.x
 			pips[index] = rect
-	return {"line_h": line_h, "heading_w": heading_w, "text_x": text_x, "text_w": text_w, "pips": pips, "height": bottom + 2.0, "form": form}
+	return {"line_h": line_h, "px": px, "heading_w": heading_w, "text": text, "text_x": text_x, "text_w": text_w, "pips": pips, "height": bottom + 2.0, "form": form}
 
 
 func _update_min_size() -> void:
@@ -436,22 +503,20 @@ func _update_min_size() -> void:
 		custom_minimum_size = Vector2(custom_minimum_size.x, height)
 
 
-## STRIP: the size the HUD's count line gives it (Hud._line_size()): the
-## heading, the readout and every pip on one line, at most `max_width`
-## wide (the pips wrap inside that width). The same for every state of the
-## level (the widest heading and readout of planning, replay and level
+## STRIP: the size the HUD's count line gives it (Hud._count_fit()) in a row
+## at most `max_width` wide (NARROW): the width of its form, the same for
+## every state of the level (the widest texts of planning, replay and level
 ## over), so the count line does not move between waves.
 func strip_size(max_width: float) -> Vector2:
 	if total <= 0:
 		return Vector2.ZERO
-	var widest: Vector2 = _widest_texts()
-	# The pips, and the 2 px _layout() keeps at the end.
-	var width: float = ceilf(widest.x + 8.0 + widest.y + 12.0 + _pips_width() + 2.0)
-	var fit: float = minf(width, maxf(1.0, max_width))
-	if narrow_form(fit) == &"bare":
-		# No heading: the readout and the pips alone, on one line.
-		fit = minf(fit, ceilf(widest.y + 12.0 + _pips_width() + 2.0))
-	return Vector2(fit, float(_layout(fit)["height"]))
+	var fit: Dictionary = _fit(max_width)
+	var width: float = maxf(1.0, max_width)
+	if fit["form"] == &"line":
+		width = _line_width(int(fit["px"]))
+	elif fit["form"] == &"word":
+		width = _word_width(int(fit["px"]))
+	return Vector2(width, float(_layout(width)["height"]))
 
 
 ## The face of the heading: JetBrains Mono Bold (the "section" step's face).
@@ -469,17 +534,36 @@ static func _number_face() -> Font:
 ## their place on that line.
 func text_baseline() -> float:
 	var face: Font = _number_face()
-	var font_px: int = _font_px()
-	var own: float = RowBaseline.centred(face.get_height(font_px), face, font_px)
+	var font_px: int = _fit(size.x)["px"]
 	if row_baseline < 0.0 or row_baseline + face.get_descent(font_px) > size.y + 0.5:
-		return own
+		return own_baseline()
 	return row_baseline
+
+
+## The baseline of the first line on its own height (ROW BASELINE).
+func own_baseline() -> float:
+	var font_px: int = _fit(size.x)["px"]
+	return RowBaseline.centred(_number_face().get_height(font_px), _number_face(), font_px)
+
+
+## What the readout draws now, in its own pixels: less than its size, which
+## keeps room for the widest state of the level (STRIP). A frame round the
+## readout goes round this (TutorialPlayer.shown_rect()).
+func drawn_rect() -> Rect2:
+	var layout: Dictionary = _layout(size.x)
+	var wide: float = float(layout["text_x"]) + float(layout["text_w"])
+	var pips: Array[Rect2] = []
+	pips.assign(layout["pips"])
+	for pip: Rect2 in pips:
+		wide = maxf(wide, size.x - pip.position.x if is_layout_rtl() else pip.end.x)
+	wide = minf(wide + 2.0, size.x)
+	return Rect2(size.x - wide if is_layout_rtl() else 0.0, 0.0, wide, size.y)
 
 
 func _draw() -> void:
 	var face: Font = _number_face()
 	var layout: Dictionary = _layout(size.x)
-	var font_px: int = _font_px()
+	var font_px: int = layout["px"]
 	var baseline: float = text_baseline()
 	# Heading (mono capitals, "section" step, text.secondary), then the readout.
 	var heading_w: float = float(layout["heading_w"])
@@ -489,8 +573,8 @@ func _draw() -> void:
 		heading_x = size.x - heading_w
 		text_x = maxf(0.0, size.x - text_x - float(layout["text_w"]))
 	if heading_w > 0.0:
-		draw_string(_heading_face(), Vector2(heading_x, baseline), caption_text().to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _heading_px(), ThemePalette.text_dim())
-	draw_string(face, Vector2(text_x, baseline), short_title_text(), HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, size.x - text_x), font_px, ThemePalette.text())
+		draw_string(_heading_face(), Vector2(heading_x, baseline), caption_text().to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _heading_px(font_px), ThemePalette.text_dim())
+	draw_string(face, Vector2(text_x, baseline), layout["text"] as String, HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, size.x - text_x), font_px, ThemePalette.text())
 	var pips: Array[Rect2] = []
 	pips.assign(layout["pips"])
 	for index: int in pips.size():
@@ -500,6 +584,13 @@ func _draw() -> void:
 
 
 func _draw_pip(rect: Rect2, state: StringName) -> void:
+	if state == STATE_ENDED:
+		# The current wave's pill, with the "stop" square where a running
+		# pulse has its "play" arrow.
+		StepProgress.draw_pip(self, rect.get_center(), rect.size.y / 1.3, STATE_CURRENT, false, UiStyle.color(&"light.solus"))
+		var side: float = maxf(4.0, roundf(rect.size.y * 0.42))
+		draw_rect(Rect2(rect.get_center() - Vector2(side, side) * 0.5, Vector2(side, side)), UiStyle.color(&"surface.panel"))
+		return
 	# The shapes are shared with the tutorial's step progress (LEDs).
 	var unit: float = rect.size.y / 1.3 if state == STATE_CURRENT else rect.size.y / 1.2
 	StepProgress.draw_pip(self, rect.get_center(), unit, state, replaying and state == STATE_CURRENT,

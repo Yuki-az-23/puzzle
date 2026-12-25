@@ -4,7 +4,7 @@
   "name": "Two Homes",
   "world": 1,
   "intro": "Each Observer asks for its own number.",
-  "hint": "Send the 3 to the Observer that asks 3, and the 2 to the one that asks 2.",
+  "hint": "A Kin turns a stream. Turn the x3 stream to the 3 and the x2 stream to the 2.",
   "cue": "New: two Observers, two numbers.",
   "tutorial": [
     {

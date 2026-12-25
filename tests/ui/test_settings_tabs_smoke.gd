@@ -104,9 +104,28 @@ extends SceneTree
 ##     844x390: the screen is laid out at the phone's own size and every
 ##     shown tab passes tests/ui/sideways_menus.gd (the layout measurer finds
 ##     nothing short, buttons 44 px, text 12 px, Back, the tab bar and the
-##     footer inside the window); the five shown tabs are one line; at
-##     844x390 font 1.0 Left/Right walk the line, Down enters the page and
-##     Up reaches Back
+##     footer inside the window); the five shown tabs are one line, as high
+##     on every tab, their names whole; at 844x390 font 1.0 Left/Right walk
+##     the line, Down enters the page and Up reaches Back. The head takes
+##     one line of the window (audit #195): Back, the title and the tabs
+##     beside each other from 667x325 on at font 1.0, the page under them
+##     down to the window's edge while the status says nothing, so as many
+##     whole rows show as SIDE_ROWS says (three at 752x290); a status line
+##     that speaks is on the screen and leaves a full row. The two rows with
+##     a long text (Share play data, Delete my play data) have one paragraph
+##     per sentence, spoken as one text, under the title and its control
+##     (every form)
+##   - a finger (src/ui/finger_scroll.gd) at 390x664 and 752x290: a swipe
+##     that starts on a row's text, a switch, an option or a slider moves the
+##     page and changes nothing; a tap that trembles still turns the switch;
+##     a move along a slider changes its value, a tap on it takes the value
+##     of that place, Hebrew mirrored; a mouse drags the slider as before
+##     (-- --finger runs this pass alone, and the next)
+##   - the open list of every option at 402x679 and 752x290: each line at
+##     least 44 px high, the text of the controls, the list inside the window
+##   - where a page opens, on phones held both ways and at 1280x720 and
+##     960x540, font scale 1.0 and 2.0: at its first row, and after a change
+##     of language with the flag that has the focus in view (-- --opening)
 ## Any engine or script error logged on the way fails the run.
 ##
 ## The player's files are not touched: SaveManager and SettingsManager point
@@ -119,9 +138,13 @@ const KeyHints := preload("res://src/ui/key_hints.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const Haptics := preload("res://src/systems/haptics.gd")
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
+const PlayDataConsent := preload("res://src/ui/play_data_consent.gd")
+const FingerScroll := preload("res://src/ui/finger_scroll.gd")
 const SidewaysMenus := preload("res://tests/ui/sideways_menus.gd")
+const Finger := preload("res://tests/ui/finger.gd")
 const LayoutMeasurer := preload("res://screens/layout_measurer.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
+const TapGuard := preload("res://src/ui/tap_guard.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_settings_tabs_save.cfg"
@@ -130,6 +153,15 @@ const WATCHDOG_SEC: float = 240.0
 const TAB_NAMES: PackedStringArray = ["DisplayTab", "MotionTab", "SoundTab", "ScreenReaderTab", "ControlsTab", "ProgressTab"]
 const TAB_TITLES: PackedStringArray = ["Display", "Motion & time", "Sound", "Screen reader", "Controls", "Progress"]
 const PAGE_NAMES: PackedStringArray = ["DisplaySection", "MotionSection", "SoundSection", "ScreenReaderSection", "ControlsSection", "ProgressSection"]
+## SIDEWAYS: how many whole rows a page shows at least as it opens, at font
+## scale 1.0 in English (Sound has three rows and Screen reader two in all).
+const SIDE_ROWS: Dictionary[Vector2i, Dictionary] = {
+	Vector2i(568, 270): {&"display": 2, &"motion": 2, &"sound": 3, &"screen_reader": 2},
+	Vector2i(667, 325): {&"display": 4, &"motion": 3, &"sound": 3, &"screen_reader": 2},
+	Vector2i(752, 290): {&"display": 3, &"motion": 3, &"sound": 3, &"screen_reader": 2},
+	Vector2i(844, 390): {&"display": 5, &"motion": 4, &"sound": 3, &"screen_reader": 2},
+	Vector2i(870, 350): {&"display": 4, &"motion": 4, &"sound": 3, &"screen_reader": 2},
+}
 
 
 class ErrorCatcher:
@@ -193,6 +225,8 @@ var _main: Control = null
 
 
 func _initialize() -> void:
+	# This test taps faster than a person can.
+	TapGuard.off = true
 	process_frame.connect(_run, CONNECT_ONE_SHOT)
 	create_timer(WATCHDOG_SEC).timeout.connect(_on_watchdog)
 
@@ -324,6 +358,13 @@ func _run() -> void:
 	if OS.get_cmdline_user_args().has("--sideways"):
 		# Only the sideways pass (-- --sideways).
 		await _test_sideways()
+	elif OS.get_cmdline_user_args().has("--finger"):
+		await _test_finger()
+		await _test_lists()
+	elif OS.get_cmdline_user_args().has("--opening"):
+		await _test_opening()
+	elif OS.get_cmdline_user_args().has("--portrait"):
+		await _test_portrait()
 	else:
 		await _test_structure()
 		await _test_keyboard()
@@ -335,6 +376,9 @@ func _run() -> void:
 		await _test_play_data()
 		await _test_portrait()
 		await _test_sideways()
+		await _test_finger()
+		await _test_lists()
+		await _test_opening()
 		await _test_memory()
 
 	_main.queue_free()
@@ -784,6 +828,8 @@ func _test_play_data() -> void:
 	var levels: Array[StringName] = [&"off", &"counts", &"anonymous", &"detailed"]
 	var help_label: Label = (_find("SharePlayDataRow") as Node).find_child("RowHelp", true, false) as Label if _find("SharePlayDataRow") != null else null
 	_check(help_label != null and help_label.text.ends_with("Full details: equilibrium.solorpunk.com/#privacy"), "the Share help ends with the privacy link")
+	_check_long_row("SharePlayDataRow", "SharePlayDataOption", "off the web")
+	_check_long_row("DeletePlayDataRow", "DeletePlayDataButton", "off the web")
 	for item: int in 2:
 		option.select(item)
 		option.emit_signal(&"item_selected", item)
@@ -877,6 +923,8 @@ func _test_play_data() -> void:
 	help = (_find("DeletePlayDataRow") as Node).find_child("RowHelp", true, false) as Label
 	_check(not help.text.contains("Only the web version"), "on the web the delete row explains what it deletes")
 	_check(help.text.contains("cannot be taken out"), "and that the published totals keep what was added")
+	_check_long_row("SharePlayDataRow", "SharePlayDataOption", "on the web")
+	_check_long_row("DeletePlayDataRow", "DeletePlayDataButton", "on the web")
 	# A Detailed kept under the earlier terms says so in the Share help (set
 	# directly, as a file from before would hold it).
 	_settings.set(&"share_play_data", &"detailed")
@@ -1078,6 +1126,7 @@ func _test_portrait() -> void:
 					await _set_scale_and_contrast(scale, hc)
 					var where: String = "%s %dx%d font %.1f%s" % [language, frame.x, frame.y, scale, " high contrast" if hc else ""]
 					await _check_portrait_tabs(where, scale)
+					await _check_tabs_stay(where)
 		await _set_scale_and_contrast(1.0, false)
 		await _resize(PORTRAIT_FRAMES[0])
 		await _check_portrait_walk(String(language))
@@ -1094,6 +1143,9 @@ func _test_portrait() -> void:
 	await _frames(2)
 	var lines: Array = _tab_lines()
 	_check(lines == [3, 2], "touch 390x664: the five tabs are a line of three and a line of two (%s)" % str(lines))
+	await _resize(Vector2i(402, 679))
+	await _check_tabs_stay("touch 402x679")
+	await _resize(PORTRAIT_FRAMES[0])
 	KeyHints.touch_override = -1
 	(KeyHints.shared() as KeyHints).reset()
 	await _open_settings()
@@ -1333,6 +1385,27 @@ static func _text_width(label: Label) -> float:
 	return face.get_string_size(TranslationServer.translate(label.text), HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
 
 
+## Another tab moves nothing over the page: the tab buttons stand where they
+## stood and the title keeps its type, however long the readout is ("03 / 05
+## SOUND" once stood beside the title and lifted the buttons by 20 px under
+## the finger; phone audit 2026-12-22).
+func _check_tabs_stay(where: String) -> void:
+	var places: Dictionary = {}
+	for i: int in TAB_NAMES.size():
+		if not bool(_screen().call(&"tab_shown", i)):
+			continue
+		_screen().call(&"select_tab", i)
+		await _frames(3)
+		var line: PackedStringArray = PackedStringArray([str((_find("Title") as Label).get_theme_font_size(&"font_size"))])
+		for name: String in TAB_NAMES:
+			var button: Control = _find(name) as Control
+			if button != null and button.is_visible_in_tree():
+				var at: Vector2 = button.get_global_rect().position
+				line.append("%d,%d" % [roundi(at.x), roundi(at.y)])
+		places[" ".join(line)] = TAB_TITLES[i]
+	_check(places.size() == 1, "%s: the title and the tab buttons stay where they are on every tab %s" % [where, str(places) if places.size() > 1 else ""])
+
+
 ## Every tab of the open settings screen at the current size and settings.
 func _check_portrait_tabs(where: String, scale: float) -> void:
 	var view: Rect2 = root.get_visible_rect()
@@ -1352,10 +1425,14 @@ func _check_portrait_tabs(where: String, scale: float) -> void:
 			if face.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x > room + 0.5:
 				broken.append(word)
 	_check(broken.is_empty(), "%s: every word of a tab fits its tab %s" % [where, str(broken)])
+	# The tab bar stands still while the player goes along it: the readout
+	# over it takes the same lines on every tab.
+	var bar_tops: PackedInt32Array = PackedInt32Array()
 	for i: int in TAB_NAMES.size():
 		_screen().call(&"select_tab", i)
 		await _frames(3)
 		var at: String = "%s %s" % [where, TAB_TITLES[i]]
+		bar_tops.append(roundi((_find("Tabs") as Control).get_global_rect().position.y))
 		var min_size: Vector2 = margin.get_combined_minimum_size()
 		_check(min_size.x <= view.size.x + 0.5, "%s: the layout is no wider than the view (%.0f px)" % [at, min_size.x])
 		if is_equal_approx(scale, 1.0):
@@ -1397,6 +1474,10 @@ func _check_portrait_tabs(where: String, scale: float) -> void:
 			if row.name == "AutoPulseTimerRow" and not stacked:
 				bad_rows.append("AutoPulseTimerRow is not stacked")
 		_check(bad_rows.is_empty(), "%s: a row that does not fit has its control under the text at full width %s" % [at, str(bad_rows)])
+	var still: bool = true
+	for top: int in bar_tops:
+		still = still and absi(top - bar_tops[0]) <= 1
+	_check(still, "%s: the tab bar stands at one height on every tab %s" % [where, str(bar_tops)])
 
 
 ## Focus `from`, press `keycode` (a real key), expect `to`.
@@ -1551,6 +1632,86 @@ func _check_portrait_confirmations(where: String) -> void:
 	await _open_settings()
 
 
+## A row with a long text (AccessibilitySettings._add_row(), `paragraphs`): a
+## paragraph for each sentence, read out as one text, under the title and
+## the control, so the control is on the screen with the title.
+func _check_long_row(row_name: String, control_name: String, where: String) -> void:
+	var row: Control = _find(row_name) as Control
+	var control: Control = _find(control_name) as Control
+	var title: Control = row.find_child("RowTitle", true, false) as Control if row != null else null
+	var help: Label = row.find_child("RowHelp", true, false) as Label if row != null else null
+	if not _check(control != null and title != null and help != null, "%s %s: the row, its title, text and control are there" % [row_name, where]):
+		return
+	_check(help.text.split("\n") == PlayDataConsent.paragraphs(help.text.replace("\n", " ")), "%s %s: one paragraph per sentence (%d)" % [row_name, where, help.text.count("\n") + 1])
+	_check(not control.accessibility_description.contains("\n") and control.accessibility_description.contains(help.text.replace("\n", " ")),
+		"%s %s: it is read out as one text" % [row_name, where])
+	_check(control.get_global_rect().position.y <= title.get_global_rect().end.y + float(UiStyle.SPACE_4) and help.get_global_rect().position.y >= control.get_global_rect().end.y - 0.5,
+		"%s %s: the control stands beside or right under the title, over the text (%.0f..%.0f, the title ends at %.0f)" %
+		[row_name, where, control.get_global_rect().position.y, control.get_global_rect().end.y, title.get_global_rect().end.y])
+
+
+## SIDEWAYS: the rows of the open page that are wholly on the screen now.
+func _whole_rows(screen: Control) -> int:
+	var see: Rect2 = (screen.find_child("Scroll", true, false) as Control).get_global_rect().grow(0.5)
+	var whole: int = 0
+	for page_name: String in PAGE_NAMES:
+		var page: Control = screen.find_child(page_name, true, false) as Control
+		if page == null or not page.is_visible_in_tree():
+			continue
+		for row: Node in page.get_children():
+			if row is PanelContainer and (row as Control).visible and see.encloses((row as Control).get_global_rect()):
+				whole += 1
+	return whole
+
+
+## SIDEWAYS, THE HEAD LINE (audit #195): Back and the tabs (at font scale
+## 1.0 from 667x325 on the title too) stand beside each other on the first
+## line of the window; nothing lies over its neighbour; the page under them
+## reaches the window's edge.
+func _check_head_line(screen: Control, frame: Vector2i, scale: float, view: Rect2, where: String) -> void:
+	var form: StringName = screen.call(&"head_form")
+	if scale == 1.0:
+		_check(form == (&"tabs" if frame == Vector2i(568, 270) else &"title"), "%s: the head is one line (%s)" % [where, form])
+	if form == &"two_lines":
+		return
+	var parts: Array[Control] = [_find("BackButton") as Control]
+	if form == &"title":
+		parts.append(_find("Title") as Control)
+	for tab_name: String in TAB_NAMES:
+		var tab: Control = _find(tab_name) as Control
+		if tab != null and tab.is_visible_in_tree():
+			parts.append(tab)
+	parts.sort_custom(func(a: Control, b: Control) -> bool: return a.global_position.x < b.global_position.x)
+	var apart: bool = true
+	var level: bool = true
+	for i: int in parts.size():
+		var rect: Rect2 = parts[i].get_global_rect()
+		level = level and absf(rect.get_center().y - parts[0].get_global_rect().get_center().y) <= 1.0
+		apart = apart and view.grow(0.5).encloses(rect) and (i == 0 or parts[i - 1].get_global_rect().end.x <= rect.position.x + 0.5)
+	_check(level and apart, "%s: Back%s and the tabs stand beside each other on it" % [where, ", the title" if form == &"title" else ""])
+	var panel: Control = _find("PagePanel") as Control
+	_check(not (_find("StatusLabel") as Control).is_visible_in_tree() and panel != null and panel.get_global_rect().end.y >= view.end.y - float(UiStyle.SPACE_2) - 0.5,
+		"%s: the page reaches the window's edge while the status says nothing (%.0f of %.0f)" % [where, panel.get_global_rect().end.y if panel != null else 0.0, view.end.y])
+
+
+## SIDEWAYS: a change is reported on the status line under the page: whole,
+## on the screen, and the page still shows a full row.
+func _check_side_status(screen: Control, view: Rect2, where: String) -> void:
+	screen.call(&"select_tab", &"display")
+	await _frames(8)
+	var toggle: Button = _find("ShowAllControlsToggle") as Button
+	if not _check(toggle != null, "%s: the Show all controls toggle is there" % where):
+		return
+	for turn: int in 2:
+		toggle.button_pressed = not toggle.button_pressed
+		await _frames(8)
+	var status: Label = _find("StatusLabel") as Label
+	_check(status.is_visible_in_tree() and not status.text.is_empty() and view.grow(0.5).encloses(status.get_global_rect())
+		and status.get_visible_line_count() >= status.get_line_count(), "%s: the status line that speaks is on the screen (%s)" % [where, status.text])
+	var rows: PackedStringArray = SidewaysMenus.row_problems(screen, &"settings")
+	_check(rows.is_empty(), "%s: ... and the page still shows a full row (%s)" % [where, "; ".join(rows)])
+
+
 ## SIDEWAYS, after give-way steps (ONE FULL ROW): the arrow links of the
 ## tab line read without pressing a key (a key would bring the key hints
 ## back and change the layout): Up from a tab reaches Back, Down enters the
@@ -1578,6 +1739,7 @@ func _check_sideways_resize(screen: Control, where: String) -> void:
 	await _frames(8)
 	var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
 	var steps: Array = screen.call(&"side_steps")
+	_check(not steps.is_empty(), "%s: takes give-way steps (%s)" % [where, str(steps)])
 	var target: Control = _find("MusicVolumeSlider") as Control
 	if target != null:
 		target.grab_focus()
@@ -1592,6 +1754,385 @@ func _check_sideways_resize(screen: Control, where: String) -> void:
 	_check(screen.call(&"side_steps") == steps and absi(scroll.scroll_vertical - kept) <= 1, "%s: ... and the scroll (%d, was %d)" % [where, scroll.scroll_vertical, kept])
 	_check(root.gui_get_focus_owner() == focus, "%s: ... and the focus" % where)
 	await _resize(Vector2i(568, 270))
+
+
+## A finger on the settings pages (see the header).
+func _test_finger() -> void:
+	print("\n--- a finger scrolls the page from anywhere ---")
+	await _set_scale_and_contrast(1.0, false)
+	SidewaysMenus.begin_touch()
+	Finger.begin()
+	for frame: Vector2i in [Vector2i(390, 664), Vector2i(752, 290)]:
+		await _resize(frame)
+		await _open_settings()
+		var screen: Control = _screen() as Control
+		var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+		var where: String = "finger %dx%d" % [frame.x, frame.y]
+		var stops: PackedStringArray = PackedStringArray()
+		_stopping(scroll, stops)
+		_check(stops.is_empty(), "%s: nothing in the pages keeps a finger to itself (%s)" % [where, ", ".join(stops)])
+		# [tab, what the finger lands on, how the value is read]
+		for spec: Array in [
+				[&"display", "RowHelp", &""],
+				[&"display", "HighContrastToggle", &"button_pressed"],
+				[&"display", "FontScaleSlider", &"value"],
+				[&"display", "ColorBlindOption", &"selected"],
+				[&"motion", "GraphicsOption", &"selected"],
+				[&"progress", "SharePlayDataOption", &"selected"]]:
+			screen.call(&"select_tab", spec[0])
+			await _frames(8)
+			var target: Control = _shown_control(String(spec[1]))
+			if not _check(target != null, "%s: %s is on the page" % [where, spec[1]]):
+				continue
+			# In the middle of the page, with room to move both ways.
+			scroll.scroll_vertical += roundi(target.get_global_rect().get_center().y - scroll.get_global_rect().get_center().y)
+			await _frames(3)
+			var before: int = scroll.scroll_vertical
+			var room: int = int(scroll.get_v_scroll_bar().max_value - scroll.get_v_scroll_bar().page)
+			var up: bool = before < room - 40
+			var from: Vector2 = target.get_global_rect().get_center()
+			var value: Variant = target.get(spec[2]) if spec[2] != &"" else null
+			Finger.swipe(root, from, from + Vector2(6.0, -60.0 if up else 60.0))
+			await _frames(3)
+			var moved: int = absi(scroll.scroll_vertical - before)
+			_check(moved >= 30 and (value == null or target.get(spec[2]) == value) and _no_popup(target),
+				"%s: a swipe on %s moves the page (%d px, of %d) and changes nothing" % [where, spec[1], moved, room])
+			await _frames(20)
+		screen.call(&"select_tab", &"display")
+		await _frames(8)
+		var toggle: Button = _find("ShowAllControlsToggle") as Button
+		scroll.ensure_control_visible(toggle)
+		await _frames(3)
+		var was: bool = toggle.button_pressed
+		await Finger.rest(root)
+		Finger.tap(root, toggle.get_global_rect().get_center(), Vector2(4.0, 3.0))
+		await _frames(4)
+		_check(toggle.button_pressed != was, "%s: a tap that trembles 5 px turns the switch" % where)
+		await _check_glide_stopped(screen, scroll, where)
+		await _check_finger_slider(screen, where)
+		await _check_cut_control(screen, scroll, where)
+		await _check_double_tap_on_list(screen, scroll, where)
+		await _check_wandering_tap(screen, scroll, where)
+		await _check_focus_moves_no_row(screen, where)
+	_settings.call(&"set_language", &"he")
+	await _frames(4)
+	await _open_settings()
+	await _check_finger_slider(_screen() as Control, "finger 752x290 he")
+	_settings.call(&"set_language", &"en")
+	I18n.clear_cache()
+	await _frames(4)
+	Finger.end()
+	await _set_scale_and_contrast(1.0, false)
+	await _resize(Vector2i(1280, 720))
+	SidewaysMenus.end_touch()
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
+	await _open_settings()
+
+
+## A control cut off at the page's edge: a finger that lands on it moves the
+## focus there and not the page (which jumped by up to 44 px and then ignored
+## the swipe), the swipe moves the page by the finger's way, and a tap on the
+## strip that shows works. The focus of a key still brings it in view.
+func _check_cut_control(screen: Control, scroll: ScrollContainer, where: String) -> void:
+	screen.call(&"select_tab", &"display")
+	await _frames(8)
+	var see: Rect2 = scroll.get_global_rect()
+	for edge: String in ["lower", "upper"]:
+		var toggle: Button = _find("ShowAllControlsToggle" if edge == "lower" else "HighContrastToggle") as Button
+		# 14 px of the switch show.
+		var rect: Rect2 = toggle.get_global_rect()
+		scroll.scroll_vertical += roundi(rect.position.y - (see.end.y - 14.0)) if edge == "lower" else roundi(rect.end.y - (see.position.y + 14.0))
+		await _frames(3)
+		var strip: Rect2 = toggle.get_global_rect().intersection(see)
+		if not _check(strip.size.y >= 8.0 and strip.size.y <= 20.0, "%s: a strip of the switch shows at the %s edge (%s)" % [where, edge, strip]):
+			continue
+		await Finger.rest(root)
+		var from: int = scroll.scroll_vertical
+		var at: Vector2 = strip.get_center()
+		Finger.press(root, at, true)
+		await _frames(3)
+		_check(scroll.scroll_vertical == from, "%s: a finger on it leaves the page where it is (%d, %d)" % [where, from, scroll.scroll_vertical])
+		var way: float = -30.0 if edge == "lower" else 30.0
+		Finger.move(root, at, at + Vector2(0.0, way * 0.5))
+		await _frames(1)
+		Finger.move(root, at + Vector2(0.0, way * 0.5), at + Vector2(0.0, way))
+		await _frames(2)
+		var room: int = roundi(scroll.get_v_scroll_bar().max_value - scroll.get_v_scroll_bar().page)
+		_check(absi(scroll.scroll_vertical - clampi(from - roundi(way), 0, room)) <= 1, "%s: a swipe of 30 px from it moves the page by 30 px (%d of %d)" % [where, scroll.scroll_vertical - from, room])
+		Finger.press(root, at + Vector2(0.0, way), false)
+		await _frames(20)
+		scroll.scroll_vertical = from
+		await _frames(2)
+		await Finger.rest(root)
+		var was: bool = toggle.button_pressed
+		Finger.tap(root, toggle.get_global_rect().intersection(see).get_center(), Vector2(1.0, 2.0))
+		await _frames(3)
+		_check(toggle.button_pressed != was, "%s: a tap on the strip at the %s edge turns the switch" % [where, edge])
+		(_find("BackButton") as Control).grab_focus()
+		await _frames(2)
+		scroll.scroll_vertical = from
+		await _frames(2)
+		toggle.grab_focus()
+		await _frames(3)
+		_check(see.grow(1.0).encloses(toggle.get_global_rect()), "%s: the focus of a key brings it in view (%s)" % [where, toggle.get_global_rect()])
+
+
+## The second tap of a double tap on an option chooses no line of the list that
+## has just opened under the finger. A tap a moment later does.
+func _check_double_tap_on_list(screen: Control, scroll: ScrollContainer, where: String) -> void:
+	for spec: Array in [[&"display", "ColorBlindOption"], [&"motion", "AutoPulseTimerOption"]]:
+		screen.call(&"select_tab", spec[0])
+		await _frames(8)
+		var option: OptionButton = _shown_control(String(spec[1])) as OptionButton
+		scroll.ensure_control_visible(option)
+		await _frames(3)
+		await Finger.rest(root)
+		var before: int = option.selected
+		var list: PopupMenu = option.get_popup()
+		Finger.tap(root, option.get_global_rect().get_center())
+		await _frames(2)
+		if not _check(list.visible, "%s: a tap opens the list of %s" % [where, spec[1]]):
+			continue
+		# A line that is not the chosen one, wherever the list stands.
+		var other: int = (before + 2) % option.item_count
+		var line: Vector2 = Vector2(list.position) + _line_center(list, other)
+		Finger.tap(root, line)
+		await _frames(2)
+		_check(option.selected == before and list.visible, "%s: the second tap of a double tap chooses nothing in %s (%d, %d)" % [where, spec[1], before, option.selected])
+		await create_timer(FingerScroll.ListTouch.WAIT_SEC + 0.15).timeout
+		Finger.tap(root, line)
+		await _frames(2)
+		_check(option.selected == other and not list.visible, "%s: a tap a moment later chooses the line (%d)" % [where, option.selected])
+		# A key opens the list ready at once.
+		option.grab_focus()
+		option.show_popup()
+		await _frames(1)
+		_check(not list.is_item_disabled(0), "%s: opened by a key the list of %s answers at once" % [where, spec[1]])
+		list.hide()
+		await _frames(2)
+		# So does the list a mouse opens: press, slide and let go.
+		var press: InputEventMouseButton = InputEventMouseButton.new()
+		press.button_index = MOUSE_BUTTON_LEFT
+		press.pressed = true
+		option.gui_input.emit(press)
+		option.show_popup()
+		await _frames(1)
+		_check(not list.is_item_disabled(0), "%s: and the one that a mouse has opened" % where)
+		list.hide()
+		await _frames(2)
+
+
+## The middle of line `index` of an open list, in the list's own pixels.
+func _line_center(list: PopupMenu, index: int) -> Vector2:
+	var line: float = list.get_theme_font(&"font").get_height(list.get_theme_font_size(&"font_size")) + float(list.get_theme_constant(&"v_separation"))
+	var top: float = (float(list.size.y) - line * float(list.item_count)) * 0.5
+	return Vector2(float(list.size.x) * 0.5, top + line * (float(index) + 0.5))
+
+
+## A tab whose rows all show has nothing to swipe: a finger that wanders while
+## it is down still turns a switch.
+func _check_wandering_tap(screen: Control, scroll: ScrollContainer, where: String) -> void:
+	var tried: int = 0
+	for spec: Array in [[&"sound", "MuteToggle"], [&"display", "HighContrastToggle"], [&"screen_reader", "AnnouncementTextToggle"]]:
+		screen.call(&"select_tab", spec[0])
+		await _frames(8)
+		var toggle: Button = _shown_control(String(spec[1])) as Button
+		if toggle == null or FingerScroll.can_move(scroll):
+			continue
+		tried += 1
+		await Finger.rest(root)
+		var was: bool = toggle.button_pressed
+		var at: Vector2 = toggle.get_global_rect().get_center() - Vector2(0.0, 7.0)
+		Finger.swipe(root, at, at + Vector2(1.0, 14.0), 4)
+		await _frames(3)
+		_check(toggle.button_pressed != was, "%s: a tap whose finger wanders 14 px turns %s on a page that shows whole" % [where, spec[1]])
+	if where.contains("390x664"):
+		_check(tried >= 1, "%s: a tab that shows whole was tried" % where)
+
+
+## The ring round the row that has the focus takes no room: the rows stand
+## where they stood when the focus goes to another row or leaves the page.
+## A page opens with the focus on its first row, so its rows jumped by 4 px
+## under the first finger that touched one of them.
+func _check_focus_moves_no_row(screen: Control, where: String) -> void:
+	for id: StringName in [&"sound", &"display", &"motion"]:
+		screen.call(&"select_tab", id)
+		await _frames(8)
+		var shown: Array[PanelContainer] = []
+		for row: PanelContainer in (screen.get(&"_rows") as Array[PanelContainer]):
+			if row.is_visible_in_tree():
+				shown.append(row)
+		var stood: Array[Rect2] = []
+		for at: int in range(-1, shown.size()):
+			var control: Control = _find("BackButton") as Control
+			if at >= 0:
+				for part: Node in shown[at].find_children("*", "Control", true, false):
+					if (part as Control).focus_mode == Control.FOCUS_ALL and (part as Control).is_visible_in_tree():
+						control = part as Control
+						break
+			control.grab_focus(true)
+			await _frames(3)
+			var top: Vector2 = shown[0].global_position
+			var now: Array[Rect2] = []
+			for row: PanelContainer in shown:
+				now.append(Rect2(row.global_position - top, row.size))
+			if at < 0:
+				stood = now
+			_check(now == stood, "%s, %s: with the focus on %s the rows stand as before (first %s, was %s)" % [where, id, control.name, str(now.slice(0, 2)), str(stood.slice(0, 2))])
+
+
+## A touch that stops a page that glides on after a swipe changes nothing: it
+## turns no switch, moves no slider, opens no list. Each part is brought under
+## the finger while the page glides.
+func _check_glide_stopped(screen: Control, scroll: ScrollContainer, where: String) -> void:
+	for spec: Array in [["HighContrastToggle", &"button_pressed"], ["FontScaleSlider", &"value"], ["ColorBlindOption", &"selected"]]:
+		screen.call(&"select_tab", &"display")
+		await _frames(6)
+		scroll.scroll_vertical = 0
+		await _frames(3)
+		var see: Rect2 = scroll.get_global_rect()
+		var middle: Vector2 = Vector2(see.position.x + 24.0, see.get_center().y)
+		var far: float = minf(60.0, see.size.y * 0.35)
+		await Finger.flick(root, middle + Vector2(0.0, far * 0.5), middle - Vector2(0.0, far * 0.5))
+		await _frames(1)
+		var target: Control = _shown_control(String(spec[0]))
+		var before: Variant = target.get(spec[1])
+		var glides: bool = FingerScroll.gliding(scroll)
+		_check(glides, "%s: after a flick the page glides on" % where)
+		var at: Rect2 = target.get_global_rect().intersection(see)
+		if at.size.y < 6.0:
+			continue
+		Finger.tap(root, at.get_center())
+		await _frames(4)
+		_check(target.get(spec[1]) == before and _no_popup(target), "%s: a touch on %s that stops it changes nothing" % [where, spec[0]])
+		var rest: int = scroll.scroll_vertical
+		await _frames(6)
+		_check(scroll.scroll_vertical == rest, "%s: and the page stands still" % where)
+
+
+## The open list of every option (see the header).
+func _test_lists() -> void:
+	print("\n--- the options' lists ---")
+	SidewaysMenus.begin_touch()
+	for frame: Vector2i in [Vector2i(402, 679), Vector2i(752, 290)]:
+		await _resize(frame)
+		for font_scale: float in [1.0, 2.0]:
+			await _set_scale_and_contrast(font_scale, false)
+			await _open_settings()
+			var where: String = "%dx%d font %.1f" % [frame.x, frame.y, font_scale]
+			var seen: int = 0
+			for spec: Array in [[&"display", "ColorBlindOption"], [&"motion", "GraphicsOption"], [&"motion", "AutoPulseTimerOption"], [&"motion", "VibrationOption"], [&"progress", "SharePlayDataOption"]]:
+				_screen().call(&"select_tab", spec[0])
+				await _frames(6)
+				var option: OptionButton = _shown_control(String(spec[1])) as OptionButton
+				if not _check(option != null, "%s: %s is on the page" % [where, spec[1]]):
+					continue
+				seen += 1
+				(_find("Scroll") as ScrollContainer).ensure_control_visible(option)
+				await _frames(2)
+				var list: PopupMenu = option.get_popup()
+				option.show_popup()
+				await _frames(3)
+				var line: float = list.get_theme_font(&"font").get_height(list.get_theme_font_size(&"font_size")) + float(list.get_theme_constant(&"v_separation"))
+				_check(line >= float(UiStyle.SIZE_TARGET) - 0.5, "%s %s: a line of the list is %.0f px high" % [where, spec[1], line])
+				_check(list.get_theme_font_size(&"font_size") == option.get_theme_font_size(&"font_size"), "%s %s: the list writes as the option does (%d px)" % [where, spec[1], list.get_theme_font_size(&"font_size")])
+				var box: Rect2 = Rect2(Vector2(list.position), Vector2(list.size))
+				_check(root.get_visible_rect().grow(1.0).encloses(box), "%s %s: the list is inside the window (%s)" % [where, spec[1], box])
+				list.hide()
+				await _frames(2)
+			_check(seen == 5, "%s: five options" % where)
+	await _set_scale_and_contrast(1.0, false)
+	await _resize(Vector2i(1280, 720))
+	SidewaysMenus.end_touch()
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
+	await _open_settings()
+
+
+## Where a page opens: the focus is given before the rows have their width,
+## and following it left the page in its middle on every upright phone.
+func _test_opening() -> void:
+	print("\n--- where a page opens ---")
+	for touch: bool in [true, false]:
+		if touch:
+			SidewaysMenus.begin_touch()
+		var frames: Array[Vector2i] = [Vector2i(1280, 720), Vector2i(960, 540)]
+		if touch:
+			frames = [Vector2i(402, 679), Vector2i(360, 640), Vector2i(320, 460), Vector2i(752, 290), Vector2i(568, 270)]
+		for frame: Vector2i in frames:
+			await _resize(frame)
+			# In high contrast and under reduced motion nothing on the screen
+			# moves, and it must open like that all the same.
+			for look: Array in [[1.0, ""], [2.0, ""], [1.0, "high contrast"], [2.0, "high contrast"], [1.0, "reduced motion"]]:
+				_settings.call(&"set_reduced_motion", look[1] == "reduced motion")
+				await _set_scale_and_contrast(look[0], look[1] == "high contrast")
+				var where: String = "%dx%d font %.1f %s" % [frame.x, frame.y, look[0], look[1]]
+				await _open_settings()
+				_screen().call(&"select_tab", &"display")
+				# Opened again: the screen remembers its tab.
+				await _open_settings()
+				await _frames(16)
+				var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+				var top: int = int(_screen().call(&"page_top"))
+				_check(scroll.scroll_vertical == top, "%s: Settings opens at its first row (scrolled %d, its top is %d)" % [where, scroll.scroll_vertical, top])
+				_settings.call(&"set_language", &"nl")
+				await _frames(20)
+				scroll = _find("Scroll") as ScrollContainer
+				var flag: Control = root.gui_get_focus_owner()
+				_check(flag != null and _find("LanguagePicker") != null and _find("LanguagePicker").is_ancestor_of(flag) and scroll.get_global_rect().grow(1.0).encloses(flag.get_global_rect()),
+					"%s: after a change of language its flag is in view (%s in %s)" % [where, flag.get_global_rect() if flag != null else Rect2(), scroll.get_global_rect()])
+				_settings.call(&"set_language", &"en")
+				await _frames(20)
+		_settings.call(&"set_reduced_motion", false)
+		if touch:
+			await _set_scale_and_contrast(1.0, false)
+			await _resize(Vector2i(1280, 720))
+			SidewaysMenus.end_touch()
+			UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
+	await _set_scale_and_contrast(1.0, false)
+	await _resize(Vector2i(1280, 720))
+	await _open_settings()
+
+
+## A finger along the Music slider: the value follows it, once it has moved
+## along; a tap takes the value of the place; the page stays.
+func _check_finger_slider(screen: Control, where: String) -> void:
+	screen.call(&"select_tab", &"sound")
+	await _frames(8)
+	var slider: HSlider = _find("MusicVolumeSlider") as HSlider
+	var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+	scroll.ensure_control_visible(slider)
+	await Finger.rest(root)
+	var rect: Rect2 = slider.get_global_rect()
+	var rtl: bool = slider.is_layout_rtl()
+	var at: Callable = func(share: float) -> Vector2: return Vector2(rect.position.x + rect.size.x * (1.0 - share if rtl else share), rect.get_center().y)
+	Finger.tap(root, at.call(0.25), Vector2(2.0, 2.0))
+	await _frames(2)
+	_check(absf(slider.value - 25.0) <= 6.0, "%s: a tap a quarter along the slider gives %.0f" % [where, slider.value])
+	var before: int = scroll.scroll_vertical
+	Finger.swipe(root, at.call(0.25), at.call(0.8) + Vector2(0.0, 12.0))
+	await _frames(2)
+	_check(absf(slider.value - 80.0) <= 6.0 and scroll.scroll_vertical == before, "%s: a move along it to four fifths gives %.0f, the page stays" % [where, slider.value])
+	_check((_find("StatusLabel") as Label).text.contains(I18n.t("Music volume %s.").get_slice("%s", 0).strip_edges()), "%s: ... and is reported (%s)" % [where, (_find("StatusLabel") as Label).text])
+
+
+## The visible control `node_name` of the open page.
+func _shown_control(node_name: String) -> Control:
+	for node: Node in (_find("Pages") as Node).find_children(node_name, "Control", true, false):
+		if (node as Control).is_visible_in_tree():
+			return node as Control
+	return null
+
+
+## The controls under `node` that keep a press to themselves.
+func _stopping(node: Node, out: PackedStringArray) -> void:
+	for child: Node in node.get_children():
+		if child is Control and (child as Control).mouse_filter == Control.MOUSE_FILTER_STOP and not child is Slider:
+			out.append(String(child.name))
+		_stopping(child, out)
+
+
+func _no_popup(control: Control) -> bool:
+	return not control is OptionButton or not (control as OptionButton).get_popup().visible
 
 
 ## The settings screen on sideways phones (see the header).
@@ -1621,9 +2162,13 @@ func _test_sideways() -> void:
 		var lines: Array = _tab_lines()
 		_check(lines == [5], "%s: the five shown tabs are one line (%s)" % [where, str(lines)])
 		var screen: Control = _screen() as Control
+		var line_heights: Dictionary[int, bool] = {}
 		for tab: StringName in [&"display", &"motion", &"sound", &"screen_reader", &"progress"]:
 			screen.call(&"select_tab", tab)
 			await _frames(8)
+			line_heights[roundi((_find("Tabs") as Control).size.y)] = true
+			if scale == 1.0 and language == &"en" and (SIDE_ROWS[frame] as Dictionary).has(tab):
+				_check(_whole_rows(screen) >= int(SIDE_ROWS[frame][tab]), "%s %s: %d whole rows show as the page opens (%d wanted)" % [where, tab, _whole_rows(screen), int(SIDE_ROWS[frame][tab])])
 			var shown: Array[Control] = [_find("BackButton") as Control, _find("Tabs") as Control, _find("Footer") as Control]
 			var problems: PackedStringArray = SidewaysMenus.problems(screen, view, &"settings", "settings_%s" % tab, scale, shown, root.size, root.content_scale_size)
 			_check(problems.is_empty(), "%s %s: fits the phone (%d problem(s))" % [where, tab, problems.size()])
@@ -1631,6 +2176,11 @@ func _test_sideways() -> void:
 			_check(rows.is_empty(), "%s %s: the page shows a full row (%s)" % [where, tab, "; ".join(rows)])
 			for problem: String in problems.slice(0, 8):
 				print("        %s" % problem)
+		_check(line_heights.size() == 1, "%s: the tab line is as high on every tab (%s)" % [where, str(line_heights.keys())])
+		_check_head_line(screen, frame, scale, view, where)
+		if frame == Vector2i(752, 290):
+			_check_long_row("SharePlayDataRow", "SharePlayDataOption", where)
+			await _check_side_status(screen, view, where)
 		if scale == 2.0 and frame in [Vector2i(752, 290), Vector2i(568, 270)]:
 			await _check_sideways_links(screen, where)
 		if frame == Vector2i(568, 270) and scale == 2.0 and language == &"en":

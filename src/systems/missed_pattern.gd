@@ -40,7 +40,7 @@ extends RefCounted
 ## POINTS CAP: every kind's points are capped at the attempt's whole deficit
 ## (the best known play's final score minus the attempt's, end bonuses
 ## included) when that is positive, so "about N more points" is never more
-## than the "Points behind the best known play" row (AttemptAnalysis
+## than the "Points behind the best play" row (AttemptAnalysis
 ## turn_gaps, whose sum is at least that deficit). A win below 3 stars always
 ## has a positive deficit (the best known play reaches 3 stars).
 ##
@@ -55,19 +55,20 @@ extends RefCounted
 ##
 ## FALLBACKS, only when no combo or sequence with points is missed (the
 ## attempt found every pattern but scored less with them), first match wins:
-##   1. "perfect" (Perfect turn): on a turn the attempt played, the best known
+##   1. "perfect" (Perfect wave): on a turn the attempt played, the best known
 ##      play earned the perfect-turn bonus and the attempt did not. Points:
 ##      per such turn, the larger of the turn-score gap and the bonus (then
 ##      the cap above).
-##   2. "value" (Denser particles): on a turn the attempt played, the best
+##   2. "value" (Bigger numbers): on a turn the attempt played, the best
 ##      known play collected more value (collected_points x multiplier).
 ##      Points: the summed value gap. Never offered while an Observer of the
 ##      attempt already has what it asks or more (zones_full(), exact rule
 ##      2026-12-17): more density would push it over.
 ##   3. the end-of-level bonuses of a win, the larger first: "efficiency"
-##      (Fewer operators: the best known play ends with more operators left
-##      in stock, +UNUSED_OPERATOR_BONUS each) and "near_miss" (Near miss:
-##      the best known play earns the near-miss bonus, the attempt did not).
+##      (Fewer pieces: the best known play ends with more operators left
+##      in stock, +UNUSED_OPERATOR_BONUS each) and "near_miss" (Chaos near an
+##      edge: the best known play earns the near-miss bonus, the attempt did
+##      not).
 ##      The old level 7 board's stored line earns it (Pressure, 7 x 7,
 ##      rebuilt by spec 15.38; tests/unit/test_missed_pattern.gd plays it as
 ##      _pressure_board()), so a 2-star win there reaches "near_miss".
@@ -108,8 +109,8 @@ extends RefCounted
 ##   {kind: "combo" | "sequence" | "perfect" | "value" | "efficiency" |
 ##    "near_miss" | "balance", id: String (combo id, "" otherwise),
 ##    name: String ("Quantum Collapse", "Kin then Echo", "Perfect
-##    turn", "Denser particles", "Fewer operators", "Near miss", "Chaos in
-##    balance"),
+##    wave", "Bigger numbers", "Fewer pieces", "Chaos near an edge", "Chaos
+##    in balance"),
 ##    sequence: Array[int] (OpType, in order; [] for the fallbacks),
 ##    points: int, points_text: String ("about 120 more points", "" when 0),
 ##    wave: int (ParticleType of the wave that carries it, -1 unknown),
@@ -123,8 +124,14 @@ extends RefCounted
 ##    optional unplayed: bool (the last resort), optional mistake: int
 ##    (1-based mistake row it repeats, set by refer_to_mistake())}
 ##
-## NO SPOILERS: it names operator types, combo names and wave colours (with
-## their shapes) only, never a cell, a row, a column or a direction.
+## NO SPOILERS: it names operator types, combo names and the particles' type
+## and shape only, never a cell, a row, a column or a direction.
+##
+## WORDS (mobile audit 2026-12-22, rule G6), as in AttemptAnalysis: for the
+## player a turn is a "wave", an operator a "piece", density "the number" a
+## particle is worth and the best known play "the best play". "The wave that
+## carries a pattern" is written "the Frequency square particles", so "wave"
+## means one thing only. Whole sentences, never fragments joined.
 ##
 ## LANGUAGE (spec 15.22): every text (the fallback names, points_text, change,
 ## text) is written in the active language (I18n) when it is made; templates
@@ -147,10 +154,10 @@ const KIND_BALANCE: String = "balance"
 ## The kinds without operators, in their order of choice (see FALLBACKS).
 const FALLBACK_KINDS: Array[String] = [KIND_PERFECT, KIND_VALUE, KIND_EFFICIENCY, KIND_NEAR_MISS, KIND_BALANCE]
 
-const NAME_PERFECT: String = "Perfect turn"
-const NAME_VALUE: String = "Denser particles"
-const NAME_EFFICIENCY: String = "Fewer operators"
-const NAME_NEAR_MISS: String = "Near miss"
+const NAME_PERFECT: String = "Perfect wave"
+const NAME_VALUE: String = "Bigger numbers"
+const NAME_EFFICIENCY: String = "Fewer pieces"
+const NAME_NEAR_MISS: String = "Chaos near an edge"
 const NAME_BALANCE: String = "Chaos in balance"
 
 ## Small numbers in words (_number()); translated where they are used.
@@ -294,20 +301,20 @@ static func balance_pattern(level: LevelData, reference: Dictionary, attempt: Di
 	return pattern
 
 
-## "Finish turn 4 with chaos inside the Equilibrium zone of 30% to 70%: the
-## best known play does, this attempt ended it above the zone."
+## "End wave 4 with chaos inside the Equilibrium zone, from 30% to 70%. The
+## best play does; this try ended above it."
 static func balance_text(turn_number: int, above: bool, zone_min: float, zone_max: float) -> String:
 	if above:
-		return I18n.t("Finish turn %d with chaos inside the %s zone of %d%% to %d%%: the best known play does, this attempt ended it above the zone.") % [
+		return I18n.t("End wave %d with chaos inside the %s zone, from %d%% to %d%%. The best play does; this try ended above it.") % [
 			turn_number, Names.EQUILIBRIUM, roundi(zone_min), roundi(zone_max)]
-	return I18n.t("Finish turn %d with chaos inside the %s zone of %d%% to %d%%: the best known play does, this attempt ended it below the zone.") % [
+	return I18n.t("End wave %d with chaos inside the %s zone, from %d%% to %d%%. The best play does; this try ended below it.") % [
 		turn_number, Names.EQUILIBRIUM, roundi(zone_min), roundi(zone_max)]
 
 
 ## The change of a pattern from the turns a failure never reached.
 static func unplayed_text(pattern: Dictionary) -> String:
-	return I18n.t("The level ended too early: on the turns after it, the best known play sends %s through %s. Keep the level going to reach them.") % [
-		wave_text(int(pattern.get("wave", -1))), sequence_words(pattern.get("sequence", []))]
+	return I18n.t("The level ended too early. Later the best play sends %s through %s. Keep the level going to get there.") % [
+		particles_text(int(pattern.get("wave", -1))), sequence_words(pattern.get("sequence", []))]
 
 
 ## The first fallback (see FALLBACKS) of `attempt` against `reference`
@@ -339,13 +346,13 @@ static func fallback_pattern(reference: Dictionary, attempt: Dictionary) -> Dict
 			perfect_turns.append(turn + 1)
 			perfect_points += maxi(play_score(reference_record) - play_score(record), GameTypes.PERFECT_TURN_BONUS)
 			if int(record.get("collected", 0)) == 0:
-				_add_once(reasons, I18n.t("collected nothing"))
+				_add_once(reasons, I18n.t("Nothing reached an %s.") % Names.OBSERVER)
 			if int(record.get("lost", 0)) > 0:
-				_add_once(reasons, I18n.t("lost particles"))
+				_add_once(reasons, I18n.t("Some particles were lost."))
 			if _capped_units(record) > 0:
-				_add_once(reasons, I18n.t("merged more than %d density into one particle") % GameTypes.MAX_DENSITY)
+				_add_once(reasons, I18n.t("A %s was given more than %d.") % [Names.operator(GameTypes.OpType.ADDER), GameTypes.MAX_DENSITY])
 			if not bool(record.get("in_equilibrium", true)):
-				_add_once(reasons, I18n.t("ended with chaos outside the %s zone") % Names.EQUILIBRIUM)
+				_add_once(reasons, I18n.t("Chaos ended outside the %s zone.") % Names.EQUILIBRIUM)
 		var gap: int = _value(reference_record) - _value(record)
 		if gap > 0:
 			value_turns.append(turn + 1)
@@ -367,7 +374,7 @@ static func fallback_pattern(reference: Dictionary, attempt: Dictionary) -> Dict
 	if extra > 0:
 		var efficiency: Dictionary = _fallback(KIND_EFFICIENCY, I18n.t(NAME_EFFICIENCY), extra * GameTypes.UNUSED_OPERATOR_BONUS, [],
 				int(reference.get("operators_unused", 0)), int(attempt.get("operators_unused", 0)))
-		efficiency["change"] = efficiency_text(extra)
+		efficiency["change"] = efficiency_text()
 		end_bonuses.append(efficiency)
 	var near_miss_gap: int = int(reference.get("near_miss_bonus", 0)) - int(attempt.get("near_miss_bonus", 0))
 	if near_miss_gap > 0:
@@ -383,7 +390,7 @@ static func fallback_pattern(reference: Dictionary, attempt: Dictionary) -> Dict
 
 ## True when an Observer of `attempt` already has what it asks or more (exact
 ## rule, 2026-12-17: delivered >= need, from the record's "zones"; a record with
-## no zones is false). "Denser particles" would push such an Observer over (or
+## no zones is false). "Bigger numbers" would push such an Observer over (or
 ## further over), so that advice is not given then.
 static func zones_full(attempt: Dictionary) -> bool:
 	var zones: Array = attempt.get("zones", [])
@@ -396,37 +403,37 @@ static func zones_full(attempt: Dictionary) -> bool:
 	return false
 
 
-## "Make turn 3 perfect: collect at least one particle, lose no particle or density and keep
-## chaos in the Equilibrium zone, for +100 each. The best known play does;
-## this attempt lost particles." (the chaos clause only with entropy on).
+## "Make wave 3 perfect: bring every particle to an Observer and end with chaos
+## in the Equilibrium zone. A perfect wave earns 100 points. Some particles
+## were lost." (the chaos part only with entropy on; `reasons` are whole
+## sentences, why the wave was not perfect).
 static func perfect_text(turns: Array, reasons: Array[String], entropy_on: bool) -> String:
-	var rule: String = I18n.t("collect at least one particle, lose no particle or density and keep chaos in the %s zone") % Names.EQUILIBRIUM if entropy_on \
-			else I18n.t("collect at least one particle and lose no particle or density")
-	var why: String = I18n.join_list(PackedStringArray(reasons))
-	if why.is_empty():
-		return I18n.t("Make %s perfect: %s, for +%d each. The best known play does.") % [
-			turns_text(turns), rule, GameTypes.PERFECT_TURN_BONUS]
-	return I18n.t("Make %s perfect: %s, for +%d each. The best known play does; this attempt %s.") % [
-		turns_text(turns), rule, GameTypes.PERFECT_TURN_BONUS, why]
+	var text: String = ""
+	if entropy_on:
+		text = I18n.t("Make %s perfect: bring every particle to an %s and end with chaos in the %s zone. A perfect wave earns %d points.") % [
+			waves_text(turns), Names.OBSERVER, Names.EQUILIBRIUM, GameTypes.PERFECT_TURN_BONUS]
+	else:
+		text = I18n.t("Make %s perfect: bring every particle to an %s. A perfect wave earns %d points.") % [
+			waves_text(turns), Names.OBSERVER, GameTypes.PERFECT_TURN_BONUS]
+	return " ".join(PackedStringArray([text]) + PackedStringArray(reasons))
 
 
-## "Same patterns, less density: on turn 3 the best known play brings 18
-## density into the Observers, this attempt 15. <advice>"
+## "On wave 3 the best play brings particles worth 18 to the Observers; this
+## try brought 15. <advice>"
 static func value_text(turns: Array, reference_density: int, attempt_density: int, advice: String) -> String:
-	var text: String = I18n.t("Same patterns, less density: on %s the best known play brings %d density into the %s, this attempt %d.") % [
-		turns_text(turns), reference_density, Names.OBSERVERS, attempt_density]
+	var text: String = I18n.t("On %s the best play brings particles worth %d to the %s; this try brought %d.") % [
+		waves_text(turns), reference_density, Names.OBSERVERS, attempt_density]
 	return text if advice.is_empty() else "%s %s" % [text, advice]
 
 
-## "Finish with fewer operators placed: the best known play ends with one
-## more still in stock, worth +50 each. Look for ..."
-static func efficiency_text(extra: int) -> String:
-	return I18n.tn("Finish with fewer operators placed: the best known play ends with %s more still in stock, worth +%d each. Look for an operator that does not change where the particles go.", "Finish with fewer operators placed: the best known play ends with %s more still in stock, worth +%d each. Look for an operator that does not change where the particles go.", extra) % [
-		_number(extra), GameTypes.UNUSED_OPERATOR_BONUS]
+static func efficiency_text() -> String:
+	return I18n.t("End with fewer pieces on the board, as the best play does. Each piece you keep in the tray earns %d points. Look for one that does not change where the particles go.") % GameTypes.UNUSED_OPERATOR_BONUS
 
 
+## How the points for chaos near an edge of the zone are earned (the note of
+## the same kind in AttemptAnalysis says it in these words too).
 static func near_miss_text() -> String:
-	return I18n.t("On the last turn, finish with chaos just inside the %s zone, within %d of either edge, for +%d. The best known play does.") % [
+	return I18n.t("End the last wave with chaos inside the %s zone, at most %d from an edge. That earns %d points.") % [
 		Names.EQUILIBRIUM, roundi(GameTypes.NEAR_MISS_MARGIN), GameTypes.NEAR_MISS_BONUS]
 
 
@@ -520,43 +527,43 @@ static func reference_patterns(level: LevelData) -> Dictionary:
 
 ## The plain-words change for `pattern` given every chain the attempt
 ## collected (Arrays of OpType ints). Never names a cell or a direction.
-## Only a sequence says "before it is collected": a combo fires where its
+## Only a sequence says "on their way to an Observer": a combo fires where its
 ## last operator acts, and the best known play may shatter or lose those
 ## particles afterwards (level 62's Full Spectrum, then level 23's, ends in a
 ## shatter).
 static func change_text(pattern: Dictionary, attempt_chains: Array) -> String:
 	var sequence: Array = pattern.get("sequence", [])
 	var is_combo: bool = String(pattern.get("kind", KIND_SEQUENCE)) == KIND_COMBO
-	var wave: String = wave_text(int(pattern.get("wave", -1)))
+	var stream: String = particles_text(int(pattern.get("wave", -1)))
 	var steps: String = sequence_words(sequence)
 	if not bool(pattern.get("never", true)) and not bool(pattern.get("short", true)):
-		return I18n.t("Keep it going on %s: the best known play sends %s through %s there too, this attempt did not.") % [
-			turns_text(pattern.get("turns", [])), wave, steps]
+		return I18n.t("Keep it going on %s: the best play sends %s through %s there too.") % [
+			waves_text(pattern.get("turns", [])), stream, steps]
 	if not bool(pattern.get("never", true)):
-		return I18n.t("Do it more often: the best known play sends %s through %s %s, this attempt %s.") % [
-			wave, steps, _times(int(pattern.get("reference_count", 0))), _times(int(pattern.get("attempt_count", 0)))]
+		return I18n.t("Do it more often: the best play sends %s through %s %s, this try %s.") % [
+			stream, steps, _times(int(pattern.get("reference_count", 0))), _times(int(pattern.get("attempt_count", 0)))]
 	var longest: int = 0
 	for chain_value: Variant in attempt_chains:
 		var chain: Array = chain_value
 		longest = maxi(longest, chain.size())
 		if chain.size() == sequence.size() and str(chain) != str(sequence) and _same_types(chain, sequence):
-			return I18n.t("Same operators, new order: let %s meet %s, in that order.") % [wave, steps]
+			return I18n.t("Same pieces, new order: send %s through %s, in that order.") % [stream, steps]
 	for chain_value: Variant in attempt_chains:
 		var chain: Array = chain_value
 		var done: int = _done_prefix(chain, sequence)
 		if done > 0 and done < sequence.size():
 			return I18n.t("After the %s, send %s on through %s.") % [
-				GameTypes.op_name(int(sequence[done - 1])), wave, sequence_words(sequence.slice(done))]
+				GameTypes.op_name(int(sequence[done - 1])), stream, sequence_words(sequence.slice(done))]
 	if sequence.size() > 1 and longest < sequence.size():
 		var size: int = sequence.size()
 		if longest == 0 and is_combo:
-			return I18n.tn("Send %s through %s operator: %s.", "Send %s through %s operators: %s.", size) % [wave, _number(size), steps]
+			return I18n.tn("Send %s through %s piece: %s.", "Send %s through %s pieces: %s.", size) % [stream, _number(size), steps]
 		if longest == 0:
-			return I18n.tn("Send %s through %s operator before it is collected: %s.", "Send %s through %s operators before it is collected: %s.", size) % [wave, _number(size), steps]
-		return I18n.tn("Send %s through %s operator, not %s: %s.", "Send %s through %s operators, not %s: %s.", size) % [wave, _number(size), _number(longest), steps]
+			return I18n.tn("Send %s through %s piece on their way to an %s: %s.", "Send %s through %s pieces on their way to an %s: %s.", size) % [stream, _number(size), Names.OBSERVER, steps]
+		return I18n.tn("Send %s through %s piece, not %s: %s.", "Send %s through %s pieces, not %s: %s.", size) % [stream, _number(size), _number(longest), steps]
 	if is_combo:
-		return I18n.t("Send %s through %s.") % [wave, steps]
-	return I18n.t("Send %s through %s before it is collected.") % [wave, steps]
+		return I18n.t("Send %s through %s.") % [stream, steps]
+	return I18n.t("Send %s through %s on their way to an %s.") % [stream, steps, Names.OBSERVER]
 
 
 ## The block as one sentence: "A pattern to try: Quantum Collapse,
@@ -574,16 +581,16 @@ static func spoken(pattern: Dictionary) -> String:
 	return I18n.t("A pattern to try: %s. %s") % [", ".join(parts), String(pattern.get("change", ""))]
 
 
-## "turn 3", "turns 2 and 3", "turns 1, 2 and 4" (1-based turn numbers).
-static func turns_text(turns: Array) -> String:
+## "wave 3", "waves 2 and 3", "waves 1, 2 and 4" (1-based turn numbers).
+static func waves_text(turns: Array) -> String:
 	var parts: PackedStringArray = PackedStringArray()
 	for turn: Variant in turns:
 		parts.append(str(int(turn)))
 	if parts.size() == 0:
 		return ""
 	if parts.size() == 1:
-		return I18n.t("turn %s") % parts[0]
-	return I18n.t("turns %s and %s") % [", ".join(parts.slice(0, parts.size() - 1)), parts[parts.size() - 1]]
+		return I18n.t("wave %d") % int(turns[0])
+	return I18n.t("waves %s and %s") % [", ".join(parts.slice(0, parts.size() - 1)), parts[parts.size() - 1]]
 
 
 ## "Kin then Echo"; one operator: "Through a Kin".
@@ -607,11 +614,12 @@ static func sequence_words(sequence: Array) -> String:
 	return I18n.t("%s and then %s") % [", ".join(parts.slice(0, parts.size() - 1)), parts[parts.size() - 1]]
 
 
-## "the Frequency square wave" (name AND shape), "the wave" when unknown.
-static func wave_text(particle_type: int) -> String:
+## "the Frequency square particles" (type AND shape), "the particles" when the
+## type is not known.
+static func particles_text(particle_type: int) -> String:
 	if not GameTypes.is_valid_particle_type(particle_type):
-		return I18n.t("the wave")
-	return I18n.t("the %s wave") % GameTypes.particle_phrase(particle_type)
+		return I18n.t("the particles")
+	return I18n.t("the %s particles") % GameTypes.particle_phrase(particle_type)
 
 
 # ----------------------------------------------------------------------------
@@ -830,9 +838,9 @@ static func _value_advice(reference_turns: Array, attempt_turns: Array, value_tu
 			if not entry.is_empty() and int(entry[0]) == GameTypes.OpType.ADDER:
 				reference_adder = true
 	if skipped_replan > 0:
-		return I18n.t("The best known play changes its arrangement before turn %d; this attempt kept the one it had.") % skipped_replan
+		return I18n.t("The best play moves its pieces before wave %d; this try did not.") % skipped_replan
 	if more_capped:
-		return I18n.t("Some density was cut off at the cap of 9: merge less into one particle.")
+		return I18n.t("A %s keeps at most %d: let fewer particles meet there.") % [Names.operator(GameTypes.OpType.ADDER), GameTypes.MAX_DENSITY]
 	if more_lost:
 		return I18n.t("Particles were lost on the way: bring every one of them home.")
 	if reference_adder:

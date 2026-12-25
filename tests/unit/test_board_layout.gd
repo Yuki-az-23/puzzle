@@ -1,115 +1,583 @@
 extends "res://tests/test_base.gd"
-## BoardLayout (spec 15.34 / 15.35s, design 2026-11-30 Part B.2, C.4):
-## the one plan for every size. The rule (landscape: wings when the stacked
-## plan is cramped, spec 15.34 as amended 2026-12-03, prefers_wings(); ties
-## stacked), the cell bounds and floors, the
-## margins, the board centred, both give-way orders and the upright rows,
-## the spare height upright, every rect inside the view and apart, absent
-## parts, the right to left mirror, and the constants hud.gd and
-## game_board.gd alias. Views come from UiStyle.content_base_size(size, 1.0,
-## form) (ruling F6), the sideways phone sizes too (Task 17: wings always,
-## a 12-row board at the cell that fits, ruling F7).
-##
-## The PARTS_* fixtures are natural sizes measured on the HUD of Task 9 (a
-## scratch script, not committed, calling Hud._measure_parts() on level 25 at
-## 1280x720, 960x540 and 390x664; level 48 and 360x664 / 320x540 were
-## measured too): the flag pill 61x44, the level and count lines, the help
-## sentence, the control row, the upright row and tray, the key line. Still
-## the mock's values (.superpowers/mocks/2026-11-30/board-clean.html): the
-## gauge's width (the plan gives it the board's), the wings (Task 14) and
-## the bare tray of a touch phone. Every fixture shows Pulse (&"pulse", its
-## least size; the plan reads only that it is there); _without_pulse() takes
-## it out for the NO PULSE tests (a level with no countdown, first world
-## design Part H).
+## BoardLayout (spec 15.34 / 15.35, mobile audit design 2026-12-22 section E):
+## the one plan for every size, stacked: upright phones and tablets, desktop
+## windows; the wings of a phone held sideways are in test_layout_wings. The
+## first rule (what is pressed is always whole in the window and never
+## scrolls), the give-way order, what scrolls when all else has given way
+## (the readouts, never the help sentence), the controls that give way before
+## the board, THE RULE (stacked or wings), the cell's floors, the axis of the
+## header, the right to left mirror, NO PULSE, and the constants hud.gd and
+## game_board.gd alias. Views come from UiStyle.content_base_size(). The
+## parts are stand-ins (tests/layout_parts.gd) with the real ones' sizes; the
+## real ones are on the screen of tests/ui/test_controls_in_reach.gd (phones)
+## and test_hud_layout_smoke.gd (every form).
 
 const BoardLayout := preload("res://src/ui/board_layout.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const GameBoard := preload("res://src/main/game_board.gd")
 const Hud := preload("res://src/ui/hud.gd")
 const RewindControl := preload("res://src/ui/rewind_control.gd")
+const LayoutParts := preload("res://tests/layout_parts.gd")
 
-const PARTS_LANDSCAPE: Dictionary = {
-	&"corners": Vector2(61, 44), &"level_line": Vector2(190, 29), &"count_line": Vector2(549, 48),
-	&"help": Vector2(640, 38), &"help_one": Vector2(640, 19), &"gauge": Vector2(200, 18),
-	&"row": Vector2(489, 66), &"key_line": Vector2(475, 21), &"pulse": Vector2(90, 44),
-	&"wing_left": Vector2(180, 315), &"wing_right": Vector2(150, 224), &"tray_types": 2,
-}
-const PARTS_COMPACT: Dictionary = {
-	&"corners": Vector2(61, 44), &"level_line": Vector2(156, 24), &"count_line": Vector2(530, 40),
-	&"help": Vector2(640, 38), &"help_one": Vector2(640, 19), &"gauge": Vector2(200, 18),
-	&"row": Vector2(489, 66), &"key_line": Vector2(475, 21), &"pulse": Vector2(90, 44),
-	&"wing_left": Vector2(180, 315), &"wing_right": Vector2(150, 224), &"tray_types": 2,
-}
-const PARTS_UPRIGHT: Dictionary = {
-	&"corners": Vector2(61, 44), &"level_line": Vector2(156, 24), &"count_line": Vector2(262, 67),
-	&"help": Vector2(370, 38), &"help_one": Vector2(370, 19), &"gauge": Vector2(200, 18),
-	&"tray": Vector2(120, 66), &"tray_bare": Vector2(124, 56), &"row_upright": Vector2(361, 44), &"tray_types": 2,
-	&"pulse": Vector2(90, 44),
-}
+const UPRIGHT: StringName = UiStyle.FORM_UPRIGHT
+const LAND: StringName = UiStyle.FORM_LANDSCAPE
+const SIDEWAYS: StringName = UiStyle.FORM_SIDEWAYS
 
-## C.4 sizes by form. 1000x1100 is the hysteresis edge
-## kept landscape; 673x841 (Fold inner) is upright.
+## The phones of the audit held upright, then small windows and tablets.
+const PHONES: Array[Vector2] = [Vector2(402, 679), Vector2(390, 664), Vector2(412, 795), Vector2(360, 640), Vector2(375, 553), Vector2(320, 460)]
 const UPRIGHT_SIZES: Array[Vector2] = [
-	Vector2(320, 460), Vector2(360, 560), Vector2(360, 664), Vector2(360, 712), Vector2(375, 553),
-	Vector2(375, 635), Vector2(390, 664), Vector2(390, 750), Vector2(390, 797), Vector2(402, 679),
-	Vector2(412, 795), Vector2(430, 740), Vector2(344, 780), Vector2(768, 1024), Vector2(673, 841),
+	Vector2(402, 679), Vector2(390, 664), Vector2(412, 795), Vector2(360, 640), Vector2(375, 553), Vector2(320, 460),
+	Vector2(360, 560), Vector2(360, 712), Vector2(375, 635), Vector2(430, 740), Vector2(344, 780), Vector2(768, 1024), Vector2(673, 841),
 ]
 const LANDSCAPE_SIZES: Array[Vector2] = [
 	Vector2(960, 540), Vector2(1024, 600), Vector2(1280, 720), Vector2(1024, 768), Vector2(1366, 1024), Vector2(1000, 1100),
 ]
-## The sideways phone sizes (C.4, touch only: UiStyle.form_for()).
 const SIDEWAYS_SIZES: Array[Vector2] = [
-	Vector2(568, 270), Vector2(667, 325), Vector2(750, 340), Vector2(752, 290), Vector2(800, 360),
-	Vector2(844, 390), Vector2(870, 350),
+	Vector2(568, 270), Vector2(667, 325), Vector2(740, 300), Vector2(752, 290), Vector2(863, 355), Vector2(870, 350),
 ]
 const GRIDS: Array[Vector2i] = [Vector2i(3, 3), Vector2i(5, 5), Vector2i(8, 8), Vector2i(10, 10), Vector2i(12, 10), Vector2i(12, 12)]
+const SCALES: Array[float] = [0.8, 1.0, 1.5, 2.0]
+## What is pressed, by rect id (stacked).
+const PRESSED: Array[StringName] = [&"levels", &"flag", &"settings", &"row", &"row_2", &"row_3", &"pulse"]
 
 
 func _view(size: Vector2, form: StringName) -> Vector2:
 	return Vector2(UiStyle.content_base_size(size, 1.0, form))
 
 
-func _parts_for(view: Vector2, form: StringName) -> Dictionary:
-	if form == UiStyle.FORM_UPRIGHT:
-		return PARTS_UPRIGHT
-	if form == UiStyle.FORM_SIDEWAYS:
-		return _wing_inputs(PARTS_COMPACT, 4)
-	return PARTS_LANDSCAPE if not UiStyle.is_compact(view) else PARTS_COMPACT
+func _plan(size: Vector2, form: StringName, grid: Vector2i, level: int, scale: float = 1.0, o: Dictionary = LayoutParts.LATE) -> Dictionary:
+	var view: Vector2 = _view(size, form)
+	return BoardLayout.plan(view, form, grid, level, scale, LayoutParts.parts(view, form, scale, o))
 
 
-## Every (label, view, form) of the C.4 sizes.
-func _cases() -> Array:
-	var out: Array = []
-	for size: Vector2 in UPRIGHT_SIZES:
-		out.append(["%dx%d upright" % [roundi(size.x), roundi(size.y)], _view(size, UiStyle.FORM_UPRIGHT), UiStyle.FORM_UPRIGHT])
-	for size: Vector2 in LANDSCAPE_SIZES:
-		out.append(["%dx%d landscape" % [roundi(size.x), roundi(size.y)], _view(size, UiStyle.FORM_LANDSCAPE), UiStyle.FORM_LANDSCAPE])
-	for size: Vector2 in SIDEWAYS_SIZES:
-		out.append(["%dx%d sideways" % [roundi(size.x), roundi(size.y)], _view(size, UiStyle.FORM_SIDEWAYS), UiStyle.FORM_SIDEWAYS])
+## A level like LATE without `without`, or with other values.
+func _late(changes: Dictionary) -> Dictionary:
+	var out: Dictionary = LayoutParts.LATE.duplicate()
+	out.merge(changes, true)
 	return out
 
 
-func _is_prefix(steps: Array, order: Array) -> bool:
-	if steps.size() > order.size():
-		return false
-	for i: int in steps.size():
-		if steps[i] != order[i]:
+## Every [size, form] of the matrix.
+func _windows() -> Array:
+	var out: Array = []
+	for size: Vector2 in UPRIGHT_SIZES:
+		out.append([size, UPRIGHT])
+	for size: Vector2 in LANDSCAPE_SIZES:
+		out.append([size, LAND])
+	for size: Vector2 in SIDEWAYS_SIZES:
+		out.append([size, SIDEWAYS])
+	return out
+
+
+## True when `steps` keeps `order` (each once, none out of order).
+func _in_order(steps: Array, order: Array) -> bool:
+	var at: int = -1
+	for s: Variant in steps:
+		var i: int = order.find(s)
+		if i <= at:
 			return false
+		at = i
 	return true
 
 
-func _without_rescue(steps: Array) -> Array:
-	return steps.filter(func(s: StringName) -> bool: return not BoardLayout.RESCUE_STEPS.has(s))
+func _stacked_order() -> Array:
+	return BoardLayout.UPRIGHT_STEPS + BoardLayout.STACKED_STEPS
 
 
-func test_stacked_when_the_wings_are_no_larger() -> void:
-	var view: Vector2 = _view(Vector2(1280, 720), UiStyle.FORM_LANDSCAPE)
-	var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(3, 3), 1, 1.0, PARTS_LANDSCAPE)
-	assert_eq(result[&"arrangement"], BoardLayout.STACKED, "1280x720 3x3: both arrangements reach the cap, a tie is stacked")
-	var cell: float = float(result[&"cell"])
-	assert_eq(cell, BoardLayout.MAX_CELL, "1280x720 3x3: a %.0f px cell" % cell)
-	assert_eq((result[&"rects"][&"board"] as Rect2).size, Vector2(3, 3) * cell, "the board rect is the grid")
+# --- THE FIRST RULE (E1) ---------------------------------------------------
 
+## What is pressed is whole in the window, a finger's target high, apart from
+## everything else, and no pane holds it: at every size, grid and font scale,
+## on an early level and on one with everything. Only a phone lower than any
+## real one (a 320x460 window) may scroll the page, and there the readouts
+## have given all they have.
+func test_what_is_pressed_is_whole_in_the_window() -> void:
+	for window: Array in _windows():
+		var size: Vector2 = window[0]
+		var form: StringName = window[1]
+		var view: Vector2 = _view(size, form)
+		for o: Dictionary in [LayoutParts.EARLY, LayoutParts.LATE] as Array[Dictionary]:
+			for grid: Vector2i in GRIDS:
+				for scale: float in SCALES:
+					var plan: Dictionary = _plan(size, form, grid, 57, scale, o)
+					var label: String = "%s %s, %s, font %.1f, %d tiles: %s" % [size, form, grid, scale, o[&"tiles"], plan[&"steps"]]
+					assert_false((plan[&"steps"] as Array).has(&"page_scroll"), label)
+					_check_rects(plan, view, label)
+					_check_rects(BoardLayout.mirrored(plan, view.x), view, label + " mirrored")
+
+
+func _check_rects(plan: Dictionary, view: Vector2, label: String) -> void:
+	var rects: Dictionary = plan[&"rects"]
+	if plan[&"arrangement"] == BoardLayout.WINGS:
+		rects = (plan[&"wing_parts"] as Dictionary).duplicate()
+		rects[&"board"] = plan[&"rects"][&"board"]
+	var window: Rect2 = Rect2(Vector2.ZERO, view).grow(0.5)
+	var pane: Rect2 = plan.get(&"pane", Rect2())
+	var wrong: PackedStringArray = PackedStringArray()
+	var ids: Array = rects.keys()
+	for i: int in ids.size():
+		var id: StringName = ids[i]
+		var r: Rect2 = rects[id]
+		var scrolls: bool = pane.has_area() and (id == &"count_line" or id == &"combo_line" or (id == &"gauge" and bool(plan.get(&"gauge_in_pane", false))))
+		if not scrolls and not window.encloses(r):
+			wrong.append("%s %s leaves the window" % [id, r])
+		if (PRESSED.has(id) or id == &"tray") and (r.size.y < UiStyle.SIZE_TARGET - 0.01 or r.size.x < UiStyle.SIZE_TARGET - 0.01):
+			wrong.append("%s %s is under the target" % [id, r])
+		var shown: Rect2 = r.intersection(pane) if scrolls else r
+		for j: int in range(i + 1, ids.size()):
+			var other: Rect2 = rects[ids[j]]
+			var other_scrolls: bool = pane.has_area() and (ids[j] == &"count_line" or ids[j] == &"combo_line" or (ids[j] == &"gauge" and bool(plan.get(&"gauge_in_pane", false))))
+			if scrolls and other_scrolls:
+				continue
+			if other_scrolls:
+				other = other.intersection(pane)
+			if shown.has_area() and other.has_area() and shown.grow(-0.5).intersects(other.grow(-0.5)):
+				wrong.append("%s over %s" % [id, ids[j]])
+		if pane.has_area() and not scrolls and pane.grow(-0.5).intersects(r.grow(-0.5)):
+			wrong.append("%s in the readouts' pane" % id)
+	assert_eq(wrong, PackedStringArray(), label)
+
+
+## THE CONTROLS GIVE WAY FIRST: the scales tried go down to 1.0, where a
+## round button is 44; a font scale at or under 1.0 is the only one tried.
+func test_control_scales() -> void:
+	assert_eq(BoardLayout.control_scales(1.0), [1.0] as Array[float])
+	assert_eq(BoardLayout.control_scales(0.8), [0.8] as Array[float])
+	assert_eq(BoardLayout.control_scales(1.5), [1.5, 1.25, 1.0] as Array[float])
+	assert_eq(BoardLayout.control_scales(2.0), [2.0, 1.75, 1.5, 1.25, 1.0] as Array[float])
+	assert_eq(BoardLayout.control_scales(1.6), [1.6, 1.5, 1.25, 1.0] as Array[float])
+
+
+## They grow with the text only while nothing else gives way for it: a phone
+## with everything on it keeps them at 44 and its board as large as it can;
+## a tablet has the room and lets them grow.
+func test_the_controls_grow_only_where_it_costs_nothing() -> void:
+	for size: Vector2 in PHONES:
+		var phone: Dictionary = _plan(size, UPRIGHT, Vector2i(10, 10), 62, 2.0)
+		assert_eq(float(phone[&"control_scale"]), 1.0, "%s: %s" % [size, phone[&"steps"]])
+	for scale: float in [1.5, 2.0] as Array[float]:
+		var tall: Dictionary = _plan(Vector2(430, 932), UPRIGHT, Vector2i(3, 3), 4, scale, LayoutParts.EARLY)
+		assert_true(float(tall[&"control_scale"]) > 1.0, "an early level on a tall phone has room for larger ones (%s)" % tall[&"control_scale"])
+		assert_true((tall[&"steps"] as Array).all(func(s: StringName) -> bool: return BoardLayout.EASY_STEPS.has(s)), "and nothing else gave way (%s)" % [tall[&"steps"]])
+	var tablet: Dictionary = _plan(Vector2(768, 1024), UPRIGHT, Vector2i(3, 3), 4, 2.0, LayoutParts.EARLY)
+	assert_eq(float(tablet[&"control_scale"]), 2.0, "a tablet lets them grow whole")
+
+
+## E5: a word stands under every round icon where that costs nothing, all of
+## a row or none; where the words would cost the board a pixel or the name
+## more than a pixel of its type, they are not shown. (A second line of the
+## name is no cost: test_the_corner_words_are_worth_a_second_line().)
+func test_words_under_the_icons_cost_nothing() -> void:
+	var worded: int = 0
+	for size: Vector2 in UPRIGHT_SIZES:
+		for grid: Vector2i in GRIDS:
+			for o: Dictionary in [LayoutParts.EARLY, LayoutParts.LATE] as Array[Dictionary]:
+				var view: Vector2 = _view(size, UPRIGHT)
+				var parts: Dictionary = LayoutParts.parts(view, UPRIGHT, 1.0, o)
+				var plan: Dictionary = BoardLayout.plan(view, UPRIGHT, grid, 57, 1.0, parts)
+				var bare: Dictionary = parts.duplicate()
+				bare[&"controls"] = func(scale: float, _corner: bool, _row: int) -> Dictionary: return (parts[&"controls"] as Callable).call(scale, false, BoardLayout.WORDS_NONE)
+				var without: Dictionary = BoardLayout.plan(view, UPRIGHT, grid, 57, 1.0, bare)
+				var label: String = "%s %s, %d tiles" % [size, grid, o[&"tiles"]]
+				assert_eq(plan[&"cell"], without[&"cell"], label + ": the words cost no pixel")
+				assert_eq(plan[&"steps"], without[&"steps"], label + ": and no step")
+				assert_true(int(plan[&"rank"]) <= maxi(int(without[&"rank"]), BoardLayout.RANK_SECOND_LINE) + BoardLayout.RANK_ONE_PX, label + ": and the name a pixel of its type at most")
+				if int(plan[&"row_words"]) == BoardLayout.WORDS_ALL:
+					worded += 1
+	assert_true(worded > UPRIGHT_SIZES.size(), "most of them have their words (%d)" % worded)
+
+
+## E5: nor do they cost the readouts. Longer words (Russian, or Notes in the
+## row) put the round buttons on two lines, and those plans have the same cell
+## and the same steps as the one without words where A WHOLE LINE spent two px
+## of the cell to show more of the readouts: the words were taken, and level 55
+## on an iPhone SE showed one line of its header instead of three (fourth
+## review, 2026-12-24).
+func test_words_under_the_icons_never_cost_the_readouts() -> void:
+	var bare_only: int = 0
+	var scrolled: int = 0
+	for size: Vector2 in [Vector2(375.0, 553.0), Vector2(376.0, 540.0), Vector2(360.0, 560.0), Vector2(360.0, 640.0), Vector2(402.0, 679.0)] as Array[Vector2]:
+		for grid: Vector2i in GRIDS:
+			for scale: float in [1.0, 1.2, 1.5] as Array[float]:
+				var parts: Dictionary = LayoutParts.parts(size, UPRIGHT, scale, LayoutParts.LATE)
+				var short: Callable = parts[&"controls"]
+				parts[&"controls"] = func(side: float, corner: bool, row: int) -> Dictionary:
+					var out: Dictionary = (short.call(side, corner, row) as Dictionary).duplicate()
+					var line: Vector2 = (short.call(side, corner, BoardLayout.WORDS_NONE) as Dictionary)[&"row_upright"]
+					out[&"row_upright"] = line if row == BoardLayout.WORDS_NONE or row == BoardLayout.WORDS_BARE else Vector2(line.x, 2.0 * 44.0 * maxf(1.0, side) + 8.0)
+					return out
+				var plan: Dictionary = BoardLayout.plan(size, UPRIGHT, grid, 57, scale, parts)
+				var bare: Dictionary = parts.duplicate()
+				bare[&"controls"] = func(side: float, _corner: bool, _row: int) -> Dictionary: return (parts[&"controls"] as Callable).call(side, false, BoardLayout.WORDS_NONE)
+				var without: Dictionary = BoardLayout.plan(size, UPRIGHT, grid, 57, scale, bare)
+				var label: String = "%s %s, font %.1f" % [size, grid, scale]
+				assert_true(_shown(plan) >= _shown(without) - 0.5, "%s: %.0f of %.0f px of the readouts seen with words" % [label, _shown(plan), _shown(without)])
+				assert_true(float(plan[&"cell"]) >= float(without[&"cell"]) - 0.01, "%s: a %.0f px cell of %.0f" % [label, plan[&"cell"], without[&"cell"]])
+				scrolled += 1 if without.has(&"pane") else 0
+				bare_only += 1 if int(plan[&"row_words"]) == BoardLayout.WORDS_NONE else 0
+	assert_true(scrolled > 0 and bare_only > 0, "some of them scroll (%d) and some go without words (%d)" % [scrolled, bare_only])
+
+
+## The height of the readouts a plan shows; INF where they stand still.
+func _shown(plan: Dictionary) -> float:
+	return (plan[&"pane"] as Rect2).size.y if BoardLayout.readouts_scroll(plan) else INF
+
+
+## E5: a row of icons has all its words or none, but for To wave 1: where the
+## row is too narrow for its word too, it alone goes without (beside Rewind,
+## which says what the pair does).
+func test_to_wave_1_is_the_first_to_go_without_its_word() -> void:
+	var seen: Dictionary[int, int] = {}
+	for width: float in [344.0, 360.0, 375.0, 402.0] as Array[float]:
+		var view: Vector2 = _view(Vector2(width, 679.0), UPRIGHT)
+		var parts: Dictionary = LayoutParts.parts(view, UPRIGHT, 1.0, LayoutParts.LATE)
+		var room: float = view.x - 20.0
+		var all_w: float = ((parts[&"controls"] as Callable).call(1.0, false, BoardLayout.WORDS_ALL)[&"row_upright"] as Vector2).y
+		var main_w: float = ((parts[&"controls"] as Callable).call(1.0, false, BoardLayout.WORDS_MAIN)[&"row_upright"] as Vector2).y
+		var expected: int = BoardLayout.WORDS_ALL if all_w <= 44.5 else (BoardLayout.WORDS_MAIN if main_w <= 44.5 else BoardLayout.WORDS_NONE)
+		var plan: Dictionary = BoardLayout.plan(view, UPRIGHT, Vector2i(10, 10), 57, 1.0, parts)
+		assert_eq(int(plan[&"row_words"]), expected, "%s points of room for the row" % room)
+		seen[expected] = int(seen.get(expected, 0)) + 1
+	assert_true(seen.has(BoardLayout.WORDS_MAIN) and seen.has(BoardLayout.WORDS_ALL), "both cases are met (%s)" % str(seen))
+
+
+## E5: Rewind's word goes last, and only where a line of buttons less gives
+## the board a larger cell or lets the readouts stand still.
+func test_rewinds_word_goes_only_for_the_board() -> void:
+	var view: Vector2 = _view(Vector2(360.0, 640.0), UPRIGHT)
+	var parts: Dictionary = LayoutParts.parts(view, UPRIGHT, 1.0, LayoutParts.LATE)
+	var long_word: Dictionary = parts.duplicate()
+	long_word[&"controls"] = func(scale: float, corner: bool, words: int) -> Dictionary:
+		var out: Dictionary = (parts[&"controls"] as Callable).call(scale, corner, words) as Dictionary
+		out[&"row_upright"] = Vector2(330.0, 44.0 if words == BoardLayout.WORDS_BARE else 96.0) * maxf(1.0, scale)
+		return out
+	# Nine rows: the height sets the cell.
+	var tall: Dictionary = BoardLayout.plan(view, UPRIGHT, Vector2i(8, 9), 57, 1.0, long_word)
+	var two_lines: Dictionary = long_word.duplicate()
+	two_lines[&"controls"] = func(scale: float, corner: bool, words: int) -> Dictionary: return (long_word[&"controls"] as Callable).call(scale, corner, maxi(words, BoardLayout.WORDS_NONE))
+	var without: Dictionary = BoardLayout.plan(view, UPRIGHT, Vector2i(8, 9), 57, 1.0, two_lines)
+	assert_eq(int(tall[&"row_words"]), BoardLayout.WORDS_BARE)
+	assert_true(float(tall[&"cell"]) > float(without[&"cell"]), "the line it saves is the board's (%s, with the word %s)" % [tall[&"cell"], without[&"cell"]])
+	# Eleven rows: the cell is at its least either way, and the readouts
+	# scroll with two lines of buttons, not with one.
+	assert_true(BoardLayout.plan(view, UPRIGHT, Vector2i(8, 11), 57, 1.0, two_lines).has(&"pane"))
+	var still: Dictionary = BoardLayout.plan(view, UPRIGHT, Vector2i(8, 11), 57, 1.0, long_word)
+	assert_eq(int(still[&"row_words"]), BoardLayout.WORDS_BARE)
+	assert_false(still.has(&"pane"), "nothing scrolls")
+	# Three rows: the width sets it, and every word stays.
+	var low: Dictionary = BoardLayout.plan(view, UPRIGHT, Vector2i(8, 3), 57, 1.0, long_word)
+	assert_eq(int(low[&"row_words"]), BoardLayout.WORDS_ALL, "nothing to win: nothing goes")
+	# A row that is one line anyway never loses the word.
+	var plain: Dictionary = BoardLayout.plan(view, UPRIGHT, Vector2i(8, 11), 57, 1.0, parts)
+	assert_true(int(plain[&"row_words"]) >= BoardLayout.WORDS_NONE)
+
+
+## E4, E5: beside the corner buttons a second line of the level's name costs
+## no height, and a pixel less of its type is hard to see, so the words under
+## Levels and Settings are worth both, and never more.
+func test_the_corner_words_are_worth_a_second_line() -> void:
+	assert_near(1.0 - Hud.TWO_LINES_BESIDE, float(BoardLayout.RANK_SECOND_LINE) / 100.0, "the HUD ranks a name on two lines with this", 0.001)
+	var most: int = BoardLayout.RANK_SECOND_LINE + BoardLayout.RANK_ONE_PX
+	for lines_worth: float in [1.0, Hud.TWO_LINES_BESIDE] as Array[float]:
+		var full: int = roundi(100.0 * (1.0 - lines_worth))
+		assert_true(roundi(100.0 * (1.0 - lines_worth * 17.0 / 18.0)) <= full + BoardLayout.RANK_ONE_PX, "17 px for 18 is one pixel less")
+		assert_true(roundi(100.0 * (1.0 - lines_worth * 16.0 / 18.0)) > full + BoardLayout.RANK_ONE_PX, "16 px for 18 is more than that")
+	var view: Vector2 = _view(Vector2(402, 679), UPRIGHT)
+	for rank: int in [0, BoardLayout.RANK_SECOND_LINE, most, most + 1] as Array[int]:
+		var parts: Dictionary = LayoutParts.parts(view, UPRIGHT, 1.0, LayoutParts.LATE)
+		# Without the words the name stands on one line.
+		var bare_span: float = view.x - 20.0 - 44.0 - 44.0 - 58.0 - 24.0
+		parts[&"corner_text"] = func(width: float, _height: float, with_combos: bool) -> Dictionary:
+			if with_combos:
+				return {}
+			return {&"level": Vector2(minf(width, 190.0), 24.0), &"rank": 0} if width >= bare_span - 0.5 else {&"level": Vector2(minf(width, 140.0), 44.0), &"rank": rank}
+		var plan: Dictionary = BoardLayout.plan(view, UPRIGHT, Vector2i(10, 10), 57, 1.0, parts)
+		assert_true((plan[&"steps"] as Array).has(&"level_line_in_corners"), "the name is in the corner row (%s)" % str(plan[&"steps"]))
+		assert_eq(bool(plan[&"corner_words"]), rank <= most, "a name of rank %d beside the words" % rank)
+
+
+# --- GIVE-WAY --------------------------------------------------------------
+
+func test_the_steps_and_their_order() -> void:
+	assert_eq(BoardLayout.STACKED_STEPS, [&"key_line", &"gaps", &"level_line_in_corners", &"combo_in_corners", &"help_one_line", &"board_margins", &"tray_low", &"tight_lines", &"cell_to_floor", &"header_scroll", &"cell_to_least", &"page_scroll"] as Array[StringName])
+	assert_eq(BoardLayout.WINGS_STEPS, [&"gaps", &"tight_lines", &"wing_scroll"] as Array[StringName])
+	assert_eq(BoardLayout.UPRIGHT_STEPS, [&"tray_row"] as Array[StringName])
+	var seen: Dictionary = {}
+	var o: Dictionary = _late({&"key_line": true})
+	for size: Vector2 in UPRIGHT_SIZES + LANDSCAPE_SIZES:
+		var form: StringName = UPRIGHT if UPRIGHT_SIZES.has(size) else LAND
+		for grid: Vector2i in GRIDS:
+			for level: int in [22, 40, 57]:
+				for scale: float in SCALES:
+					var plan: Dictionary = _plan(size, form, grid, level, scale, o)
+					if plan[&"arrangement"] != BoardLayout.STACKED:
+						continue
+					var steps: Array = plan[&"steps"]
+					assert_true(_in_order(steps, _stacked_order()), "%s %s level %d, font %.1f: %s" % [size, grid, level, scale, steps])
+					for step: StringName in steps:
+						seen[step] = true
+	for step: StringName in BoardLayout.STACKED_STEPS:
+		if step != &"page_scroll":
+			assert_true(seen.has(step), "%s is taken somewhere (%s)" % [step, seen.keys()])
+
+
+## The header gives way before the board: at font scale 1.0 on the phones of
+## the audit no board under its width limit keeps a gap, a line of its own
+## for the name or a free margin.
+func test_the_header_gives_way_before_the_board() -> void:
+	for size: Vector2 in PHONES:
+		var view: Vector2 = _view(size, UPRIGHT)
+		for grid: Vector2i in GRIDS:
+			var plan: Dictionary = _plan(size, UPRIGHT, grid, 57)
+			var width_cell: float = floorf(view.x / (float(grid.x) + 2.0 * BoardLayout.LOST_MARK_REACH))
+			var steps: Array = plan[&"steps"]
+			if float(plan[&"cell"]) >= minf(width_cell, BoardLayout.MAX_CELL):
+				continue
+			for step: StringName in [&"gaps", &"level_line_in_corners", &"board_margins", &"cell_to_floor"] as Array[StringName]:
+				assert_true(steps.has(step), "%s %s: a %.0f px cell under %.0f after %s" % [size, grid, plan[&"cell"], width_cell, steps])
+
+
+## E3: the help sentence has its two lines at font scale 1.0 in every window
+## of the matrix, whatever else gives way; one line only at a larger scale
+## (it is written in its short forms there).
+func test_the_help_sentence_has_two_lines_at_font_scale_one() -> void:
+	var one_line: int = 0
+	for window: Array in _windows():
+		for grid: Vector2i in GRIDS:
+			for scale: float in SCALES:
+				var plan: Dictionary = _plan(window[0], window[1], grid, 62, scale)
+				var rects: Dictionary = plan[&"wing_parts"] if plan[&"arrangement"] == BoardLayout.WINGS else plan[&"rects"]
+				var high: float = (rects[&"help"] as Rect2).size.y
+				var label: String = "%s %s %s, font %.1f: %.0f high, %s" % [window[0], window[1], grid, scale, high, plan[&"steps"]]
+				if scale <= 1.0 or plan[&"arrangement"] == BoardLayout.WINGS:
+					assert_true(high >= roundf(38.0 * scale) - 1.0, label)
+				else:
+					assert_true(high >= roundf(19.0 * scale) - 1.0, label)
+					one_line += 1 if high < roundf(38.0 * scale) - 1.0 else 0
+	assert_true(one_line > 0, "a larger type gives a line back somewhere (%d)" % one_line)
+
+
+## THE READOUTS SCROLL (header_scroll): only the count line and the needed
+## combos, in a pane of at least one row; the help sentence, the gauge, the
+## board and everything pressed stand outside it. At font scale 1.0 only
+## before the cell would go under CELL_MIN; at a larger one before it goes
+## under the level's floor. The combos lead.
+func test_only_the_readouts_scroll() -> void:
+	var scrolled: int = 0
+	for size: Vector2 in PHONES:
+		for grid: Vector2i in GRIDS:
+			for level: int in [40, 57]:
+				for scale: float in SCALES:
+					var plan: Dictionary = _plan(size, UPRIGHT, grid, level, scale)
+					var label: String = "%s %s level %d, font %.1f: %s, cell %s" % [size, grid, level, scale, plan[&"steps"], plan[&"cell"]]
+					assert_eq(BoardLayout.readouts_scroll(plan), (plan[&"steps"] as Array).has(&"header_scroll"), label)
+					if not BoardLayout.readouts_scroll(plan):
+						continue
+					scrolled += 1
+					var pane: Rect2 = plan[&"pane"]
+					var rects: Dictionary = plan[&"rects"]
+					assert_true(pane.size.y >= 23.0 * scale - 0.01, "%s: a row of them shows (%s)" % [label, pane])
+					assert_true(float(plan[&"pane_page"]) > pane.size.y, label + ": there is more to scroll to")
+					assert_true((rects[&"help"] as Rect2).position.y >= pane.end.y - 0.01, label + ": the help sentence is under the pane")
+					assert_true((rects[&"gauge"] as Rect2).position.y >= (rects[&"help"] as Rect2).end.y, label + ": and the gauge under it")
+					assert_true(float(plan[&"cell"]) <= (BoardLayout.CELL_MIN if scale <= 1.0 else float(plan[&"floor"])) + 0.01, label + ": only for a board at its floor")
+					if rects.has(&"combo_line") and not (plan[&"steps"] as Array).has(&"combo_in_corners"):
+						assert_true(plan[&"combo_first"], label)
+						assert_eq((rects[&"combo_line"] as Rect2).position.y, pane.position.y, label + ": what the level asks for leads")
+						assert_true((rects[&"count_line"] as Rect2).position.y >= (rects[&"combo_line"] as Rect2).end.y, label)
+	assert_true(scrolled > 0, "some of them scroll")
+
+
+## A WHOLE LINE: on an iPhone SE in Safari (375x553) the header of levels 57 to
+## 61 and 63 scrolled for 9 px, and level 62's "NEXT WAVE 1 of 2" was cut
+## through its middle (fourth phone round). Two px of the cell come first, as
+## far as the 22 the sideways form allows too: they show all the readouts and
+## nothing scrolls, or the pane ends where a line of them ends.
+func test_two_px_of_the_cell_show_whole_lines_of_the_readouts() -> void:
+	var still: int = 0
+	var whole: int = 0
+	for size: Vector2 in [Vector2(375.0, 553.0), Vector2(360.0, 560.0), Vector2(376.0, 540.0), Vector2(360.0, 580.0), Vector2(390.0, 664.0), Vector2(412.0, 795.0)] as Array[Vector2]:
+		for grid: Vector2i in GRIDS:
+			for scale: float in SCALES:
+				for late: Dictionary in [LayoutParts.LATE, LayoutParts.LATE.merged({&"combo": false}, true)] as Array[Dictionary]:
+					var parts: Dictionary = LayoutParts.parts(size, UPRIGHT, scale, late)
+					var plan: Dictionary = BoardLayout.plan(size, UPRIGHT, grid, 57, scale, parts)
+					var label: String = "%s %s, font %.1f: %s, cell %s" % [size, grid, scale, plan[&"steps"], plan[&"cell"]]
+					var cell: float = plan[&"cell"]
+					# The cell the readouts scroll for.
+					var least: float = minf(float(plan[&"floor"]), INF if scale > 1.0 else BoardLayout.CELL_MIN)
+					if not BoardLayout.readouts_scroll(plan):
+						still += 1 if cell < least and cell >= least - BoardLayout.CELL_GIVES else 0
+						continue
+					var shown: float = (plan[&"pane"] as Rect2).size.y
+					var ends: Array[float] = []
+					ends.assign(plan[&"pane_ends"])
+					assert_near(ends[ends.size() - 1], float(plan[&"pane_page"]), label + ": the last line ends the page", 0.01)
+					if ends.any(func(end: float) -> bool: return absf(end - shown) < 1.0):
+						whole += 1
+						continue
+					# Cut: the next whole line costs more than two px a row, or
+					# takes the cell under 22.
+					var next: float = INF
+					for end: float in ends:
+						if end > shown:
+							next = minf(next, end)
+					var after: float = cell - (next - shown) / float(grid.y)
+					assert_true(after < maxf(BoardLayout.CELL_MIN_SIDEWAYS, least - BoardLayout.CELL_GIVES) + 0.01, "%s: a line cut at %.0f of %s, %.1f px a row away" % [label, shown, ends, (next - shown) / float(grid.y)])
+	assert_true(still > 0, "the readouts stand still where two px a row are enough (%d)" % still)
+	assert_true(whole > 0, "a pane ends where a line ends (%d)" % whole)
+
+
+## THE SENTENCE BORROWS: at a larger type the help sentence gives its second
+## line to the board (help_one_line) and takes it from the readouts while it
+## needs it. Where they stood still there was nothing to take: a long sentence
+## was written in one line of a smaller type, level 47's opening line at
+## 390x664 and font 2.0 in 18 px of 28, level 35's in Russian in 14 (fourth
+## review, 2026-12-24). So they stand in a pane there too, whole.
+func test_a_sentence_of_one_line_can_borrow_from_the_readouts() -> void:
+	var still: int = 0
+	var short: int = 0
+	for size: Vector2 in [Vector2(375.0, 553.0), Vector2(360.0, 560.0), Vector2(376.0, 540.0), Vector2(360.0, 580.0), Vector2(390.0, 664.0), Vector2(402.0, 679.0), Vector2(412.0, 795.0)] as Array[Vector2]:
+		for grid: Vector2i in GRIDS:
+			for scale: float in [1.2, 1.5, 2.0] as Array[float]:
+				for late: Dictionary in [LayoutParts.LATE, LayoutParts.LATE.merged({&"combo": false}, true)] as Array[Dictionary]:
+					var parts: Dictionary = LayoutParts.parts(size, UPRIGHT, scale, late)
+					var plan: Dictionary = BoardLayout.plan(size, UPRIGHT, grid, 57, scale, parts)
+					var label: String = "%s %s, font %.1f: %s, cell %s" % [size, grid, scale, plan[&"steps"], plan[&"cell"]]
+					if not (plan[&"steps"] as Array).has(&"help_one_line"):
+						assert_eq(plan.has(&"pane"), BoardLayout.readouts_scroll(plan), label + ": both lines, no pane without need")
+						continue
+					assert_true(plan.has(&"pane"), label)
+					if not plan.has(&"pane"):
+						continue
+					var gives: float = (plan[&"pane"] as Rect2).size.y - float(parts[&"pane_least"])
+					if BoardLayout.readouts_scroll(plan):
+						short += 1 if gives < (parts[&"help_one"] as Vector2).y - 1.0 else 0
+						continue
+					still += 1
+					assert_near((plan[&"pane"] as Rect2).size.y, float(plan[&"pane_page"]), label + ": whole", 0.01)
+					assert_true(gives >= (parts[&"help_one"] as Vector2).y - 1.0, "%s: %.0f px to take" % [label, gives])
+	assert_true(still > 10, "many of them stand still (%d)" % still)
+	assert_true(short < still, "only readouts that scroll already have less to give (%d)" % short)
+
+
+## The cell's last floor (cell_to_least): only once the readouts have given
+## all they have, and never under CELL_LEAST; no phone scrolls the page.
+func test_the_cell_gives_way_last() -> void:
+	var least: int = 0
+	for size: Vector2 in UPRIGHT_SIZES:
+		for grid: Vector2i in GRIDS:
+			for level: int in [4, 40, 57]:
+				for scale: float in SCALES:
+					var plan: Dictionary = _plan(size, UPRIGHT, grid, level, scale)
+					var steps: Array = plan[&"steps"]
+					var cell: float = plan[&"cell"]
+					var label: String = "%s %s level %d, font %.1f: %s" % [size, grid, level, scale, steps]
+					assert_true(cell >= BoardLayout.CELL_LEAST and cell <= BoardLayout.MAX_CELL, "%s: a %.0f px cell" % [label, cell])
+					assert_eq(cell < minf(float(plan[&"floor"]), floorf(_view(size, UPRIGHT).x / (float(grid.x) + 0.9))) - 0.01, steps.has(&"cell_to_least"), "%s: a %.0f px cell of %.0f" % [label, cell, plan[&"floor"]])
+					if steps.has(&"cell_to_least"):
+						least += 1
+						assert_false(steps.has(&"page_scroll"), label)
+	assert_true(least > 0, "some take it (%d)" % least)
+	# A window under any phone's size is the one that scrolls the page.
+	var tiny: Dictionary = _plan(Vector2(320, 540), UPRIGHT, Vector2i(12, 12), 62, 2.0)
+	var view: Vector2 = Vector2(320, 300)
+	tiny = BoardLayout.plan(view, UPRIGHT, Vector2i(12, 12), 62, 2.0, LayoutParts.parts(view, UPRIGHT, 2.0, LayoutParts.LATE))
+	assert_true((tiny[&"steps"] as Array).has(&"page_scroll"), str(tiny[&"steps"]))
+	assert_eq(float(tiny[&"cell"]), BoardLayout.CELL_LEAST)
+
+
+## E4: two lines of the name's type are a little taller than a corner button.
+## Their ink is not: the block may reach NAME_OVERHANG past the buttons above
+## and below, and still nothing is near it.
+func test_the_name_may_stand_a_little_past_the_corner_buttons() -> void:
+	var view: Vector2 = _view(Vector2(402, 679), UPRIGHT)
+	var parts: Dictionary = LayoutParts.parts(view, UPRIGHT, 1.0, LayoutParts.LATE)
+	var asked: Array[float] = []
+	parts[&"corner_text"] = func(width: float, height: float, with_combos: bool) -> Dictionary:
+		asked.append(height)
+		return {} if with_combos else {&"level": Vector2(minf(width, 130.0), minf(48.0, height)), &"rank": 0}
+	var plan: Dictionary = BoardLayout.plan(view, UPRIGHT, Vector2i(10, 10), 57, 1.0, parts)
+	assert_true((plan[&"steps"] as Array).has(&"level_line_in_corners"), str(plan[&"steps"]))
+	for height: float in asked:
+		assert_near(height, 44.0 + 2.0 * BoardLayout.NAME_OVERHANG)
+	var rects: Dictionary = plan[&"rects"]
+	var level: Rect2 = rects[&"level_line"]
+	var levels: Rect2 = rects[&"levels"]
+	assert_near(level.size.y, 48.0, "both lines in the name's own type")
+	assert_near(level.get_center().y, levels.get_center().y, "on the buttons' middle")
+	assert_true(level.position.y >= BoardLayout.EDGE_UPRIGHT - BoardLayout.NAME_OVERHANG - 0.01 and level.end.y <= levels.end.y + BoardLayout.NAME_OVERHANG + 0.01, str(level))
+	for id: StringName in rects:
+		if id != &"level_line":
+			assert_false(level.grow(3.5).intersects(rects[id]), "%s stays clear of the name" % id)
+
+
+## The needed combos stand under the name in the corner row where both fit
+## (combo_in_corners), the first of the readouts to leave the header.
+func test_the_combos_join_the_name_where_both_fit() -> void:
+	var one: Dictionary = _late({&"name": 120.0})
+	var view: Vector2 = _view(Vector2(768, 1024), UPRIGHT)
+	var parts: Dictionary = LayoutParts.parts(view, UPRIGHT, 1.0, one)
+	parts[&"combo_line"] = Vector2(180.0, 18.0)
+	parts[&"corner_text"] = func(_width: float, _height: float, with_combos: bool) -> Dictionary:
+		var out: Dictionary = {&"level": Vector2(120.0, 24.0), &"rank": 0}
+		if with_combos:
+			out[&"combo"] = Vector2(180.0, 18.0)
+		return out
+	var plan: Dictionary = BoardLayout.plan(view, UPRIGHT, Vector2i(12, 12), 62, 1.0, parts)
+	var rects: Dictionary = plan[&"rects"]
+	assert_true((plan[&"steps"] as Array).has(&"combo_in_corners"), str(plan[&"steps"]))
+	assert_true(plan[&"combo_first"], "read before the count line, as it is seen")
+	assert_eq((rects[&"combo_line"] as Rect2).position.y, (rects[&"level_line"] as Rect2).end.y, "under the name")
+	for id: StringName in [&"level_line", &"combo_line"] as Array[StringName]:
+		var r: Rect2 = rects[id]
+		assert_true(r.position.x >= (rects[&"levels"] as Rect2).end.x and r.end.x <= (rects[&"flag"] as Rect2).position.x, "%s between Levels and the flag" % id)
+		assert_true(r.position.y >= (rects[&"levels"] as Rect2).position.y - 0.01 and r.end.y <= (rects[&"levels"] as Rect2).end.y + 0.01, "%s in the corner row" % id)
+
+
+## BOARD MARGINS: upright, after the header has given way, the board's free
+## margin above and below gives way before the cell does, only as far as
+## needed; the plan says what is left of it. Landscape keeps its margins.
+func test_the_board_margins_give_way_before_the_cell() -> void:
+	var taken: int = 0
+	for size: Vector2 in UPRIGHT_SIZES:
+		for grid: Vector2i in GRIDS:
+			for level: int in [40, 57]:
+				var plan: Dictionary = _plan(size, UPRIGHT, grid, level)
+				var steps: Array = plan[&"steps"]
+				var cell: float = plan[&"cell"]
+				var m: float = plan[&"margin"]
+				var label: String = "%s %s level %d: %s, cell %.0f, margin %.1f" % [size, grid, level, steps, cell, m]
+				if not steps.has(&"board_margins"):
+					assert_near(m, BoardLayout.LOST_MARK_REACH * cell, label, 0.01)
+					continue
+				taken += 1
+				assert_true(m >= 0.0 and m <= BoardLayout.LOST_MARK_REACH * cell + 0.01, label)
+				assert_false(steps.has(&"cell_to_floor") and m >= float(grid.y) / 2.0, label + ": the cell gives way only once the margin is gone")
+	assert_true(taken > 0)
+	for size: Vector2 in LANDSCAPE_SIZES:
+		for grid: Vector2i in GRIDS:
+			var plan: Dictionary = _plan(size, LAND, grid, 57)
+			assert_false((plan[&"steps"] as Array).has(&"board_margins"), "%s %s" % [size, grid])
+			assert_near(float(plan[&"margin"]), BoardLayout.margin(_view(size, LAND), LAND, float(plan[&"cell"])), "%s %s" % [size, grid], 0.01)
+
+
+## The tiles are as low as Pulse (tray_low) and every gap is GAP_LEAST
+## (tight_lines) only for a cell under FLOOR, a finger's target.
+func test_tiles_and_lines_tighten_only_for_a_small_cell() -> void:
+	for size: Vector2 in UPRIGHT_SIZES:
+		for grid: Vector2i in GRIDS:
+			var plan: Dictionary = _plan(size, UPRIGHT, grid, 57)
+			var steps: Array = plan[&"steps"]
+			if steps.has(&"tray_low") or steps.has(&"tight_lines"):
+				assert_true(float(plan[&"cell"]) <= BoardLayout.FLOOR + 0.01 or float(plan[&"margin"]) > 0.0, "%s %s: a %.0f px cell after %s" % [size, grid, plan[&"cell"], steps])
+			if steps.has(&"tray_low"):
+				var holds: Dictionary = plan[&"row_holds"]
+				var tray: Rect2 = plan[&"rects"][holds.find_key(&"tray")]
+				assert_eq(tray.size.y, 56.0, "%s %s: as low as Pulse" % [size, grid])
+
+
+# --- THE RULE --------------------------------------------------------------
 
 ## THE RULE (spec 15.34 as amended 2026-12-03, owner): the pure choice.
 func test_prefers_wings() -> void:
@@ -138,318 +606,55 @@ func test_prefers_wings() -> void:
 	assert_false(BoardLayout.prefers_wings(60.0, 50.0, 44.0, [&"key_line", &"gaps", &"level_line_in_corners", &"help_one_line"]), "wings that are smaller are never taken")
 	assert_false(BoardLayout.prefers_wings(30.0, 30.0, 44.0, none), "a tie under the floor is stacked")
 
-
 ## THE RULE in plan(): a landscape plan is wings exactly when prefers_wings()
-## says so; upright never, sideways always (with room for the board).
+## says so; upright never, sideways always.
 func test_plan_follows_the_rule() -> void:
-	var wings_seen: int = 0
-	var stacked_seen: int = 0
-	for case: Array in _cases():
-		var view: Vector2 = case[1]
-		var form: StringName = case[2]
-		for grid: Vector2i in GRIDS:
-			var parts: Dictionary = _parts_for(view, form) if form != UiStyle.FORM_LANDSCAPE else _wing_inputs(_parts_for(view, form), 4)
-			var result: Dictionary = BoardLayout.plan(view, form, grid, 47, 1.0, parts)
-			var where: String = "%s %s" % [case[0], str(grid)]
-			if form == UiStyle.FORM_UPRIGHT:
-				assert_eq(result[&"arrangement"], BoardLayout.STACKED, "%s: upright is never wings" % where)
-				continue
-			if form == UiStyle.FORM_SIDEWAYS:
-				assert_eq(result[&"arrangement"], BoardLayout.WINGS, "%s: sideways is wings" % where)
-				continue
-			var stacked: Dictionary = BoardLayout._stacked(view, form, grid, 47, 1.0, parts)
-			var want: bool = BoardLayout.prefers_wings(float(result[&"stacked_cell"]), float(result[&"wings_cell"]), float(result[&"floor"]), stacked[&"steps"] as Array)
-			assert_eq(result[&"arrangement"], BoardLayout.WINGS if want else BoardLayout.STACKED,
-				"%s: stacked %.0f (%s), wings %.0f" % [where, float(result[&"stacked_cell"]), str(stacked[&"steps"]), float(result[&"wings_cell"])])
-			if want:
-				wings_seen += 1
-				assert_true(float(result[&"cell"]) > float(result[&"stacked_cell"]), "%s: the wings give the larger board" % where)
-			else:
-				stacked_seen += 1
-	assert_true(wings_seen > 0 and stacked_seen > 0, "the sweep saw both arrangements in landscape (%d wings, %d stacked)" % [wings_seen, stacked_seen])
-	# The tablet cases of the owner's decision, with the measured wings.
-	var tablet: Vector2 = _view(Vector2(1024, 768), UiStyle.FORM_LANDSCAPE)
-	var ten: Dictionary = BoardLayout.plan(tablet, UiStyle.FORM_LANDSCAPE, Vector2i(10, 10), 48, 1.0, _wing_inputs(PARTS_LANDSCAPE, 4))
-	assert_eq(ten[&"arrangement"], BoardLayout.WINGS, "1024x768 10x10: wings (stacked %.0f, wings %.0f)" % [float(ten[&"stacked_cell"]), float(ten[&"wings_cell"])])
-	assert_true(float(ten[&"stacked_cell"]) >= BoardLayout.FLOOR, "where the stacked cell kept the floor (%.0f)" % float(ten[&"stacked_cell"]))
-
-
-func test_twelve_rows_at_960_keep_44() -> void:
-	var view: Vector2 = _view(Vector2(960, 540), UiStyle.FORM_LANDSCAPE)
-	var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(12, 12), 57, 1.0, PARTS_COMPACT)
-	assert_eq(result[&"arrangement"], BoardLayout.WINGS, "level 57 at 960x540 goes to the wings")
-	assert_eq(float(result[&"cell"]), 44.0, "and keeps 44 px cells")
-	assert_eq((result[&"rects"][&"board"] as Rect2).size.y, 528.0, "540 less two 6 px margins")
-	assert_true(result[&"rects"].has(&"wing_left") and result[&"rects"].has(&"wing_right"), "both wings")
-
-
-## The wings' measured inputs (Task 14) on `base`: the left wing's items
-## top to bottom ([id, natural, tight]), the right wing's button row and
-## Pulse, both wings BoardLayout.WING_W wide; `types` tray tiles 2 a line
-## (56x66 tall tiles, 80x44 compact, OperatorTray.SEPARATION 8 apart).
-func _wing_inputs(base: Dictionary, types: int, help_lines: int = 2) -> Dictionary:
-	var parts: Dictionary = base.duplicate()
-	var w: float = float(BoardLayout.WING_W)
-	var lines: int = ceili(float(types) / 2.0)
-	var per: int = mini(types, 2)
-	var tray: Vector2 = Vector2(56.0 * per + 8.0 * (per - 1), 66.0 * lines + 8.0 * (lines - 1))
-	var tray_44: Vector2 = Vector2(80.0 * per + 8.0 * (per - 1), 44.0 * lines + 8.0 * (lines - 1))
-	var items: Array = [
-		[&"levels", Vector2(44, 44)],
-		[&"level_line", Vector2(w, 24)],
-		[&"count_line", Vector2(w, 66)],
-		[&"gauge", Vector2(w, 18)],
-		[&"help", Vector2(w, 19.0 * help_lines), Vector2(w, 19)],
-		[&"tray", tray, tray_44],
-	]
-	if base.has(&"combo_line"):
-		items.insert(3, [&"combo_line", Vector2(w, 30), Vector2(w, 18)])
-	parts[&"wing_left_items"] = items
-	parts[&"wing_left"] = Vector2(w, 1)
-	parts[&"wing_right"] = Vector2(w, 1)
-	parts[&"wing_row"] = Vector2(w, 96)
-	parts[&"wing_pulse"] = Vector2(w, 56)
-	parts[&"tray_types"] = types
-	return parts
-
-
-## Spec B.2's table with the measured wing inputs: the big grids on short
-## windows go to the wings and keep their 44 px cells; tall windows stay
-## stacked.
-func test_big_grids_on_short_windows_take_the_wings() -> void:
-	var compact: Vector2 = _view(Vector2(960, 540), UiStyle.FORM_LANDSCAPE)
-	var l25: Dictionary = BoardLayout.plan(compact, UiStyle.FORM_LANDSCAPE, Vector2i(12, 12), 57, 1.0, _wing_inputs(PARTS_COMPACT, 4))
-	assert_eq(l25[&"arrangement"], BoardLayout.WINGS, "960x540 level 57 (12x12): wings")
-	assert_eq(float(l25[&"cell"]), 44.0, "960x540 level 57: 44 px cells")
-	for level: int in [55, 56]:
-		for size: Vector2 in [Vector2(960, 540), Vector2(1024, 600)]:
-			var view: Vector2 = _view(size, UiStyle.FORM_LANDSCAPE)
-			# grid_size is [width, height]: 12 wide, 10 tall.
-			var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(12, 10), level, 1.0, _wing_inputs(PARTS_COMPACT, 4))
-			assert_eq(result[&"arrangement"], BoardLayout.WINGS, "%s level %d (12x10): wings" % [str(size), level])
-			assert_true(float(result[&"cell"]) >= 44.0, "%s level %d: a %.0f px cell" % [str(size), level, float(result[&"cell"])])
-	var wide: Vector2 = _view(Vector2(1280, 720), UiStyle.FORM_LANDSCAPE)
-	var ten: Dictionary = BoardLayout.plan(wide, UiStyle.FORM_LANDSCAPE, Vector2i(10, 10), 51, 1.0, _wing_inputs(PARTS_LANDSCAPE, 4))
-	assert_eq(ten[&"arrangement"], BoardLayout.WINGS, "1280x720 10x10: wings (stacked %.0f, wings %.0f)" % [float(ten[&"stacked_cell"]), float(ten[&"wings_cell"])])
-	var tall: Vector2 = _view(Vector2(1280, 960), UiStyle.FORM_LANDSCAPE)
-	var twelve: Dictionary = BoardLayout.plan(tall, UiStyle.FORM_LANDSCAPE, Vector2i(12, 12), 57, 1.0, _wing_inputs(PARTS_LANDSCAPE, 4))
-	# A tall tablet: the stacked board keeps the floor, the wings give far
-	# more (spec 15.34 as amended 2026-12-03): wings.
-	assert_true(float(twelve[&"stacked_cell"]) >= 44.0, "1280x960 12x12 stacked keeps the floor (%.0f)" % float(twelve[&"stacked_cell"]))
-	assert_true(float(twelve[&"stacked_cell"]) < BoardLayout.WINGS_CELL_SHARE * float(twelve[&"wings_cell"]), "but is under 0.8 of the wings cell (%.0f)" % float(twelve[&"wings_cell"]))
-	assert_eq(twelve[&"arrangement"], BoardLayout.WINGS, "1280x960 12x12: wings (a %.0f px cell)" % float(twelve[&"cell"]))
-
-
-## The wings' parts (wing_parts): the left wing top to bottom in its order,
-## the right wing with Settings at its top, Pulse at its bottom and the row
-## on top of Pulse; every part inside its wing, none over another or over
-## the board; mirrored() flips them with the wings.
-func test_wing_parts_inside_their_wings() -> void:
-	var view: Vector2 = _view(Vector2(960, 540), UiStyle.FORM_LANDSCAPE)
-	var parts: Dictionary = _wing_inputs(PARTS_COMPACT, 4)
-	var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(12, 12), 57, 1.0, parts)
-	for flip: bool in [false, true]:
-		var plan: Dictionary = BoardLayout.mirrored(result, view.x) if flip else result
-		var where: String = "mirrored" if flip else "left to right"
-		var rects: Dictionary = plan[&"rects"]
-		var wing_parts: Dictionary = plan[&"wing_parts"]
-		var left: Rect2 = rects[&"wing_left"]
-		var right: Rect2 = rects[&"wing_right"]
-		var board: Rect2 = rects[&"board"]
-		assert_false(left.intersects(board) or right.intersects(board), "%s: the wings are beside the board" % where)
-		var order: Array = [&"levels", &"level_line", &"count_line", &"gauge", &"help", &"tray"]
-		var last_y: float = -1.0
-		for id: StringName in order:
-			assert_true(wing_parts.has(id), "%s: the left wing has %s" % [where, id])
-			var r: Rect2 = wing_parts[id]
-			assert_true(left.grow(0.5).encloses(r), "%s: %s inside the left wing (%s in %s)" % [where, id, str(r), str(left)])
-			assert_true(r.position.y > last_y, "%s: %s under the part before it" % [where, id])
-			last_y = r.position.y
-		for id: StringName in [&"settings", &"flag", &"row", &"pulse"]:
-			var r: Rect2 = wing_parts[id]
-			assert_true(right.grow(0.5).encloses(r), "%s: %s inside the right wing (%s in %s)" % [where, id, str(r), str(right)])
-		assert_near((wing_parts[&"pulse"] as Rect2).end.y, view.y - float(BoardLayout.EDGE), "%s: Pulse at the right wing's bottom" % where, 0.5)
-		assert_true((wing_parts[&"row"] as Rect2).end.y <= (wing_parts[&"pulse"] as Rect2).position.y, "%s: the row on top of Pulse" % where)
-		var ids: Array = wing_parts.keys()
-		for i: int in ids.size():
-			var a: Rect2 = wing_parts[ids[i]]
-			assert_false(a.grow(-0.5).intersects(board), "%s: %s apart from the board" % [where, ids[i]])
-			for j: int in range(i + 1, ids.size()):
-				assert_false(a.grow(-0.5).intersects((wing_parts[ids[j]] as Rect2).grow(-0.5)), "%s: %s and %s apart" % [where, ids[i], ids[j]])
-		var levels: Rect2 = wing_parts[&"levels"]
-		if flip:
-			assert_near(levels.end.x, view.x - float(BoardLayout.EDGE), "mirrored: Levels at the top right", 0.5)
-			assert_near((wing_parts[&"settings"] as Rect2).position.x, float(BoardLayout.EDGE), "mirrored: Settings at the top left", 0.5)
-		else:
-			assert_eq(levels.position, Vector2(BoardLayout.EDGE, BoardLayout.EDGE), "Levels at the top left")
-		assert_eq(plan[&"rects"][&"board"], result[&"rects"][&"board"], "%s: the board stays where it is (centred)" % where)
-
-
-## A wing taller than the view scrolls inside itself (wing_scroll), in
-## landscape too since Task 17 draws it (the HUD's WingScroll): the wing's
-## rect stays the view's height less two edges, &"wing_pages" holds its
-## content's height, and Pulse sits at the end of that content.
-func test_scrolling_wing() -> void:
-	var parts: Dictionary = _wing_inputs(PARTS_COMPACT, 4)
-	parts[&"wing_row"] = Vector2(186, 600)
-	var view: Vector2 = _view(Vector2(960, 540), UiStyle.FORM_LANDSCAPE)
-	var land: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(12, 12), 57, 1.0, parts)
-	assert_eq(land[&"arrangement"], BoardLayout.WINGS, "960x540 12x12 with a tall right wing: wings, its wing scrolls")
-	for case: Array in [[view, UiStyle.FORM_LANDSCAPE, Vector2i(12, 12), land],
-			[Vector2(752, 290), UiStyle.FORM_SIDEWAYS, Vector2i(5, 5), BoardLayout.plan(Vector2(752, 290), UiStyle.FORM_SIDEWAYS, Vector2i(5, 5), 34, 1.0, parts)]]:
-		var v: Vector2 = case[0]
-		var result: Dictionary = case[3]
-		var where: String = "%s %s" % [case[1], str(v)]
-		assert_eq(result[&"arrangement"], BoardLayout.WINGS, "%s: wings" % where)
-		assert_true((result[&"steps"] as Array).has(&"wing_scroll"), "%s: its wing scrolls" % where)
-		var edge: float = float(BoardLayout.EDGE_SIDEWAYS if case[1] == UiStyle.FORM_SIDEWAYS else BoardLayout.EDGE)
-		var right: Rect2 = result[&"rects"][&"wing_right"]
-		assert_near(right.size.y, v.y - 2.0 * edge, "%s: the right wing is the view less two edges" % where, 0.5)
-		var pages: Dictionary = result[&"wing_pages"]
-		assert_true(pages.has(&"wing_right"), "%s: the right wing has a page" % where)
-		var page: float = float(pages.get(&"wing_right", 0.0))
-		assert_true(page > right.size.y, "%s: its page (%.0f) is taller than the wing" % [where, page])
-		var pulse: Rect2 = result[&"wing_parts"][&"pulse"]
-		assert_near(pulse.end.y, right.position.y + page, "%s: Pulse at the end of the page" % where, 0.5)
-		assert_true((result[&"wing_parts"][&"row"] as Rect2).end.y <= pulse.position.y, "%s: the row on top of Pulse" % where)
-	var fits: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(12, 12), 57, 1.0, _wing_inputs(PARTS_COMPACT, 4))
-	assert_true((fits[&"wing_pages"] as Dictionary).is_empty(), "a wing that fits has no page")
-
-
-## The sideways phone form (spec 15.35, ruling F7): always wings; a
-## 12-row board at 752x290 takes the cell that fits (22, under CELL_MIN) and
-## the step cell_to_fit; a 5x5 board at 750x340 keeps 44 px cells.
-func test_sideways_cells() -> void:
-	var low: Vector2 = _view(Vector2(752, 290), UiStyle.FORM_SIDEWAYS)
-	assert_eq(low, Vector2(752, 290), "752x290 is laid out at its own size")
-	var l25: Dictionary = BoardLayout.plan(low, UiStyle.FORM_SIDEWAYS, Vector2i(12, 12), 57, 1.0, _wing_inputs(PARTS_COMPACT, 4))
-	assert_eq(l25[&"arrangement"], BoardLayout.WINGS, "752x290 12x12: wings")
-	var cell: float = float(l25[&"cell"])
-	var fit: float = floorf((low.y - 2.0 * float(BoardLayout.EDGE_SIDEWAYS)) / 12.0)
-	assert_true(cell >= minf(BoardLayout.CELL_MIN, fit), "752x290 12x12: %.0f px, at least min(24, fit %.0f)" % [cell, fit])
-	assert_true(cell >= BoardLayout.CELL_MIN_SIDEWAYS, "and never under CELL_MIN_SIDEWAYS")
-	assert_true(cell < BoardLayout.CELL_MIN, "the rows do not fit at 24 (%.0f)" % cell)
-	assert_true((l25[&"steps"] as Array).has(BoardLayout.SIDEWAYS_FIT_STEP), "the plan says it took the cell that fits")
-	assert_true(Vector2(12, 12) * cell <= low - Vector2(0, 2.0 * float(BoardLayout.EDGE_SIDEWAYS)) + Vector2(1, 1) * 0.5, "the board fits the height")
-	var mid: Vector2 = _view(Vector2(750, 340), UiStyle.FORM_SIDEWAYS)
-	var l5: Dictionary = BoardLayout.plan(mid, UiStyle.FORM_SIDEWAYS, Vector2i(5, 5), 22, 1.0, _wing_inputs(PARTS_COMPACT, 1))
-	assert_eq(l5[&"arrangement"], BoardLayout.WINGS, "750x340 5x5: wings")
-	assert_true(float(l5[&"cell"]) >= 44.0, "750x340 5x5: a %.0f px cell" % float(l5[&"cell"]))
-	assert_false((l5[&"steps"] as Array).has(BoardLayout.SIDEWAYS_FIT_STEP), "5x5 needs no smaller cell")
-
-
-## Wings leave the board a middle column at least WINGS_MIDDLE_MIN wide
-## (scaled with the font): at font scale 2.0 on 960x540 the wings are ~372
-## px each and the column between them could not hold the hint chip, so
-## landscape stays stacked; with narrower wings the same grid takes them.
-func test_landscape_keeps_a_middle_column() -> void:
-	var view: Vector2 = _view(Vector2(960, 540), UiStyle.FORM_LANDSCAPE)
-	var parts: Dictionary = _wing_inputs(PARTS_COMPACT, 2)
-	var narrow: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(10, 10), 51, 1.0, parts)
-	assert_eq(narrow[&"arrangement"], BoardLayout.WINGS, "186 px wings leave room: wings (stacked %.0f, wings %.0f)" % [float(narrow[&"stacked_cell"]), float(narrow[&"wings_cell"])])
-	var wide: float = 2.0 * float(BoardLayout.WING_W)
-	parts[&"wing_left"] = Vector2(wide, 1)
-	parts[&"wing_right"] = Vector2(wide, 1)
-	parts[&"wing_row"] = Vector2(wide, 96)
-	parts[&"wing_pulse"] = Vector2(wide, 56)
-	var items: Array = parts[&"wing_left_items"] as Array
-	for item: Array in items:
-		if (item[1] as Vector2).x >= float(BoardLayout.WING_W):
-			item[1] = Vector2(wide, (item[1] as Vector2).y)
-	# A tall stacked header, as at font scale 2.0: on its own the stacked
-	# cell is under the floor and smaller than the wings cell.
-	parts[&"help"] = Vector2(440, 160)
-	parts[&"help_one"] = Vector2(440, 80)
-	var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(5, 3), 1, 2.0, parts)
-	assert_true(float(result[&"stacked_cell"]) < float(result[&"floor"]), "the stacked cell is under the floor (%.0f)" % float(result[&"stacked_cell"]))
-	var middle: float = view.x - 2.0 * wide
-	assert_true(middle < float(BoardLayout.WINGS_MIDDLE_MIN) * 2.0, "the column between the wings is narrow (%.0f)" % middle)
-	assert_eq(result[&"arrangement"], BoardLayout.STACKED, "372 px wings at font 2.0: stacked")
-	var sideways: Dictionary = BoardLayout.plan(Vector2(752, 290), UiStyle.FORM_SIDEWAYS, Vector2i(5, 5), 34, 2.0, parts)
-	assert_eq(sideways[&"arrangement"], BoardLayout.STACKED, "sideways refuses 372 px wings at 752 too: stacked")
-	var steps: Array[StringName] = sideways[&"steps"] as Array[StringName]
-	assert_true(not steps.is_empty() and steps[0] == BoardLayout.WINGS_REFUSED_STEP, "the sideways fallback says so first (%s)" % str(steps))
-	var normal: Dictionary = BoardLayout.plan(Vector2(752, 290), UiStyle.FORM_SIDEWAYS, Vector2i(5, 5), 34, 1.0, _wing_inputs(PARTS_COMPACT, 2))
-	assert_eq(normal[&"arrangement"], BoardLayout.WINGS, "sideways at font 1.0 keeps its wings")
-	assert_true(not (normal[&"steps"] as Array[StringName]).has(BoardLayout.WINGS_REFUSED_STEP), "and takes no refusal step")
-
-
-func test_rule_prefers_stacked_on_ties() -> void:
-	var view: Vector2 = _view(Vector2(960, 540), UiStyle.FORM_LANDSCAPE)
-	var ties: int = 0
-	for wing_w: int in range(200, 340, 4):
-		for help_h: int in range(4, 200, 4):
-			var parts: Dictionary = PARTS_COMPACT.duplicate()
-			parts[&"wing_left"] = Vector2(wing_w, 315)
-			parts[&"wing_right"] = Vector2(wing_w, 224)
-			parts[&"help"] = Vector2(440, help_h)
-			parts[&"help_one"] = Vector2(440, ceilf(float(help_h) / 2.0))
-			var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(10, 10), 51, 1.0, parts)
-			var s: float = float(result[&"stacked_cell"])
-			var w: float = float(result[&"wings_cell"])
-			if s == w and s < float(result[&"floor"]):
-				ties += 1
-				assert_eq(result[&"arrangement"], BoardLayout.STACKED, "a tie at %.0f px (wings %d, help %d) is stacked" % [s, wing_w, help_h])
-			elif s < float(result[&"floor"]):
-				assert_eq(result[&"arrangement"], BoardLayout.STACKED if s > w else BoardLayout.WINGS,
-					"under the floor the larger cell wins (stacked %.0f, wings %.0f)" % [s, w])
-	assert_true(ties > 0, "the sweep found ties under the floor (%d)" % ties)
-
-
-## Ruling F7, width (awaits the controller's ratification): the sideways
-## boards whose column between the wings sets a cell under CELL_MIN
-## (the step cell_to_width), with the least cell each may take. Every other
-## sideways board is at least CELL_MIN_SIDEWAYS (cell_to_fit) or CELL_MIN.
-const SIDEWAYS_WIDTH_FLOORS: Dictionary = {
-	"568x270 sideways (8, 8)": 23.0,
-	"568x270 sideways (10, 10)": 18.0,
-	"568x270 sideways (12, 10)": 15.0,
-	"568x270 sideways (12, 12)": 15.0,
-	"667x325 sideways (12, 10)": 21.0,
-	"667x325 sideways (12, 12)": 21.0,
-}
-
-
-func test_sideways_step_names_what_set_the_cell() -> void:
-	# Review fix round 2, minor 1: rows 20 and width 21 give 21, set by the width.
-	assert_eq(BoardLayout.sideways_cell(21.0, 20.0), 21.0, "rows 20, width 21: a 21 px cell")
-	assert_eq(BoardLayout.sideways_step(21.0, 20.0), BoardLayout.SIDEWAYS_WIDTH_STEP, "rows 20, width 21: the width set it")
-	assert_eq(BoardLayout.sideways_cell(30.0, 20.0), 22.0, "rows 20, width 30: CELL_MIN_SIDEWAYS")
-	assert_eq(BoardLayout.sideways_step(30.0, 20.0), BoardLayout.SIDEWAYS_FIT_STEP, "rows 20, width 30: the rows set it")
-	assert_eq(BoardLayout.sideways_cell(15.0, 23.0), 15.0, "rows 23, width 15: the width's cell")
-	assert_eq(BoardLayout.sideways_step(15.0, 23.0), BoardLayout.SIDEWAYS_WIDTH_STEP, "rows 23, width 15: the width set it")
-	assert_eq(BoardLayout.sideways_cell(40.0, 23.0), 23.0, "rows 23, width 40: the rows' cell")
-	assert_eq(BoardLayout.sideways_step(40.0, 23.0), BoardLayout.SIDEWAYS_FIT_STEP, "rows 23, width 40: the rows set it")
-
-
-func test_cell_bounds() -> void:
 	var seen: Dictionary = {}
-	for case: Array in _cases():
+	for window: Array in _windows():
+		var form: StringName = window[1]
 		for grid: Vector2i in GRIDS:
-			for level: int in [1, 47, 64]:
-				var view: Vector2 = case[1]
-				var result: Dictionary = BoardLayout.plan(view, case[2], grid, level, 1.0, _parts_for(view, case[2]))
-				var cell: float = float(result[&"cell"])
-				var steps: Array = result[&"steps"] as Array
-				var key: String = "%s %s" % [case[0], str(grid)]
-				# Sideways, a board whose rows do not fit at CELL_MIN takes
-				# the cell that fits, never under CELL_MIN_SIDEWAYS (F7); one
-				# whose width sets the cell keeps the width's cell, at least
-				# its SIDEWAYS_WIDTH_FLOORS entry (it never runs under a wing).
-				var least: float = BoardLayout.CELL_MIN
-				if steps.has(BoardLayout.SIDEWAYS_FIT_STEP):
-					assert_eq(case[2], UiStyle.FORM_SIDEWAYS, "%s: only sideways takes the cell that fits" % key)
-					least = BoardLayout.CELL_MIN_SIDEWAYS
-				if steps.has(BoardLayout.SIDEWAYS_WIDTH_STEP):
-					assert_eq(case[2], UiStyle.FORM_SIDEWAYS, "%s: only sideways takes the width's cell" % key)
-					assert_true(SIDEWAYS_WIDTH_FLOORS.has(key), "%s: a %.0f px cell set by the width is listed" % [key, cell])
-					least = float(SIDEWAYS_WIDTH_FLOORS.get(key, BoardLayout.CELL_MIN))
-					seen[key] = true
-				assert_true(cell >= least and cell <= BoardLayout.MAX_CELL,
-					"%s level %d: a %.0f px cell (least %.0f)" % [key, level, cell, least])
-	for key: String in SIDEWAYS_WIDTH_FLOORS:
-		assert_true(seen.has(key), "%s: listed, so its width sets the cell" % key)
+			var plan: Dictionary = _plan(window[0], form, grid, 47)
+			var label: String = "%s %s %s" % [window[0], form, grid]
+			if form != LAND:
+				assert_eq(plan[&"arrangement"], BoardLayout.WINGS if form == SIDEWAYS else BoardLayout.STACKED, label)
+				continue
+			var view: Vector2 = _view(window[0], form)
+			var stacked: Dictionary = BoardLayout._stacked(view, form, grid, 47, 1.0, LayoutParts.parts(view, form, 1.0))
+			var want: bool = BoardLayout.prefers_wings(float(plan[&"stacked_cell"]), float(plan[&"wings_cell"]), float(plan[&"floor"]), stacked[&"steps"])
+			assert_eq(plan[&"arrangement"], BoardLayout.WINGS if want else BoardLayout.STACKED, "%s: stacked %.0f, wings %.0f" % [label, plan[&"stacked_cell"], plan[&"wings_cell"]])
+			assert_true(not want or float(plan[&"cell"]) > float(plan[&"stacked_cell"]), label + ": the wings give the larger board")
+			seen[plan[&"arrangement"]] = true
+	assert_eq(seen.size(), 2, "both arrangements in landscape")
 
+
+## The boards of the owner's decisions: level 1 is stacked on a desktop, the
+## big grids of the late levels stand between their wings and keep 44 px.
+func test_the_rule_on_real_windows() -> void:
+	assert_eq(_plan(Vector2(1280, 720), LAND, Vector2i(3, 3), 1, 1.0, LayoutParts.EARLY)[&"arrangement"], BoardLayout.STACKED, "a tie at the cap is stacked")
+	assert_eq(float(_plan(Vector2(1280, 720), LAND, Vector2i(3, 3), 1, 1.0, LayoutParts.EARLY)[&"cell"]), BoardLayout.MAX_CELL)
+	var twelve: Dictionary = _plan(Vector2(960, 540), LAND, Vector2i(12, 12), 57)
+	assert_eq(twelve[&"arrangement"], BoardLayout.WINGS)
+	assert_eq(float(twelve[&"cell"]), 44.0, "960x540, 12 rows: 540 less two 6 px margins")
+	for size: Vector2 in [Vector2(960, 540), Vector2(1024, 600), Vector2(1280, 720)] as Array[Vector2]:
+		var plan: Dictionary = _plan(size, LAND, Vector2i(12, 10), 55)
+		assert_eq(plan[&"arrangement"], BoardLayout.WINGS, str(size))
+		assert_true(float(plan[&"cell"]) >= 44.0, "%s: %s" % [size, plan[&"cell"]])
+
+
+## No form takes wings that leave the board's column narrower than
+## WINGS_MIDDLE_MIN: a sideways window under any phone's size stays stacked
+## and says so.
+func test_wings_leave_the_board_a_column() -> void:
+	var least: float = 2.0 * float(BoardLayout.EDGE_SIDEWAYS + BoardLayout.WING_W) + float(BoardLayout.WINGS_MIDDLE_MIN)
+	assert_true(least < _view(Vector2(568, 270), SIDEWAYS).x, "every phone has it (%.0f)" % least)
+	for wide: float in [least - 1.0, least] as Array[float]:
+		var view: Vector2 = Vector2(wide, 290.0)
+		var plan: Dictionary = BoardLayout.plan(view, SIDEWAYS, Vector2i(3, 3), 1, 1.0, LayoutParts.parts(view, SIDEWAYS, 1.0, LayoutParts.EARLY))
+		assert_eq(plan[&"arrangement"], BoardLayout.WINGS if wide >= least else BoardLayout.STACKED, str(wide))
+		assert_eq((plan[&"steps"] as Array).has(BoardLayout.WINGS_REFUSED_STEP), wide < least, str(plan[&"steps"]))
+
+
+# --- the cell --------------------------------------------------------------
 
 func test_cell_floor() -> void:
 	var up: StringName = UiStyle.FORM_UPRIGHT
@@ -474,20 +679,35 @@ func test_cell_floor() -> void:
 			assert_eq(Hud.portrait_floor(view, level), BoardLayout.cell_floor(view, up, level), "%s level %d" % [str(view), level])
 
 
-## The round corner buttons keep their 44 px target at every font scale,
-## and the plan puts Settings inside the view with that size (at font 0.8
-## the plan once gave 35 px, and the real 44 px button ran past the edge).
-func test_round_corners_keep_the_target() -> void:
-	for fs: float in [0.8, 1.0, 1.5, 2.0]:
-		assert_true(BoardLayout.round_size(fs) >= UiStyle.SIZE_TARGET, "round size at font %.1f is at least 44 (%.0f)" % [fs, BoardLayout.round_size(fs)])
-	for case: Array in _cases():
-		var view: Vector2 = case[1]
-		var parts: Dictionary = _parts_for(view, case[2]) if case[2] != UiStyle.FORM_LANDSCAPE else _wing_inputs(_parts_for(view, case[2]), 2)
-		var result: Dictionary = BoardLayout.plan(view, case[2], Vector2i(5, 5), 34, 0.8, parts)
-		var rects: Dictionary = result[&"wing_parts"] if result[&"arrangement"] == BoardLayout.WINGS else result[&"rects"]
-		var settings: Rect2 = rects[&"settings"]
-		assert_true(settings.size.x >= UiStyle.SIZE_TARGET and settings.size.y >= UiStyle.SIZE_TARGET, "%s font 0.8: Settings is 44 px (%s)" % [case[0], str(settings)])
-		assert_true(settings.end.x <= view.x + 0.5, "%s font 0.8: Settings inside the view (%s)" % [case[0], str(settings)])
+func test_sideways_step_names_what_set_the_cell() -> void:
+	# Review fix round 2, minor 1: rows 20 and width 21 give 21, set by the width.
+	assert_eq(BoardLayout.sideways_cell(21.0, 20.0), 21.0, "rows 20, width 21: a 21 px cell")
+	assert_eq(BoardLayout.sideways_step(21.0, 20.0), BoardLayout.SIDEWAYS_WIDTH_STEP, "rows 20, width 21: the width set it")
+	assert_eq(BoardLayout.sideways_cell(30.0, 20.0), 22.0, "rows 20, width 30: CELL_MIN_SIDEWAYS")
+	assert_eq(BoardLayout.sideways_step(30.0, 20.0), BoardLayout.SIDEWAYS_FIT_STEP, "rows 20, width 30: the rows set it")
+	assert_eq(BoardLayout.sideways_cell(15.0, 23.0), 15.0, "rows 23, width 15: the width's cell")
+	assert_eq(BoardLayout.sideways_step(15.0, 23.0), BoardLayout.SIDEWAYS_WIDTH_STEP, "rows 23, width 15: the width set it")
+	assert_eq(BoardLayout.sideways_cell(40.0, 23.0), 23.0, "rows 23, width 40: the rows' cell")
+	assert_eq(BoardLayout.sideways_step(40.0, 23.0), BoardLayout.SIDEWAYS_FIT_STEP, "rows 23, width 40: the rows set it")
+
+## Sideways a board whose rows do not fit at CELL_MIN takes the cell that
+## fits (cell_to_fit), one too wide for the column between the wings the
+## width's cell (cell_to_width): the only plans with a cell under CELL_MIN
+## outside upright.
+func test_sideways_cells() -> void:
+	var low: Dictionary = _plan(Vector2(752, 290), SIDEWAYS, Vector2i(12, 12), 57)
+	assert_true((low[&"steps"] as Array).has(BoardLayout.SIDEWAYS_FIT_STEP), str(low[&"steps"]))
+	assert_eq(float(low[&"cell"]), floorf((290.0 - 16.0) / 12.0))
+	var narrow: Dictionary = _plan(Vector2(568, 270), SIDEWAYS, Vector2i(12, 8), 57)
+	assert_true((narrow[&"steps"] as Array).has(BoardLayout.SIDEWAYS_WIDTH_STEP), str(narrow[&"steps"]))
+	var board: Rect2 = narrow[&"rects"][&"board"]
+	assert_true(board.position.x >= (narrow[&"rects"][&"wing_left"] as Rect2).end.x and board.end.x <= (narrow[&"rects"][&"wing_right"] as Rect2).position.x, "it never runs under a wing")
+	for size: Vector2 in SIDEWAYS_SIZES + LANDSCAPE_SIZES:
+		for grid: Vector2i in GRIDS:
+			var plan: Dictionary = _plan(size, SIDEWAYS if SIDEWAYS_SIZES.has(size) else LAND, grid, 57)
+			var steps: Array = plan[&"steps"]
+			assert_true(float(plan[&"cell"]) >= BoardLayout.CELL_MIN or steps.has(BoardLayout.SIDEWAYS_FIT_STEP) or steps.has(BoardLayout.SIDEWAYS_WIDTH_STEP), "%s %s: %s %s" % [size, grid, plan[&"cell"], steps])
+	assert_eq(float(_plan(Vector2(752, 290), SIDEWAYS, Vector2i(5, 5), 34)[&"cell"]), 54.0, "5 x 5 on that phone")
 
 
 func test_margin() -> void:
@@ -503,397 +723,179 @@ func test_margin() -> void:
 	assert_near(BoardLayout.margin(phone, UiStyle.FORM_UPRIGHT, 40.0), 0.45 * 40.0, "390x664 upright")
 	assert_eq(BoardLayout.margin(Vector2(752, 290), UiStyle.FORM_SIDEWAYS, 30.0), 8.0, "sideways")
 
+# --- where things stand ----------------------------------------------------
 
-func test_board_centred_in_width() -> void:
-	for case: Array in _cases():
-		for grid: Vector2i in GRIDS:
-			var view: Vector2 = case[1]
-			var result: Dictionary = BoardLayout.plan(view, case[2], grid, 34, 1.0, _parts_for(view, case[2]))
-			if result[&"arrangement"] != BoardLayout.STACKED:
-				continue
-			var board: Rect2 = result[&"rects"][&"board"]
-			assert_true(absf(board.get_center().x - view.x / 2.0) <= 1.0, "%s %s: the board is centred (%s)" % [case[0], str(grid), str(board)])
+## The round corner buttons keep their 44 px target at every font scale.
+func test_round_corners_keep_the_target() -> void:
+	for scale: float in SCALES:
+		assert_true(BoardLayout.round_size(scale) >= UiStyle.SIZE_TARGET, "font %.1f: %.0f" % [scale, BoardLayout.round_size(scale)])
 
 
 ## THE HEADER LINES (owner 2026-12-03): stacked, the level line, the count
-## and combo lines and the help sentence are each centred on the view's
-## middle, as the gauge, the board and the control row are, so the screen
-## has one axis; mirrored() keeps them there.
-func test_header_lines_are_centred_on_the_view() -> void:
+## and combo lines, the help sentence, the gauge and the board stand centred
+## on the view's middle, so the screen has one axis; mirrored too. A line in
+## the corner row stands as near the middle as the corners let it.
+func test_one_axis() -> void:
 	var checked: int = 0
-	for case: Array in _cases():
+	for window: Array in _windows():
+		var view: Vector2 = _view(window[0], window[1])
 		for grid: Vector2i in GRIDS:
-			var view: Vector2 = case[1]
-			if _check_header_centred(BoardLayout.plan(view, case[2], grid, 34, 1.0, _parts_for(view, case[2])), view, "%s %s" % [case[0], str(grid)]):
+			for scale: float in SCALES:
+				var plan: Dictionary = _plan(window[0], window[1], grid, 57, scale)
+				if plan[&"arrangement"] != BoardLayout.STACKED:
+					continue
 				checked += 1
-	assert_true(checked > 0, "some stacked plans were checked")
+				for flip: bool in [false, true]:
+					var rects: Dictionary = (BoardLayout.mirrored(plan, view.x) if flip else plan)[&"rects"]
+					for id: StringName in BoardLayout.HEADER_LINES + ([&"gauge", &"board"] as Array[StringName]):
+						if not rects.has(id):
+							continue
+						var r: Rect2 = rects[id]
+						var label: String = "%s %s font %.1f%s: %s %s" % [window[0], grid, scale, " mirrored" if flip else "", id, r]
+						if r.position.y < (rects[&"levels"] as Rect2).end.y:
+							var left: float = minf((rects[&"levels"] as Rect2).end.x, (rects[&"settings"] as Rect2).end.x)
+							var right: float = maxf((rects[&"levels"] as Rect2).position.x, (rects[&"settings"] as Rect2).position.x)
+							assert_true(r.position.x >= left and r.end.x <= right, label + " stands between the corners")
+						else:
+							assert_near(r.get_center().x, view.x * 0.5, label, 1.0)
+	assert_true(checked > 0)
 
 
-## A count line wider than the board (levels 16-37 at 960x540) is centred
-## like every other line and moves none of them; every size stays as
-## measured.
-func test_wide_count_line_moves_no_other_line() -> void:
-	# 3x3 at 1280x720: both arrangements reach the cell cap, so it is stacked.
-	var view: Vector2 = _view(Vector2(1280, 720), UiStyle.FORM_LANDSCAPE)
-	var parts: Dictionary = PARTS_LANDSCAPE.duplicate()
-	var narrow: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(3, 3), 1, 1.0, parts)
-	parts[&"count_line"] = Vector2(700, 48)
-	var wide: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(3, 3), 1, 1.0, parts)
-	assert_eq(wide[&"arrangement"], BoardLayout.STACKED, "1280x720 3x3 stays stacked")
-	assert_true(_check_header_centred(wide, view, "wide count line"), "the plan was checked")
-	var rects: Dictionary = wide[&"rects"]
-	var count: Rect2 = rects[&"count_line"]
-	assert_true(count.position.x < (rects[&"board"] as Rect2).position.x, "the count line is wider than the board (%s)" % str(count))
-	for id: StringName in BoardLayout.HEADER_LINES:
-		if (narrow[&"rects"] as Dictionary).has(id) and id != &"count_line":
-			var before: Rect2 = (narrow[&"rects"] as Dictionary)[id]
-			var after: Rect2 = rects[id]
-			assert_eq(before.size, after.size, "%s keeps its size" % id)
-			assert_near(after.position.x, before.position.x, "%s keeps its place" % id, 0.5)
-
-
-## Checks one plan's header lines; false when it is not a stacked plan with
-## help. Each line outside the corner row is centred on the view's middle
-## and stays so mirrored; none leaves the view.
-func _check_header_centred(result: Dictionary, view: Vector2, where: String) -> bool:
-	if result[&"arrangement"] != BoardLayout.STACKED:
-		return false
-	var rects: Dictionary = result[&"rects"]
-	if not rects.has(&"help"):
-		return false
-	var mirrored: Dictionary = BoardLayout.mirrored(result, view.x)
-	for id: StringName in BoardLayout.HEADER_LINES:
-		if not rects.has(id) or _in_corner_row(rects, id):
-			continue
-		var r: Rect2 = rects[id]
-		assert_near(r.get_center().x, view.x * 0.5, "%s: %s is centred on the view (%s)" % [where, id, str(r)], 0.5)
-		assert_true(r.position.x >= -0.5 and r.end.x <= view.x + 0.5, "%s: %s stays in the view (%s)" % [where, id, str(r)])
-		assert_near((mirrored[&"rects"][id] as Rect2).get_center().x, view.x * 0.5, "%s: %s stays centred right to left" % [where, id], 0.5)
-	assert_near((rects[&"board"] as Rect2).get_center().x, view.x * 0.5, "%s: the board shares the axis" % where, 1.0)
-	return true
-
-
-## Whether the line `id` sits in the corner row (level_line_in_corners or
-## combo_in_corners taken, and the line fit there: a step is listed when
-## tried, even when the line was too wide to join the row).
-static func _in_corner_row(rects: Dictionary, id: StringName) -> bool:
-	return (id == &"level_line" or id == &"combo_line") and rects.has(&"levels") \
-		and (rects[id] as Rect2).position.y < (rects[&"levels"] as Rect2).end.y
-
-
-## A small board at 1280x720 (level 1's 3x3): the header lines are narrower
-## than the board and the help sentence's box is wider; each is centred on
-## the board's own axis, so none hangs off one of its edges.
-func test_small_board_keeps_the_lines_on_its_axis() -> void:
-	var view: Vector2 = _view(Vector2(1280, 720), UiStyle.FORM_LANDSCAPE)
-	var parts: Dictionary = PARTS_COMPACT.duplicate()
-	parts[&"level_line"] = Vector2(200, 30)
-	parts[&"count_line"] = Vector2(220, 30)
-	var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(3, 3), 1, 1.0, parts)
-	assert_eq(result[&"arrangement"], BoardLayout.STACKED, "1280x720 3x3 is stacked")
-	var rects: Dictionary = result[&"rects"]
-	var board: Rect2 = rects[&"board"]
-	assert_true((rects[&"help"] as Rect2).size.x > board.size.x, "the help box is wider than the board (%s, %s)" % [str(rects[&"help"]), str(board)])
-	for id: StringName in [&"level_line", &"count_line", &"help"]:
-		if rects.has(id):
-			assert_near((rects[id] as Rect2).get_center().x, board.get_center().x, "%s sits on the board's axis" % id, 0.5)
-	assert_true(_check_header_centred(result, view, "1280x720 3x3"), "the plan was checked")
+## A count line wider than the board is centred like every other line and
+## moves none of them.
+func test_a_wide_count_line_moves_no_other_line() -> void:
+	var view: Vector2 = _view(Vector2(1280, 720), LAND)
+	var parts: Dictionary = LayoutParts.parts(view, LAND, 1.0, LayoutParts.EARLY)
+	var narrow: Dictionary = BoardLayout.plan(view, LAND, Vector2i(3, 3), 1, 1.0, parts)
+	parts[&"count_line"] = Vector2(700.0, (parts[&"count_line"] as Vector2).y)
+	var wide: Dictionary = BoardLayout.plan(view, LAND, Vector2i(3, 3), 1, 1.0, parts)
+	assert_eq(wide[&"arrangement"], BoardLayout.STACKED)
+	assert_true((wide[&"rects"][&"count_line"] as Rect2).size.x > (wide[&"rects"][&"board"] as Rect2).size.x)
+	for id: StringName in wide[&"rects"]:
+		if id != &"count_line":
+			assert_eq(wide[&"rects"][id], narrow[&"rects"][id], "%s keeps its place" % id)
 
 
 ## ONE GAP IN THE ROW: the rewind control's two buttons, the row's buttons
-## and Pulse (landscape stacked) all stand the same gap apart.
-func test_control_row_has_one_gap() -> void:
-	assert_eq(RewindControl.BUTTON_GAP, Hud.ROW_GAP, "the rewind control's buttons stand the row's gap apart")
-	assert_eq(BoardLayout.ROW_PULSE_GAP, Hud.ROW_GAP, "Pulse stands the row's gap from the row")
-	for size: Vector2 in [Vector2(1280, 720), Vector2(960, 540), Vector2(1024, 768)]:
-		var view: Vector2 = _view(size, UiStyle.FORM_LANDSCAPE)
-		var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(5, 5), 34, 1.0, PARTS_COMPACT.duplicate())
-		if result[&"arrangement"] != BoardLayout.STACKED:
-			continue
-		var rects: Dictionary = result[&"rects"]
-		var row: Rect2 = rects[&"row"]
-		var pulse: Rect2 = rects[&"pulse"]
-		assert_near(pulse.position.x - row.end.x, float(Hud.ROW_GAP), "%s: Pulse is the row's gap from the row" % str(size), 0.5)
-		assert_near((row.position.x + pulse.end.x) * 0.5, view.x * 0.5, "%s: the row and Pulse are centred together" % str(size), 0.5)
+## and Pulse (landscape stacked) all stand the same gap apart, and the row and
+## Pulse are centred together.
+func test_the_control_row_has_one_gap() -> void:
+	assert_eq(RewindControl.BUTTON_GAP, Hud.ROW_GAP)
+	assert_eq(BoardLayout.ROW_PULSE_GAP, Hud.ROW_GAP)
+	var view: Vector2 = _view(Vector2(1366, 1024), LAND)
+	var stacked: Dictionary = BoardLayout._stacked(view, LAND, Vector2i(5, 5), 34, 1.0, LayoutParts.parts(view, LAND, 1.0))
+	var row: Rect2 = stacked[&"rects"][&"row"]
+	var pulse: Rect2 = stacked[&"rects"][&"pulse"]
+	assert_near(pulse.position.x - row.end.x, float(Hud.ROW_GAP), "Pulse stands the row's gap from the row", 0.5)
+	assert_near((row.position.x + pulse.end.x) * 0.5, view.x * 0.5, "the row and Pulse are centred together", 0.5)
 
 
-func test_give_way_order_stacked() -> void:
-	var view: Vector2 = _view(Vector2(390, 664), UiStyle.FORM_UPRIGHT)
-	var seen: Dictionary = {}
-	for help_h: int in range(19, 400, 9):
-		for row_h: int in range(44, 300, 16):
-			var parts: Dictionary = PARTS_UPRIGHT.duplicate()
-			parts[&"help"] = Vector2(360, help_h)
-			parts[&"row_upright"] = Vector2(277, row_h)
-			parts[&"row"] = Vector2(514, row_h)
-			for grid: Vector2i in [Vector2i(5, 5), Vector2i(8, 8), Vector2i(12, 12)]:
-				var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_UPRIGHT, grid, 40, 1.0, parts)
-				var steps: Array = (result[&"steps"] as Array).filter(func(s: StringName) -> bool: return not BoardLayout.UPRIGHT_STEPS.has(s))
-				# The RESCUE steps are taken only where they apply (in their
-				# order, test_rescue_only_where_the_page_would_scroll); the
-				# others are a prefix of the order.
-				assert_true(_is_prefix(_without_rescue(steps), _without_rescue(BoardLayout.STACKED_STEPS)) and _in_order(steps, BoardLayout.STACKED_STEPS), "help %d row %d %s: %s" % [help_h, row_h, str(grid), str(steps)])
-				for s: StringName in steps:
-					seen[s] = true
-	assert_true(seen.has(&"page_scroll") and seen.has(&"cell_to_floor") and seen.has(&"board_margins"), "the sweep reaches the last steps (%s)" % str(seen.keys()))
-	# Landscape stacked follows the same order.
-	var land: Vector2 = _view(Vector2(1280, 720), UiStyle.FORM_LANDSCAPE)
-	for help_h: int in range(20, 400, 10):
-		var parts: Dictionary = PARTS_LANDSCAPE.duplicate()
-		parts[&"help"] = Vector2(480, help_h)
-		parts.erase(&"wing_left")
-		parts.erase(&"wing_right")
-		var result: Dictionary = BoardLayout.plan(land, UiStyle.FORM_LANDSCAPE, Vector2i(8, 8), 34, 1.0, parts)
-		if result[&"arrangement"] == BoardLayout.STACKED:
-			assert_true(_is_prefix(result[&"steps"], _without_rescue(BoardLayout.STACKED_STEPS)), "1280x720 help %d: %s" % [help_h, str(result[&"steps"])])
-	# The key line is the first to go.
-	var parts_k: Dictionary = PARTS_COMPACT.duplicate()
-	var near: Dictionary = BoardLayout.plan(_view(Vector2(960, 540), UiStyle.FORM_LANDSCAPE), UiStyle.FORM_LANDSCAPE, Vector2i(5, 6), 25, 1.0, parts_k)
-	if not (near[&"steps"] as Array).is_empty():
-		assert_eq((near[&"steps"] as Array)[0], &"key_line")
-
-
-func test_give_way_order_wings() -> void:
-	# Ruling F6: the sideways view itself (content_base_size() gives it its
-	# own size in Task 17).
-	var view: Vector2 = Vector2(752, 290)
-	var seen: Dictionary = {}
-	# A level line with no tight size never takes level_one_line: the
-	# sideways phone's steps are the others, in order.
-	var plain_steps: Array = BoardLayout.WINGS_STEPS.filter(func(s: StringName) -> bool: return s != &"level_one_line")
-	for left_h: int in range(200, 500, 10):
-		var parts: Dictionary = PARTS_COMPACT.duplicate()
-		parts[&"tray_types"] = 3
-		parts[&"wing_left"] = Vector2(180, left_h + 56)
-		parts[&"combo_line"] = Vector2(160, 30)
-		var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_SIDEWAYS, Vector2i(5, 5), 34, 1.0, parts)
-		assert_eq(result[&"arrangement"], BoardLayout.WINGS, "sideways is always wings")
-		assert_true(_is_prefix(result[&"steps"], plain_steps), "wing %d: %s" % [left_h, str(result[&"steps"])])
-		for s: StringName in result[&"steps"]:
-			seen[s] = true
-		var wing: Rect2 = result[&"rects"][&"wing_left"]
-		assert_true(wing.size.y <= view.y - 16.0 + 0.5, "wing %d: inside the height (%s)" % [left_h, str(wing)])
-	assert_eq(seen.size(), plain_steps.size(), "every wings step but level_one_line is reached (%s)" % str(seen.keys()))
-	# The same with the measured items (Task 14) on a 3-type tray: each step
-	# is taken only while a wing is still too tall.
-	var measured: Dictionary = {}
-	for help_lines: int in range(1, 12):
-		for count_h: int in range(20, 260, 12):
-			var base: Dictionary = PARTS_COMPACT.duplicate()
-			base[&"combo_line"] = Vector2(160, 30)
-			var parts: Dictionary = _wing_inputs(base, 3, help_lines)
-			(parts[&"wing_left_items"] as Array)[2] = [&"count_line", Vector2(186, count_h)]
-			var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_SIDEWAYS, Vector2i(5, 5), 34, 1.0, parts)
-			var steps: Array = result[&"steps"]
-			var where: String = "help %d lines, count %d" % [help_lines, count_h]
-			assert_true(_is_prefix(steps, plain_steps), "%s: %s" % [where, str(steps)])
-			var wing: Rect2 = result[&"rects"][&"wing_left"]
-			assert_true(wing.size.y <= view.y - 16.0 + 0.5, "%s: inside the height (%s)" % [where, str(wing)])
-			if steps.has(&"tray_44"):
-				var tray: Rect2 = result[&"wing_parts"][&"tray"]
-				assert_eq(tray.size.y, 44.0 * 2.0 + 8.0, "%s: three tiles, two lines of 44" % where)
-			for step: StringName in steps:
-				measured[step] = true
-	assert_eq(measured.size(), plain_steps.size(), "measured: every wings step but level_one_line is reached (%s)" % str(measured.keys()))
-
-
-## The level line on two lines (landscape wings, owner 2026-12-03): a level
-## line measured with a tight (one-line) size keeps its two lines while the
-## wing fits and gives the second line back first, before the help sentence.
-func test_wing_level_line_gives_its_second_line_back_first() -> void:
-	var view: Vector2 = _view(Vector2(960, 540), UiStyle.FORM_LANDSCAPE)
-	var w: float = float(BoardLayout.WING_W)
-	var seen: Dictionary = {}
-	for count_h: int in range(20, 400, 6):
-		var parts: Dictionary = _wing_inputs(PARTS_COMPACT, 4)
-		var items: Array = parts[&"wing_left_items"] as Array
-		items[1] = [&"level_line", Vector2(w, 50), Vector2(w, 24)]
-		items[2] = [&"count_line", Vector2(w, count_h)]
-		var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(12, 12), 57, 1.0, parts)
-		assert_eq(result[&"arrangement"], BoardLayout.WINGS)
-		var steps: Array = result[&"steps"]
-		var where: String = "count %d" % count_h
-		assert_true(_is_prefix(steps, BoardLayout.WINGS_STEPS), "%s: the wings' order with level_one_line first (%s)" % [where, str(steps)])
-		var line: Rect2 = result[&"wing_parts"][&"level_line"]
-		assert_eq(line.size.y, 24.0 if steps.has(&"level_one_line") else 50.0, "%s: the level line's height follows the step" % where)
-		var wing: Rect2 = result[&"rects"][&"wing_left"]
-		assert_true(wing.size.y <= view.y - 2.0 * float(BoardLayout.EDGE) + 0.5, "%s: the wing inside the height (%s)" % [where, str(wing)])
-		seen[steps.size()] = true
-		# The same wing with a one-line level line never names the step.
-		items[1] = [&"level_line", Vector2(w, 24)]
-		var plain: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(12, 12), 57, 1.0, parts)
-		assert_false((plain[&"steps"] as Array).has(&"level_one_line"), "%s: no tight size, no step" % where)
-	assert_true(seen.has(0) and seen.has(1) and seen.has(2), "the sweep saw two lines kept, one line, and the help giving way after it (%s)" % str(seen.keys()))
-
-
-## wings_spare(): the width a wings plan leaves free beside the board with
-## its margin; a wing that grows by it keeps the cell, one px more loses it
-## when the width sets the cell.
-func test_wings_spare() -> void:
-	var view: Vector2 = _view(Vector2(1024, 768), UiStyle.FORM_LANDSCAPE)
-	var parts: Dictionary = _wing_inputs(PARTS_LANDSCAPE, 4)
-	var least: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(10, 10), 48, 1.0, parts)
-	assert_eq(least[&"arrangement"], BoardLayout.WINGS)
-	var spare: float = BoardLayout.wings_spare(least)
-	assert_true(spare >= 0.0 and spare < float(least[&"cell"]) * 10.9, "a spare of %.0f" % spare)
-	var w: float = float(BoardLayout.WING_W)
-	for grow: float in [spare, spare + float(least[&"cell"]) * 0.5 + 12.0]:
-		var wider: Dictionary = parts.duplicate(true)
-		wider[&"wing_left"] = Vector2(w + grow, 1)
-		var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(10, 10), 48, 1.0, wider)
-		if grow == spare:
-			assert_eq(result[&"arrangement"], BoardLayout.WINGS)
-			assert_eq(result[&"cell"], least[&"cell"], "a wing wider by the spare keeps the cell")
-			var board: Rect2 = result[&"rects"][&"board"]
-			var m: float = float(result[&"margin"])
-			assert_true(board.position.x - m >= (result[&"rects"][&"wing_left"] as Rect2).end.x - 0.5, "and the board with its margin stays clear of it")
-		elif float(least[&"cell"]) < BoardLayout.MAX_CELL:
-			assert_true(result[&"arrangement"] != BoardLayout.WINGS or float(result[&"cell"]) < float(least[&"cell"]), "wider than the spare costs the board")
-	assert_eq(BoardLayout.wings_spare({&"arrangement": BoardLayout.STACKED}), 0.0, "a stacked plan has none")
-
-
+## UPRIGHT ROWS: the tiles share the bottom line with Pulse at every width of
+## a phone, narrower tiles before a line of their own (tray_row, which only a
+## window under any phone's width needs); Pulse at the trailing edge, 96 to
+## 150 px wide (220 on a tablet); the last line ends EDGE_UPRIGHT from the
+## window's edge at every font scale.
 func test_upright_rows() -> void:
-	var view: Vector2 = _view(Vector2(320, 540), UiStyle.FORM_UPRIGHT)
-	assert_eq(view, Vector2(320, 540))
 	var edge: float = float(BoardLayout.EDGE_UPRIGHT)
-	for types: int in [1, 2, 3, 4, 5]:
-		var parts: Dictionary = PARTS_UPRIGHT.duplicate()
-		parts[&"tray"] = Vector2(76 * types + 12 * (types - 1), 56)
-		parts[&"tray_bare"] = Vector2(56 * types + 12 * (types - 1), 56)
-		parts[&"tray_types"] = types
-		var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_UPRIGHT, Vector2i(5, 5), 34, 1.0, parts)
-		var rects: Dictionary = result[&"rects"]
-		var pulse: Rect2 = rects[&"pulse"]
-		var where: String = "320x540, %d tray types" % types
-		assert_true(pulse.size.x >= 96.0 and pulse.size.x <= 150.0, "%s: Pulse %.0f wide" % [where, pulse.size.x])
-		# With the measured header (Task 9) four and five tiles at 320x540
-		# leave the board under its floor and the page scrolls (until the
-		# header shrinks, Tasks 10 and 16): Pulse is then the page's last
-		# part, EDGE_UPRIGHT above its end, still the bottom trailing corner.
-		var page_end: float = view.y
-		if (result[&"steps"] as Array).has(&"page_scroll"):
-			for rect: Variant in rects.values():
-				page_end = maxf(page_end, (rect as Rect2).end.y + edge)
-		assert_near(pulse.end.y, page_end - edge, "%s: Pulse touches the bottom edge (of the page when it scrolls)" % where, 0.5)
-		assert_near(pulse.end.x, view.x - edge, "%s: Pulse touches the trailing edge" % where, 0.5)
-		var rows: int = 0
-		for id: StringName in [&"row", &"row_2", &"row_3"]:
-			if rects.has(id):
-				rows = maxi(rows, [&"row", &"row_2", &"row_3"].find(id) + 1)
-		assert_true(rows <= 3, "%s: at most 3 rows" % where)
-		var steps: Array = result[&"steps"]
-		if steps.has(&"tray_row"):
-			assert_true(steps.has(&"tray_words") and steps.find(&"tray_words") < steps.find(&"tray_row"), "%s: words go before the row (%s)" % [where, str(steps)])
-		var holds: Dictionary = result[&"row_holds"]
-		assert_true(holds.values().has(&"tray"), "%s: a row holds the tray (%s)" % [where, str(holds)])
-		if types == 4:
-			assert_true(steps.has(&"tray_row"), "%s: four tiles take their own row" % where)
-		if types == 3:
-			assert_true(steps.has(&"tray_words") and not steps.has(&"tray_row"), "%s: three tiles drop their words (%s)" % [where, str(steps)])
-	var tablet: Vector2 = _view(Vector2(768, 1024), UiStyle.FORM_UPRIGHT)
-	var big: Dictionary = BoardLayout.plan(tablet, UiStyle.FORM_UPRIGHT, Vector2i(5, 5), 34, 1.0, PARTS_UPRIGHT)
-	assert_true((big[&"rects"][&"pulse"] as Rect2).size.x <= BoardLayout.TABLET_PULSE_MAX, "768x1024: Pulse at most 220 wide")
+	for size: Vector2 in UPRIGHT_SIZES:
+		var view: Vector2 = _view(size, UPRIGHT)
+		for tiles: int in [1, 2, 3, 4]:
+			for scale: float in SCALES:
+				var plan: Dictionary = _plan(size, UPRIGHT, Vector2i(6, 6), 57, scale, _late({&"tiles": tiles}))
+				var rects: Dictionary = plan[&"rects"]
+				var holds: Dictionary = plan[&"row_holds"]
+				var pulse: Rect2 = rects[&"pulse"]
+				var label: String = "%s, %d tiles, font %.1f: %s %s" % [size, tiles, scale, plan[&"steps"], holds]
+				assert_near(pulse.end.x, view.x - edge, label, 0.5)
+				assert_near(pulse.end.y, view.y - edge, label, 0.5)
+				assert_true(pulse.size.x >= 90.0 and pulse.size.x <= maxf(BoardLayout.TABLET_PULSE_MAX if view.x > UiStyle.PORTRAIT_MAX_WIDTH else 0.0, 150.0 * float(plan[&"control_scale"])) + 0.01, "%s: Pulse %.0f wide" % [label, pulse.size.x])
+				assert_eq(holds.values().count(&"tray"), 1, label)
+				if view.x >= 344.0 and float(plan[&"control_scale"]) <= 1.0:
+					assert_false((plan[&"steps"] as Array).has(&"tray_row"), label)
+					var tray: Rect2 = rects[holds.find_key(&"tray")]
+					assert_true(tray.end.x + 7.99 <= pulse.position.x and tray.end.y >= pulse.position.y, "%s: the tiles %s beside Pulse %s" % [label, tray, pulse])
 
 
+## Pulse's face keeps its time at 12 px however small the font scale: the plan
+## takes &"pulse_least" as Pulse's least width.
+func test_upright_pulse_takes_its_least_width() -> void:
+	var view: Vector2 = _view(Vector2(360, 560), UPRIGHT)
+	var parts: Dictionary = LayoutParts.parts(view, UPRIGHT, 0.8)
+	var measured: Callable = parts[&"controls"]
+	parts[&"controls"] = func(scale: float, corner: bool, row: int) -> Dictionary:
+		var out: Dictionary = measured.call(scale, corner, row)
+		out[&"pulse_least"] = Vector2(120.0, 45.0)
+		return out
+	var plan: Dictionary = BoardLayout.plan(view, UPRIGHT, Vector2i(5, 5), 57, 0.8, parts)
+	var pulse: Rect2 = plan[&"rects"][&"pulse"]
+	assert_true(pulse.size.x >= 119.5, "Pulse is at least its face's width (%s)" % pulse)
+	_check_rects(plan, view, "a wide Pulse")
+
+
+## SPARE HEIGHT: the header stays pinned to the top, the rows to the bottom,
+## the gauge and the board stand in the middle of what they leave.
 func test_spare_height() -> void:
-	# 360x712 had room to spare with the mock's parts; with the measured
-	# header (Task 9) it gives way, so the case is a taller phone of the
-	# same width.
-	var view: Vector2 = _view(Vector2(360, 800), UiStyle.FORM_UPRIGHT)
-	assert_eq(view, Vector2(360, 800))
-	var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_UPRIGHT, Vector2i(5, 5), 22, 1.0, PARTS_UPRIGHT)
-	var rects: Dictionary = result[&"rects"]
-	assert_eq((rects[&"levels"] as Rect2).position.y, 10.0, "the header starts 10 from the top")
-	var last: float = 0.0
+	var view: Vector2 = _view(Vector2(412, 950), UPRIGHT)
+	var plan: Dictionary = _plan(Vector2(412, 950), UPRIGHT, Vector2i(5, 5), 57)
+	var rects: Dictionary = plan[&"rects"]
+	assert_eq(plan[&"steps"], [] as Array[StringName])
+	assert_eq((rects[&"levels"] as Rect2).position.y, 10.0)
+	assert_eq((rects[&"pulse"] as Rect2).end.y, view.y - 10.0)
+	assert_eq(float(plan[&"cell"]), floorf(412.0 / 5.9), "the cell is the width's")
 	var first_row: float = INF
-	for id: StringName in [&"row", &"row_2", &"row_3", &"pulse"]:
+	for id: StringName in [&"row", &"row_2", &"row_3", &"pulse"] as Array[StringName]:
 		if rects.has(id):
-			last = maxf(last, (rects[id] as Rect2).end.y)
 			first_row = minf(first_row, (rects[id] as Rect2).position.y)
-	assert_eq(last, view.y - 10.0, "the last row ends 10 from the bottom")
-	var header_bottom: float = 0.0
-	for id: StringName in [&"levels", &"flag", &"settings", &"level_line", &"count_line", &"combo_line", &"help"]:
-		if rects.has(id):
-			header_bottom = maxf(header_bottom, (rects[id] as Rect2).end.y)
-	var cell: float = float(result[&"cell"])
-	var width_limit: float = floorf(360.0 / (5.0 + 2.0 * BoardLayout.LOST_MARK_REACH))
-	assert_eq(cell, width_limit, "the cell is the width limit")
-	var board: Rect2 = rects[&"board"]
-	var m: float = BoardLayout.margin(view, UiStyle.FORM_UPRIGHT, cell)
-	var block_top: float = (rects[&"gauge"] as Rect2).position.y
-	var block_bottom: float = board.end.y + m
-	var above: float = block_top - header_bottom
-	var below: float = first_row - block_bottom
-	assert_near(above, below, "the board is centred between header and rows (%.1f / %.1f)" % [above, below], 1.0)
-	assert_true(result[&"steps"].is_empty(), "nothing gives way (%s)" % str(result[&"steps"]))
+	var above: float = (rects[&"gauge"] as Rect2).position.y - (rects[&"help"] as Rect2).end.y
+	var below: float = first_row - (rects[&"board"] as Rect2).end.y - float(plan[&"margin"])
+	assert_near(above, below, "the board is centred between header and rows", 1.0)
 
 
-func test_rects_inside_and_apart() -> void:
-	for case: Array in _cases():
-		for grid: Vector2i in GRIDS:
-			for level: int in [1, 40, 57]:
-				var view: Vector2 = case[1]
-				var result: Dictionary = BoardLayout.plan(view, case[2], grid, level, 1.0, _parts_for(view, case[2]))
-				_check_rects(result, view, "%s %s level %d" % [case[0], str(grid), level])
-				_check_rects(BoardLayout.mirrored(result, view.x), view, "%s %s level %d mirrored" % [case[0], str(grid), level])
-
-
-func _check_rects(result: Dictionary, view: Vector2, where: String) -> void:
-	var rects: Dictionary = result[&"rects"]
-	var scroll: bool = (result[&"steps"] as Array).has(&"page_scroll")
-	var bounds: Rect2 = Rect2(Vector2.ZERO, view).grow(0.5)
-	var ids: Array = rects.keys()
-	var outside: PackedStringArray = PackedStringArray()
-	var overlaps: PackedStringArray = PackedStringArray()
-	for i: int in ids.size():
-		var r: Rect2 = rects[ids[i]]
-		var inside: bool = bounds.encloses(r) if not scroll else (r.position.x >= -0.5 and r.end.x <= view.x + 0.5 and r.position.y >= -0.5)
-		if not inside:
-			outside.append("%s %s" % [ids[i], str(r)])
-		for j: int in range(i + 1, ids.size()):
-			var other: Rect2 = rects[ids[j]]
-			if r.grow(-0.5).intersects(other.grow(-0.5)):
-				overlaps.append("%s/%s" % [ids[i], ids[j]])
-	assert_true(outside.is_empty(), "%s: rects inside the view: %s" % [where, ", ".join(outside)])
-	assert_true(overlaps.is_empty(), "%s: no rects overlap: %s" % [where, ", ".join(overlaps)])
+## THE HIGH GAUGE, stacked: a row for the gauge's numbers in the spare height
+## only; the board keeps its cell, and no step is taken for it.
+func test_the_high_gauge_only_takes_spare_height() -> void:
+	for case: Array in [[Vector2(412, 950), true], [Vector2(402, 679), false], [Vector2(320, 460), false]] as Array[Array]:
+		var size: Vector2 = case[0]
+		var view: Vector2 = _view(size, UPRIGHT)
+		var parts: Dictionary = LayoutParts.parts(view, UPRIGHT, 1.0)
+		var low: Dictionary = BoardLayout.plan(view, UPRIGHT, Vector2i(8, 8), 57, 1.0, parts)
+		parts[&"gauge_tall"] = Vector2(232.0, 38.0)
+		var plan: Dictionary = BoardLayout.plan(view, UPRIGHT, Vector2i(8, 8), 57, 1.0, parts)
+		var gauge: Rect2 = plan[&"rects"][&"gauge"]
+		var board: Rect2 = plan[&"rects"][&"board"]
+		assert_eq(gauge.size.y, 38.0 if case[1] else 24.0, "%s: %s" % [size, plan[&"steps"]])
+		assert_eq(plan[&"steps"], low[&"steps"], str(size))
+		assert_eq(plan[&"cell"], low[&"cell"], str(size))
+		assert_near(board.position.y - gauge.end.y, float(plan[&"margin"]), "%s: the board under it" % size, 0.01)
+		_check_rects(plan, view, str(size))
 
 
 func test_absent_parts_take_no_space() -> void:
-	var view: Vector2 = _view(Vector2(960, 540), UiStyle.FORM_LANDSCAPE)
-	var without: Dictionary = PARTS_COMPACT.duplicate()
-	without.erase(&"key_line")
-	var zero: Dictionary = PARTS_COMPACT.duplicate()
+	var view: Vector2 = _view(Vector2(1280, 720), LAND)
+	var without: Dictionary = LayoutParts.parts(view, LAND, 1.0, LayoutParts.EARLY)
+	var zero: Dictionary = without.duplicate()
 	zero[&"key_line"] = Vector2.ZERO
-	for grid: Vector2i in [Vector2i(4, 4), Vector2i(5, 5), Vector2i(6, 6)]:
-		var a: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, grid, 16, 1.0, without)
-		var b: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, grid, 16, 1.0, zero)
-		assert_false(b[&"rects"].has(&"key_line"), "%s: a zero key line has no rect" % str(grid))
-		assert_eq(b[&"cell"], a[&"cell"], "%s: the same cell as with no key line" % str(grid))
-		assert_eq(b[&"rects"], a[&"rects"], "%s: the same rects" % str(grid))
-	# A level with no chaos: no gauge rect; no combo goals: no combo line.
-	var plain: Dictionary = PARTS_COMPACT.duplicate()
-	plain.erase(&"gauge")
-	var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, Vector2i(4, 4), 1, 1.0, plain)
-	assert_false(result[&"rects"].has(&"gauge"), "no gauge rect")
-	assert_false(result[&"rects"].has(&"combo_line"), "no combo line rect")
-	# The key line shown when there is room.
-	var roomy: Dictionary = BoardLayout.plan(_view(Vector2(1280, 720), UiStyle.FORM_LANDSCAPE), UiStyle.FORM_LANDSCAPE, Vector2i(3, 3), 16, 1.0, PARTS_LANDSCAPE)
-	assert_true(roomy[&"rects"].has(&"key_line"), "1280x720 3x3 shows the key line")
+	zero[&"gauge"] = Vector2.ZERO
+	var a: Dictionary = BoardLayout.plan(view, LAND, Vector2i(3, 3), 1, 1.0, without)
+	var b: Dictionary = BoardLayout.plan(view, LAND, Vector2i(3, 3), 1, 1.0, zero)
+	assert_eq(a[&"rects"], b[&"rects"], "a part of zero size is a part that is not there")
+	for id: StringName in [&"key_line", &"gauge", &"combo_line", &"pulse"] as Array[StringName]:
+		assert_false((b[&"rects"] as Dictionary).has(id), "no rect for %s" % id)
+	var keyed: Dictionary = without.duplicate()
+	keyed[&"key_line"] = Vector2(272.0, 21.0)
+	assert_true((BoardLayout.plan(view, LAND, Vector2i(3, 3), 1, 1.0, keyed)[&"rects"] as Dictionary).has(&"key_line"), "the key line shows where there is room")
 
 
 func test_mirrored() -> void:
-	var view: Vector2 = _view(Vector2(390, 664), UiStyle.FORM_UPRIGHT)
-	var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_UPRIGHT, Vector2i(5, 5), 34, 1.0, PARTS_UPRIGHT)
-	var flipped: Dictionary = BoardLayout.mirrored(result, view.x)
-	var edge: float = float(BoardLayout.EDGE_UPRIGHT)
-	var levels: Rect2 = flipped[&"rects"][&"levels"]
-	assert_near(levels.end.x, view.x - edge, "Levels at the top right", 0.5)
-	assert_eq(levels.position.y, edge)
-	var pulse: Rect2 = flipped[&"rects"][&"pulse"]
-	assert_near(pulse.position.x, edge, "Pulse at the bottom left", 0.5)
-	assert_near(pulse.end.y, view.y - edge, "Pulse at the bottom", 0.5)
-	assert_eq(flipped[&"rects"][&"board"], result[&"rects"][&"board"], "the board rect is unchanged")
-	assert_eq((result[&"rects"][&"levels"] as Rect2).position.x, edge, "the plan itself is left to right")
+	var view: Vector2 = _view(Vector2(390, 664), UPRIGHT)
+	var plan: Dictionary = _plan(Vector2(390, 664), UPRIGHT, Vector2i(5, 5), 57)
+	var flipped: Dictionary = BoardLayout.mirrored(plan, view.x)
+	assert_near((flipped[&"rects"][&"levels"] as Rect2).end.x, view.x - 10.0, "Levels at the top right", 0.5)
+	assert_near((flipped[&"rects"][&"pulse"] as Rect2).position.x, 10.0, "Pulse at the bottom left", 0.5)
+	assert_eq(flipped[&"rects"][&"board"], plan[&"rects"][&"board"], "a centred board stays where it is")
+	assert_eq((plan[&"rects"][&"levels"] as Rect2).position.x, 10.0, "the plan itself is left to right")
+	var pane: Dictionary = {&"rects": {}, &"pane": Rect2(10.0, 60.0, 100.0, 40.0)}
+	assert_eq(BoardLayout.mirrored(pane, 390.0)[&"pane"], Rect2(280.0, 60.0, 100.0, 40.0), "the readouts' pane goes with the rest")
 
 
 func test_aliases() -> void:
@@ -902,9 +904,6 @@ func test_aliases() -> void:
 	assert_eq(Hud.TABLET_PULSE_MAX, BoardLayout.TABLET_PULSE_MAX)
 	assert_eq(BoardLayout.MAX_CELL, 104.0)
 	assert_eq(BoardLayout.CELL_MIN, 24.0)
-	assert_eq(BoardLayout.STACKED_STEPS, [&"key_line", &"gaps", &"level_line_in_corners", &"help_one_line", &"board_margins", &"cell_to_floor", &"tray_beside_pulse", &"gain_under", &"tight_lines", &"combo_in_corners", &"gauge_thin", &"cell_to_least", &"page_scroll"] as Array[StringName])
-	assert_eq(BoardLayout.WINGS_STEPS, [&"level_one_line", &"help_one_line", &"tray_44", &"combo_icons", &"gaps", &"wing_scroll"] as Array[StringName])
-	assert_eq(BoardLayout.UPRIGHT_STEPS, [&"tray_words", &"tray_row"] as Array[StringName])
 	# Aliases, not copies of the numbers.
 	var board_src: String = FileAccess.get_file_as_string("res://src/main/game_board.gd")
 	assert_true(board_src.contains("const MAX_CELL_SIZE: float = BoardLayout.MAX_CELL"), "game_board.gd aliases MAX_CELL")
@@ -913,494 +912,58 @@ func test_aliases() -> void:
 	assert_true(hud_src.contains("const TABLET_PULSE_MAX: float = BoardLayout.TABLET_PULSE_MAX"), "hud.gd aliases TABLET_PULSE_MAX")
 	assert_true(hud_src.contains("BoardLayout.cell_floor("), "Hud.portrait_floor() asks BoardLayout")
 	# BoardLayout preloads only ui_style.gd (hud.gd and game_board.gd preload it).
-	var source: String = FileAccess.get_file_as_string("res://src/ui/board_layout.gd")
 	var preloads: PackedStringArray = PackedStringArray()
-	for line: String in source.split("\n"):
+	for line: String in FileAccess.get_file_as_string("res://src/ui/board_layout.gd").split("\n"):
 		if line.contains("preload(\"") and not line.strip_edges().begins_with("#"):
 			preloads.append(line.strip_edges())
 	assert_eq(preloads, PackedStringArray(["const UiStyle := preload(\"res://src/ui/ui_style.gd\")"]), "only ui_style.gd")
 
 
-## Pulse's face (PulseFace, spec Part D) keeps its time at 12 px however small
-## the font scale, so at 0.8 its least width can be over PULSE_MIN_W scaled:
-## the plan takes &"pulse_least" as Pulse's least width.
-func test_upright_pulse_takes_its_least_width() -> void:
-	var view: Vector2 = _view(Vector2(360, 560), UiStyle.FORM_UPRIGHT)
-	var parts: Dictionary = PARTS_UPRIGHT.duplicate()
-	parts[&"tray"] = Vector2(76 * 4 + 12 * 3, 56)
-	parts[&"tray_bare"] = Vector2(56 * 4 + 12 * 3, 56)
-	parts[&"tray_types"] = 4
-	# At 0.8 the edge is 8 and the gap 10: 254 px of buttons leave Pulse 80,
-	# over PULSE_MIN_W scaled (77) but under the face's 90.
-	parts[&"row_upright"] = Vector2(254, 44)
-	parts[&"pulse_least"] = Vector2(90, 44)
-	var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_UPRIGHT, Vector2i(5, 5), 57, 0.8, parts)
-	var pulse: Rect2 = result[&"rects"][&"pulse"]
-	assert_true(pulse.size.x >= 90.0 - 0.5, "Pulse is at least its face's width (%.0f)" % pulse.size.x)
-	assert_true(pulse.end.x <= view.x - 8.0 + 0.5, "and inside the view (%s)" % str(pulse))
-	for id: StringName in [&"row", &"row_2", &"row_3"]:
-		if result[&"rects"].has(id):
-			assert_false((result[&"rects"][id] as Rect2).intersects(pulse), "%s does not overlap Pulse" % id)
-
-
-## A tray wider than the room beside Pulse (font 2.0 on a phone held
-## sideways, the wings refused): the row takes its own line and Pulse goes
-## under it at its end; nothing overlaps.
-func test_row_alone_puts_pulse_under_the_row() -> void:
-	var view: Vector2 = Vector2(568, 270)
-	var parts: Dictionary = PARTS_COMPACT.duplicate()
-	parts[&"row"] = Vector2(201, 335)
-	parts[&"row_alone"] = Vector2(480, 180)
-	var result: Dictionary = BoardLayout._stacked(view, UiStyle.FORM_SIDEWAYS, Vector2i(5, 5), 40, 2.0, parts)
-	var rects: Dictionary = result[&"rects"] as Dictionary
-	var row: Rect2 = rects[&"row"]
-	var pulse: Rect2 = rects[&"pulse"]
-	assert_true(is_equal_approx(row.size.x, 480.0) and is_equal_approx(row.size.y, 180.0), "the row has its whole width (%s)" % str(row))
-	assert_true(pulse.position.y >= row.end.y, "Pulse is under the row (%s, %s)" % [str(row), str(pulse)])
-	assert_true(is_equal_approx(pulse.end.x, row.end.x), "Pulse ends where the row ends")
-	assert_false(row.intersects(pulse), "row and Pulse do not overlap")
-
-
-## row_alone is the sideways form's only (no landscape window measured ever
-## needs it): in landscape the plan ignores it and Pulse stays beside the
-## row, on its line, where it is without it.
-func test_row_alone_is_sideways_only() -> void:
-	var view: Vector2 = Vector2(960, 540)
-	var parts: Dictionary = PARTS_COMPACT.duplicate()
-	parts[&"row"] = Vector2(400, 44)
-	var plain: Dictionary = BoardLayout._stacked(view, UiStyle.FORM_LANDSCAPE, Vector2i(5, 5), 40, 1.0, parts)
-	parts[&"row_alone"] = Vector2(700, 44)
-	var result: Dictionary = BoardLayout._stacked(view, UiStyle.FORM_LANDSCAPE, Vector2i(5, 5), 40, 1.0, parts)
-	var rects: Dictionary = result[&"rects"] as Dictionary
-	var row: Rect2 = rects[&"row"]
-	var pulse: Rect2 = rects[&"pulse"]
-	assert_true(is_equal_approx(row.size.x, (plain[&"rects"][&"row"] as Rect2).size.x), "the row keeps its width beside Pulse (%s)" % str(row))
-	assert_true(pulse.position.x >= row.end.x, "Pulse is beside the row (%s, %s)" % [str(row), str(pulse)])
-	assert_true(absf(pulse.get_center().y - row.get_center().y) < 0.5, "on the row's line")
-	assert_true(pulse.is_equal_approx(plain[&"rects"][&"pulse"] as Rect2), "Pulse is where it is without row_alone")
-
-
-## The tight tray tile (the wings' tray_44 step) keeps the 44 px target at
-## every font scale, as the tray's compact buttons do (OperatorTray
-## compact_button_size()); it grows above it with the font scale.
-func test_tray_tile_tight_keeps_the_44_px_floor() -> void:
-	for scale: float in [0.8, 0.9, 1.0]:
-		assert_eq(BoardLayout.tray_tile_tight(scale), 44.0, "font %.1f: 44 px" % scale)
-	assert_eq(BoardLayout.tray_tile_tight(2.0), 88.0, "font 2.0 grows with the font")
-
-
-## BOARD MARGINS (R3 pre-fix): upright, after the header has given way, the
-## board's free margin above and below (LOST_MARK_REACH cells) gives way
-## before the cell does, only as far as needed and never below 0; the page
-## scrolls only when the floor does not fit with no margin. The plan says
-## the margin it used (&"margin"); the block gauge + margins + board stays
-## between the header and the rows.
-func test_upright_board_margins_give_way_before_the_cell() -> void:
-	var view: Vector2 = _view(Vector2(390, 664), UiStyle.FORM_UPRIGHT)
-	var taken: int = 0
-	var saved: int = 0
-	for help_h: int in range(19, 260, 3):
-		var parts: Dictionary = PARTS_UPRIGHT.duplicate()
-		parts[&"help"] = Vector2(360, help_h)
-		parts[&"help_one"] = Vector2(360, help_h)
-		for grid: Vector2i in [Vector2i(7, 7), Vector2i(10, 10), Vector2i(12, 12)]:
-			var level: int = 27 if grid.x >= 10 else 14
-			var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_UPRIGHT, grid, level, 1.0, parts)
-			var steps: Array = result[&"steps"] as Array
-			var cell: float = float(result[&"cell"])
-			var m: float = float(result[&"margin"])
-			var where: String = "help %d %s: %s cell %.0f margin %.1f" % [help_h, str(grid), str(steps), cell, m]
-			assert_true(m >= 0.0 and m <= BoardLayout.LOST_MARK_REACH * cell + 0.01, "%s: the margin is 0 to 0.45 cell" % where)
-			if not steps.has(&"board_margins"):
-				assert_near(m, BoardLayout.LOST_MARK_REACH * cell, "%s: the whole margin without the step" % where, 0.01)
-				continue
-			taken += 1
-			# Once the cell gives way only the whole-pixel remainder of the
-			# floored cell is left (under 1 px per row, split in two).
-			assert_false(steps.has(&"cell_to_floor") and m >= float(grid.y) / 2.0, "%s: the cell gives way only once the margin is gone" % where)
-			if steps.has(&"page_scroll"):
-				assert_near(m, 0.0, "%s: no margin on a page that scrolls" % where, 0.01)
-			if not steps.has(&"page_scroll"):
-				var rects: Dictionary = result[&"rects"] as Dictionary
-				var board: Rect2 = rects[&"board"]
-				var top: float = (rects[&"gauge"] as Rect2).end.y if rects.has(&"gauge") else 0.0
-				var bottom: float = view.y
-				for id: StringName in [&"row_1", &"row_2", &"row_3", &"pulse"]:
-					if rects.has(id):
-						bottom = minf(bottom, (rects[id] as Rect2).position.y)
-				assert_true(board.position.y - m >= top - 0.5 and board.end.y + m <= bottom + 0.5, "%s: board and margins fit between the gauge and the rows (%s, %.0f-%.0f)" % [where, str(board), top, bottom])
-				# The case the step saves: at the floor with the whole margin
-				# the board would not have fit.
-				if cell <= BoardLayout.cell_floor(view, UiStyle.FORM_UPRIGHT, level) + 0.5:
-					saved += 1
-	assert_true(taken > 0, "the sweep takes board_margins (%d)" % taken)
-	assert_true(saved > 0, "and it keeps a floor cell that would otherwise scroll (%d)" % saved)
-	# Landscape and the sideways form keep their margins.
-	for form: StringName in [UiStyle.FORM_LANDSCAPE, UiStyle.FORM_SIDEWAYS]:
-		var v: Vector2 = _view(Vector2(960, 540) if form == UiStyle.FORM_LANDSCAPE else Vector2(752, 290), form)
-		for help_h: int in range(20, 300, 20):
-			var parts_l: Dictionary = _parts_for(v, form).duplicate()
-			parts_l[&"help"] = Vector2(400, help_h)
-			var r: Dictionary = BoardLayout.plan(v, form, Vector2i(8, 8), 34, 1.0, parts_l)
-			assert_false((r[&"steps"] as Array).has(&"board_margins"), "%s help %d: no board_margins" % [form, help_h])
-			assert_near(float(r[&"margin"]), BoardLayout.margin(v, form, float(r[&"cell"])), "%s help %d: the form's margin" % [form, help_h], 0.01)
-
-
-# --- RESCUE (amendment 2026-12-01) ------------------------------------------
-
-## 360x664 level 57 and 375x635 level 55 as the HUD measured them before the
-## rescue (page-scroll/measure.md), with the two rescue parts: the tray
-## beside Pulse (4 x 53 + 3 x 8) and the count line with the gain under the
-## score (two lines instead of three).
-const PARTS_360_L25: Dictionary = {
-	&"corners": Vector2(61, 44), &"level_line": Vector2(223, 24), &"count_line": Vector2(311, 87),
-	&"count_line_gain_under": Vector2(300, 66), &"combo_line": Vector2(141, 18),
-	&"help": Vector2(340, 38), &"help_one": Vector2(340, 19), &"gauge": Vector2(1, 18),
-	&"row_upright": Vector2(257, 44), &"pulse_least": Vector2(90, 44), &"pulse": Vector2(90, 44),
-	&"tray": Vector2(248, 66), &"tray_beside": Vector2(236, 63), &"key_line": Vector2(336, 42),
-}
-const PARTS_375_L23: Dictionary = {
-	&"corners": Vector2(61, 44), &"level_line": Vector2(193, 24), &"count_line": Vector2(345, 66),
-	&"count_line_gain_under": Vector2(300, 66), &"combo_line": Vector2(355, 36),
-	&"help": Vector2(355, 38), &"help_one": Vector2(355, 19), &"gauge": Vector2(1, 18),
-	&"row_upright": Vector2(257, 44), &"pulse_least": Vector2(90, 44), &"pulse": Vector2(90, 44),
-	&"tray": Vector2(248, 66), &"tray_beside": Vector2(248, 66), &"key_line": Vector2(342, 42),
-}
-
-
-## True when `steps` keeps STACKED_STEPS' order (each once, none out of order).
-func _in_order(steps: Array, order: Array) -> bool:
-	var at: int = -1
-	for s: Variant in steps:
-		var i: int = order.find(s)
-		if i <= at:
-			return false
-		at = i
-	return true
-
-
-func test_rescue_steps_sit_between_cell_to_floor_and_page_scroll() -> void:
-	assert_eq(BoardLayout.RESCUE_STEPS, [&"tray_beside_pulse", &"gain_under", &"tight_lines", &"combo_in_corners", &"gauge_thin", &"cell_to_least"] as Array[StringName])
-	var at: int = BoardLayout.STACKED_STEPS.find(&"cell_to_floor")
-	for i: int in BoardLayout.RESCUE_STEPS.size():
-		assert_eq(BoardLayout.STACKED_STEPS[at + 1 + i], BoardLayout.RESCUE_STEPS[i], "rescue step %d" % i)
-	assert_eq(BoardLayout.STACKED_STEPS[BoardLayout.STACKED_STEPS.size() - 1], &"page_scroll", "page_scroll stays last")
-
-
-## 360x664 level 57: today a page scroll at 27 px; the rescue ends it with
-## the tray beside Pulse, the gain under the score, the tight lines and the
-## combo goals in the corner row, the cell still at its width limit.
-func test_rescue_ends_the_scroll_at_360x664_level_25() -> void:
-	var view: Vector2 = _view(Vector2(360, 664), UiStyle.FORM_UPRIGHT)
-	var before: Dictionary = BoardLayout._stacked(view, UiStyle.FORM_UPRIGHT, Vector2i(12, 12), 57, 1.0, PARTS_360_L25, false)
-	assert_true((before[&"steps"] as Array).has(&"page_scroll"), "without the rescue the page scrolls (%s)" % str(before[&"steps"]))
-	var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_UPRIGHT, Vector2i(12, 12), 57, 1.0, PARTS_360_L25)
-	var steps: Array = result[&"steps"] as Array
-	assert_false(steps.has(&"page_scroll"), "no page scroll (%s)" % str(steps))
-	for s: StringName in [&"tray_beside_pulse", &"gain_under", &"tight_lines", &"combo_in_corners"]:
-		assert_true(steps.has(s), "%s taken (%s)" % [s, str(steps)])
-	assert_false(steps.has(&"cell_to_least"), "the cell keeps its least (%s)" % str(steps))
-	assert_true(float(result[&"cell"]) >= 27.0, "cell %.0f" % float(result[&"cell"]))
-	var rects: Dictionary = result[&"rects"]
-	for id: Variant in rects:
-		var r: Rect2 = rects[id]
-		assert_true(r.position.y >= 0.0 and r.end.y <= view.y + 0.01 and r.position.x >= 0.0 and r.end.x <= view.x + 0.01, "%s inside the view (%s)" % [id, str(r)])
-	# The tray beside Pulse on the bottom line, the buttons above: 2 lines.
-	assert_false(rects.has(&"row_3"), "two control lines")
-	var pulse: Rect2 = rects[&"pulse"]
-	var tray: Rect2 = rects[&"row"]
-	assert_eq(StringName(result[&"row_holds"][&"row"]), &"tray", "the bottom line holds the tray")
-	assert_true(pulse.size.x >= 96.0, "Pulse keeps 96 px (%s)" % str(pulse))
-	assert_near(pulse.position.x - tray.end.x, 8.0, "8 px between the tray and Pulse", 0.01)
-	# The combo goals in the corner row, between Levels and the flag.
-	var combo: Rect2 = rects[&"combo_line"]
-	assert_true(combo.position.x >= (rects[&"levels"] as Rect2).end.x and combo.end.x <= (rects[&"flag"] as Rect2).position.x, "the combo goals between Levels and the flag (%s)" % str(combo))
-	assert_true(combo.position.y >= (rects[&"levels"] as Rect2).position.y and combo.end.y <= (rects[&"levels"] as Rect2).end.y, "in the corner row")
-	# The tight line gap: 6 px between the count line and the help sentence.
-	assert_near((rects[&"help"] as Rect2).position.y - (rects[&"count_line"] as Rect2).end.y, 6.0, "line gap 6", 0.01)
-	assert_near((rects[&"count_line"] as Rect2).size.y, 66.0, "the count line with the gain under the score", 0.01)
-
-
-## 375x635 level 55: the cell gives way under the 28 px floor (cell_to_least)
-## once the other steps are not enough; the gauge is slim and the top and
-## bottom edges 8.
-func test_rescue_gives_the_cell_to_24_on_late_levels_only() -> void:
-	var view: Vector2 = _view(Vector2(375, 635), UiStyle.FORM_UPRIGHT)
-	var parts: Dictionary = PARTS_375_L23.duplicate()
-	parts[&"tray_beside"] = Vector2(248, 66)
-	var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_UPRIGHT, Vector2i(12, 10), 55, 1.0, parts)
-	var steps: Array = result[&"steps"] as Array
-	assert_false(steps.has(&"page_scroll"), "no page scroll (%s)" % str(steps))
-	assert_true(steps.has(&"cell_to_least") and steps.has(&"gauge_thin"), "%s" % str(steps))
-	var cell: float = float(result[&"cell"])
-	assert_true(cell >= BoardLayout.CELL_MIN and cell < 28.0, "a cell under the 28 floor, never under 24 (%.0f)" % cell)
-	var rects: Dictionary = result[&"rects"]
-	assert_near((rects[&"levels"] as Rect2).position.y, 8.0, "the top edge 8", 0.01)
-	assert_near((rects[&"gauge"] as Rect2).size.y, 10.0, "the slim gauge", 0.01)
-	assert_near((rects[&"levels"] as Rect2).position.x, 10.0, "the sides keep 10", 0.01)
-	# An early level never takes cell_to_least: the same parts at level 30.
-	var early: Dictionary = BoardLayout.plan(view, UiStyle.FORM_UPRIGHT, Vector2i(12, 10), 39, 1.0, parts)
-	assert_false((early[&"steps"] as Array).has(&"cell_to_least"), "level 39: %s" % str(early[&"steps"]))
-	assert_true((early[&"steps"] as Array).has(&"page_scroll"), "level 39 still scrolls, with no rescue step (%s)" % str(early[&"steps"]))
-	for s: StringName in BoardLayout.RESCUE_STEPS:
-		assert_false((early[&"steps"] as Array).has(s), "level 39: no %s once the page scrolls" % s)
-
-
-## No size that fits without the rescue changes, a plan with rescue steps
-## would scroll without them, and a plan that still scrolls is the plan of
-## before (the steps are kept only when they end the scroll). The steps keep
-## STACKED_STEPS' order.
-func test_rescue_only_where_the_page_would_scroll() -> void:
-	var rescued: int = 0
-	var fixtures: Array[Dictionary] = [PARTS_UPRIGHT, PARTS_360_L25, PARTS_375_L23]
-	for size: Vector2 in UPRIGHT_SIZES:
-		var view: Vector2 = _view(size, UiStyle.FORM_UPRIGHT)
-		for parts: Dictionary in fixtures:
-			for grid: Vector2i in GRIDS:
-				for level: int in [22, 40, 57]:
-					for scale: float in [1.0, 2.0]:
-						var where: String = "%s %s L%d @%.1f" % [str(size), str(grid), level, scale]
-						var base: Dictionary = BoardLayout._stacked(view, UiStyle.FORM_UPRIGHT, grid, level, scale, parts, false)
-						var full: Dictionary = BoardLayout.plan(view, UiStyle.FORM_UPRIGHT, grid, level, scale, parts)
-						var steps: Array = full[&"steps"] as Array
-						assert_true(_in_order(steps.filter(func(s: StringName) -> bool: return not BoardLayout.UPRIGHT_STEPS.has(s)), BoardLayout.STACKED_STEPS), "%s: order %s" % [where, str(steps)])
-						var rescue: bool = steps.any(func(s: StringName) -> bool: return BoardLayout.RESCUE_STEPS.has(s))
-						if not (base[&"steps"] as Array).has(&"page_scroll") or steps.has(&"page_scroll"):
-							assert_false(rescue, "%s: no rescue step (%s)" % [where, str(steps)])
-							assert_eq(steps, base[&"steps"], "%s: the same steps" % where)
-							assert_eq(full[&"rects"], base[&"rects"], "%s: the same rects" % where)
-							assert_eq(float(full[&"cell"]), float(base[&"cell"]), "%s: the same cell" % where)
-						else:
-							rescued += 1
-							assert_true(rescue and steps.has(&"cell_to_floor"), "%s: rescued after cell_to_floor (%s)" % [where, str(steps)])
-	assert_true(rescued > 0, "the sweep has rescued plans (%d)" % rescued)
-
-
-## Landscape left wing (owner 2026-12-02): it grows to the one-line title
-## and wave readout, never past WING_W_WIDE_MAX scaled, never under
-## wing_width().
-func test_left_wing_grows_to_its_title_up_to_the_cap() -> void:
-	assert_eq(BoardLayout.left_wing_width(1.0, 0.0, 100.0), float(BoardLayout.WING_W), "a short title keeps the plain wing")
-	assert_eq(BoardLayout.left_wing_width(1.0, 0.0, 247.3), 248.0, "a longer title widens the wing to fit it")
-	assert_eq(BoardLayout.left_wing_width(1.0, 0.0, 900.0), float(BoardLayout.WING_W_WIDE_MAX), "never past the cap")
-	assert_eq(BoardLayout.left_wing_width(2.0, 0.0, 900.0), float(BoardLayout.WING_W_WIDE_MAX * 2), "the cap scales with the font")
-	assert_eq(BoardLayout.left_wing_width(1.0, 340.0, 100.0), 340.0, "a part that cannot wrap still wins")
-
-
 # --- NO PULSE (first world design Part H, 2026-12-17) ----------------------
 
-## `parts` with Pulse left out (a level with no countdown: HudReveal's
-## PulseButton is a data row): no &"pulse", and none of the parts the HUD
-## measures only while Pulse shows (pulse_least, wing_pulse, tray_beside,
-## row_alone).
-func _without_pulse(parts: Dictionary) -> Dictionary:
-	var out: Dictionary = parts.duplicate(true)
-	for id: StringName in [&"pulse", &"pulse_least", &"wing_pulse", &"tray_beside", &"row_alone"]:
-		out.erase(id)
-	return out
+## A level with no countdown shows no Pulse: no rect for it and no room kept.
+## The tiles and the buttons share one line while they fit side by side, the
+## tiles a line above them otherwise (tray_row), every line centred on the
+## view's axis; the board is never smaller than with Pulse.
+func test_no_pulse() -> void:
+	var one_line: int = 0
+	var two_lines: int = 0
+	for window: Array in _windows():
+		var size: Vector2 = window[0]
+		var form: StringName = window[1]
+		var view: Vector2 = _view(size, form)
+		for grid: Vector2i in GRIDS:
+			for tiles: int in [1, 4]:
+				var o: Dictionary = _late({&"pulse": false, &"tiles": tiles})
+				var plan: Dictionary = _plan(size, form, grid, 13, 1.0, o)
+				var label: String = "%s %s %s, %d tiles, no Pulse: %s" % [size, form, grid, tiles, plan[&"steps"]]
+				_check_rects(plan, view, label)
+				assert_false((plan[&"rects"] as Dictionary).has(&"pulse") or (plan.get(&"wing_parts", {}) as Dictionary).has(&"pulse"), label)
+				if plan[&"arrangement"] == BoardLayout.WINGS:
+					var wing: Rect2 = plan[&"rects"][&"wing_right"]
+					assert_near((plan[&"wing_parts"][&"row"] as Rect2).end.y, wing.end.y, label + ": the buttons where Pulse would stand", 0.5)
+					continue
+				# (Four tiles beside Pulse are 3 px lower than on their own line.)
+				assert_true(float(plan[&"cell"]) >= float(_plan(size, form, grid, 13, 1.0, _late({&"tiles": tiles}))[&"stacked_cell"]) - (1.0 if tiles > 1 else 0.0), label)
+				var lines: Dictionary = _control_lines(plan[&"rects"])
+				assert_near(maxf((plan[&"rects"][&"row"] as Rect2).end.y, (plan[&"rects"].get(&"row_2", Rect2()) as Rect2).end.y), view.y - BoardLayout.edge_of(form), label + ": at the window's bottom", 0.5)
+				for y: int in lines:
+					var span: Vector2 = lines[y]
+					assert_near((span.x + span.y) * 0.5, view.x * 0.5, "%s: the line at %d is centred (%s)" % [label, y, span], 0.5)
+				if form == UPRIGHT:
+					assert_eq((plan[&"steps"] as Array).has(&"tray_row"), lines.size() == 2, label)
+					one_line += 1 if lines.size() == 1 else 0
+					two_lines += 1 if lines.size() == 2 else 0
+	assert_true(one_line > 0 and two_lines > 0, "both ways seen (%d, %d)" % [one_line, two_lines])
 
 
-## The control lines of a stacked plan (&"row", &"row_2", &"row_3"), grouped
-## by line (their vertical centre): line centre y -> [least x, greatest end x].
+## The control lines of a stacked plan: line centre y -> [least x, greatest
+## end x].
 static func _control_lines(rects: Dictionary) -> Dictionary:
 	var lines: Dictionary = {}
-	for id: StringName in [&"row", &"row_2", &"row_3"]:
-		if not rects.has(id):
-			continue
-		var r: Rect2 = rects[id]
-		var key: int = roundi(r.get_center().y)
-		var span: Vector2 = lines.get(key, Vector2(INF, -INF))
-		lines[key] = Vector2(minf(span.x, r.position.x), maxf(span.y, r.end.x))
+	for id: StringName in [&"row", &"row_2", &"row_3"] as Array[StringName]:
+		if rects.has(id):
+			var r: Rect2 = rects[id]
+			var span: Vector2 = lines.get(roundi(r.get_center().y), Vector2(INF, -INF))
+			lines[roundi(r.get_center().y)] = Vector2(minf(span.x, r.position.x), maxf(span.y, r.end.x))
 	return lines
-
-
-## Each control line of `result` is centred on the view's axis.
-func _check_lines_centred(result: Dictionary, view: Vector2, where: String) -> void:
-	var lines: Dictionary = _control_lines(result[&"rects"] as Dictionary)
-	assert_false(lines.is_empty(), "%s: control lines" % where)
-	for key: Variant in lines:
-		var span: Vector2 = lines[key]
-		assert_near((span.x + span.y) * 0.5, view.x * 0.5, "%s: the line at y %d is centred (%.1f-%.1f)" % [where, int(key), span.x, span.y], 0.5)
-
-
-## NO PULSE, landscape stacked: no Pulse rect and no room kept for it (the
-## line is the row's own height, never TRAY_TILE for Pulse); the control row
-## (the tray and the round buttons, measured at the whole inner width) is
-## centred on the view's axis at the bottom; every rect inside the view and
-## apart, mirrored too; the board is never smaller than with Pulse. A
-## row_alone part is ignored without Pulse (it is Pulse's give-way).
-func test_plan_without_pulse_landscape() -> void:
-	var stacked_seen: int = 0
-	for size: Vector2 in LANDSCAPE_SIZES:
-		var view: Vector2 = _view(size, UiStyle.FORM_LANDSCAPE)
-		var base: Dictionary = _parts_for(view, UiStyle.FORM_LANDSCAPE)
-		for grid: Vector2i in GRIDS:
-			var where: String = "%s %s no Pulse" % [str(size), str(grid)]
-			var with_pulse: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, grid, 22, 1.0, base)
-			var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_LANDSCAPE, grid, 22, 1.0, _without_pulse(base))
-			var rects: Dictionary = result[&"rects"]
-			_check_rects(result, view, where)
-			_check_rects(BoardLayout.mirrored(result, view.x), view, where + " mirrored")
-			assert_false(rects.has(&"pulse"), "%s: no Pulse rect" % where)
-			assert_true(float(result[&"cell"]) >= float(with_pulse[&"cell"]), "%s: the board is never smaller than with Pulse (%.0f, %.0f)" % [where, float(result[&"cell"]), float(with_pulse[&"cell"])])
-			if result[&"arrangement"] != BoardLayout.STACKED:
-				continue
-			stacked_seen += 1
-			var row: Rect2 = rects[&"row"]
-			var want: Vector2 = base[&"row"]
-			assert_near(row.get_center().x, view.x * 0.5, "%s: the row is centred (%s)" % [where, str(row)], 0.5)
-			assert_eq(row.size, want, "%s: the row has its measured size" % where)
-			assert_eq(StringName(result[&"row_holds"][&"row"]), &"all", "%s: the row holds everything" % where)
-			if not (result[&"steps"] as Array).has(&"page_scroll"):
-				var bottom: float = (rects[&"key_line"] as Rect2).end.y if rects.has(&"key_line") else row.end.y
-				assert_near(bottom, view.y - float(BoardLayout.EDGE), "%s: the row (and key line) at the bottom edge" % where, 0.5)
-	assert_true(stacked_seen > 0, "the sweep saw stacked plans (%d)" % stacked_seen)
-	# The line is as tall as the row alone: a short row leaves no Pulse-high line.
-	var view_c: Vector2 = _view(Vector2(960, 540), UiStyle.FORM_LANDSCAPE)
-	var short: Dictionary = _without_pulse(PARTS_COMPACT)
-	short[&"row"] = Vector2(400, 44)
-	short.erase(&"key_line")
-	var flat: Dictionary = BoardLayout._stacked(view_c, UiStyle.FORM_LANDSCAPE, Vector2i(5, 5), 22, 1.0, short)
-	assert_near((flat[&"rects"][&"row"] as Rect2).end.y, view_c.y - float(BoardLayout.EDGE), "a 44 px row ends at the bottom edge", 0.5)
-	var h: Vector2 = BoardLayout._stack_heights(view_c, UiStyle.FORM_LANDSCAPE, 1.0, short, {}, {&"key_line": true, &"tight": false, &"level_in_corners": false, &"help_one": false})
-	assert_near(h.y, float(BoardLayout.EDGE + BoardLayout.ROW_GAP) + 44.0, "the bottom is the edge, the row gap and the 44 px row (no 56 px Pulse line)", 0.01)
-	# row_alone is Pulse's give-way: without Pulse the row keeps its line.
-	var phone: Dictionary = _without_pulse(PARTS_COMPACT)
-	phone[&"row"] = Vector2(480, 44)
-	phone[&"row_alone"] = Vector2(480, 180)
-	var alone: Dictionary = BoardLayout._stacked(Vector2(568, 270), UiStyle.FORM_SIDEWAYS, Vector2i(5, 5), 40, 2.0, phone)
-	assert_eq((alone[&"rects"][&"row"] as Rect2).size, Vector2(480, 44), "sideways without Pulse: the row keeps its own size, no row_alone line")
-	assert_false((alone[&"rects"] as Dictionary).has(&"pulse"), "and no Pulse under it")
-
-
-## NO PULSE, upright: the tray and the button group share the bottom line,
-## centred together, while they fit side by side; else the tray drops its
-## words (tray_words), then takes its own line above the buttons (tray_row),
-## each line centred. Never a Pulse rect or the rescue tray_beside_pulse;
-## every rect inside the view and apart at every C.4 upright size.
-func test_plan_without_pulse_upright() -> void:
-	var view: Vector2 = _view(Vector2(390, 664), UiStyle.FORM_UPRIGHT)
-	var edge: float = float(BoardLayout.EDGE_UPRIGHT)
-	# One line: 120 + 200 and a gap fit the 370 px inner width.
-	var parts: Dictionary = _without_pulse(PARTS_UPRIGHT)
-	parts[&"row_upright"] = Vector2(200, 44)
-	var one: Dictionary = BoardLayout.plan(view, UiStyle.FORM_UPRIGHT, Vector2i(5, 5), 22, 1.0, parts)
-	var rects: Dictionary = one[&"rects"]
-	var holds: Dictionary = one[&"row_holds"]
-	assert_false(rects.has(&"pulse"), "no Pulse rect")
-	assert_false(rects.has(&"row_3"), "two parts on one line")
-	assert_eq(StringName(holds[&"row"]), &"tray", "the tray leads the line")
-	assert_eq(StringName(holds[&"row_2"]), &"buttons", "the buttons follow it")
-	var tray: Rect2 = rects[&"row"]
-	var buttons: Rect2 = rects[&"row_2"]
-	assert_near(tray.get_center().y, buttons.get_center().y, "the tray and the buttons share the line", 0.5)
-	assert_true(buttons.position.x >= tray.end.x + 6.0 - 0.01, "a gap between them (%s, %s)" % [str(tray), str(buttons)])
-	assert_near((tray.position.x + buttons.end.x) * 0.5, view.x * 0.5, "the line is centred", 0.5)
-	assert_near(maxf(tray.end.y, buttons.end.y), view.y - edge, "the line touches the bottom edge", 0.5)
-	assert_eq(tray.size, Vector2(120, 66), "the tray keeps its words")
-	assert_false((one[&"steps"] as Array).has(&"tray_words") or (one[&"steps"] as Array).has(&"tray_row"), "no row step (%s)" % str(one[&"steps"]))
-	# The words go first: 250 + 150 does not fit, the bare 200 + 150 does.
-	parts[&"tray"] = Vector2(250, 66)
-	parts[&"tray_bare"] = Vector2(200, 56)
-	parts[&"row_upright"] = Vector2(150, 44)
-	var bare: Dictionary = BoardLayout.plan(view, UiStyle.FORM_UPRIGHT, Vector2i(5, 5), 22, 1.0, parts)
-	var bare_steps: Array = bare[&"steps"] as Array
-	assert_true(bare_steps.has(&"tray_words") and not bare_steps.has(&"tray_row"), "the tray drops its words and keeps the line (%s)" % str(bare_steps))
-	assert_eq((bare[&"rects"][&"row"] as Rect2).size, Vector2(200, 56), "the bare tray")
-	_check_lines_centred(bare, view, "words dropped")
-	# Its own line: the bare 240 + 200 still do not fit.
-	parts[&"tray_bare"] = Vector2(240, 56)
-	parts[&"row_upright"] = Vector2(200, 44)
-	var own: Dictionary = BoardLayout.plan(view, UiStyle.FORM_UPRIGHT, Vector2i(5, 5), 22, 1.0, parts)
-	var own_steps: Array = own[&"steps"] as Array
-	assert_true(own_steps.has(&"tray_words") and own_steps.has(&"tray_row") and own_steps.find(&"tray_words") < own_steps.find(&"tray_row"), "words, then a row (%s)" % str(own_steps))
-	var own_rects: Dictionary = own[&"rects"]
-	var own_holds: Dictionary = own[&"row_holds"]
-	assert_eq(StringName(own_holds[&"row"]), &"buttons", "the buttons on the bottom line")
-	assert_eq(StringName(own_holds[&"row_2"]), &"tray", "the tray on the line above")
-	assert_true((own_rects[&"row_2"] as Rect2).end.y <= (own_rects[&"row"] as Rect2).position.y + 0.01, "the tray above the buttons")
-	_check_lines_centred(own, view, "tray row")
-	# Every C.4 upright size, the fixtures of the rescue too.
-	for size: Vector2 in UPRIGHT_SIZES:
-		var v: Vector2 = _view(size, UiStyle.FORM_UPRIGHT)
-		for fixture: Dictionary in [PARTS_UPRIGHT, PARTS_360_L25, PARTS_375_L23]:
-			for grid: Vector2i in GRIDS:
-				for level: int in [22, 40, 57]:
-					var where: String = "%s %s L%d no Pulse" % [str(size), str(grid), level]
-					var result: Dictionary = BoardLayout.plan(v, UiStyle.FORM_UPRIGHT, grid, level, 1.0, _without_pulse(fixture))
-					_check_rects(result, v, where)
-					_check_rects(BoardLayout.mirrored(result, v.x), v, where + " mirrored")
-					assert_false((result[&"rects"] as Dictionary).has(&"pulse"), "%s: no Pulse rect" % where)
-					assert_false((result[&"steps"] as Array).has(&"tray_beside_pulse"), "%s: no tray beside Pulse (%s)" % [where, str(result[&"steps"])])
-					_check_lines_centred(result, v, where)
-
-
-## NO PULSE, wings: leaving Pulse out must not drop the measured right wing
-## (it is planned from its button block, not from wing_right's size alone):
-## the wing is the view's height less two edges, Settings and the flag at
-## its top, the button block across the wing at its bottom where Pulse would
-## stand; no Pulse rect; every wing part inside its wing, apart from the
-## others and from the board, mirrored too; the same cell as with Pulse. A
-## block taller than the wing scrolls and ends the page.
-func test_plan_without_pulse_wings() -> void:
-	var cases: Array = [
-		[_view(Vector2(960, 540), UiStyle.FORM_LANDSCAPE), UiStyle.FORM_LANDSCAPE, Vector2i(12, 12), 57],
-		[_view(Vector2(1024, 600), UiStyle.FORM_LANDSCAPE), UiStyle.FORM_LANDSCAPE, Vector2i(12, 10), 55],
-		[Vector2(752, 290), UiStyle.FORM_SIDEWAYS, Vector2i(5, 5), 34],
-		[Vector2(568, 270), UiStyle.FORM_SIDEWAYS, Vector2i(3, 3), 1],
-		[Vector2(844, 390), UiStyle.FORM_SIDEWAYS, Vector2i(8, 8), 45],
-	]
-	for case: Array in cases:
-		var view: Vector2 = case[0]
-		var form: StringName = case[1]
-		var grid: Vector2i = case[2]
-		var where: String = "%s %s %s no Pulse" % [form, str(view), str(grid)]
-		var edge: float = float(BoardLayout.EDGE_SIDEWAYS if form == UiStyle.FORM_SIDEWAYS else BoardLayout.EDGE)
-		var with_pulse: Dictionary = BoardLayout.plan(view, form, grid, int(case[3]), 1.0, _wing_inputs(PARTS_COMPACT, 4))
-		var result: Dictionary = BoardLayout.plan(view, form, grid, int(case[3]), 1.0, _without_pulse(_wing_inputs(PARTS_COMPACT, 4)))
-		assert_eq(result[&"arrangement"], BoardLayout.WINGS, "%s: wings" % where)
-		assert_eq(float(result[&"cell"]), float(with_pulse[&"cell"]), "%s: the cell is the one with Pulse" % where)
-		for flip: bool in [false, true]:
-			var plan: Dictionary = BoardLayout.mirrored(result, view.x) if flip else result
-			var at: String = where + (" mirrored" if flip else "")
-			var rects: Dictionary = plan[&"rects"]
-			var wing_parts: Dictionary = plan[&"wing_parts"]
-			assert_true(rects.has(&"wing_right"), "%s: the right wing is there" % at)
-			assert_false(rects.has(&"pulse") or wing_parts.has(&"pulse"), "%s: no Pulse rect" % at)
-			var left: Rect2 = rects[&"wing_left"]
-			var right: Rect2 = rects[&"wing_right"]
-			var board: Rect2 = rects[&"board"]
-			assert_near(right.size.y, view.y - 2.0 * edge, "%s: the right wing is the view less two edges" % at, 0.5)
-			# A wing that scrolls holds its parts down to its page.
-			var pages: Dictionary = plan[&"wing_pages"]
-			left.size.y = maxf(left.size.y, float(pages.get(&"wing_left", 0.0)))
-			right.size.y = maxf(right.size.y, float(pages.get(&"wing_right", 0.0)))
-			for id: StringName in [&"levels", &"level_line", &"count_line", &"gauge", &"help", &"tray"]:
-				assert_true(wing_parts.has(id) and left.grow(0.5).encloses(wing_parts[id] as Rect2), "%s: %s in the left wing" % [at, id])
-			for id: StringName in [&"settings", &"flag", &"row"]:
-				assert_true(wing_parts.has(id) and right.grow(0.5).encloses(wing_parts[id] as Rect2), "%s: %s in the right wing" % [at, id])
-			var row: Rect2 = wing_parts[&"row"]
-			assert_near(row.end.y, right.end.y, "%s: the button block at the wing's bottom" % at, 0.5)
-			assert_near(row.get_center().x, right.get_center().x, "%s: the block centred in its wing (%s in %s)" % [at, str(row), str(right)], 0.5)
-			assert_true(row.position.y >= (wing_parts[&"settings"] as Rect2).end.y, "%s: the block under Settings" % at)
-			var ids: Array = wing_parts.keys()
-			for i: int in ids.size():
-				var a: Rect2 = wing_parts[ids[i]]
-				assert_false(a.grow(-0.5).intersects(board), "%s: %s apart from the board" % [at, ids[i]])
-				for j: int in range(i + 1, ids.size()):
-					assert_false(a.grow(-0.5).intersects((wing_parts[ids[j]] as Rect2).grow(-0.5)), "%s: %s and %s apart" % [at, ids[i], ids[j]])
-	# A block taller than the wing: the wing scrolls and the block ends its page.
-	var tall: Dictionary = _without_pulse(_wing_inputs(PARTS_COMPACT, 4))
-	tall[&"wing_row"] = Vector2(186, 600)
-	var view_c: Vector2 = _view(Vector2(960, 540), UiStyle.FORM_LANDSCAPE)
-	var scrolled: Dictionary = BoardLayout.plan(view_c, UiStyle.FORM_LANDSCAPE, Vector2i(12, 12), 57, 1.0, tall)
-	assert_true((scrolled[&"steps"] as Array).has(&"wing_scroll"), "a tall block: the wing scrolls (%s)" % str(scrolled[&"steps"]))
-	var page: float = float((scrolled[&"wing_pages"] as Dictionary).get(&"wing_right", 0.0))
-	var wing: Rect2 = scrolled[&"rects"][&"wing_right"]
-	assert_true(page > wing.size.y, "its page (%.0f) is taller than the wing" % page)
-	assert_near((scrolled[&"wing_parts"][&"row"] as Rect2).end.y, wing.position.y + page, "the block at the end of the page", 0.5)
-	# Without Pulse the right wing needs Pulse's height and a gap less.
-	var fits: Dictionary = _without_pulse(_wing_inputs(PARTS_COMPACT, 4))
-	fits[&"wing_row"] = Vector2(186, view_c.y - 2.0 * float(BoardLayout.EDGE) - BoardLayout.round_size(1.0) - float(BoardLayout.GAP))
-	var no_scroll: Dictionary = BoardLayout.plan(view_c, UiStyle.FORM_LANDSCAPE, Vector2i(12, 12), 57, 1.0, fits)
-	assert_false((no_scroll[&"wing_pages"] as Dictionary).has(&"wing_right"), "a block that fills the wing without Pulse does not scroll (%s)" % str(no_scroll[&"steps"]))

@@ -33,25 +33,122 @@ func test_cell_rect_maps_cells_like_the_board() -> void:
 func test_parts_of_an_empty_target() -> void:
 	var place: Dictionary = _mark(FollowPlan.STATE_EMPTY, Vector2i(2, 2), Vector2i.DOWN, Vector2i.ZERO, Vector2i(2, 2))
 	var parts: Array[StringName] = FollowMarks.mark_parts(place)
-	assert_eq(parts, [FollowMarks.PART_EDGE, FollowMarks.PART_PILL, FollowMarks.PART_TICK] as Array[StringName], "dashed edge, ghost pill, facing tick")
+	assert_eq(parts, [FollowMarks.PART_PILL] as Array[StringName], "the ghost pill alone; its own chevron is the one arrow (phone audit F3)")
 
 
-func test_parts_of_a_move_add_the_way_there() -> void:
-	var move: Dictionary = _mark(FollowPlan.STATE_EMPTY, Vector2i(3, 3), Vector2i.UP, Vector2i.RIGHT, Vector2i(2, 2))
-	var parts: Array[StringName] = FollowMarks.mark_parts(move)
-	assert_true(parts.has(FollowMarks.PART_SOURCE) and parts.has(FollowMarks.PART_ARROW), "the source's edge and the arrow (%s)" % str(parts))
-	assert_true(parts.has(FollowMarks.PART_EDGE) and parts.has(FollowMarks.PART_PILL) and parts.has(FollowMarks.PART_TICK))
-	assert_false(parts.has(FollowMarks.PART_GLYPH))
+## ONE MOVE AT A TIME (r17_32-08): only the next step's move, the one whose
+## piece has the now frame, shows its way and the edge of the cell it goes to.
+## A later one is its ghost alone, so nobody asks which ghost belongs to the
+## framed piece.
+func test_only_the_framed_move_shows_its_way() -> void:
+	var from: Vector2i = Vector2i(2, 2)
+	var move: Dictionary = _mark(FollowPlan.STATE_EMPTY, Vector2i(3, 3), Vector2i.UP, Vector2i.RIGHT, from)
+	for elsewhere: Vector2i in [FollowMarks.NO_CELL, Vector2i(0, 0), Vector2i(3, 3)]:
+		assert_eq(FollowMarks.mark_parts(move, FollowMarks.NO_CELL, Vector2i.ZERO, elsewhere), [FollowMarks.PART_PILL] as Array[StringName], "the frame at %s: a later move is its ghost" % elsewhere)
+	var next: Array[StringName] = FollowMarks.mark_parts(move, FollowMarks.NO_CELL, Vector2i.ZERO, from)
+	assert_eq(next, [FollowMarks.PART_EDGE, FollowMarks.PART_PILL, FollowMarks.PART_ARROW] as Array[StringName], "its piece framed: the dashed cell, the ghost, the arrow over them")
+	# One arrow at a time, whatever the wave asks for.
+	var other: Dictionary = _mark(FollowPlan.STATE_EMPTY, Vector2i(0, 3), Vector2i.UP, Vector2i.RIGHT, Vector2i(0, 1))
+	var arrows: int = 0
+	for mark: Dictionary in [move, other]:
+		arrows += int(FollowMarks.mark_parts(mark, FollowMarks.NO_CELL, Vector2i.ZERO, from).has(FollowMarks.PART_ARROW))
+	assert_eq(arrows, 1, "two moves left: one arrow")
+
+
+## The framed step's ghost is clearer than the later ones', in both forms of
+## a step that sets a piece down.
+func test_the_framed_ghost_is_clearer_than_the_later_ones() -> void:
+	for form: StringName in [LookLevel.GHOST_GLASS, LookLevel.GHOST_OUTLINE]:
+		var later: float = FollowMarks.pill_alpha(form, FollowPlan.STILL_ALPHA)
+		var framed: float = FollowMarks.framed_pill_alpha(form, 1.0)
+		assert_true(framed >= later + 0.15, "%s: %.2f in the frame, %.2f later" % [form, framed, later])
 
 
 func test_parts_of_a_turn_have_no_pill() -> void:
 	var turn: Dictionary = _mark(FollowPlan.STATE_TURN, Vector2i(2, 1), Vector2i.RIGHT, Vector2i.UP, Vector2i(2, 1))
-	assert_eq(FollowMarks.mark_parts(turn), [FollowMarks.PART_GLYPH, FollowMarks.PART_TICK] as Array[StringName], "turn glyph and facing tick")
+	assert_eq(FollowMarks.mark_parts(turn), [FollowMarks.PART_WANTED, FollowMarks.PART_GLYPH] as Array[StringName], "the head to come and the turn sign")
 
 
 func test_parts_of_an_extra_are_a_dim_edge() -> void:
 	var extra: Dictionary = _mark(FollowPlan.STATE_EXTRA, Vector2i(0, 0), Vector2i.RIGHT, Vector2i.RIGHT, Vector2i(0, 0))
 	assert_eq(FollowMarks.mark_parts(extra), [FollowMarks.PART_DIM_EDGE] as Array[StringName])
+
+
+## THE PLAYED PICTURE: the step being played says more than its still mark: the
+## dashed edge of its cell, and for a move the dim edge of the cell it leaves
+## and its arrow.
+func test_the_played_step_shows_its_cells() -> void:
+	var cell: Vector2i = Vector2i(3, 3)
+	var place: Dictionary = _mark(FollowPlan.STATE_EMPTY, cell, Vector2i.DOWN, Vector2i.ZERO, cell)
+	assert_eq(FollowMarks.played_parts(place), [FollowMarks.PART_EDGE, FollowMarks.PART_PILL] as Array[StringName], "a place")
+	var move: Dictionary = _mark(FollowPlan.STATE_EMPTY, cell, Vector2i.DOWN, Vector2i.RIGHT, Vector2i(2, 2))
+	assert_eq(FollowMarks.played_parts(move), [FollowMarks.PART_SOURCE, FollowMarks.PART_EDGE, FollowMarks.PART_PILL, FollowMarks.PART_ARROW] as Array[StringName], "a move")
+	var turn: Dictionary = _mark(FollowPlan.STATE_TURN, cell, Vector2i.DOWN, Vector2i.RIGHT, cell)
+	assert_eq(FollowMarks.played_parts(turn), FollowMarks.mark_parts(turn), "a turn: its still mark")
+	var extra: Dictionary = _mark(FollowPlan.STATE_EXTRA, cell, Vector2i.DOWN, Vector2i.DOWN, cell)
+	assert_eq(FollowMarks.played_parts(extra), FollowMarks.mark_parts(extra), "a removal: its still mark")
+
+
+## What only the played picture has goes without a cut: a finished step's edges
+## and arrow fall while the next ghost comes up, the last one's over the
+## settle; and when the first step is a move, its own come back over the
+## settle, because it is the still picture's framed step. At no time does the
+## demo show more than one arrow whole, and nothing jumps.
+func test_a_finished_step_gives_up_its_arrow_slowly() -> void:
+	var steps: Array = [
+		_step(FollowPlan.KIND_MOVE, Vector2i(3, 0), Vector2i(1, 0), RIGHT, DOWN),
+		_step(FollowPlan.KIND_MOVE, Vector2i(3, 2), Vector2i(1, 2), RIGHT, RIGHT),
+		_step(FollowPlan.KIND_PLACE, Vector2i(0, 3), Vector2i(0, 3), RIGHT, RIGHT),
+	]
+	var dt: float = 1.0 / 60.0
+	var last: Array[float] = [0.0, 0.0, 0.0]
+	var t: float = 0.0
+	var most: float = 0.0
+	while t < FollowPlan.duration(steps) + dt:
+		var pose: Dictionary = FollowPlan.pose_at(steps, minf(t, FollowPlan.duration(steps)))
+		var whole: int = 0
+		for index: int in int(pose["done_steps"]):
+			var share: float = FollowMarks.played_share(index, steps, pose)
+			if last[index] > 0.0 or index == 0:
+				most = maxf(most, last[index] - share)
+			whole += int(share >= 0.999)
+			last[index] = share
+		assert_true(whole <= 1, "%.2f s: %d finished steps show their way whole" % [t, whole])
+		t += dt
+	assert_true(most <= dt / UiStyle.LIGHT_EASE_MIN + 0.01, "no fall faster than the light rule (%.3f in a frame)" % most)
+	assert_eq(last, [1.0, 0.0, 0.0] as Array[float], "at the end: the first step's way alone, as the still picture has it")
+	var place_first: Array = [steps[2], steps[0]]
+	var end: Dictionary = FollowPlan.pose_at(place_first, FollowPlan.duration(place_first))
+	assert_eq(FollowMarks.played_share(0, place_first, end), 0.0, "a first step that places a piece: its ghost alone, in the frame")
+	assert_eq(FollowMarks.played_share(1, place_first, end), 0.0, "and the later move's arrow is gone")
+
+
+## A move's edge and arrow come and go with the now frame: whole with a frame
+## that came up from nothing (the played picture ended on them), rising as a
+## frame that glided there settles, falling on the cell it has left.
+func test_a_move_s_way_comes_and_goes_with_the_frame() -> void:
+	var dt: float = 1.0 / 60.0
+	var first: Vector2i = Vector2i(1, 1)
+	var second: Vector2i = Vector2i(4, 2)
+	assert_eq(FollowMarks.next_share(FollowMarks.frame_none(), first), 0.0, "no frame, no way")
+	assert_eq(FollowMarks.next_share(FollowMarks.frame_on(first), first), 1.0, "a hint's frame has it at once")
+	var state: Dictionary = FollowMarks.step_frame(FollowMarks.frame_none(), first, dt, false)
+	assert_eq(FollowMarks.next_share(state, first), 1.0, "a frame that comes up from nothing")
+	assert_eq(FollowMarks.next_share(state, second), 0.0, "and no other step's")
+	for i: int in 60:
+		state = FollowMarks.step_frame(state, first, dt, false)
+	state = FollowMarks.step_frame(state, second, dt, false)
+	var falling: float = FollowMarks.next_share(state, first)
+	var rising: float = FollowMarks.next_share(state, second)
+	assert_true(falling > 0.9 and rising < 0.1, "the frame just left: %.2f there, %.2f on the new cell" % [falling, rising])
+	for i: int in 90:
+		state = FollowMarks.step_frame(state, second, dt, false)
+		var now_first: float = FollowMarks.next_share(state, first)
+		var now_second: float = FollowMarks.next_share(state, second)
+		assert_true(absf(now_first - falling) <= dt / UiStyle.LIGHT_EASE_MIN + 0.001 and absf(now_second - rising) <= dt / UiStyle.LIGHT_EASE_MIN + 0.001, "frame %d: %.2f and %.2f, no jump" % [i, now_first, now_second])
+		falling = now_first
+		rising = now_second
+	assert_eq([falling, rising], [0.0, 1.0], "at rest: the framed step's way alone")
 
 
 ## THE SWAP CELL: a mark that waits for the operator on its cell to leave
@@ -109,16 +206,49 @@ func test_the_boards_ghost_replaces_the_pill() -> void:
 	var other: Array[StringName] = FollowMarks.mark_parts(place, Vector2i(1, 1), Vector2i.RIGHT)
 	assert_true(other.has(FollowMarks.PART_PILL), "a ghost on another cell changes nothing")
 	var turned: Array[StringName] = FollowMarks.mark_parts(place, cell, Vector2i.RIGHT)
-	assert_eq(turned, [FollowMarks.PART_EDGE, FollowMarks.PART_GLYPH, FollowMarks.PART_TICK] as Array[StringName], "the turn form on the empty cell")
+	assert_eq(turned, [FollowMarks.PART_WANTED, FollowMarks.PART_GLYPH] as Array[StringName], "the turn form on the empty cell")
 	var unknown: Array[StringName] = FollowMarks.mark_parts(place, cell)
 	assert_true(unknown.has(FollowMarks.PART_GLYPH) and not unknown.has(FollowMarks.PART_PILL), "an unknown facing reads as a turn")
 	var facing: Array[StringName] = FollowMarks.mark_parts(place, cell, Vector2i.DOWN)
-	assert_eq(facing, [FollowMarks.PART_EDGE, FollowMarks.PART_TICK] as Array[StringName], "already facing the wanted way: no glyph")
+	assert_true(facing.is_empty(), "already facing the wanted way: the board's ghost says it all")
 	var move: Dictionary = _mark(FollowPlan.STATE_EMPTY, cell, Vector2i.DOWN, Vector2i.RIGHT, Vector2i(0, 0))
-	var moved: Array[StringName] = FollowMarks.mark_parts(move, cell, Vector2i.DOWN)
-	assert_true(moved.has(FollowMarks.PART_ARROW) and not moved.has(FollowMarks.PART_PILL), "a move keeps its arrow")
+	var moved: Array[StringName] = FollowMarks.mark_parts(move, cell, Vector2i.DOWN, Vector2i(0, 0))
+	assert_true(moved.has(FollowMarks.PART_ARROW) and not moved.has(FollowMarks.PART_PILL), "the framed move keeps its arrow")
 	var turn: Dictionary = _mark(FollowPlan.STATE_TURN, cell, Vector2i.DOWN, Vector2i.UP, cell)
 	assert_eq(FollowMarks.mark_parts(turn, cell, Vector2i.RIGHT), FollowMarks.mark_parts(turn), "a turn mark is on a taken cell: no ghost there")
+
+
+## The turn sign on a cell with the board's own ghost turns that ghost: it
+## starts from the way the ghost faces, not from the piece of the plan.
+func test_the_sign_turns_the_boards_ghost() -> void:
+	var cell: Vector2i = Vector2i(2, 0)
+	var place: Dictionary = _mark(FollowPlan.STATE_EMPTY, cell, Vector2i.DOWN, Vector2i.ZERO, cell)
+	assert_eq(FollowMarks.under_ghost(place, cell, Vector2i.RIGHT)["have_dir"], Vector2i.RIGHT)
+	assert_eq(FollowMarks.under_ghost(place, Vector2i(1, 1), Vector2i.RIGHT), place, "a ghost elsewhere")
+	assert_eq(FollowMarks.under_ghost(place, FollowMarks.NO_CELL, Vector2i.RIGHT), place, "no ghost")
+	var turn: Dictionary = _mark(FollowPlan.STATE_TURN, cell, Vector2i.DOWN, Vector2i.UP, cell)
+	assert_eq(FollowMarks.under_ghost(turn, cell, Vector2i.RIGHT), turn, "a piece stands there: no ghost")
+
+
+## ONE ARROW (phone audit F3: a ghost had its chevron and a tick beside it,
+## read as two arrows): a cell with a pill that already faces the wanted way
+## never has the head to come too; that stands only where the piece there
+## still faces another way, always with the turn sign.
+func test_a_cell_never_shows_two_arrows_the_same_way() -> void:
+	var cell: Vector2i = Vector2i(1, 1)
+	for state: StringName in [FollowPlan.STATE_EMPTY, FollowPlan.STATE_TURN, FollowPlan.STATE_EXTRA]:
+		for from: Vector2i in [cell, Vector2i(0, 0)]:
+			for ghost: Vector2i in [FollowMarks.NO_CELL, cell]:
+				for ghost_dir: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT]:
+					for frame: Vector2i in [FollowMarks.NO_CELL, cell]:
+						var parts: Array[StringName] = FollowMarks.mark_parts(_mark(state, cell, Vector2i.LEFT, Vector2i.UP, from), ghost, ghost_dir, frame)
+						var what: String = "%s from %s ghost %s %s frame %s: %s" % [state, from, ghost, ghost_dir, frame, parts]
+						assert_false(parts.has(FollowMarks.PART_PILL) and parts.has(FollowMarks.PART_WANTED), what)
+						if state == FollowPlan.STATE_EMPTY and ghost == cell and ghost_dir == Vector2i.LEFT:
+							assert_false(parts.has(FollowMarks.PART_WANTED), what)
+						if state == FollowPlan.STATE_TURN:
+							assert_true(parts.has(FollowMarks.PART_WANTED), what)
+						assert_eq(parts.has(FollowMarks.PART_WANTED), parts.has(FollowMarks.PART_GLYPH), what)
 
 
 func test_no_part_is_text_and_every_part_is_known() -> void:
@@ -138,7 +268,7 @@ func test_a_played_step_leaves_the_still_mark() -> void:
 	var move: Dictionary = FollowMarks.mark_of_step(_step(FollowPlan.KIND_MOVE, Vector2i(3, 3), Vector2i(2, 2), Vector2i.RIGHT, Vector2i.UP))
 	assert_eq(move["state"], FollowPlan.STATE_EMPTY)
 	assert_eq(move["from"], Vector2i(2, 2), "the source of the move")
-	assert_true(FollowMarks.mark_parts(move).has(FollowMarks.PART_ARROW))
+	assert_true(FollowMarks.played_parts(move).has(FollowMarks.PART_ARROW), "while it plays it shows its way")
 	var turn: Dictionary = FollowMarks.mark_of_step(_step(FollowPlan.KIND_TURN, Vector2i(2, 1), Vector2i(2, 1), Vector2i.UP, Vector2i.RIGHT))
 	assert_eq(turn["state"], FollowPlan.STATE_TURN)
 	assert_eq(turn["have_dir"], Vector2i.UP)
@@ -184,6 +314,14 @@ func test_forms_colours_and_strengths() -> void:
 	assert_eq(FollowMarks.mark_color(outline), ThemePalette.focus(), "outline: focus.ring")
 	# Glass: the lines are faint but never fainter than the pill.
 	assert_eq(FollowMarks.pill_alpha(glass, FollowPlan.STILL_ALPHA), FollowPlan.STILL_ALPHA)
+	assert_eq(FollowMarks.pill_alpha(glass, 0.0), 0.0)
+	# The piece being shown reads at once (phone audit F3): played, and in
+	# the now frame.
+	assert_true(FollowMarks.pill_alpha(glass, FollowPlan.PLAY_ALPHA) >= 0.8, "a played ghost is clear (%.2f)" % FollowMarks.pill_alpha(glass, FollowPlan.PLAY_ALPHA))
+	assert_true(FollowMarks.framed_pill_alpha(glass, 1.0) >= 0.75, "the ghost in the now frame is clear (%.2f)" % FollowMarks.framed_pill_alpha(glass, 1.0))
+	assert_true(FollowMarks.framed_pill_alpha(glass, 1.0) < 1.0, "and still no placed piece")
+	assert_eq(FollowMarks.framed_pill_alpha(glass, 0.0), FollowMarks.pill_alpha(glass, FollowPlan.STILL_ALPHA), "it rises with the frame from the still strength")
+	assert_true(FollowMarks.framed_pill_alpha(outline, 1.0) >= FollowMarks.OUTLINE_PILL_ALPHA)
 	assert_true(FollowMarks.line_alpha(glass, FollowPlan.STILL_ALPHA) >= FollowPlan.STILL_ALPHA)
 	assert_true(FollowMarks.line_alpha(glass, FollowPlan.STILL_ALPHA) < FollowMarks.line_alpha(glass, FollowPlan.PLAY_ALPHA), "the still marks are fainter than the played ones")
 	assert_true(FollowMarks.line_alpha(glass, 1.0) <= 1.0)
@@ -298,7 +436,7 @@ func test_a_removal_fades_after_its_last_tap() -> void:
 func test_the_frame_cell_has_no_second_edge() -> void:
 	var cell: Vector2i = Vector2i(2, 1)
 	var place: Dictionary = _mark(FollowPlan.STATE_EMPTY, cell, Vector2i.DOWN, Vector2i.ZERO, cell)
-	assert_eq(FollowMarks.mark_parts(place, FollowMarks.NO_CELL, Vector2i.ZERO, cell), [FollowMarks.PART_PILL, FollowMarks.PART_TICK] as Array[StringName], "a place: the pill and the tick in the frame")
+	assert_eq(FollowMarks.mark_parts(place, FollowMarks.NO_CELL, Vector2i.ZERO, cell), [FollowMarks.PART_PILL] as Array[StringName], "a place: the pill alone in the frame, its chevron the one arrow")
 	assert_eq(FollowMarks.mark_parts(place, FollowMarks.NO_CELL, Vector2i.ZERO, Vector2i(0, 0)), FollowMarks.mark_parts(place), "a frame elsewhere changes nothing")
 	var extra: Dictionary = _mark(FollowPlan.STATE_EXTRA, cell, Vector2i.LEFT, Vector2i.LEFT, cell)
 	assert_true(FollowMarks.mark_parts(extra, FollowMarks.NO_CELL, Vector2i.ZERO, cell).is_empty(), "a removal: the frame alone")
@@ -306,6 +444,13 @@ func test_the_frame_cell_has_no_second_edge() -> void:
 	var moved: Array[StringName] = FollowMarks.mark_parts(move, FollowMarks.NO_CELL, Vector2i.ZERO, cell)
 	assert_true(not moved.has(FollowMarks.PART_SOURCE) and moved.has(FollowMarks.PART_ARROW) and moved.has(FollowMarks.PART_EDGE) and moved.has(FollowMarks.PART_PILL),
 		"a move framed on its source: the arrow and the dashed target stay, the source edge is the frame")
+	# A turn keeps its sign and the head to come in the frame: both stand
+	# inside the cell, off the frame's line (r17_32-02; until then the head
+	# alone, filled, beside the piece's own).
+	for want: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]:
+		var turn: Dictionary = _mark(FollowPlan.STATE_TURN, cell, want, Vector2i.UP, cell)
+		assert_eq(FollowMarks.mark_parts(turn, FollowMarks.NO_CELL, Vector2i.ZERO, cell), [FollowMarks.PART_WANTED, FollowMarks.PART_GLYPH] as Array[StringName], "a turn in the frame, to %s" % want)
+		assert_true(FollowMarks.handed_over(turn, FollowMarks.NO_CELL, Vector2i.ZERO, cell).is_empty(), "nothing of it goes when the frame comes")
 
 
 ## THE SWAP CELL under the frame: nothing of the wanted operator is drawn
@@ -382,22 +527,146 @@ func test_the_frame_hands_over_the_edge_with_eased_alphas() -> void:
 	while Vector2(state["at"]) != Vector2(other):
 		state = FollowMarks.step_frame(state, other, dt, false)
 	assert_true(FollowMarks.frame_edge_share(state, other) > 0.9, "arrived: the hand-over starts, not a cut (%.3f)" % FollowMarks.frame_edge_share(state, other))
+	# The cell the frame left: its edge comes back and its ghost dims the
+	# same way, never in one frame.
+	assert_near(FollowMarks.framed_share(state, other), 1.0 - FollowMarks.frame_edge_share(state, other), "the two shares are one")
+	for i: int in 60:
+		state = FollowMarks.step_frame(state, other, dt, false)
+	state = FollowMarks.step_frame(state, cell, dt, false)
+	var left: float = FollowMarks.framed_share(state, other)
+	assert_true(left > 0.9 and left < 1.0, "just left: the old cell still has the frame's look, falling (%.3f)" % left)
+	seconds = dt
+	while FollowMarks.framed_share(state, other) > 0.0 and seconds < 5.0:
+		state = FollowMarks.step_frame(state, cell, dt, false)
+		seconds += dt
+	assert_true(seconds >= UiStyle.LIGHT_EASE_MIN - 0.02, "it falls over LIGHT_EASE_MIN too (%.2f s)" % seconds)
+	assert_eq(FollowMarks.framed_share(FollowMarks.frame_none(), cell), 0.0, "no frame: no cell has its look")
 	# What is handed over: exactly the parts the frame leaves out.
 	var place: Dictionary = _mark(FollowPlan.STATE_EMPTY, cell, Vector2i.DOWN, Vector2i.ZERO, cell)
-	assert_eq(FollowMarks.handed_over(place, FollowMarks.NO_CELL, Vector2i.ZERO, cell), [FollowMarks.PART_EDGE] as Array[StringName])
+	assert_true(FollowMarks.handed_over(place, FollowMarks.NO_CELL, Vector2i.ZERO, cell).is_empty(), "a place has no edge of its own to hand over")
 	var extra: Dictionary = _mark(FollowPlan.STATE_EXTRA, cell, Vector2i.LEFT, Vector2i.LEFT, cell)
 	assert_eq(FollowMarks.handed_over(extra, FollowMarks.NO_CELL, Vector2i.ZERO, cell), [FollowMarks.PART_DIM_EDGE] as Array[StringName])
-	assert_true(FollowMarks.handed_over(place, FollowMarks.NO_CELL, Vector2i.ZERO, Vector2i(0, 0)).is_empty(), "a frame elsewhere hands nothing over")
+	assert_true(FollowMarks.handed_over(extra, FollowMarks.NO_CELL, Vector2i.ZERO, Vector2i(0, 0)).is_empty(), "a frame elsewhere hands nothing over")
+
+
+## THE NOW FRAME (phone audit F3): one thin line, 2 to 3 px and between them
+## 6 % of the cell, with a soft glow outside it. It
+## differs from the keyboard cursor's ring by that glow and by being warm, in
+## high contrast by its second line, never by colour alone.
+func test_the_now_frame_is_one_thin_line() -> void:
+	for cell: float in [22.0, 24.0, 30.0, 40.0, 50.0, 64.0, 104.0]:
+		for cursor: float in [float(UiStyle.BORDER_FOCUS), float(UiStyle.BORDER_FOCUS_HIGH_CONTRAST)]:
+			var width: float = FollowMarks.frame_width(LookLevel.GHOST_GLASS, cursor, cell)
+			assert_true(width <= maxf(2.0, cell * 0.06) + 0.001 and width <= 3.0, "cell %.0f: at most 6 %% of the cell and 3 px (%.2f)" % [cell, width])
+			assert_true(width >= 2.0, "cell %.0f: at least 2 px, so a phone's small cells show it (%.2f)" % [cell, width])
+			var contrast: float = FollowMarks.frame_width(LookLevel.GHOST_OUTLINE, cursor, cell)
+			assert_true(contrast >= 2.0 and contrast <= cursor + 1.0, "cell %.0f: high contrast keeps a strong line (%.2f)" % [cell, contrast])
+			assert_true(contrast <= maxf(2.0, cell * 0.08) + 0.001, "cell %.0f: and leaves the piece its room (%.2f)" % [cell, contrast])
 
 
 func test_the_now_frame_differs_from_the_cursor_by_shape() -> void:
-	for cell: float in [24.0, 40.0, 64.0, 104.0]:
-		for cursor: float in [float(UiStyle.BORDER_FOCUS), float(UiStyle.BORDER_FOCUS_HIGH_CONTRAST)]:
-			var width: float = FollowMarks.frame_width(cursor, cell)
-			assert_true(width >= cursor + 1.0, "cell %.0f: thicker than the cursor ring (%.1f > %.1f)" % [cell, width, cursor])
 	assert_true(FollowMarks.frame_glow(LookLevel.GHOST_GLASS, false), "glass: lit")
 	assert_false(FollowMarks.frame_glow(LookLevel.GHOST_GLASS, true), "reduced motion: no glow")
 	assert_false(FollowMarks.frame_glow(LookLevel.GHOST_OUTLINE, false), "high contrast: no glow")
 	assert_true(FollowMarks.frame_inner(LookLevel.GHOST_OUTLINE) and not FollowMarks.frame_inner(LookLevel.GHOST_GLASS), "high contrast: the inner line instead")
 	assert_eq(FollowMarks.mark_color(LookLevel.GHOST_OUTLINE), ThemePalette.focus(), "high contrast: focus.ring")
 	assert_eq(FollowMarks.mark_color(LookLevel.GHOST_GLASS), ThemePalette.solus(), "glass: light.solus, never red")
+
+
+## THE PATH UNDER A DEMO (phone audit): the path preview opens in a cell only
+## when the ghost of its step stands there. Before that the hole would show
+## nothing and read as a broken path.
+func test_a_demo_opens_the_path_only_where_its_ghost_stands() -> void:
+	var first: Vector2i = Vector2i(2, 1)
+	var second: Vector2i = Vector2i(4, 3)
+	var steps: Array = [
+		_step(FollowPlan.KIND_PLACE, first, first, RIGHT, RIGHT),
+		_step(FollowPlan.KIND_PLACE, second, second, RIGHT, DOWN),
+	]
+	assert_true(FollowMarks.pose_cells(FollowPlan.pose_at(steps, 0.0), steps).is_empty(), "at the start the path is whole")
+	var most: int = 0
+	var t: float = 0.0
+	while t < FollowPlan.duration(steps):
+		var pose: Dictionary = FollowPlan.pose_at(steps, t)
+		var cells: Dictionary[Vector2i, bool] = FollowMarks.pose_cells(pose, steps)
+		assert_true(cells.size() >= most, "%.2f s: a cell that has opened stays open" % t)
+		most = maxi(most, cells.size())
+		var ghost: Dictionary = pose["ghost"]
+		for index: int in steps.size():
+			var pos: Vector2i = steps[index]["pos"]
+			var strength: float = 0.0
+			if index < int(pose["done_steps"]):
+				strength = 1.0
+			elif index == int(pose["done_steps"]) and not ghost.is_empty():
+				strength = float(ghost["alpha"]) / FollowPlan.PLAY_ALPHA
+			if strength <= 0.0:
+				assert_false(cells.has(pos), "%.2f s: nothing is drawn at %s yet, so the path runs on" % [t, pos])
+			elif strength >= 1.0:
+				assert_true(cells.has(pos), "%.2f s: the path does not run through the ghost at %s" % [t, pos])
+		t += 0.02
+	assert_eq(FollowMarks.pose_cells(FollowPlan.pose_at(steps, FollowPlan.duration(steps)), steps).size(), 2, "at the end both")
+
+
+## A move's ghost slides over other cells: the path under it stays whole and
+## opens in the cell where the piece comes to rest.
+func test_a_sliding_ghost_opens_the_path_where_it_arrives() -> void:
+	var from: Vector2i = Vector2i(0, 2)
+	var to: Vector2i = Vector2i(3, 2)
+	var steps: Array = [_step(FollowPlan.KIND_MOVE, to, from, RIGHT, RIGHT)]
+	var opened: bool = false
+	var t: float = 0.0
+	while t <= FollowPlan.duration(steps):
+		var pose: Dictionary = FollowPlan.pose_at(steps, t)
+		var cells: Dictionary[Vector2i, bool] = FollowMarks.pose_cells(pose, steps)
+		var ghost: Dictionary = pose["ghost"]
+		if not ghost.is_empty() and Vector2i((ghost["at"] as Vector2).round()) != to:
+			assert_true(cells.is_empty(), "%.2f s: the ghost is on its way at %s, no cell is open" % [t, ghost["at"]])
+		opened = opened or cells.has(to)
+		t += 0.02
+	assert_true(opened, "the target opens once the ghost is there")
+
+
+## The cells whose marks show (a lost stream's cross keeps off them): none
+## while nothing is drawn yet, a step's from the moment its mark begins to
+## come up, a finished step's for good; every open cell is one of them.
+func test_a_cell_is_marked_from_the_first_moment_its_mark_shows() -> void:
+	var steps: Array = [
+		_step(FollowPlan.KIND_PLACE, Vector2i(1, 1), Vector2i(1, 1), Vector2i.ZERO, DOWN),
+		_step(FollowPlan.KIND_MOVE, Vector2i(3, 2), Vector2i(0, 2), RIGHT, RIGHT),
+	]
+	assert_true(FollowMarks.marked_cells(FollowPlan.pose_at(steps, 0.0), steps).is_empty(), "nothing is drawn at the start")
+	var seen: Array[int] = []
+	var t: float = 0.0
+	while t < FollowPlan.duration(steps):
+		var pose: Dictionary = FollowPlan.pose_at(steps, t)
+		var cells: Dictionary[Vector2i, bool] = FollowMarks.marked_cells(pose, steps)
+		var ghost: Dictionary = pose["ghost"]
+		var started: int = int(pose["done_steps"]) + int(not ghost.is_empty())
+		assert_eq(cells.has(Vector2i(1, 1)), started >= 1, "%.2f s: the first step's cell" % t)
+		for at: Vector2i in [Vector2i(3, 2), Vector2i(0, 2)]:
+			assert_eq(cells.has(at), started >= 2, "%.2f s: the move's cell %s" % [t, at])
+		for at: Vector2i in FollowMarks.pose_cells(pose, steps):
+			assert_true(cells.has(at), "%.2f s: %s is open and marked" % [t, at])
+		if not seen.has(cells.size()):
+			seen.append(cells.size())
+		t += 0.02
+	assert_eq(seen, [0, 1, 3] as Array[int], "one after the other")
+	var gone: Array = [_step(FollowPlan.KIND_REMOVE, Vector2i(1, 1), Vector2i(1, 1), DOWN, Vector2i.ZERO)]
+	assert_true(FollowMarks.marked_cells(FollowPlan.pose_at(gone, FollowPlan.duration(gone)), gone).is_empty(), "a finished removal leaves no mark")
+
+
+## A removal takes a piece away: its cell gets no hole of its own.
+func test_a_removal_opens_no_path() -> void:
+	var at: Vector2i = Vector2i(1, 1)
+	var steps: Array = [_step(FollowPlan.KIND_REMOVE, at, at, DOWN, Vector2i.ZERO)]
+	assert_true(FollowMarks.pose_cells(FollowPlan.pose_at(steps, FollowPlan.duration(steps)), steps).is_empty())
+
+
+## A hint's frame (HintOverlay): whole on its cell from the start, so the
+## mark there has no edge of its own.
+func test_a_whole_frame_has_its_cells_look() -> void:
+	var state: Dictionary = FollowMarks.frame_on(Vector2i(2, 1))
+	assert_eq(FollowMarks.framed_share(state, Vector2i(2, 1)), 1.0)
+	assert_eq(FollowMarks.framed_share(state, Vector2i(1, 1)), 0.0)
+	assert_eq(FollowMarks.frame_on(FollowMarks.NO_CELL), FollowMarks.frame_none())
+	assert_eq(state.keys(), FollowMarks.frame_none().keys(), "the state has the keys step_frame() works on")

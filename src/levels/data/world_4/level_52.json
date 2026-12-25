@@ -3,21 +3,21 @@
   "number": 52,
   "name": "Cold Shards",
   "world": 4,
-  "intro": "A cold board: break each wave's clusters with the Prism.",
-  "hint": "Only broken clusters warm the gauge enough. Move the Prism onto the stream that sends clusters this wave and turn its pieces to the Observer.",
+  "intro": "A cold board: break each wave's 9s with the Prism.",
+  "hint": "Only broken 9s heat the gauge enough. Each wave, put the Prism on the stream that sends 9s, facing the Observer.",
   "tutorial": [
     {
-      "caption": "The [divider:Prism] breaks | a cluster into 2s",
+      "caption": "Too cold? | A [divider:Prism] [chaos:heats] it up",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 9}],
         "collection_zones": [{"position": [4, 1], "accepts": ["red", "blue"], "required": 9}],
         "operators": [{"type": "divider", "pos": [2, 1], "dir": "right"}],
-        "entropy": {"equilibrium_min": 40, "equilibrium_max": 70, "start": 36}
+        "entropy": {"equilibrium_min": 44, "equilibrium_max": 80, "start": 41}
       }
     },
     {
-      "caption": "Move it to | the next cluster",
+      "caption": "Move the [divider:Prism] | to the next 9",
       "demo": {
         "grid_size": [5, 5],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 9, "wave": [1, 0]}, {"position": [2, 4], "type": "red", "direction": "up", "density": 9, "wave": [0, 1]}],

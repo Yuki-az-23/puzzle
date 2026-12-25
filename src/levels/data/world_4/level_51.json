@@ -3,12 +3,12 @@
   "number": 51,
   "name": "Break It Down",
   "world": 4,
-  "intro": "Prism [/] breaks a particle into 2s; every second piece shifts type.",
-  "hint": "Extra pieces add chaos, and this board starts too calm. Turn each cluster to the Observer on its side of the Barrier; move the Prism to where the next cluster comes.",
-  "cue": "New: Prism [/].",
+  "intro": "Prism [/] breaks a particle into 2s; every second part shifts type.",
+  "hint": "A broken 9 heats the gauge, and it starts too cold. Each wave, put the Prism where the 9 comes, facing the Observer on that side of the Barrier.",
+  "cue": "New: a Prism [/] breaks big ones up.",
   "tutorial": [
     {
-      "caption": "The [divider:Prism] | breaks it into 2s",
+      "caption": "New piece: [divider:Prism]. | It breaks a 6 into 2s",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6}],
@@ -17,22 +17,12 @@
       }
     },
     {
-      "caption": "Every second piece | shifts to [blue:Frequency]",
+      "caption": "Every second 2 | shifts to [blue:Frequency]",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 4}],
         "collection_zones": [{"position": [4, 1], "accepts": ["red", "blue"], "required": 4}],
         "operators": [{"type": "divider", "pos": [2, 1], "dir": "right"}]
-      }
-    },
-    {
-      "caption": "Too calm? | Pieces add [chaos:chaos]",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 9}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red", "blue"], "required": 9}],
-        "operators": [{"type": "divider", "pos": [2, 1], "dir": "right"}],
-        "entropy": {"equilibrium_min": 40, "equilibrium_max": 70, "start": 36}
       }
     }
   ],

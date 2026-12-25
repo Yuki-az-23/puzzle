@@ -4,17 +4,27 @@
   "name": "Controlled Explosion",
   "world": 3,
   "intro": "Four waves: add or remove an Echo to size each wave.",
-  "hint": "Echoes add density and chaos; the Tide calms it. Double a wave of three or five before merging; six splits into threes alone; send a 4 to the Tide untouched. End in Equilibrium.",
+  "hint": "Echoes add particles and heat; the Tide cools. Double a wave of two, three or five before merging; six splits into threes alone; send a 4 to the Tide untouched. End in Equilibrium.",
   "tutorial": [
     {
-      "caption": "Double, merge, split, | then [subtractor:refine]",
+      "caption": "Every copy | [chaos:heats] the gauge",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [3]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 6}],
+        "operators": [{"type": "multiplier", "pos": [2, 1], "dir": "right"}],
+        "entropy": {"equilibrium_max": 66, "start": 50}
+      }
+    },
+    {
+      "caption": "[multiplier:Copy], [adder:merge], [multiplier:split], | then [subtractor:refine]",
       "cue": "combo",
       "demo": {
         "grid_size": [7, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [3]}],
         "collection_zones": [{"position": [6, 1], "accepts": ["red"], "required": 6}],
         "operators": [{"type": "multiplier", "pos": [1, 1], "dir": "right"}, {"type": "adder", "pos": [2, 1], "dir": "right"}, {"type": "multiplier", "pos": [3, 1], "dir": "right"}, {"type": "subtractor", "pos": [5, 1], "dir": "right"}],
-        "entropy": {"start": 50}
+        "entropy": {"equilibrium_max": 66, "start": 50}
       }
     },
     {
@@ -25,12 +35,8 @@
         "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [6]}],
         "collection_zones": [{"position": [6, 1], "accepts": ["red"], "required": 6}],
         "operators": [{"type": "adder", "pos": [1, 1], "dir": "right"}, {"type": "multiplier", "pos": [3, 1], "dir": "right"}, {"type": "subtractor", "pos": [5, 1], "dir": "right"}],
-        "entropy": {"start": 50}
+        "entropy": {"equilibrium_max": 66, "start": 50}
       }
-    },
-    {
-      "caption": "End inside | the [good:Equilibrium zone]",
-      "point": "gauge"
     }
   ],
   "grid_size": [9, 9],

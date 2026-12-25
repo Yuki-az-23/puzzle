@@ -145,8 +145,8 @@ func test_ends_and_joints_are_rounded() -> void:
 	assert_eq(HudIcons.round_points(PackedVector2Array()).size(), 0)
 
 
-func test_restart_and_rotate_are_a_ring_round_the_middle() -> void:
-	for id: StringName in [&"restart", &"rotate"]:
+func test_restart_is_a_ring_round_the_middle() -> void:
+	for id: StringName in [&"restart"]:
 		var ring: PackedVector2Array = HudIcons.strokes(id, UNIT)[0]
 		# All but the last point (the straight run into the arrowhead).
 		for index: int in ring.size() - 1:
@@ -156,7 +156,6 @@ func test_restart_and_rotate_are_a_ring_round_the_middle() -> void:
 		assert_near(head[0].distance_to(head[1]), 0.16, "%s: arrowhead arm" % id)
 		assert_near(head[2].distance_to(head[1]), 0.16, "%s: arrowhead arm" % id)
 		assert_true(head[1].is_equal_approx(ring[ring.size() - 1]), "%s: the head sits on the ring's end" % id)
-	assert_eq(HudIcons.dots(&"rotate", UNIT).size(), 1, "rotate turns round a dot")
 	assert_eq(HudIcons.dots(&"restart", UNIT).size(), 0)
 
 
@@ -177,11 +176,12 @@ func test_labelled_row_shares_one_width() -> void:
 	short.free()
 
 
-func test_ids_are_the_fourteen() -> void:
-	# The thirteen of the simpler start's brief and the board's Notes toggle
-	# (spec 15.34, design B.3).
-	assert_eq(HudIcons.IDS.size(), 14)
-	for id: StringName in [&"menu", &"restart", &"settings", &"hint", &"tutorial", &"rewind", &"to_first", &"rotate", &"remove", &"skip", &"play", &"levels", &"quit", &"notes"]:
+func test_ids_are_the_twelve() -> void:
+	# The simpler start's brief and the board's Notes toggle (spec 15.34,
+	# design B.3), without rotate and remove: their buttons are gone (audit
+	# 2026-12-22, spec 15.34 amended).
+	assert_eq(HudIcons.IDS.size(), 12)
+	for id: StringName in [&"menu", &"restart", &"settings", &"hint", &"tutorial", &"rewind", &"to_first", &"skip", &"play", &"levels", &"quit", &"notes"]:
 		assert_true(HudIcons.IDS.has(id), "%s is an id" % id)
 
 

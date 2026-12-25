@@ -4,8 +4,8 @@
   "name": "Less Is More",
   "world": 1,
   "intro": "Can you win with fewer Kin?",
-  "hint": "A Kin facing left, just past an Emitter, sends its stream back through it.",
-  "cue": "New: the best uses fewer.",
+  "hint": "Right after a stream's start, a Kin facing left sends it back through the start.",
+  "cue": "New: win with 2 Kin to get 3 stars.",
   "tutorial": [
     {
       "caption": "This works | with two [adder:Kin]",

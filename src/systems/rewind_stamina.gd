@@ -204,6 +204,24 @@ func refusal_text(reason: StringName, to_first: bool, wave_index: int = -1) -> S
 	return ""
 
 
+## refusal_text() for the status line, as [whole, short, tiny] (the HUD
+## writes the longest that fits): what is wrong in everyday words, without
+## the prices, which the button's description and the spoken text keep.
+static func refusal_forms(reason: StringName) -> PackedStringArray:
+	match reason:
+		REASON_NOT_PLANNING:
+			var wait: String = I18n.t("Wait for the pulse to end.")
+			return PackedStringArray([I18n.t("Rewind works only while you plan a wave."), wait, wait])
+		REASON_FIRST_WAVE:
+			var first: String = I18n.t("This is the first wave.")
+			return PackedStringArray([I18n.t("This is wave 1: there is no earlier wave to rewind to."), first, first])
+		REASON_NO_STAMINA:
+			# The dots under the button's word, which level 30's lesson names.
+			return PackedStringArray([I18n.t("Rewind has too few dots left. They come back when you get further than before."),
+				I18n.t("Rewind has too few dots left."), I18n.t("Too few dots left.")])
+	return PackedStringArray(["", "", ""])
+
+
 ## The accessible description of the Rewind button (`to_first` false) or of
 ## the To wave 1 button (true): what it does, what it costs now, what is
 ## left, and, when it is refused, why.
@@ -212,10 +230,10 @@ func describe(to_first: bool, wave_index: int, planning: bool) -> String:
 	var first_price: int = cost(true, wave_index)
 	if to_first:
 		if first_price == COST_ONE:
-			text = I18n.t("Goes back to the planning of wave 1, with the operators as they were when wave 1 was fired. Costs %d stamina here, the same as one wave back, %s left.") % [
+			text = I18n.t("Goes back to the planning of wave 1, with the pieces as they were when wave 1 was fired. Costs %d stamina here, the same as one wave back, %s left.") % [
 				first_price, count_text()]
 		else:
-			text = I18n.t("Goes back to the planning of wave 1, with the operators as they were when wave 1 was fired. Costs %d stamina, %s left.") % [
+			text = I18n.t("Goes back to the planning of wave 1, with the pieces as they were when wave 1 was fired. Costs %d stamina, %s left.") % [
 				first_price, count_text()]
 	elif first_price == COST_ONE:
 		text = I18n.t("Rewind one wave, to wave 1. Costs %d stamina, %s left. Holding, or To wave 1, does the same here and also costs %d.") % [COST_ONE, count_text(), first_price]

@@ -3,21 +3,9 @@
   "number": 30,
   "name": "Own Road",
   "world": 1,
-  "intro": "Density over 9 is lost: give one stream its own road.",
-  "hint": "Over 9 in one Kin? Give a stream its own road, or take a Kin away. Rewind undoes a wave.",
+  "intro": "Over 9, the rest is lost: give one stream its own road.",
+  "hint": "A Kin holds at most 9: count what meets in each, and give a big stream its own road.",
   "tutorial": [
-    {
-      "caption": "Over 9 | is [bad:destroyed]",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [
-          {"position": [1, 1], "type": "red", "direction": "right", "wave": [5]},
-          {"position": [2, 2], "type": "red", "direction": "up", "wave": [5]}
-        ],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 9}],
-        "operators": [{"type": "adder", "pos": [2, 1], "dir": "right"}]
-      }
-    },
     {
       "caption": "Two roads: | [good:all collected]",
       "demo": {
@@ -32,6 +20,10 @@
           {"type": "adder", "pos": [4, 0], "dir": "down"}
         ]
       }
+    },
+    {
+      "caption": "Each dot on Rewind | takes back one wave",
+      "point": "rewind"
     }
   ],
   "grid_size": [5, 5],

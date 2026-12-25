@@ -4,74 +4,25 @@
   "name": "Both Waiting",
   "world": 4,
   "intro": "Both Observers wait; swap Echo, Tide and Kin each wave.",
-  "hint": "Feed both Observers every wave. Three Frequency: the Tide cools them; two: the Echo. Seven or more Amplitude would overheat through the Echo, so the Kin gathers them; otherwise the Echo doubles them.",
+  "hint": "Frequency: the Tide takes one or three, the Echo takes two. Amplitude: the Echo doubles four or six, the Kin takes one, seven or eight. Feed both Observers every wave.",
   "tutorial": [
     {
-      "caption": "Both wait. Unfed: one more. | Fed: one back.",
+      "caption": "Both [collector:Observers] wait: | feed them each wave",
       "cue": "place",
       "demo": {
-        "grid_size": [
-          5,
-          3
-        ],
+        "grid_size": [5, 4],
         "sources": [
-          {
-            "position": [
-              0,
-              1
-            ],
-            "type": "red",
-            "direction": "right",
-            "wave": [
-              1,
-              1,
-              1
-            ]
-          }
+          {"position": [0, 0], "type": "red", "direction": "right", "wave": [1, 1, 1]},
+          {"position": [0, 2], "type": "red", "direction": "right", "wave": [1, 1, 1]}
         ],
         "collection_zones": [
-          {
-            "position": [
-              4,
-              1
-            ],
-            "accepts": [
-              "red"
-            ],
-            "required": 1
-          },
-          {
-            "position": [
-              2,
-              0
-            ],
-            "accepts": [
-              "red"
-            ],
-            "required": 2,
-            "waiting": true
-          }
+          {"position": [4, 0], "accepts": ["red"], "required": 3, "waiting": true},
+          {"position": [2, 3], "accepts": ["red"], "required": 2, "waiting": true}
         ],
         "turns": [
-          {
-            "actions": []
-          },
-          {
-            "actions": [
-              {
-                "op": "place",
-                "type": "adder",
-                "pos": [
-                  2,
-                  1
-                ],
-                "dir": "up"
-              }
-            ]
-          },
-          {
-            "actions": []
-          }
+          {"actions": []},
+          {"actions": [{"op": "place", "type": "adder", "pos": [2, 2], "dir": "down"}]},
+          {"actions": []}
         ]
       }
     },

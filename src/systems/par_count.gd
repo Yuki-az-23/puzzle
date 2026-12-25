@@ -10,7 +10,7 @@ extends RefCounted
 ##     const ParCount := preload("res://src/systems/par_count.gd")
 ##     var best: int = ParCount.of_solution(level)
 ##     var used: int = ParCount.used_so_far(pulse_counts, board_now)
-##     chip.text = ParCount.chip_text(level, used, best)   # "Kin 2 · best 1"
+##     ParCount.chip_text(used, best)                # "Used 2 · best 1"
 ##
 ## HOW "USED" IS COUNTED (Task 5.1, first-world design): the pieces
 ## (operators) on the board at each pulse, and "used" is the most of them over
@@ -21,15 +21,18 @@ extends RefCounted
 ## (`board_now`), so it never drops below what was sent. Piece stars
 ## ("stars_by": "pieces") read the same number (GameSession.pieces_at_pulse /
 ## pieces_used(), par_best = of_solution()). On such a level the result
-## screen's Summary shows result_text() beside the stars, and the chip shows
-## only after the level's first win.
+## screen has no score: under the stars it says stars_text() and
+## next_star_text(), and the chip shows only after the level's first win.
 ##
-## TEXTS (every one through I18n): chip_text() "Kin 2 · best 1" (the display
-## name of the level's one operator type, or "Operators" on a level that
-## offers two or more types), spoken_text() its accessible name
-## ("2 operators used; the best solution uses 1."), result_text() the result
-## screen's Summary line ("You used 2; best is 1."). None of them names a
-## cell, place or direction of the solution.
+## TEXTS (every one through I18n): chip_text() "Used 2 · best 1" (the same
+## words on every level, mobile audit design 2026-12-22, E6; label_for() is
+## kept for its callers and is no longer drawn), spoken_text() its accessible
+## name ("2 operators used; the best solution uses 1."), result_text() a
+## score level's line on the result screen's Summary ("You used 2 pieces. The
+## best is 1."). On a level that stars by pieces: stars_text() ("You used 3
+## pieces. The best is 2.", at the best "2 pieces: that is the best.") and
+## next_star_text() ("Win with 2 pieces for the next star."). None of them
+## names a cell, place or direction of the solution.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
@@ -90,25 +93,53 @@ static func offered_types(level: LevelData) -> Array[int]:
 	return types
 
 
-## The chip's first word: the display name of the level's one operator type,
-## "Operators" when it offers two or more (or none).
+## What the level's pieces are called: the display name of its one operator
+## type, "Pieces" when it offers two or more (or none).
 static func label_for(level: LevelData) -> String:
 	var types: Array[int] = offered_types(level)
 	if types.size() == 1:
 		return Names.operator(types[0])
-	return I18n.t("Operators")
+	return I18n.t("Pieces")
 
 
-## "Kin 2 · best 1".
-static func chip_text(level: LevelData, used: int, best: int) -> String:
-	return I18n.t("%s %d · best %d") % [label_for(level), used, best]
+## "Used 2 · best 1".
+static func chip_text(used: int, best: int) -> String:
+	return I18n.t("Used %d · best %d") % [used, best]
 
 
 ## The chip's accessible name and tooltip.
 static func spoken_text(used: int, best: int) -> String:
-	return I18n.tn("%d operator used; the best solution uses %d.", "%d operators used; the best solution uses %d.", used) % [used, best]
+	return I18n.tn("%d piece used; the best solution uses %d.", "%d pieces used; the best solution uses %d.", used) % [used, best]
 
 
-## The result screen's Summary line.
+## The result screen's Summary line on a score level.
 static func result_text(used: int, best: int) -> String:
-	return I18n.t("You used %d; best is %d.") % [used, best]
+	return I18n.tn("You used %d piece. The best is %d.", "You used %d pieces. The best is %d.", used) % [used, best]
+
+
+## Under the stars of a won level that stars by pieces: what was used and the
+## best there is.
+static func stars_text(used: int, best: int) -> String:
+	if used <= best:
+		return I18n.tn("%d piece: that is the best.", "%d pieces: that is the best.", used) % used
+	return I18n.tn("You used %d piece. The best is %d.", "You used %d pieces. The best is %d.", used) % [used, best]
+
+
+## The most pieces that bring one star more than `stars` on a level that
+## stars by pieces (ScoreManager.stars_for_pieces()); 0 when there is none to
+## name (3 stars, or no win yet).
+static func next_star_pieces(stars: int, best: int) -> int:
+	match stars:
+		1:
+			return best + 1
+		2:
+			return best
+	return 0
+
+
+## What brings the next star there, "" when there is none to name.
+static func next_star_text(stars: int, best: int) -> String:
+	var need: int = next_star_pieces(stars, best)
+	if need <= 0:
+		return ""
+	return I18n.tn("Win with %d piece for the next star.", "Win with %d pieces for the next star.", need) % need

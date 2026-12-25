@@ -3,12 +3,12 @@
   "number": 1,
   "name": "First Pulse",
   "world": 1,
-  "intro": "Particles fly straight.",
-  "hint": "Put the Kin in the Emitter's column, level with the Observer, facing it.",
+  "intro": "Bring the stream to the Observer. It flies straight; a Kin [+] turns it.",
+  "hint": "Put the Kin where the stream meets the Observer's row.",
   "cue": "New: a Kin turns a stream.",
   "tutorial": [
     {
-      "caption": "[red:Particles] fly straight | and [bad:miss]",
+      "caption": "Bring the [red:stream] | to the [collector:Observer]",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 0], "type": "red", "direction": "down"}],
@@ -16,7 +16,7 @@
       }
     },
     {
-      "caption": "A [adder:Kin] | turns them its way",
+      "caption": "A [adder:Kin] turns it | toward the [collector:Observer]",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 0], "type": "red", "direction": "down"}],

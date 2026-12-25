@@ -19,13 +19,26 @@ extends SceneTree
 ## contrast). Then both screens on a 960x540 window (the compact layout,
 ## spec 15.16): the title fits without scrolling, every button and card is on
 ## screen horizontally and at least 44 px tall, the level select's Back,
-## total and detail line stay on screen, and every level name stays inside
-## its card (long names end in "..." with the full name in the tooltip).
+## total and detail line stay on screen, and every level name is whole
+## inside its card.
 ## Card fit at 960x540: at font scales 0.8, 1.0, 1.25, 1.5 and 2.0 (2.0 also
 ## in high contrast), with a long best score on one card, every card's
 ## content and every visible part of it lie inside the card, no label is
-## narrower than its text, every card is one size and at least 44 px tall,
-## and no card text is under 12 px.
+## narrower than its text, the cards of a row are one height and at least
+## 44 px tall, and no card text is under 12 px.
+## The words on the cards (phone audit 2026-12-22, #193): every locked card
+## says what opens it ("Win level 39 first", or the short form on all of them
+## alike) where an open card shows its stars, and no caption and no name is
+## cut or broken inside a word (SidewaysMenus.card_problems()): in every pass
+## above and below, and in every language at 752x290, 568x270, 402x679,
+## 320x460, 960x540 and 1280x720 at font 1.0 and 2.0 (_test_card_words()).
+## A finger on a card (src/ui/finger_scroll.gd) at 390x664 and 752x290: a
+## swipe moves the list and opens no level, a tap that trembles opens it.
+## The play data question on phones, in every language (audit design G9): one
+## paragraph per sentence where the card then fits, the words untouched, the
+## card always inside the window, whole at font scale 1.0 in English.
+## -- --select runs the level select passes alone, -- --finger the finger's,
+## -- --question the question's.
 ## The title never scrolls (style spec 4.1 / 5.4): at 1280x720 and 960x540,
 ## at font scales 0.8, 1.0, 1.5 and 2.0 (2.0 also in high contrast), it fits
 ## without scrolling, every button is on screen and at least 44 px tall, no
@@ -67,6 +80,12 @@ extends SceneTree
 ## reopens the level select with the focus on a card (focus_default()).
 ## Landscape walks the rows of five too: Down from level 1 to level 6, Up
 ## to Back, from world 1's last row (31) into world 2 (32-36).
+## The browser note (-- --note runs its pass alone; title_screen.gd, THE
+## NOTE): on computers' windows, phones upright and sideways and an iPad, at
+## font scales 1.0, 1.5 and 2.0, in English and Russian, it covers no part
+## of the title, its Dismiss is one line, and where there is no room for
+## both it stays away; at 1.0 it is there upright and on a computer. An
+## iPad, which calls itself a Mac, gets the phone's advice.
 ## The play data cards (choices, age, terms) and the browser note in the
 ## Dark Stage look (entry menu plan 1.6), at 1280x720 and 960x540 in both
 ## contrast modes and on every portrait pass: the scrim is calm.shade, the
@@ -108,6 +127,9 @@ const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 const PlayDataConsent := preload("res://src/ui/play_data_consent.gd")
 const SidewaysMenus := preload("res://tests/ui/sideways_menus.gd")
+const Finger := preload("res://tests/ui/finger.gd")
+const FingerScroll := preload("res://src/ui/finger_scroll.gd")
+const TapGuard := preload("res://src/ui/tap_guard.gd")
 
 
 ## Records what the sender would send (the "Not now" pass): nothing goes out.
@@ -128,6 +150,8 @@ const SCRATCH_SETTINGS: String = "user://test_menus_smoke_settings.cfg"
 const WATCHDOG_SEC: float = 420.0
 ## Levels in the game and the levels of each world (spec 15.40 as amended
 ## 2026-12-12 and the first world, Task 6.1: 64 levels, worlds of 31, 13, 6, 9 and 5).
+const PHONE_AGENT: String = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+const MAC_AGENT: String = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
 const LEVELS: int = 64
 const WORLD_SIZES: Array[int] = [31, 13, 6, 9, 5]
 
@@ -156,6 +180,8 @@ var _main: Control = null
 
 
 func _initialize() -> void:
+	# This test taps faster than a person can.
+	TapGuard.off = true
 	process_frame.connect(_run, CONNECT_ONE_SHOT)
 	create_timer(WATCHDOG_SEC).timeout.connect(_on_watchdog)
 
@@ -247,12 +273,31 @@ func _run() -> void:
 	await _frames(4)
 
 	var only_sideways: bool = OS.get_cmdline_user_args().has("--sideways")
-	if not only_sideways:
+	if OS.get_cmdline_user_args().has("--finger"):
+		await _test_select_finger()
+		await _test_title_finger()
+	elif OS.get_cmdline_user_args().has("--question"):
+		await _test_consent_paragraphs()
+	elif OS.get_cmdline_user_args().has("--note"):
+		await _test_note()
+	elif OS.get_cmdline_user_args().has("--row"):
+		await _test_select_row_upright()
+	elif OS.get_cmdline_user_args().has("--select"):
+		await _test_level_select()
+		await _test_compact()
+		await _test_card_fit()
+		await _test_level_select_portrait()
+		await _test_select_row_upright()
+		await _test_card_words()
+		await _test_select_finger()
+	elif not only_sideways:
 		await _test_title()
 		await _test_title_progress()
 		await _test_title_lead()
 		await _test_consent_look()
+		await _test_consent_paragraphs()
 		await _test_consent_not_now()
+		await _test_note()
 		await _test_level_select()
 		await _test_high_contrast()
 		await _test_compact()
@@ -260,8 +305,13 @@ func _run() -> void:
 		await _test_title_fit()
 		await _test_title_portrait()
 		await _test_level_select_portrait()
+		await _test_select_row_upright()
+		await _test_card_words()
+		await _test_select_finger()
+		await _test_title_finger()
 	# Only the sideways pass with -- --sideways.
-	await _test_sideways()
+	if not (OS.get_cmdline_user_args().has("--row") or OS.get_cmdline_user_args().has("--finger") or OS.get_cmdline_user_args().has("--question") or OS.get_cmdline_user_args().has("--note")):
+		await _test_sideways()
 
 	_section("teardown")
 	_main.queue_free()
@@ -611,14 +661,17 @@ func _test_level_select() -> void:
 	_check(status3 != null and not status3.visible, "a locked card has no 'Locked' word on it")
 	_check(String((_find("Level_40") as Button).accessibility_name).contains("locked"), "the accessible name still says locked")
 	var lock3: Label = (_find("Level_40") as Node).find_child("LockCaption", true, false) as Label
-	_check(lock3 != null and lock3.is_visible_in_tree() and lock3.text == "Earn at least one star on level 39 to unlock it.", "a locked card shows the unlock caption for its level (%s)" % (lock3.text if lock3 != null else "missing"))
-	_check(lock3 != null and lock3.size.x >= 120.0, "the caption has room to read (%.0f px wide)" % (lock3.size.x if lock3 != null else 0.0))
+	_check(lock3 != null and lock3.is_visible_in_tree() and lock3.text == "Win level 39 first", "a locked card says what opens it (%s)" % (lock3.text if lock3 != null else "missing"))
+	_check(String((_find("Level_40") as Button).accessibility_description) == "Earn at least one star on level 39 to unlock it.", "its description says the rule in full")
+	_check_card_words(screen, "1280x720")
 	var lock1: Label = (_find("Level_01") as Node).find_child("LockCaption", true, false) as Label
 	_check(lock1 != null and not lock1.visible, "an open card shows no unlock caption")
 	var stars1: Control = screen.call(&"stars_for", 1)
 	_check(stars1 != null and int(stars1.get(&"earned")) == 2 and int(stars1.get(&"total")) == 3, "level 1 shows 2 of 3 star LEDs")
 	var stars3: Control = screen.call(&"stars_for", 40)
-	_check(stars3 != null and stars3.visible and int(stars3.get(&"earned")) == 0, "a locked level shows three empty star sockets")
+	_check(stars3 != null and not stars3.visible, "a locked level says it where an open one shows its stars")
+	var stars2: Control = screen.call(&"stars_for", 39)
+	_check(stars2 != null and stars2.visible and int(stars2.get(&"earned")) == 0, "an open level without stars shows three empty star sockets")
 	var card1_h: float = (_find("Level_01") as Control).size.y
 	var card25_h: float = (_find("Level_%02d" % LEVELS) as Control).size.y
 	_check(is_equal_approx(card1_h, card25_h), "every card is one size (%.0f / %.0f)" % [card1_h, card25_h])
@@ -725,6 +778,54 @@ func _test_compact() -> void:
 	await _frames(3)
 
 
+## The cards of a row are one height (a long name or a stacked best score
+## makes only its own row higher).
+func _check_card_rows(screen: Node, where: String) -> void:
+	var uneven: PackedStringArray = PackedStringArray()
+	for node: Node in screen.find_children("Levels", "GridContainer", true, false):
+		var grid: GridContainer = node as GridContainer
+		for i: int in grid.get_child_count():
+			var first: Control = grid.get_child(i - i % grid.columns) as Control
+			var card: Control = grid.get_child(i) as Control
+			if not is_equal_approx(card.size.y, first.size.y) or not is_equal_approx(card.position.y, first.position.y):
+				uneven.append("%s %.0f, %s %.0f" % [card.name, card.size.y, first.name, first.size.y])
+	_check(uneven.is_empty(), "%s: the cards of a row are one height %s" % [where, str(uneven)])
+
+
+## No caption and no name cut (SidewaysMenus.card_problems()).
+func _check_card_words(screen: Node, where: String) -> void:
+	var cards: PackedStringArray = SidewaysMenus.card_problems(screen as Control)
+	_check(cards.is_empty(), "%s: every card says its words whole (%d: %s)" % [where, cards.size(), "; ".join(cards.slice(0, 6))])
+
+
+## Every language on phones and on both desktop sizes (see the header).
+func _test_card_words() -> void:
+	_section("the words on the cards in every language")
+	_settings.set(&"high_contrast_mode", false)
+	for frame: Vector2i in [Vector2i(752, 290), Vector2i(568, 270), Vector2i(402, 679), Vector2i(320, 460), Vector2i(960, 540), Vector2i(1280, 720)]:
+		if mini(frame.x, frame.y) < 500:
+			SidewaysMenus.begin_touch()
+		else:
+			SidewaysMenus.end_touch()
+		await _resize(frame)
+		for scale: float in [1.0, 2.0]:
+			await _set_setting(&"font_scale", &"font_scale", scale)
+			for language: StringName in I18n.LANGUAGES:
+				_settings.call(&"set_language", language)
+				await _frames(3)
+				await _navigate(&"level_select")
+				await _frames(8)
+				var where: String = "%dx%d font %.1f %s" % [frame.x, frame.y, scale, language]
+				_check_card_words(_screen(), where)
+				_check_card_rows(_screen(), where)
+	_settings.call(&"set_language", &"en")
+	I18n.clear_cache()
+	SidewaysMenus.end_touch()
+	await _set_setting(&"font_scale", &"font_scale", 1.0)
+	await _resize(Vector2i(1280, 720))
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
+
+
 ## Every level card's content fits its card in the compact layout (the
 ## layout measurer of screens/shots.gd found Level_01/Content 187 px wide
 ## in a 174 px card at font scale 1.0, 178 in 174 at 2.0).
@@ -746,7 +847,6 @@ func _test_card_fit() -> void:
 		var outside: PackedStringArray = PackedStringArray()
 		var cut: PackedStringArray = PackedStringArray()
 		var small: PackedStringArray = PackedStringArray()
-		var heights: Dictionary = {}
 		var too_short: PackedStringArray = PackedStringArray()
 		for n: int in range(1, LEVELS + 1):
 			var card: Button = _find("Level_%02d" % n) as Button
@@ -769,13 +869,13 @@ func _test_card_fit() -> void:
 						cut.append("Level_%02d/%s" % [n, label.name])
 					if not label.text.is_empty() and label.get_theme_font_size(&"font_size") < UiStyle.MIN_TEXT_PX:
 						small.append("Level_%02d/%s" % [n, label.name])
-			heights[roundi(card.size.y)] = true
 			if card.size.y < UiStyle.SIZE_TARGET - 0.5:
 				too_short.append(String(card.name))
 		_check(outside.is_empty(), "%s: every card's content fits its card %s" % [where, str(outside)])
 		_check(cut.is_empty(), "%s: no card label is narrower than its text %s" % [where, str(cut)])
 		_check(small.is_empty(), "%s: no card text under %d px %s" % [where, UiStyle.MIN_TEXT_PX, str(small)])
-		_check(heights.size() == 1, "%s: every card is one size %s" % [where, str(heights.keys())])
+		_check_card_rows(_screen(), where)
+		_check_card_words(_screen(), where)
 		_check(too_short.is_empty(), "%s: every card is at least %d px tall %s" % [where, UiStyle.SIZE_TARGET, str(too_short)])
 	await _set_setting(&"high_contrast_mode", &"high_contrast_mode", false)
 	await _set_setting(&"font_scale", &"font_scale", 1.0)
@@ -878,7 +978,7 @@ func _test_consent_look() -> void:
 				_settings.set(&"play_data_age_ok", -1)
 				_settings.set(&"play_data_terms_seen", 0)
 				_settings.set(&"play_data_not_now", 0)
-			screen.call(&"show_browser_note", screen.call(&"browser_note", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"))
+			screen.call(&"show_browser_note", screen.call(&"browser_note", PHONE_AGENT))
 			await _frames(3)
 			var note: PanelContainer = _find("BrowserNote") as PanelContainer
 			var note_box: StyleBox = note.get_theme_stylebox(&"panel") if note != null else null
@@ -889,6 +989,129 @@ func _test_consent_look() -> void:
 	await _set_setting(&"high_contrast_mode", &"high_contrast_mode", false)
 	root.size = Vector2i(1280, 720)
 	await _frames(3)
+	await _navigate(&"title")
+
+
+## The browser note keeps off the menu (title_screen.gd, THE NOTE). The
+## phone audit found it over Play on every iPhone held sideways, with its
+## Dismiss one letter wide, and over Settings in a small computer window.
+func _test_note() -> void:
+	_section("the browser note keeps off the menu")
+	_settings.set(&"high_contrast_mode", false)
+	await _navigate(&"title")
+	var first: Control = _screen() as Control
+	var phone: String = first.call(&"browser_note", PHONE_AGENT, 5)
+	var mac: String = first.call(&"browser_note", MAC_AGENT, 0)
+	_check(first.call(&"browser_note", MAC_AGENT, 5) == phone, "an iPad, which calls itself a Mac, gets the phone's advice")
+	_check(mac.contains("Chrome") and not phone.contains("Chrome"), "only a computer is sent to another browser (%s / %s)" % [mac, phone])
+	_check(phone.length() <= 80 and mac.length() <= 80, "the advice is one short thought (%d and %d letters)" % [phone.length(), mac.length()])
+	var windows: Array[Array] = [
+		[false, Vector2i(1280, 720)], [false, Vector2i(960, 540)], [false, Vector2i(1024, 768)],
+		[true, Vector2i(402, 679)], [true, Vector2i(360, 560)], [true, Vector2i(320, 460)], [true, Vector2i(744, 1026)],
+	]
+	for frame: Vector2i in SidewaysMenus.SIZES:
+		windows.append([true, frame])
+	for language: StringName in [&"en", &"ru"]:
+		_settings.call(&"set_language", language)
+		await _frames(4)
+		for window: Array in windows:
+			var touch: bool = window[0]
+			var frame: Vector2i = window[1]
+			if touch:
+				SidewaysMenus.begin_touch()
+			await _resize(frame)
+			for scale: float in [1.0, 1.5, 2.0]:
+				await _set_setting(&"font_scale", &"font_scale", scale)
+				await _navigate(&"title")
+				await _frames(3)
+				var title: Control = _screen() as Control
+				var where: String = "note %dx%d font %.1f %s" % [frame.x, frame.y, scale, language]
+				var bare: Array = [title.get(&"fit_arrangement"), title.get(&"fit_tier")]
+				title.call(&"show_browser_note", title.call(&"browser_note", PHONE_AGENT if touch else MAC_AGENT, 5 if touch else 0))
+				await _frames(4)
+				var sideways: bool = UiStyle.form() == UiStyle.FORM_SIDEWAYS
+				_check_note(where, root.get_visible_rect(), scale == 1.0 and not sideways and frame != Vector2i(320, 460))
+				title.call(&"show_browser_note", "")
+				await _frames(3)
+				_check([title.get(&"fit_arrangement"), title.get(&"fit_tier")] == bare, "%s: gone, the title is as it was" % where)
+			if touch:
+				await _set_setting(&"font_scale", &"font_scale", 1.0)
+				await _resize(Vector2i(1280, 720))
+				SidewaysMenus.end_touch()
+				UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
+	_settings.call(&"set_language", &"en")
+	I18n.clear_cache()
+	await _set_setting(&"font_scale", &"font_scale", 1.0)
+	await _frames(4)
+	await _navigate(&"title")
+
+
+## The note as it stands now: it covers no part of the title and its button
+## is one line high, or (unless `must_show`) it stays away.
+func _check_note(where: String, view: Rect2, must_show: bool) -> void:
+	var note: Control = _find("BrowserNote") as Control
+	if note == null or not note.is_visible_in_tree():
+		_check(not must_show, "%s: the note is there" % where)
+		return
+	var rect: Rect2 = note.get_global_rect()
+	_check(view.grow(0.5).encloses(rect), "%s: the note is inside the window (%s)" % [where, str(rect)])
+	var covered: PackedStringArray = PackedStringArray()
+	for part: String in ["Title", "Subtitle", "Pitch", "OperatorRow", "PlayButton", "PlaySubline", "LevelSelectButton", "SettingsButton", "QuitButton", "StarsRow", "KeyHintCaps", "LanguageBar"]:
+		var control: Control = _find(part) as Control
+		if control != null and control.is_visible_in_tree() and control.get_global_rect().intersection(rect).get_area() > 1.0:
+			covered.append(part)
+	_check(covered.is_empty(), "%s: the note covers nothing (%s)" % [where, ", ".join(covered)])
+	var dismiss: Button = _find("DismissNoteButton") as Button
+	var font: Font = dismiss.get_theme_font(&"font")
+	var font_px: int = dismiss.get_theme_font_size(&"font_size")
+	_check(dismiss.size.x >= font.get_string_size(dismiss.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px).x, "%s: Dismiss is one line (%s)" % [where, str(dismiss.size)])
+	_check(dismiss.size.x >= UiStyle.SIZE_TARGET - 0.5 and dismiss.size.y >= UiStyle.SIZE_TARGET - 0.5, "%s: Dismiss is at least 44 px (%s)" % [where, str(dismiss.size)])
+
+
+## The play data question in paragraphs (audit design G9, #201, #202): the
+## words are the catalog's, a line break where a space was; where the card
+## then still fits, one paragraph per sentence, and at font scale 1.0 the
+## English question is whole on every phone, upright and sideways. In every
+## language, also at font scale 2.0, the card with all its buttons is inside
+## the window, and its spoken text is one running text.
+func _test_consent_paragraphs() -> void:
+	_section("the play data question in paragraphs")
+	_settings.set(&"high_contrast_mode", false)
+	SidewaysMenus.begin_touch()
+	# The sizes at which the question stands in paragraphs, English, 1.0.
+	var grouped_at: Array[Vector2i] = [Vector2i(402, 679), Vector2i(360, 640), Vector2i(360, 560), Vector2i(752, 290), Vector2i(844, 390), Vector2i(870, 350)]
+	for lang: StringName in I18n.LANGUAGES:
+		_settings.call(&"set_language", lang)
+		for frame: Vector2i in [Vector2i(402, 679), Vector2i(360, 640), Vector2i(360, 560), Vector2i(320, 460), Vector2i(752, 290), Vector2i(568, 270), Vector2i(844, 390), Vector2i(870, 350)]:
+			await _resize(frame)
+			for font_scale: float in [1.0, 2.0]:
+				await _set_setting(&"font_scale", &"font_scale", font_scale)
+				await _navigate(&"title")
+				var dialog: Control = _screen().call(&"show_consent", &"choices") as Control
+				await _frames(5)
+				var at: String = "%s %dx%d font %.1f" % [lang, frame.x, frame.y, font_scale]
+				var body: Label = _find("ConsentBody") as Label
+				_check(body.text.replace("\n", " ") == I18n.t(PlayDataConsent.BODY), "%s: every word of the question is there" % at)
+				_check(not (_find("Body") as Control).accessibility_name.contains("\n"), "%s: spoken as one text" % at)
+				var out: PackedStringArray = PackedStringArray()
+				var view: Rect2 = root.get_visible_rect().grow(0.5)
+				for control: Control in [_find("ConsentPanel") as Control, _find("ConsentTitle") as Control] + Array(dialog.get(&"buttons")):
+					if not view.encloses(control.get_global_rect()):
+						out.append("%s %s" % [control.name, control.get_global_rect()])
+				_check(out.is_empty(), "%s: the card is inside the window (%s)" % [at, ", ".join(out)])
+				if lang == &"en" and font_scale == 1.0:
+					_check(not dialog.call(&"body_scrolls"), "%s: the whole question shows without a scroll" % at)
+					_check(dialog.call(&"grouped") == (frame in grouped_at) and body.text.contains("\n") == (frame in grouped_at), "%s: one paragraph per answer: %s" % [at, frame in grouped_at])
+				if frame == Vector2i(402, 679) and font_scale == 1.0:
+					_check(dialog.call(&"grouped") and not dialog.call(&"body_scrolls"), "%s: one paragraph per answer, whole" % at)
+				_check((_find("ConsentBody") as Label).get_theme_font_size(&"font_size") == UiStyle.type_px(&"body"), "%s: the text keeps its size" % at)
+	_settings.call(&"set_language", &"en")
+	I18n.clear_cache()
+	await _set_setting(&"font_scale", &"font_scale", 1.0)
+	await _navigate(&"title")
+	await _resize(Vector2i(1280, 720))
+	SidewaysMenus.end_touch()
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 	await _navigate(&"title")
 
 
@@ -1078,6 +1301,327 @@ func _test_title_fit() -> void:
 const PORTRAIT_FRAMES: Array[Vector2i] = [Vector2i(390, 664), Vector2i(360, 560), Vector2i(430, 740), Vector2i(768, 1024)]
 
 
+## A finger on a card (src/ui/finger_scroll.gd): a swipe moves the list and
+## opens no level, a tap that trembles still opens it. Upright and sideways,
+## on a touch phone.
+func _test_select_finger() -> void:
+	_section("level select: a finger scrolls from a card")
+	_settings.set(&"high_contrast_mode", false)
+	await _set_setting(&"font_scale", &"font_scale", 1.0)
+	_save.call(&"reset_progress")
+	_save.call(&"mark_all_tutorials_seen")
+	for n: int in range(1, 9):
+		_save.call(&"record_result", n, 200, 2)
+	SidewaysMenus.begin_touch()
+	Finger.begin()
+	for frame: Vector2i in [Vector2i(390, 664), Vector2i(752, 290)]:
+		await _resize(frame)
+		await _navigate(&"level_select", {"level_number": 1})
+		await _frames(8)
+		var screen: Control = _screen() as Control
+		var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+		var where: String = "%dx%d" % [frame.x, frame.y]
+		var stops: PackedStringArray = PackedStringArray()
+		_stopping(scroll, stops)
+		_check(stops.is_empty(), "%s: nothing in the list keeps a finger to itself (%s)" % [where, ", ".join(stops)])
+		scroll.scroll_vertical = 0
+		await _frames(2)
+		var see: Rect2 = scroll.get_global_rect()
+		var from: Vector2 = Vector2.ZERO
+		for n: int in range(1, 9):
+			var card: Control = screen.call(&"card_for", n) as Control
+			if see.encloses(card.get_global_rect()):
+				from = card.get_global_rect().get_center()
+		_check(from != Vector2.ZERO, "%s: a card is whole on the screen" % where)
+		var far: float = minf(120.0, from.y - 4.0)
+		var line: String = (screen.get("_detail_label") as Label).text
+		Finger.swipe(root, from, from - Vector2(0.0, far))
+		await _frames(2)
+		_check((screen.get("_detail_label") as Label).text == line, "%s: the line does not name the card a swipe began on ('%s')" % [where, (screen.get("_detail_label") as Label).text])
+		_check(_screen() == screen and scroll.scroll_vertical >= int(far) - 2 * FingerScroll.SLOP, "%s: a swipe of %.0f px up on a card moves the list (%d) and opens nothing" % [where, far, scroll.scroll_vertical])
+		# (opened again: the list still glides after the swipe)
+		await _navigate(&"title")
+		await _navigate(&"level_select", {"level_number": 1})
+		await _frames(8)
+		screen = _screen() as Control
+		(_find("Scroll") as ScrollContainer).scroll_vertical = 0
+		await _frames(2)
+		Finger.tap(root, from, Vector2(3.0, -4.0))
+		await _frames(6)
+		_check(_screen() != screen and _main.get(&"current_screen_id") == &"game", "%s: a tap that trembles 5 px opens the level (%s)" % [where, _main.get(&"current_screen_id")])
+		await _check_press_moves_nothing(where)
+		await _check_glide_stopped(where)
+		await _check_bar_taken(where)
+	Finger.end()
+	await _navigate(&"title")
+	await _resize(Vector2i(1280, 720))
+	SidewaysMenus.end_touch()
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
+	await _navigate(&"level_select")
+
+
+## A finger on the list's scroll bar whose touch the phone takes away leaves
+## the list where it is (it jumped to its start).
+func _check_bar_taken(where: String) -> void:
+	await _navigate(&"title")
+	await _navigate(&"level_select", {"level_number": 1})
+	await _frames(8)
+	var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+	scroll.scroll_vertical = 0
+	await _frames(2)
+	var box: Rect2 = scroll.get_v_scroll_bar().get_global_rect()
+	var at: Vector2 = Vector2(box.get_center().x, box.position.y + 6.0)
+	var to: Vector2 = at + Vector2(0.0, box.size.y * 0.3)
+	Finger.press(root, at, true)
+	Finger.move(root, at, to)
+	await _frames(1)
+	var there: int = scroll.scroll_vertical
+	_check(there > 20, "%s: a finger on the scroll bar moves the list (%d)" % [where, there])
+	Finger.take_away(root, to)
+	await _frames(2)
+	_check(scroll.scroll_vertical == there, "%s: taken away by the phone, the list stays there (%d -> %d)" % [where, there, scroll.scroll_vertical])
+
+
+## The title with large type on small phones: its page scrolls under a finger
+## that lands on a button too, and every button can be pressed where it shows.
+func _test_title_finger() -> void:
+	_section("title: a finger scrolls the page from a button")
+	_settings.set(&"high_contrast_mode", false)
+	_save.call(&"record_result", 1, 200, 3)
+	SidewaysMenus.begin_touch()
+	Finger.begin()
+	for spec: Array in [[Vector2i(568, 270), 2.0], [Vector2i(752, 290), 2.0], [Vector2i(360, 560), 2.0]]:
+		await _resize(spec[0])
+		await _set_setting(&"font_scale", &"font_scale", spec[1])
+		await _navigate(&"title")
+		await _frames(6)
+		var where: String = "%dx%d font %.1f" % [spec[0].x, spec[0].y, spec[1]]
+		var screen: Control = _screen() as Control
+		var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+		var most: int = roundi(scroll.get_v_scroll_bar().max_value - scroll.get_v_scroll_bar().page)
+		_check(most >= 20, "%s: the title's page scrolls (%d px)" % [where, most])
+		if most < 20:
+			continue
+		scroll.scroll_vertical = 0
+		await _frames(3)
+		var play: Rect2 = (_find("PlayButton") as Control).get_global_rect().intersection(scroll.get_global_rect())
+		_check(play.size.y >= 20.0, "%s: Play shows on entry (%s)" % [where, play])
+		var far: float = minf(80.0, float(most))
+		Finger.swipe(root, play.get_center(), play.get_center() - Vector2(4.0, far))
+		await _frames(20)
+		_check(_screen() == screen and scroll.scroll_vertical > 8, "%s: a swipe on Play moves the page (%d of %d) and starts nothing" % [where, scroll.scroll_vertical, most])
+		scroll.scroll_vertical = most
+		await Finger.rest(root)
+		var settings_button: Control = _find("SettingsButton") as Control
+		var shown: Rect2 = settings_button.get_global_rect().intersection(scroll.get_global_rect())
+		_check(shown.size.y >= UiStyle.SIZE_TARGET - 0.5, "%s: Settings shows whole at the page's end (%s)" % [where, shown])
+		Finger.tap(root, shown.get_center())
+		await _frames(6)
+		_check(_main.get(&"current_screen_id") == &"settings", "%s: a tap on it opens Settings (%s)" % [where, _main.get(&"current_screen_id")])
+	await _check_wandering_tap()
+	await _check_second_finger()
+	await _check_title_after_question()
+	Finger.end()
+	await _set_setting(&"font_scale", &"font_scale", 1.0)
+	SidewaysMenus.end_touch()
+	await _resize(Vector2i(1280, 720))
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
+	await _navigate(&"title")
+
+
+## Where the whole page shows there is nothing to swipe: a finger that wanders
+## while it is down still taps, as on any button (it was lost after 8 px).
+func _check_wandering_tap() -> void:
+	await _set_setting(&"font_scale", &"font_scale", 1.0)
+	for size: Vector2i in [Vector2i(402, 679), Vector2i(844, 390)]:
+		await _resize(size)
+		for way: Vector2 in [Vector2(0.0, 12.0), Vector2(2.0, -16.0)]:
+			await _navigate(&"title")
+			await _frames(6)
+			var where: String = "%dx%d" % [size.x, size.y]
+			var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+			_check(not FingerScroll.can_move(scroll), "%s: the title shows whole, its page has nothing to scroll" % where)
+			var at: Vector2 = (_find("SettingsButton") as Control).get_global_rect().get_center() - way * 0.5
+			Finger.swipe(root, at, at + way, 4)
+			await _frames(6)
+			_check(_main.get(&"current_screen_id") == &"settings", "%s: a tap whose finger wanders by %s opens Settings (%s)" % [where, way, _main.get(&"current_screen_id")])
+
+
+## A second finger on the screen: the web engine then gives the first one's
+## next step as the distance between the two. The list follows the finger's
+## own way.
+func _check_second_finger() -> void:
+	await _resize(Vector2i(402, 679))
+	await _navigate(&"level_select", {"level_number": 1})
+	await create_timer(0.15).timeout
+	await _frames(8)
+	var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+	scroll.scroll_vertical = 0
+	await _frames(2)
+	var at: Vector2 = scroll.get_global_rect().get_center()
+	Finger.press(root, at, true)
+	Finger.move(root, at, at - Vector2(0.0, 20.0))
+	Finger.move(root, at - Vector2(0.0, 20.0), at - Vector2(0.0, 40.0))
+	var before: int = scroll.scroll_vertical
+	# The step from 40 to 50 px, told as if it came from the other finger.
+	Finger.move(root, at + Vector2(60.0, 120.0), at - Vector2(0.0, 50.0))
+	await _frames(1)
+	_check(before > 0 and absi(scroll.scroll_vertical - before - 10) <= 1, "402x679: with a second finger down the list goes on by the first one's 10 px (%d)" % (scroll.scroll_vertical - before))
+	Finger.press(root, at - Vector2(0.0, 50.0), false)
+	await _frames(2)
+
+
+## Large type sideways, the play data question answered: the page stands where
+## its scroll bar says, so the first swipe does not make it jump.
+func _check_title_after_question() -> void:
+	await _resize(Vector2i(752, 290))
+	await _set_setting(&"font_scale", &"font_scale", 2.0)
+	for asked: bool in [false, true]:
+		await _navigate(&"title")
+		await _frames(6)
+		if asked:
+			# The answer is stored only while its count goes up, and it is the
+			# stored setting that makes the title arrange itself anew. The page
+			# stands at its top, so the focus that goes back to Play when the
+			# finger lifts scrolls it in the same moment (as on a phone).
+			_settings.set(&"play_data_not_now", 0)
+			(_screen() as Control).call(&"show_consent")
+			(_find("Scroll") as ScrollContainer).scroll_vertical = 0
+			await _frames(8)
+			var answer: Vector2 = (_find("NotNowButton") as Control).get_global_rect().get_center()
+			Finger.press(root, answer, true)
+			await _frames(4)
+			Finger.press(root, answer, false)
+		await _frames(20)
+		_check((_screen() as Control).call(&"consent_dialog") == null, "752x290 font 2.0: the question is answered (%s)" % asked)
+		var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+		var frame: Control = (_screen() as Control).get(&"_frame") as Control
+		var least: float = maxf(scroll.size.y, frame.get_combined_minimum_size().y)
+		_check(absf(frame.size.y - least) <= 1.0, "752x290 font 2.0, question %s: the page is as high as its parts need, %.0f of %.0f" % ["answered" if asked else "not asked", frame.size.y, least])
+		var play: Control = _find("PlayButton") as Control
+		var stood: float = play.get_global_rect().position.y + float(scroll.scroll_vertical)
+		scroll.scroll_vertical += 20
+		await _frames(3)
+		var gap: float = stood - play.get_global_rect().position.y - float(scroll.scroll_vertical)
+		_check(absf(gap) <= 1.0, "752x290 font 2.0, question %s: 20 px of scrolling move Play by 20 px, not %.0f" % ["answered" if asked else "not asked", 20.0 + gap])
+
+
+## A press on a card that is cut off at the list's edge moves the focus there
+## and not the list, which would jump under the finger; the tap opens its
+## level. The focus alone (a key, a screen reader) brings such a card in view.
+func _check_press_moves_nothing(where: String) -> void:
+	for n: int in range(1, LEVELS + 1):
+		_save.call(&"record_result", n, 200, 2)
+	await _navigate(&"title")
+	await _navigate(&"level_select", {"level_number": 1})
+	await create_timer(0.15).timeout
+	await _frames(8)
+	var screen: Control = _screen() as Control
+	var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+	var see: Rect2 = scroll.get_global_rect()
+	var cut: Control = null
+	for start: int in range(0, 120, 8):
+		scroll.scroll_vertical = start
+		await _frames(2)
+		for n: int in range(1, LEVELS + 1):
+			var card: Control = screen.call(&"card_for", n) as Control
+			var part: float = see.end.y - card.get_global_rect().position.y
+			if part > 20.0 and card.get_global_rect().end.y > see.end.y + 8.0:
+				cut = card
+		if cut != null:
+			break
+	_check(cut != null, "%s: a card is cut off at the list's lower edge" % where)
+	if cut == null:
+		return
+	var was: int = scroll.scroll_vertical
+	var others: Control = root.gui_get_focus_owner()
+	cut.grab_focus()
+	await _frames(2)
+	_check(scroll.scroll_vertical > was, "%s: the focus alone brings it in view (%d, %d)" % [where, was, scroll.scroll_vertical])
+	if others != null:
+		others.grab_focus()
+	scroll.scroll_vertical = was
+	await _frames(2)
+	var at: Vector2 = cut.get_global_rect().intersection(see).get_center()
+	Finger.press(root, at, true)
+	await _frames(3)
+	_check(root.gui_get_focus_owner() == cut and scroll.scroll_vertical == was, "%s: a finger that lands on it moves the focus, not the list (%d, %d)" % [where, was, scroll.scroll_vertical])
+	Finger.press(root, at, false)
+	await _frames(6)
+	_check(_main.get(&"current_screen_id") == &"game", "%s: and the tap opens its level (%s)" % [where, _main.get(&"current_screen_id")])
+
+
+## A touch stops a list that glides on after a swipe, as on every phone: it
+## opens no level. A tap on the list at rest does.
+func _check_glide_stopped(where: String) -> void:
+	for n: int in range(1, LEVELS + 1):
+		_save.call(&"record_result", n, 200, 2)
+	await _navigate(&"level_select", {"level_number": 1})
+	# Past the moment in which the list still brings its focused card in view
+	# (_reveal_on_entry(), its last time on a clock).
+	await create_timer(0.15).timeout
+	await _frames(8)
+	var screen: Control = _screen() as Control
+	var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+	scroll.scroll_vertical = 0
+	await _frames(2)
+	var see: Rect2 = scroll.get_global_rect()
+	var middle: Vector2 = Vector2(see.position.x + see.size.x * 0.25, see.get_center().y)
+	var far: float = minf(110.0, see.size.y * 0.4)
+	await Finger.flick(root, middle + Vector2(0.0, far * 0.5), middle - Vector2(0.0, far * 0.5))
+	await _frames(2)
+	var first: int = scroll.scroll_vertical
+	await _frames(2)
+	_check(scroll.scroll_vertical > first, "%s: after a flick the list glides on (%d, %d)" % [where, first, scroll.scroll_vertical])
+	# On a card, wherever the glide has brought one.
+	var on: Vector2 = Vector2.ZERO
+	for n: int in range(1, LEVELS + 1):
+		var card: Rect2 = (screen.call(&"card_for", n) as Control).get_global_rect()
+		if card.has_point(middle) or (on == Vector2.ZERO and see.encloses(card)):
+			on = middle if card.has_point(middle) else card.get_center()
+	Finger.tap(root, on)
+	await _frames(4)
+	_check(_screen() == screen, "%s: a touch that stops it opens no level (%s)" % [where, _main.get(&"current_screen_id")])
+	if _screen() != screen:
+		return
+	var rest: int = scroll.scroll_vertical
+	await _frames(6)
+	_check(scroll.scroll_vertical == rest, "%s: and the list stands still (%d, %d)" % [where, rest, scroll.scroll_vertical])
+	# A glide that ends by itself, and a finger that lands just after.
+	await Finger.rest(root)
+	await Finger.flick(root, middle + Vector2(0.0, far * 0.5), middle - Vector2(0.0, far * 0.5))
+	var guard: int = 0
+	var glide: RefCounted = scroll.get_meta(FingerScroll.META_GLIDE)
+	while bool(glide.get("_moving")) and guard < 4000:
+		guard += 1
+		await process_frame
+	for n: int in range(1, LEVELS + 1):
+		var card: Rect2 = (screen.call(&"card_for", n) as Control).get_global_rect()
+		if see.encloses(card):
+			on = card.get_center()
+	Finger.tap(root, on)
+	await _frames(4)
+	_check(_screen() == screen, "%s: a touch right after the glide's end opens no level either (%s)" % [where, _main.get(&"current_screen_id")])
+	if _screen() != screen:
+		return
+	await Finger.rest(root)
+	for n: int in range(1, LEVELS + 1):
+		var card: Rect2 = (screen.call(&"card_for", n) as Control).get_global_rect()
+		if see.encloses(card):
+			on = card.get_center()
+	Finger.tap(root, on)
+	await _frames(6)
+	_check(_main.get(&"current_screen_id") == &"game", "%s: the next tap opens its level (%s)" % [where, _main.get(&"current_screen_id")])
+
+
+## The controls under `node` that keep a press to themselves.
+func _stopping(node: Node, out: PackedStringArray) -> void:
+	for child: Node in node.get_children():
+		if child is Control and (child as Control).mouse_filter == Control.MOUSE_FILTER_STOP and not child is Slider:
+			out.append(String(child.name))
+		_stopping(child, out)
+
+
 ## Resizes the window; Main keeps the layout form (and reopens the screen
 ## when it flips).
 func _resize(frame: Vector2i) -> void:
@@ -1226,10 +1770,10 @@ func _check_bar_portrait(where: String, view: Rect2, scale: float) -> void:
 
 
 ## The iPhone browser note upright: Dismiss under its text, inside the
-## window, above the bar and clear of the menu.
+## window, above the bar and clear of the menu; or not there at all.
 func _check_note_portrait(where: String, view: Rect2, scale: float) -> void:
 	var screen: Control = _screen() as Control
-	screen.call(&"show_browser_note", screen.call(&"browser_note", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"))
+	screen.call(&"show_browser_note", screen.call(&"browser_note", PHONE_AGENT))
 	await _frames(3)
 	var note: Control = _find("BrowserNote") as Control
 	# The text, or upright the scroll it sits in when it is too tall.
@@ -1241,6 +1785,11 @@ func _check_note_portrait(where: String, view: Rect2, scale: float) -> void:
 	var panel: Control = _find("Menu") as Control
 	if note == null or text == null or dismiss == null:
 		_check(false, "%s: the browser note is there" % where)
+		return
+	if not note.is_visible_in_tree():
+		# It gives way to the menu (THE NOTE in title_screen.gd), upright only
+		# where the text is larger; _test_note() measures that everywhere.
+		_check(scale > 1.0, "%s: the browser note stays away only where the text is larger" % where)
 		return
 	var note_rect: Rect2 = note.get_global_rect()
 	_check(dismiss.get_global_rect().position.y >= text.get_global_rect().end.y - 0.5, "%s: the note's Dismiss button is under its text" % where)
@@ -1459,6 +2008,47 @@ func _test_level_select_portrait() -> void:
 	await _navigate(&"title")
 
 
+## Upright, at every text size and with every level won, the list shows one
+## whole card row (ONE FULL ROW in level_select.gd), and Back and the readout
+## stay on the screen. Before 2026-12-24 the list was 0 px high at 320x460 and
+## 375x553 with text size 2.0.
+func _test_select_row_upright() -> void:
+	_section("level select upright: one full row")
+	_settings.set(&"high_contrast_mode", false)
+	for n: int in range(1, LEVELS + 1):
+		_save.call(&"record_result", n, 12340, 3)
+	SidewaysMenus.begin_touch()
+	for language: StringName in [&"en", &"ru", &"he"]:
+		if StringName(_settings.get(&"language")) != language:
+			_settings.call(&"set_language", language)
+			await _frames(4)
+		for frame: Vector2i in [Vector2i(320, 460), Vector2i(360, 560), Vector2i(375, 553), Vector2i(402, 679)]:
+			await _resize(frame)
+			for scale: float in [1.0, 1.5, 2.0]:
+				await _set_setting(&"font_scale", &"font_scale", scale)
+				await _navigate(&"level_select")
+				await _frames(12)
+				var select: Control = _screen() as Control
+				var view: Rect2 = root.get_visible_rect()
+				var where: String = "upright %dx%d font %.1f %s" % [frame.x, frame.y, scale, language]
+				var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+				var rows: PackedStringArray = SidewaysMenus.row_problems(select, &"level_select")
+				_check(rows.is_empty(), "%s: the list shows a full card row, %.0f px high, steps %s (%s)" % [where, scroll.size.y, str(select.call(&"side_steps")), "; ".join(rows)])
+				if OS.get_cmdline_user_args().has("--row"):
+					print("  %s: list %.0f px, card %.0f px, steps %s" % [where, scroll.size.y, (select.call(&"card_for", 1) as Control).size.y, str(select.call(&"side_steps"))])
+				for part: String in ["BackButton", "Readout"]:
+					var rect: Rect2 = (_find(part) as Control).get_global_rect()
+					_check(view.grow(0.5).encloses(rect), "%s: %s is on the screen (%s)" % [where, part, rect])
+	_settings.call(&"set_language", &"en")
+	I18n.clear_cache()
+	await _frames(4)
+	await _set_setting(&"font_scale", &"font_scale", 1.0)
+	SidewaysMenus.end_touch()
+	await _resize(Vector2i(1280, 720))
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
+	await _navigate(&"title")
+
+
 ## On entry the level select has the focus on level `focus` (the highest
 ## open level) and shows that card whole with its focus ring inside the
 ## scrolled list (spec 15.40: the list scrolls in every form).
@@ -1556,18 +2146,8 @@ func _check_select_portrait(where: String, view: Rect2, expect_two: bool) -> voi
 			short.append(String(control.name))
 	_check(outside.is_empty(), "%s: nothing sticks out at the side %s" % [where, str(outside)])
 	_check(short.is_empty(), "%s: every card is at least 44 px tall %s" % [where, str(short)])
-	var captions: int = 0
-	var bad_captions: PackedStringArray = PackedStringArray()
-	for node: Node in screen.find_children("Level_*", "Button", true, false):
-		var caption: Label = node.find_child("LockCaption", true, false) as Label
-		if caption == null or not caption.is_visible_in_tree():
-			continue
-		captions += 1
-		var number: int = int(String(node.name).trim_prefix("Level_"))
-		var inside: bool = (node as Control).get_global_rect().grow(0.5).encloses(caption.get_global_rect())
-		if caption.text != "Earn at least one star on level %d to unlock it." % (number - 1) or not inside:
-			bad_captions.append("%s '%s'" % [node.name, caption.text])
-	_check(captions > 0 and bad_captions.is_empty(), "%s: a locked card shows its unlock caption inside the card (%d, %s)" % [where, captions, str(bad_captions)])
+	_check_card_words(screen, where)
+	_check_card_rows(screen, where)
 
 
 ## The arrow keys walk the visual rows at 390x664 (two columns; world 1
@@ -1691,7 +2271,7 @@ func _test_sideways() -> void:
 		var rows: PackedStringArray = SidewaysMenus.row_problems(select, &"level_select")
 		_check(rows.is_empty(), "%s level select: the world list shows a full card row (%s)" % [where, "; ".join(rows)])
 		var cards: PackedStringArray = SidewaysMenus.card_problems(select)
-		_check(cards.is_empty(), "%s level select: captions and names keep whole words (%s)" % [where, "; ".join(cards)])
+		_check(cards.is_empty(), "%s level select: captions and names are whole (%s)" % [where, "; ".join(cards)])
 		var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
 		_check(scroll != null and scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED, "%s: the world list scrolls down only" % where)
 		await _check_select_entry(select, where, _highest_open(select))

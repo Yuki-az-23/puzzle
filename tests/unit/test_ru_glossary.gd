@@ -187,6 +187,22 @@ func test_pulse_is_pusk() -> void:
 		assert_eq(entries.get("Auto-pulse timer"), "Автопуск", "%s timer" % code)
 
 
+## "Send the pulse" is said on every level, also on 1 to 13, which have no
+## Pulse button: it sends the wave and names no button (fourth review,
+## 2026-12-24).
+func test_send_the_pulse_names_no_button() -> void:
+	for code: StringName in CODES:
+		var entries: Dictionary = I18n.catalog(code)
+		var checked: int = 0
+		for key: Variant in entries:
+			if not str(key).contains("Send the pulse"):
+				continue
+			checked += 1
+			for value: String in _values(entries[key]):
+				assert_false(value.contains("Пуск"), "%s: «%s»  <-  %s" % [code, value, key])
+		assert_true(checked >= 4, "%s: %d sentences checked" % [code, checked])
+
+
 func test_state_names_follow_the_verbs() -> void:
 	for code: StringName in CODES:
 		var entries: Dictionary = I18n.catalog(code)
@@ -196,10 +212,10 @@ func test_state_names_follow_the_verbs() -> void:
 
 
 func test_tray_and_step() -> void:
-	assert_eq(I18n.catalog(&"ru").get("Operator tray"), "Панель операторов")
-	assert_eq(I18n.catalog(&"uk").get("Operator tray"), "Панель операторів")
-	assert_eq(I18n.catalog(&"ru").get("Cascade step %d of %d."), "Шаг %d из %d.")
-	assert_eq(I18n.catalog(&"uk").get("Cascade step %d of %d."), "Крок %d з %d.")
-	assert_eq(I18n.catalog(&"ru").get("Skip the cascade animation"), "Пропустить полёт частиц")
+	assert_eq(I18n.catalog(&"ru").get("Piece tray"), "Панель операторов")
+	assert_eq(I18n.catalog(&"uk").get("Piece tray"), "Панель операторів")
+	assert_eq(I18n.catalog(&"ru").get("Step %d of %d of the pulse."), "Шаг %d из %d.")
+	assert_eq(I18n.catalog(&"uk").get("Step %d of %d of the pulse."), "Крок %d з %d.")
+	assert_eq(I18n.catalog(&"ru").get("Skip the pulse animation"), "Пропустить полёт частиц")
 	assert_eq(I18n.catalog(&"ru").get("Replay running."), "Идёт полёт волны.")
 	assert_eq(I18n.catalog(&"ru").get("Watch the pulse."), "Смотрите на волну.")

@@ -28,7 +28,8 @@ extends SceneTree
 ## game_level_NN_cue (spec 15.30: a level with a cue, just opened: the cue
 ## on the status line and its announcement), game_level_NN_plan,
 ## game_level_NN_tutorial_pill (the HUD's Tutorial pill focused),
-## game_level_NN_hint_K (the hint panel, each press),
+## game_level_NN_hint_K (the hint, each press: the help line, the pips, the
+## cells' notes),
 ## game_level_NN_replaying (level 38: sampled while the replay runs),
 ## game_level_NN_after_pulse (the first wave's replay finished),
 ## game_level_60_rewound; hud_language_popup (the HUD picker opened);
@@ -38,6 +39,17 @@ extends SceneTree
 ## its mark, need and waiting sentence, "Waiting: -50", the wave-end line)
 ## and game_waiting_back (the next wave feeds it: "Care: +50", "You came
 ## back to ...");
+## the hint's other sentences (spec 15.17), game_hint_<kind>_<press>: a move,
+## a turn, a removal and an operator put in another's place (HINT_CHANGES, on
+## the wave whose first change is of that kind), each press; the move's piece
+## stands where no stream runs, so there are two more: a move on the lit
+## stream (game_hint_move_lit_<press>) and one no arrow has room for
+## (game_hint_move_ghost_<press>); game_hint_ready
+## and game_hint_ready_tap (the stored moves are on the board: with the Pulse
+## button and without it), game_hint_lost_rewind and game_hint_lost_restart
+## (a wave with nothing on the board, which no later wave makes good) and
+## game_hint_nudge (the wave after one with a hint, whose line points at the
+## hint button);
 ## follow me (spec 15.30 as amended 2026-12-11; its own visit of
 ## FOLLOW_LEVEL (14) after the results, on a save with one try of that
 ## level that was not won and no star): game_level_14_follow (the demo's
@@ -122,6 +134,7 @@ const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
+const HintPlanner := preload("res://src/systems/hint_planner.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://i18n_pseudo_save.cfg"
@@ -152,6 +165,16 @@ const REWIND_LEVEL: int = 60
 const REPLAY_SAMPLE_SEC: float = 0.15
 const REPLAY_MAX_SEC: float = 8.0
 const HINT_PRESSES: int = 3
+## The hint's other sentences: kind of change (HintPlanner.KIND_*, before the
+## "_" of a second one) -> level and waves played before it; and the levels of
+## the ready and lost ones.
+const HINT_CHANGES: Dictionary[StringName, Vector2i] = {
+	&"move": Vector2i(14, 1), &"rotate": Vector2i(24, 1), &"remove": Vector2i(30, 2), &"replace": Vector2i(35, 1),
+	&"move_lit": Vector2i(20, 1), &"move_ghost": Vector2i(58, 1),
+}
+const HINT_READY: Dictionary[String, int] = {"game_hint_ready": 14, "game_hint_ready_tap": 9}
+const HINT_LOST: Dictionary[String, int] = {"game_hint_lost_rewind": 29, "game_hint_lost_restart": 11}
+const HINT_NUDGE_LEVEL: int = 15
 ## Waiting Observers (spec 15.29): the level, what leaves its waiting
 ## Observer unfed in wave 1 after the stored solution (the Echo taken off
 ## the Amplitude stream: 4 Amplitude lost, a mark, chaos 55), and what feeds
@@ -340,6 +363,7 @@ func _run() -> void:
 	await _visit_menus()
 	await _visit_boards()
 	await _visit_waiting()
+	await _visit_hints()
 	await _visit_results()
 	await _visit_follow()
 	await _visit_first_world()
@@ -726,6 +750,92 @@ func _visit_waiting() -> void:
 		_lines.append(line_back)
 	if _wanted("game_waiting_back"):
 		_scan()
+
+
+## The hint's sentences beyond the first wave of BOARD_LEVELS (header).
+func _visit_hints() -> void:
+	for kind: StringName in HINT_CHANGES:
+		var states: PackedStringArray = PackedStringArray()
+		for press: int in HINT_PRESSES:
+			states.append("game_hint_%s_%d" % [kind, press + 1])
+		if not _any_wanted(states):
+			continue
+		_begin("game_hint_%s_open" % kind)
+		var board: Control = await _open_hint_board(HINT_CHANGES[kind].x, HINT_CHANGES[kind].y)
+		if board == null:
+			continue
+		for press: int in HINT_PRESSES:
+			_begin(states[press])
+			if int(board.call(&"show_hint")) == HintPlanner.TIER_NONE:
+				break
+			await _frames(3)
+			var top: Dictionary = (board.call(&"get_hint_overlay").get(&"plan") as Dictionary).get("top", {})
+			if str(top.get("kind", "")) != str(kind).get_slice("_", 0):
+				_missed(states[press], "%s | - | hint | the hint is a '%s'" % [states[press], top.get("kind", "")])
+			if _wanted(states[press]):
+				_scan()
+	for state: String in HINT_READY:
+		await _visit_one_hint(state, HINT_READY[state], HintPlanner.TIER_SOLVED)
+	for state: String in HINT_LOST:
+		await _visit_one_hint(state, HINT_LOST[state], HintPlanner.TIER_LOST)
+	if _wanted("game_hint_nudge"):
+		_begin("game_hint_nudge_open")
+		var board: Control = await _open_hint_board(HINT_NUDGE_LEVEL, 0)
+		if board == null:
+			return
+		board.call(&"show_hint")
+		board.call(&"hide_hint")
+		_begin("game_hint_nudge")
+		await _play_wave(board, true)
+		var line: String = (board.find_child("Status", true, false) as Label).text
+		if not line.contains(OPEN + "This wave needs a change." + CLOSE):
+			_missed("game_hint_nudge", "game_hint_nudge | - | hint | the line does not point at the hint: %s" % line)
+		_scan()
+
+
+## One press on level `n` that must show `tier`: ready with the stored moves
+## on the board, or lost after a wave with nothing on it.
+func _visit_one_hint(state: String, n: int, tier: int) -> void:
+	if not _wanted(state):
+		return
+	_begin(state + "_open")
+	var board: Control = await _open_hint_board(n, 0)
+	if board == null:
+		return
+	if tier == HintPlanner.TIER_SOLVED:
+		board.call(&"play_solution_step")
+	else:
+		await _play_wave(board, false)
+	_begin(state)
+	var shown: int = int(board.call(&"show_hint"))
+	await _frames(3)
+	if shown != tier:
+		_missed(state, "%s | - | hint | the press shows tier %d, not %d" % [state, shown, tier])
+	_scan()
+
+
+## Level `n` after `waves` waves of its stored solution, null when it does
+## not open.
+func _open_hint_board(n: int, waves: int) -> Control:
+	var board: Control = await _open_board(n)
+	if board == null:
+		print("  could not open level %d" % n)
+		return null
+	board.call(&"close_dialog")
+	await _frames(2)
+	for wave: int in waves:
+		await _play_wave(board, true)
+	return board
+
+
+## Sends the wave of `board`, with the stored moves on it or as it is.
+func _play_wave(board: Control, stored: bool) -> void:
+	if stored:
+		board.call(&"play_solution_step")
+	board.call(&"start_pulse")
+	board.call(&"skip_replay")
+	board.call(&"_process", 10.0)
+	await _frames(3)
 
 
 ## Records that a state could not be reached, as an offender.

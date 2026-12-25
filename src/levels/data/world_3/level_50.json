@@ -4,7 +4,7 @@
   "name": "One Way In",
   "world": 3,
   "intro": "One Tide at the only way in: size every stream first.",
-  "hint": "Keep the Tide on the gate below the Observer. Merge the loose Amplitude with the Kin; the Echo splits whichever big stream comes this wave into threes. When six Amplitude come alone, put the Echo after the Kin.",
+  "hint": "Keep the Tide on the gate below the Observer. Merge the loose Amplitude with the Kin; the Echo splits this wave's big stream into threes. When six Amplitude come, the Echo takes the gate, the Tide the cell above it.",
   "tutorial": [
     {
       "caption": "One [subtractor:Tide] | at the gate",

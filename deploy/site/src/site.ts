@@ -61,12 +61,16 @@
  * sign-up's token can still be in localStorage, and the page reads it for
  * its removal button. /api/* answers get default-src 'none'.
  *
- * The engine's .wasm (about 37 MB) is over the 25 MiB limit for one static
- * asset, so the build stores it gzipped (play/index.wasm.gz, about 9 MB) and
- * this Worker answers /play/index.wasm with those bytes and
- * Content-Encoding: gzip (sent as is, encodeBody "manual"). A browser that
- * does not accept gzip gets the bytes unpacked here. A plain .wasm, if one is
- * present (a local build), is used when no .gz exists.
+ * The game's two big files are stored packed (scripts/pack.mjs): the engine's
+ * .wasm (about 37 MB) is over the 25 MiB limit for one static asset, and
+ * Cloudflare does not compress a .pck by itself, so phones loaded it whole.
+ * This Worker answers /play/index.wasm and /play/index.pck with the .br copy
+ * and Content-Encoding: br, or with the .gz copy for a browser that takes no
+ * Brotli (both sent as they are, encodeBody "manual"). What the browser takes
+ * is read from request.cf.clientAcceptEncoding, because the edge rewrites the
+ * Accept-Encoding header before the Worker runs. A browser that takes neither
+ * gets the bytes unpacked here. The plain file, if there is one (a local
+ * build), is used when no packed copy exists.
  */
 
 export interface Env {
@@ -319,33 +323,67 @@ export function cacheControlFor(pathname: string): string {
   return CACHE_OTHER;
 }
 
-/** /play/<name>.wasm from its gzipped copy, or null when there is none. */
-async function serveGzippedWasm(request: Request, env: Env, url: URL): Promise<Response | null> {
-  const gzUrl = new URL(url.pathname + ".gz", url.origin);
-  const packed = await env.ASSETS.fetch(new Request(gzUrl.toString(), request));
-  if (packed.status !== 200 && packed.status !== 304) return null;
-  const headers = new Headers(packed.headers);
-  headers.set("Content-Type", "application/wasm");
-  headers.set("Cache-Control", CACHE_NO_CACHE);
-  headers.append("Vary", "Accept-Encoding");
-  if (packed.status === 304) {
-    return withSecurityHeaders(new Response(null, { status: 304, headers }), url.pathname);
+/** The game files the build stores packed, by their ending, and the type each is served with. */
+const PACKED_TYPES: readonly (readonly [ending: string, type: string])[] = [
+  [".wasm", "application/wasm"],
+  [".pck", "application/octet-stream"],
+];
+
+/** The packed copies in the order they are offered: the Content-Encoding and the copy's ending. */
+const PACKED_COPIES = [
+  ["br", ".br"],
+  ["gzip", ".gz"],
+] as const;
+
+/** Whether an Accept-Encoding value takes `coding` ("br;q=0" does not take it). */
+export function acceptsEncoding(value: string, coding: string): boolean {
+  for (const part of value.toLowerCase().split(",")) {
+    const [name, ...params] = part.split(";").map((each) => each.trim());
+    if (name !== coding) continue;
+    const weight = params.find((each) => each.startsWith("q="));
+    return weight === undefined || Number(weight.slice(2)) > 0;
   }
-  const acceptsGzip = /\bgzip\b/i.test(request.headers.get("accept-encoding") ?? "");
-  if (acceptsGzip) {
-    headers.set("Content-Encoding", "gzip");
+  return false;
+}
+
+/** A packed game file under its own name, or null when the build has no packed copy of it. */
+async function servePacked(request: Request, env: Env, url: URL, type: string): Promise<Response | null> {
+  const edge = request.cf as IncomingRequestCfProperties | undefined;
+  const accepted = edge?.clientAcceptEncoding ?? request.headers.get("accept-encoding") ?? "";
+  const copy = async (ending: string): Promise<Response | null> => {
+    const packed = await env.ASSETS.fetch(new Request(new URL(url.pathname + ending, url.origin).toString(), request));
+    return packed.status === 200 || packed.status === 304 ? packed : null;
+  };
+  const headersOf = (packed: Response): Headers => {
+    const headers = new Headers(packed.headers);
+    headers.set("Content-Type", type);
+    headers.set("Cache-Control", CACHE_NO_CACHE);
+    headers.append("Vary", "Accept-Encoding");
+    return headers;
+  };
+  const noBody = request.method === "HEAD";
+  for (const [coding, ending] of PACKED_COPIES) {
+    if (!acceptsEncoding(accepted, coding)) continue;
+    const packed = await copy(ending);
+    if (packed === null) continue;
+    const headers = headersOf(packed);
+    if (packed.status === 304) return withSecurityHeaders(new Response(null, { status: 304, headers }), url.pathname);
+    headers.set("Content-Encoding", coding);
     return withSecurityHeaders(
-      new Response(request.method === "HEAD" ? null : packed.body, { status: 200, headers, encodeBody: "manual" }),
+      new Response(noBody ? null : packed.body, { status: 200, headers, encodeBody: "manual" }),
       url.pathname,
     );
   }
+  if (PACKED_COPIES.some(([coding]) => acceptsEncoding(accepted, coding))) return null;
+  // Neither: unpack the gzip copy here.
+  const packed = await copy(".gz");
+  if (packed === null) return null;
+  const headers = headersOf(packed);
+  if (packed.status === 304) return withSecurityHeaders(new Response(null, { status: 304, headers }), url.pathname);
   headers.delete("Content-Length");
   headers.delete("Content-Encoding");
-  const plain = packed.body ? packed.body.pipeThrough(new DecompressionStream("gzip")) : null;
-  return withSecurityHeaders(
-    new Response(request.method === "HEAD" ? null : plain, { status: 200, headers }),
-    url.pathname,
-  );
+  const plain = packed.body && !noBody ? packed.body.pipeThrough(new DecompressionStream("gzip")) : null;
+  return withSecurityHeaders(new Response(plain, { status: 200, headers }), url.pathname);
 }
 
 /**
@@ -360,9 +398,10 @@ export function canonicalHtmlPath(pathname: string): string | null {
 }
 
 async function serveAsset(request: Request, env: Env, url: URL): Promise<Response> {
-  if (url.pathname.startsWith("/play/") && url.pathname.toLowerCase().endsWith(".wasm")) {
-    const gz = await serveGzippedWasm(request, env, url);
-    if (gz) return gz;
+  const packedType = PACKED_TYPES.find(([ending]) => url.pathname.toLowerCase().endsWith(ending))?.[1];
+  if (url.pathname.startsWith("/play/") && packedType !== undefined) {
+    const packed = await servePacked(request, env, url, packedType);
+    if (packed) return packed;
   }
   const canonical = canonicalHtmlPath(url.pathname);
   const asset = await env.ASSETS.fetch(

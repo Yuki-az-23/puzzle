@@ -3,39 +3,44 @@
   "number": 54,
   "name": "Note Shift",
   "world": 4,
-  "intro": "The notes, the types of particle, cycle: Amplitude, Frequency, Resonance, Decay, Amplitude.",
-  "hint": "An Observer rejects other notes, so make the one it wants. Decay turns into Amplitude. Amplitude fires on wave 1, Decay on wave 2; each operator left in the tray scores 50.",
-  "cue": "New: notes move along a cycle.",
+  "intro": "Each shift goes one type on: Amplitude, Frequency, Resonance, Decay, Amplitude.",
+  "hint": "An Observer rejects other types, so make the one it wants. Decay turns into Amplitude. Amplitude comes on wave 1, Decay on wave 2; each piece left in the tray scores 50.",
+  "cue": "New: types change in a circle.",
   "tutorial": [
     {
-      "caption": "[red:Amplitude] pieces | shift to [blue:Frequency]",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 4}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red", "blue"], "required": 4}],
-        "operators": [{"type": "divider", "pos": [2, 1], "dir": "right"}]
-      }
-    },
-    {
-      "caption": "[blue:Frequency] to [green:Resonance], | [green:Resonance] to [yellow:Decay]",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 0], "type": "blue", "direction": "right", "density": 4}, {"position": [0, 2], "type": "green", "direction": "right", "density": 4}],
-        "collection_zones": [{"position": [4, 0], "accepts": ["blue", "green"], "required": 4}, {"position": [4, 2], "accepts": ["green", "yellow"], "required": 4}],
-        "operators": [{"type": "divider", "pos": [2, 0], "dir": "right"}, {"type": "divider", "pos": [2, 2], "dir": "right"}]
-      }
-    },
-    {
-      "caption": "[yellow:Decay] shifts | back to [red:Amplitude]",
+      "caption": "New type: | [yellow:Decay]",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "yellow", "direction": "right", "density": 4}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["yellow", "red"], "required": 4}],
-        "operators": [{"type": "divider", "pos": [2, 1], "dir": "right"}]
+        "collection_zones": [{"position": [4, 1], "accepts": ["yellow"], "required": 4}]
       }
     },
     {
-      "caption": "Make the note | the [collector:Observer] wants",
+      "caption": "Each shift goes | one type on",
+      "demo": {
+        "grid_size": [5, 4],
+        "sources": [
+          {"position": [0, 0], "type": "red", "direction": "right", "density": 4},
+          {"position": [0, 1], "type": "blue", "direction": "right", "density": 4},
+          {"position": [0, 2], "type": "green", "direction": "right", "density": 4},
+          {"position": [0, 3], "type": "yellow", "direction": "right", "density": 4}
+        ],
+        "collection_zones": [
+          {"position": [4, 0], "accepts": ["red", "blue"], "required": 4},
+          {"position": [4, 1], "accepts": ["blue", "green"], "required": 4},
+          {"position": [4, 2], "accepts": ["green", "yellow"], "required": 4},
+          {"position": [4, 3], "accepts": ["yellow", "red"], "required": 4}
+        ],
+        "operators": [
+          {"type": "divider", "pos": [2, 0], "dir": "right"},
+          {"type": "divider", "pos": [2, 1], "dir": "right"},
+          {"type": "divider", "pos": [2, 2], "dir": "right"},
+          {"type": "divider", "pos": [2, 3], "dir": "right"}
+        ]
+      }
+    },
+    {
+      "caption": "Make the type | the [collector:Observer] wants",
       "cue": "collect",
       "demo": {
         "grid_size": [5, 3],

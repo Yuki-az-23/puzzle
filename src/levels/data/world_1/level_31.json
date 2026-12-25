@@ -3,8 +3,8 @@
   "number": 31,
   "name": "Overflow",
   "world": 1,
-  "intro": "A Kin [+] merges a whole stack: keep 12 off every Kin.",
-  "hint": "Count what each Kin merges in one step. A stack over 9 must pass no Kin.",
+  "intro": "A Kin [+] merges all that arrive together: keep 12 off every Kin.",
+  "hint": "Count what meets in each Kin: at most 9. The row below the Observer is a second road.",
   "tutorial": [
     {
       "caption": "A [adder:Kin] makes one: | at most 9",

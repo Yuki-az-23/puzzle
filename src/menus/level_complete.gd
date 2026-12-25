@@ -16,20 +16,22 @@ extends Control
 ##   timing: Dictionary    WaveClock.summary() of this attempt; optional (spec
 ##                         15.14). With it, the Summary tab has a "Time"
 ##                         section with the planning + replay time of every
-##                         wave and the total (grid "WaveTimes",
-##                         WaveClock.result_rows()).
+##                         wave and the total as sums (grid "WaveTimes",
+##                         time_sum(); spoken: WaveClock.result_rows());
+##                         never on a level that stars by pieces.
 ##   rewinds_used: int     rewinds of this attempt (spec 15.19); optional.
 ##                         Above 0 the Breakdown gets the row "Rewinds used"
 ##                         with the number. It never changes score or stars.
-##   by_pieces: bool      true when the level's stars count pieces
-##                         ("stars_by": "pieces"): the score is hidden (no
-##                         "Score", "Best" or score breakdown rows), the
-##                         stars and the par line say it (Task 5.3).
+##   by_pieces: bool       true when the level's stars count pieces
+##                         ("stars_by": "pieces"): no score, points, best
+##                         score or times; the stars and the pieces used say
+##                         it (ALONE below).
 ##   par: Dictionary       {"used": int, "best": int} (spec 15.38); optional,
 ##                         given only where the board shows the par chip.
-##                         With it, Summary opens with "You used 3; best is
-##                         2." ("Par", ParCount.result_text()). Display only:
-##                         never a cell, place or direction of the solution.
+##                         With it, Summary opens with "You used 3 pieces.
+##                         The best is 2." ("Par", ParCount.result_text()).
+##                         Display only: never a cell, place or direction of
+##                         the solution.
 ##   attempt_record: Dictionary   GameSession.get_attempt_record(); optional.
 ##                         "Retry with notes on the board" hands it to the board
 ##                         with the markers, so a language change there can
@@ -52,9 +54,8 @@ extends Control
 ##
 ## LANGUAGE (spec 15.22): every text this screen writes goes through I18n
 ## (templates translated before they are filled; level names with t_data()).
-## The analysis texts arrive already translated (AttemptAnalysis); a card's
-## turn title is the mistake's `turn_head`, or for an analysis without it the
-## English `turn_text` without its "on ".
+## The analysis texts arrive already translated (AttemptAnalysis), and
+## explain_failure() uses the same sentences.
 ##
 ## LAYOUT (fits 1280x720 at font scale 1.0; the page itself never scrolls)
 ##   One chamfered panel ("Panel") with three parts:
@@ -62,14 +63,16 @@ extends Control
 ##     scales): an LED and the level ("LevelLine"), the outcome ("Heading"),
 ##     then on a win the stars ("Stars", animated in unless reduced motion;
 ##     never wider than the column, _fit_landscape_stars()),
-##     the score ("Score", mono), the best score ("Best") and the next-star
+##     the score ("Score", mono, on one line of the column,
+##     _fit_landscape_score()), the best score ("Best") and the next-star
 ##     hint; on a failure the plain-language lead ("Lead") and "Score".
 ##   - Right, the tabs ("Tabs", buttons with the ButtonTab look) over one
 ##     sunken page ("TabPanel"), each page its own scroll region:
 ##       "Summary" (SummaryScroll / SummaryBody): "Nothing to note." on a 3-star
 ##         win, the ending text after the last level or the note that the
 ##         next level is locked, the par line ("Par", with the "par"
-##         param), "Breakdown" and "Time".
+##         param), "Points" (where the score came from, ScoreParts: its sum
+##         is the score), "Breakdown" and "Time".
 ##       "What happened" (Scroll / WhatWentWrong), only when there is
 ##         something to show: the mistakes of an analysis and the pattern you
 ##         missed, or, on a failure without an analysis, the generic "What
@@ -84,17 +87,22 @@ extends Control
 ##     no next level, level 64). When it fits, the first two other buttons
 ##     sit left and right of it in two equal slots (Retry | Next level |
 ##     Level select); the rest, or all of them when that does not fit (narrow
-##     window, large font), sit on a centred row below. "Retry and show my
-##     mistakes" (when the analysis has board markers) starts the level with
+##     window, large font), sit on a centred row below. "Retry with notes on
+##     the board" (when the analysis has board markers) starts the level with
 ##     {"level_number", "mistakes": analysis.markers} (plus the attempt
 ##     record and the language, see attempt_record), so the board marks
 ##     the cells. The arrangement follows window resizes and font scale.
 ##
 ## What happened (spec 15.11): the mistakes of THIS attempt, most costly
-## first, each a focusable card ("Mistake1"...) with a pictogram, the turn and
-## the place in words; the "what happened" sentence shows on the card's
-## front face while the card has focus or the pointer (visual spec 4.5) and
-## is always in its accessible name.
+## first, each a focusable card ("Mistake1"...): a pictogram, one sentence
+## that says what happened where ("Head", the note's `title`) and under it,
+## quiet and with a small picture, what it cost ("CostLine": "This cost the
+## win." after three empty stars, "This cost a star." after one, "About 60
+## points."; left out when it cost nothing that can be said). Its accessible
+## name adds the row and the column, which are never written.
+## At most one short line stands above them ("StarLine" on a win below 3
+## stars: "50 more points make 3 stars."). The heading "What happened"
+## ("MistakesTitle") is there only when no tab bar says it.
 ## The pattern you missed (spec 15.17, "MissedPattern" with "PatternStrip")
 ## comes after them: operators in order, its name, about how many points, the
 ## kind of change, never a cell or a direction; none on 3 stars. Above the
@@ -103,24 +111,25 @@ extends Control
 ## and its tiles shrink to fit it (down to PATTERN_MIN_SIDE), so it never
 ## widens the page on a narrow phone.
 ##
-## CARDS: a card has two faces. The advice of a card (a mistake's "Try: ..."
-## line, node "Try"; the pattern's kind of change, node "PatternChange") is
+## CARDS: a card has two faces. The advice of a card (a mistake's `try`,
+## node "Try"; the pattern's kind of change, node "PatternChange") is
 ## its back face, hidden until the player opens that card: a click or tap on
 ## it (a press that moved more than TAP_SLOP is a scroll, not a tap), or
 ## Confirm (ui_accept) while it has focus. The same again closes it; cards
 ## open and close independently (is_card_open(), set_card_open(),
 ## toggle_card(), card_rows()).
-##   Front (closed): the pictogram, the title line, the "what happened"
-##     sentence (with focus or the pointer) and the cue CUE_SHOW.
-##   Back (open): the same pictogram and title line, the advice in the place
-##     of "what happened", and the cue CUE_HIDE.
+##   Front (closed): the pictogram, the title, what it cost and the cue
+##     CUE_SHOW.
+##   Back (open): the same pictogram and title, the advice in the place of
+##     the cost line, and the cue CUE_HIDE.
 ## The faces differ by more than colour: the back's panel is
 ## UiStyle.panel_box(&"row_back") (two large cut corners and a heavier edge
 ## where the front has four small ones; the same padding, fill and edge
 ## colour), and the cue line ("Cue") has a chevron drawn in code (pointing
 ## right on the front, down on the back) and other words. Every card is one
 ## focus stop and at least UiStyle.SIZE_TARGET tall. A card without advice
-## has no cue and does not open.
+## has no cue and does not open. The focus and the pointer change a card's
+## fill and edge only, never its size.
 ##
 ## THE FLIP: an opened or closed card turns around its horizontal middle
 ## axis: its vertical scale goes from 1 to FLIP_EDGE_SCALE (edge-on, never
@@ -148,9 +157,7 @@ extends Control
 ## a sort, so the scale is given again on the holder's sort_children signal
 ## and on the card's resized (_apply_flip()). The layout never sees the
 ## scale, and a turning card changes its height only edge-on, with its face,
-## and when the turn has ended: the "what happened" line that the focus or
-## the pointer asks for or lets go is not shown or hidden in between
-## (_apply_what()), so the rows below move at those two moments only.
+## so the rows below move at that moment only.
 ## A face that is shorter than the one before makes the page shorter; a
 ## page scrolled to its end would then jump by that much in the one frame
 ## the card is edge-on. So the page body keeps its height at the edge and
@@ -196,7 +203,8 @@ extends Control
 ## the focus ring outside the control, so nothing changes size or moves.
 ## The focus owner is never touched, Tab and the arrows go on from where the
 ## focus was, and no accessible name or description changes. The pointer's
-## own feedback (the card under it shows "what happened") stays. It is the
+## own feedback (the card under it is raised, with no ring; not on a touch
+## phone, _on_row_pointer()) stays. It is the
 ## same in high contrast, where the ring that comes back is the
 ## high-contrast ring. This rule is applied on this screen only.
 ##
@@ -221,7 +229,8 @@ extends Control
 ## (_fit_heading()). In any landscape layout, tab names too long for the room left
 ## end in "..." (full name in the tooltip and the accessible name;
 ## _fit_outcome_column()). In every layout the [label, value] grids never break a
-## word or number: their labels wrap first (_fit_value_grid()).
+## word or number: their labels wrap first, and at a large font scale beside
+## the outcome a value goes under its label (_fit_value_grid()).
 ##
 ## UPRIGHT (spec 15.25, UiStyle.portrait_form(), read once when the screen
 ## is built; Main reopens it when the form changes and calls
@@ -230,7 +239,9 @@ extends Control
 ## "Trace") is on top and never scrolls; its stars shrink to the width
 ## (_portrait_star_base()). The notes that sit under the score in landscape
 ## open a page instead, with their names and texts (_move_notes_to_pages()):
-## "Best" and "StarHint" on Summary, a failure's "Lead" on What happened.
+## "Best", "StarHint" and a failure's "Lead" on Summary, so nothing but the
+## star line stands above the notes (a failure with no notes or no Summary
+## has its "Lead" on What happened).
 ## At font scales above 1.0 the parts that never scroll (the outcome, the
 ## tabs and the footer) give up type, a step a frame, down to their size at
 ## font scale 1.0, until the screen fits the window with the page at least
@@ -239,62 +250,74 @@ extends Control
 ## floor is not SIZE_TARGET but PAGE_FLOOR_LINES (3) full lines of its body
 ## text (page_floor()). The parts around it give way in a fixed order,
 ## RESCUE_STEPS, one a frame and only while the floor is not met, before any
-## type is squeezed: `heading_step` (the heading one type step down, to the
+## type is squeezed: `star_line` (the line over the notes goes; Summary says
+## it too), `heading_step` (the heading one type step down, to the
 ## heading step), `score_line` (a failure's "Score 140. Best score 140."
 ## shrinks until it is one line; a win's score stands beside its stars, on
-## one line or as the word over the number, whichever is the larger type),
-## `short_label` ("Retry with notes on the board" reads "Retry with notes";
-## its accessible name and tooltip keep the long words). rescue_steps()
-## says which were taken. Then the squeeze above runs against the same
-## floor, and, when the type has reached its size at font scale 1.0 and the
-## floor is still not met, on down to UiStyle.MIN_TEXT_PX (`_squeeze` under
-## 1 / scale: the last resort on the smallest phones). The page scroll, the
-## footer and the pages' own scrolling are as before. A
+## one line or as the word over the number, whichever is the larger type).
+## rescue_steps() says which were taken. Then the squeeze above runs against
+## the same floor, and, when the type has reached its size at font scale 1.0
+## and the floor is still not met, on down to UiStyle.MIN_TEXT_PX (`_squeeze`
+## under 1 / scale: the last resort on the smallest phones). The page scroll,
+## the footer and the pages' own scrolling are as before. A
 ## [label, value] grid too narrow for a label's longest word beside its
-## value's puts each value under its label. A card that gets the focus is
-## scrolled fully into view once its "what happened" line is laid out
-## (_reveal_focused_card()). Under it
-## the tab bar, whose tabs share the width equally and wrap their names
-## between words (the text gets smaller until each word fits its tab,
-## _fit_portrait_tabs(); never cut with "..."), and the tab page, which takes
+## value's puts each value under its label.
+## FIRST NOTE (phone audit, G6): at font scale 1.0 and under, a phone that
+## opens on What happened shows the first card whole, upright and sideways.
+## While first_note_short() says how much of it lies below the fold, the same
+## RESCUE_STEPS are taken (sideways only the star line: the rest stands
+## beside the page), and never any type is squeezed for it. A win at 320x460,
+## where the stars and the score leave the page about 60 px, shows the first
+## card's sentence and the start of what it cost.
+## On a phone "Retry with notes on the board" reads "Retry with notes" (its
+## accessible name and tooltip keep the long words). Under the outcome comes
+## the tab bar: each name on one line, every tab as wide as its name needs,
+## with type down to ONE_LINE_BASE; where that is not enough the tabs share
+## the width equally and wrap their names between words (the text gets smaller
+## until each word fits its tab, _fit_portrait_tabs(); never cut with "...").
+## Then the tab page, which takes
 ## the height that is left and scrolls inside. The panel's padding is
 ## PORTRAIT_PANEL_PADDING. The footer: the main button alone on its line at
 ## the full width, the other buttons two per line at equal widths in reading
 ## order; a button whose longest word does not fit half a line gets a line
-## of its own, as does a last one left alone (_portrait_lines()). Their text
-## wraps between words. Keys there (Main.link_lines()): Up/Down move to the
-## nearest button of the line above / below, Left/Right along a line (no
-## wrapping; mirrored right to left); Up from the main button goes where it
-## goes in landscape (the last card, or a text page's scroll and then the
-## tab), Down from the last line stays. On a page without cards only Up from
-## the main button scrolls the page with the arrows (Down moves to the next
-## footer line); Page Up/Down scroll it as always. The cards and their flip
-## are the same as in landscape.
+## of its own, as does a last one left alone (_portrait_lines()). Their type
+## gets smaller, down to ONE_LINE_BASE, where that puts every one on one line
+## (_fit_footer()); else their text wraps between words. Keys there
+## (Main.link_lines()): Up/Down move to the nearest button of the line above /
+## below, Left/Right along a line (no wrapping; mirrored right to left); Up
+## from the main button goes where it goes in landscape (the last card, or a
+## text page's scroll and then the tab), Down from the last line stays. On a
+## page without cards only Up from the main button scrolls the page with the
+## arrows (Down moves to the next footer line); Page Up/Down scroll it as
+## always. The cards and their flip are the same as in landscape.
 ##
 ## SIDEWAYS (spec 15.35, amended 2026-12-03: the phone held sideways,
 ## UiStyle.form() == FORM_SIDEWAYS, laid out at its own size, about 568-870
 ## x 280-390; read once like UPRIGHT, whose rules it takes: _portrait is
 ## true too). The window is short, so the outcome stands beside the tabs
-## as in landscape: "OutcomeScroll" (OUTCOME_SHARE of the panel at most,
+## as in landscape: "OutcomeScroll" (SIDEWAYS_OUTCOME_SHARE of the panel, more
+## only for a word that needs it, SIDEWAYS_OUTCOME_MAX at most; its heading
+## stands on one line where the label step allows it, _fit_heading();
 ## scrolling inside itself when the heading, the stars and the score are
 ## taller than the window allows) and "Trace" left of "TabArea", whose tabs
 ## share its width (_fit_portrait_tabs()) and whose page scrolls. The notes
-## move to the pages as upright. The footer is ONE line: "Buttons" is a
+## move to the pages as upright, and a card's padding above and below is
+## SIDEWAYS_CARD_PAD_V. The footer is ONE line: "Buttons" is a
 ## row, the main button first, then every other button in "MoreButtons" /
-## "Line1", all of one width, their text wrapping between words; the parts
+## "Line1": SIZE_TARGET high with every button's words on one line, each as
+## wide as its words need, where ONE_LINE_BASE allows it (_fit_footer()); else
+## all of one width, their text wrapping between words. The parts
 ## that never scroll give up type as upright (_squeeze_upright()), but
 ## against a floor of one full line of the page's body text
 ## (PAGE_FLOOR_LINES_SIDEWAYS, at every font scale; page_floor(): three
 ## lines do not fit a 280-390 px window beside the outcome, and chasing them
 ## squeezed the tabs and the footer frame after frame, but less than one
-## line showed half an eyebrow), and the rescue steps are
-## RESCUE_STEPS_SIDEWAYS, taken at every font scale (1.0 too: at 568x270
-## "Retry with notes on the board" wrapped to three lines): `short_label`
-## first, then, only while the score (and a win's stars) are below the
+## line showed half an eyebrow), and the rescue steps are taken at every
+## font scale, also while the score (and a win's stars) are below the
 ## outcome column's fold on entry (outcome_short(), amended 2026-12-04: a
 ## heading that fills the column hid them at 844x390, font 2.0, a win's and
-## a failure's alike), the heading a step down and a win's score on one
-## line beside the stars, which keep at least SIDEWAYS_STAR_SHARE of the
+## a failure's alike): the star line, the heading a step down, a win's score
+## on one line beside the stars, which keep at least SIDEWAYS_STAR_SHARE of the
 ## column and are not squeezed there (a failure's sentence keeps wrapping
 ## in the column); then the squeeze. Each
 ## button on the one footer line is as tall as the main button (its "Line"
@@ -304,6 +327,17 @@ extends Control
 ## footer is one visual line (Main.link_lines(): Left/Right along it, no
 ## wrapping, mirrored right to left); Up from any of its buttons goes where
 ## Up from the main button goes upright.
+##
+## ALONE (phone audit, G5): the win of a level that stars by pieces has no
+## score, no points, no times and no notes, so there is no tab and no page:
+## the outcome is the whole result, centred in the panel in every form
+## (_stand_alone()): the level, the heading, the stars, "You used 3 pieces.
+## The best is 2." or "2 pieces: that is the best." ("Par",
+## ParCount.stars_text()) and what brings the next star ("StarHint": "Win with
+## 2 pieces for the next star."). Each line is as narrow as keeps its number
+## of lines (_fit_alone()), so no word stands alone on the last one. With
+## something to say on Summary (the ending, a locked next level) the tabs are
+## there as always.
 ##
 ## KEYS
 ##   Left/Right move between the buttons in reading order (wrapping).
@@ -324,7 +358,8 @@ extends Control
 ## arrival is the result (heading, level, score or reasons, the titles of
 ## the mistakes most costly first and the pattern's name and points) and
 ## says that each card opens for what to try; it reads no advice. A card's
-## accessible name is its title ("Mistake 1 of 3. ..." with what happened;
+## accessible name is its title ("Note 1 of 3. ..." with the place and what it
+## cost;
 ## the pattern's name and points); its accessible description says "Closed"
 ## and how to open it, with the keys in words from KeyBindings, or "Open",
 ## the advice and how to hide it. A focused card is read as name plus
@@ -361,6 +396,7 @@ const Keycap := preload("res://src/ui/keycap.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
 const Names := preload("res://src/systems/names.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
+const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const MistakePictogram := preload("res://src/ui/mistake_pictogram.gd")
 const WaveClock := preload("res://src/systems/wave_clock.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
@@ -371,6 +407,10 @@ const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const AriaSupport := preload("res://src/ui/aria_support.gd")
 const ParCount := preload("res://src/systems/par_count.gd")
+const ScoreParts := preload("res://src/systems/score_parts.gd")
+const HeldText := preload("res://src/ui/held_text.gd")
+const TapGuard := preload("res://src/ui/tap_guard.gd")
+const FingerScroll := preload("res://src/ui/finger_scroll.gd")
 
 ## Tab ids, in tab-bar order, and their titles.
 const TAB_SUMMARY: StringName = &"summary"
@@ -387,34 +427,39 @@ const PAGE_MARGIN_V: float = 32.0
 const PANEL_PADDING: float = 24.0
 ## The panel's padding upright (spec 15.25), on every side.
 const PORTRAIT_PANEL_PADDING: float = float(UiStyle.SPACE_3)
+## Sideways the window is low: the page's margin and the panel's padding
+## above and below, and the gaps round the footer's rule.
+const SIDEWAYS_EDGE_V: float = float(UiStyle.SPACE_2)
+## The level line's lamp at font scale 1.0, px.
+const LED_SIDE: float = 12.0
 ## The stars' size in landscape at font scale 1.0, px; less only when three
 ## stars would be wider than the outcome column (_fit_landscape_stars()).
 const STAR_BASE: float = 56.0
 ## The largest star upright at font scale 1.0, px (_portrait_star_base()).
 const PORTRAIT_STAR_MAX: float = 40.0
+## The same for a result that stands alone upright (ALONE in the header).
+const ALONE_STAR_MAX: float = 60.0
 ## Upright: how much of their type the parts that never scroll give up per
 ## step when the screen does not fit (_squeeze_upright()).
 const SQUEEZE_STEP_MAX: float = 0.5
 const SQUEEZE_STEP_MIN: float = 0.05
 ## Upright: frames a fitting screen is measured again (_squeeze_checks).
 const SQUEEZE_SETTLE_FRAMES: int = 3
+## Sideways: how often one fit may follow a tab area that changed its width
+## (_settle_sideways()).
+const REFITS_MOST: int = 8
 ## Upright at font scales above 1.0: the lines of body text the tab page
 ## shows at least (THREE LINES in the header).
 const PAGE_FLOOR_LINES: int = 3
 ## Sideways (SIDEWAYS in the header): the page's floor is one full line of
 ## its body text, never less than SIZE_TARGET.
 const PAGE_FLOOR_LINES_SIDEWAYS: int = 1
-## What gives way for those lines before any type is squeezed, in order.
+## What gives way for those lines, and for the first note of What happened
+## (FIRST NOTE in the header), before any type is squeezed, in order.
+const RESCUE_STAR_LINE: StringName = &"star_line"
 const RESCUE_HEADING: StringName = &"heading_step"
 const RESCUE_SCORE: StringName = &"score_line"
-const RESCUE_LABEL: StringName = &"short_label"
-const RESCUE_STEPS: Array[StringName] = [RESCUE_HEADING, RESCUE_SCORE, RESCUE_LABEL]
-## Sideways (SIDEWAYS in the header) the outcome stands beside the tabs and
-## scrolls inside itself, so a smaller heading or score gives the page no
-## height; but a win's stars and score must show in it on entry
-## (outcome_short()): the short label first, then the heading a step down
-## and the score beside the stars.
-const RESCUE_STEPS_SIDEWAYS: Array[StringName] = [RESCUE_LABEL, RESCUE_HEADING, RESCUE_SCORE]
+const RESCUE_STEPS: Array[StringName] = [RESCUE_STAR_LINE, RESCUE_HEADING, RESCUE_SCORE]
 ## The type's last floor under the squeeze, as a share of its size at font
 ## scale 1.0 (never under MIN_TEXT_PX, _squeezed_px()).
 const SQUEEZE_LAST_SHARE: float = 0.6
@@ -428,8 +473,30 @@ const PAGE_MARGIN_V_COMPACT: float = 12.0
 ## more than OUTCOME_SHARE of the panel's inner width).
 const OUTCOME_WIDTH: float = 440.0
 const OUTCOME_SHARE: float = 0.4
-## Sideways: the most of the panel's inner width the outcome column takes.
+## Sideways: the share of the panel's inner width the outcome column takes,
+## and the most of it: the notes beside it need the room more.
+const SIDEWAYS_OUTCOME_SHARE: float = 0.32
 const SIDEWAYS_OUTCOME_MAX: float = 0.5
+## Around a sum of times (time_sum()) and an operator's name with its sign
+## (isolated_names()): Hebrew keeps them left to right.
+const LTR_ISOLATE: String = "\u2066"
+const POP_ISOLATE: String = "\u2069"
+const NO_BREAK_SPACE: String = HeldText.NO_BREAK_SPACE
+## On every label made here: the text it was given, for a screen reader
+## (isolated_names() and HeldText write into the label's own).
+const META_PLAIN: StringName = &"plain_text"
+## The table of the waves' times (_build_timing()).
+const TIME_GRID: String = "WaveTimes"
+## SIDEWAYS: a failure's score line may be this share of its size, so that
+## "Best score 11,550." is not broken in its middle (_break_fail_score()).
+const FAIL_SCORE_SHARE: float = 0.8
+## Phones: the smallest type, px at font scale 1.0, that the tab names and
+## the footer's buttons take to stand on one line; below it they wrap.
+const ONE_LINE_BASE: int = 14
+## Sideways: a card's padding above and below, px (elsewhere the panel's own).
+const SIDEWAYS_CARD_PAD_V: float = 6.0
+## The side of a star in a card's cost line at font scale 1.0, px.
+const COST_STAR_BASE: float = 15.0
 ## Sideways, a win's score beside its stars (RESCUE_SCORE): the least share
 ## of the outcome column the stars keep.
 const SIDEWAYS_STAR_SHARE: float = 0.4
@@ -445,6 +512,12 @@ const PATTERN_MIN_SIDE: float = 32.0
 const PRIMARY_MIN_WIDTH: float = 240.0
 const SIDE_MIN_WIDTH: float = 150.0
 const BUTTON_GAP: int = 16
+## The share of a [label, value] grid that its labels may keep before they
+## wrap (_fit_value_grid()), and the gap between its columns, px: the small
+## one where a row does not fit with the other.
+const VALUE_GRID_KEY_SHARE: float = 0.4
+const VALUE_GRID_GAP: float = float(UiStyle.SPACE_6)
+const VALUE_GRID_GAP_SMALL: float = float(UiStyle.SPACE_2)
 ## Button arrangements (choose_button_layout()).
 const LAYOUT_ROW: StringName = &"row"
 const LAYOUT_STACK: StringName = &"stack"
@@ -487,6 +560,9 @@ var attempt_record: Dictionary = {}
 var par: Dictionary = {}
 ## The "by_pieces" param: the stars count pieces and the score is hidden.
 var by_pieces: bool = false
+## True when the outcome is the whole result: no tab and no page (ALONE in
+## the header). Set by _build().
+var _alone: bool = false
 
 var _next_level: int = 0
 ## The params setup() was given, without "tab" (reload_params()).
@@ -512,8 +588,14 @@ var _squeeze: float = 1.0
 ## Upright: frames _squeeze_upright() still looks after the screen fits, as
 ## wrapped text settles its height a frame after its width.
 var _squeeze_checks: int = 0
-## How many of RESCUE_STEPS are taken (upright, font scale above 1.0).
+## Sideways: how often this fit followed the tab area (REFITS_MOST).
+var _refits: int = 0
+## How many of RESCUE_STEPS are taken (phones).
 var _rescue: int = 0
+## Phones: first_note_short() at the last look (_squeeze_upright()).
+var _note_short_was: float = 0.0
+## "50 more points make 3 stars." over the notes (null without it).
+var _star_line: Label = null
 ## Upright, RESCUE_SCORE on a win: the row the stars and the score share.
 var _score_row: HBoxContainer = null
 ## Upright, RESCUE_SCORE on a win: the score is written in two lines, the
@@ -567,9 +649,6 @@ var _press_at: Vector2 = Vector2.ZERO
 ## (after _reveal_frames frames).
 var _reveal_row: PanelContainer = null
 var _reveal_frames: int = 0
-## Upright: the card that just got the focus, shown whole on the next frame
-## (_reveal_focused_card()).
-var _focus_row: PanelContainer = null
 ## The operator pictogram strip of "A pattern to try" (null without one).
 var _pattern_strip: Control = null
 var _pattern_line: BoxContainer = null
@@ -601,6 +680,44 @@ class CardPanel extends PanelContainer:
 	func _has_point(point: Vector2) -> bool:
 		var on_screen: Vector2 = Vector2(point.x, pivot_offset.y + (point.y - pivot_offset.y) * scale.y)
 		return Rect2(Vector2.ZERO, size).has_point(on_screen)
+
+
+## The small picture in a card's cost line: empty stars, one for a star and
+## three for the win. The outline of a StarRow is made for big stars; at this
+## size its points ran into each other and past the row's box. These are a
+## little fuller, thinner in line, and each is whole in its own square.
+class CostStars extends Shell.StarRow:
+	## The inner corners' share of the radius (a big star's is 0.42).
+	const INNER: float = 0.5
+	## How far a point of such a star reaches past its line's middle, in line
+	## widths: half a width over the sine of half the point's angle.
+	const TIP: float = 1.14
+
+	func line_px() -> float:
+		return maxf(1.0, star_px() * 0.08) * (1.25 if high_contrast else 1.0)
+
+	func gap_px() -> float:
+		return star_px() * 0.12
+
+	func middle(index: int) -> Vector2:
+		var px: float = star_px()
+		return Vector2(px * 0.5 + (px + gap_px()) * float(index), maxf(size.y, px) * 0.5)
+
+	## The ten corners of star `index`, from its top point.
+	func points(index: int) -> PackedVector2Array:
+		var radius: float = star_px() * 0.5 - line_px() * TIP
+		var out: PackedVector2Array = PackedVector2Array()
+		for corner: int in 10:
+			var way: Vector2 = Vector2.UP.rotated(PI * 0.2 * float(corner))
+			out.append(middle(index) + way * radius * (1.0 if corner % 2 == 0 else INNER))
+		return out
+
+	func _draw() -> void:
+		var ink: Color = UiStyle.color_for(&"star.empty", high_contrast)
+		for index: int in total:
+			var outline: PackedVector2Array = points(index)
+			outline.append(outline[0])
+			draw_polyline(outline, ink, line_px(), true)
 
 
 func setup(params: Dictionary) -> void:
@@ -828,6 +945,7 @@ func _select_tab(index: int, announce: bool) -> void:
 		_link_focus()
 	if changed and _portrait and is_inside_tree():
 		# Upright the open page counts for the fit (_squeeze_upright()).
+		_refits = 0
 		_squeeze_checks = SQUEEZE_SETTLE_FRAMES
 		_queue_squeeze()
 	if announce and changed:
@@ -879,131 +997,134 @@ func _on_tab_toggled(pressed: bool, index: int) -> void:
 # Building
 # ----------------------------------------------------------------------------
 
-## Explains a failed attempt. Returns {heading: String, lead: String,
-## reasons: Array[String], tips: Array[String]}. `p_summary` is
-## GameSession.get_summary() (may be empty). `limits` holds the level's
-## equilibrium_min, equilibrium_max, overload_threshold and
-## stagnation_threshold; missing keys use the game defaults.
+## Explains a failed attempt in the words of the notes (the sentences are
+## AttemptAnalysis' own). Returns {heading: String, lead: String, reasons:
+## Array[String], heard: Array[String], tips: Array[String]}: `heard` has each
+## reason as a screen reader says it, an Observer always with its tag; written
+## it has one only where two ask for the same number (WHICH OBSERVER in
+## AttemptAnalysis). `p_summary` is
+## GameSession.get_summary() (may be empty). `limits` (_limits()) holds the
+## level's equilibrium_min, equilibrium_max, overload_threshold and
+## stagnation_threshold and the operators it gives ("ops"); missing keys use
+## the game defaults and all four operators.
 static func explain_failure(p_outcome: StringName, p_summary: Dictionary, limits: Dictionary = {}) -> Dictionary:
 	var reasons: Array[String] = []
+	var heard: Array[String] = []
 	var tips: Array[String] = []
 	var heading: String = I18n.t("Not yet")
 	var lead: String = ""
 	var has_chaos: bool = p_summary.has("chaos") and bool(p_summary.get("entropy_enabled", true))
 	var chaos: float = _number(p_summary, "chaos", 50.0)
-	var turns_played: int = int(_number(p_summary, "turns_played", 0.0))
-	var turns_total: int = int(_number(p_summary, "turns_total", 0.0))
+	var played: int = int(_number(p_summary, "turns_played", 0.0))
+	var waves: int = int(_number(p_summary, "turns_total", 0.0))
 	var lost: int = int(_number(p_summary, "lost_total", 0.0))
 	var zone_min: float = _number(limits, "equilibrium_min", GameTypes.DEFAULT_EQUILIBRIUM_MIN)
 	var zone_max: float = _number(limits, "equilibrium_max", GameTypes.DEFAULT_EQUILIBRIUM_MAX)
 	var overload_at: float = _number(limits, "overload_threshold", GameTypes.DEFAULT_OVERLOAD_THRESHOLD)
 	var stasis_at: float = _number(limits, "stagnation_threshold", GameTypes.DEFAULT_STAGNATION_THRESHOLD)
-	var turn_known: bool = turns_played > 0 and turns_total > 0
-	# The operators as the texts below name them: "a Kin [+]", "an Echo [*]".
-	var kin: String = Names.signed_with_article(GameTypes.OpType.ADDER)
-	var tide: String = Names.signed_with_article(GameTypes.OpType.SUBTRACTOR)
-	var echo: String = Names.signed_with_article(GameTypes.OpType.MULTIPLIER)
-	var prism: String = Names.signed_with_article(GameTypes.OpType.DIVIDER)
-	var fewer_kin: String = Names.plural(GameTypes.OpType.ADDER)
-	var fewer_tides: String = Names.plural(GameTypes.OpType.SUBTRACTOR)
+	var ops: Array[int] = []
+	ops.assign(limits.get("ops", range(GameTypes.OP_TYPE_COUNT)))
+	# Every wave was played: it did not end early.
+	var last_wave: bool = waves > 0 and played >= waves
+	# The wave it ended in, as a note names it.
+	var wave: String = AttemptAnalysis.waves_heading([played]) if played > 0 else I18n.t("The last wave")
 
 	match p_outcome:
 		GameTypes.OUTCOME_OVERLOAD:
 			heading = Names.OVERLORD
-			lead = I18n.t("%s: chaos rules, so the level ended early.") % I18n.t(Names.ENDING_OVERLORD)
-			if has_chaos and turn_known:
-				reasons.append(I18n.t("Chaos was at %s when turn %d of %d ended. %s begins at %s: a level ends there as soon as chaos is that high at the end of a turn.") % [_percent(chaos), turns_played, turns_total, Names.OVERLORD, _percent(overload_at)])
-			elif has_chaos:
-				reasons.append(I18n.t("Chaos was at %s at the end of a turn. %s begins at %s: a level ends there as soon as chaos is that high at the end of a turn.") % [_percent(chaos), Names.OVERLORD, _percent(overload_at)])
-			else:
-				reasons.append(I18n.t("Chaos was at %s or higher at the end of a turn, and that is where %s begins.") % [_percent(overload_at), Names.OVERLORD])
+			lead = (I18n.t("%s: chaos rules.") if last_wave else I18n.t("%s: chaos rules, so the level ended early.")) % I18n.t(Names.ENDING_OVERLORD)
+			if has_chaos:
+				reasons.append(AttemptAnalysis.overload_text(wave, chaos, overload_at))
 			if lost > 0:
 				reasons.append(I18n.tn("%d particle was lost on the way. Every lost particle adds chaos.", "%d particles were lost on the way. Every lost particle adds chaos.", lost) % lost)
-			tips.append(I18n.t("Chaos rises with every particle that is emitted, lost, copied by %s or split by %s.") % [echo, prism])
-			tips.append(I18n.t("Chaos falls when particles are collected, merged by %s or resolved by %s.") % [kin, tide])
-			tips.append(I18n.t("Try guiding more particles into an %s, or place %s after %s so the copies are resolved again.") % [
-				Names.OBSERVER, Names.with_article(GameTypes.OpType.SUBTRACTOR), Names.with_article(GameTypes.OpType.MULTIPLIER)])
+			tips.append(AttemptAnalysis.chaos_advice(true, ops, lost > 0))
 		GameTypes.OUTCOME_STASIS:
 			heading = Names.BASIS
-			lead = I18n.t("%s: the board is all order, so the level ended early.") % I18n.t(Names.ENDING_BASIS)
-			if has_chaos and turn_known:
-				reasons.append(I18n.t("Chaos was at %s when turn %d of %d ended. %s begins at %s: a level ends there as soon as chaos is that low at the end of a turn.") % [_percent(chaos), turns_played, turns_total, Names.BASIS, _percent(stasis_at)])
-			elif has_chaos:
-				reasons.append(I18n.t("Chaos was at %s at the end of a turn. %s begins at %s: a level ends there as soon as chaos is that low at the end of a turn.") % [_percent(chaos), Names.BASIS, _percent(stasis_at)])
-			else:
-				reasons.append(I18n.t("Chaos was at %s or lower at the end of a turn, and that is where %s begins.") % [_percent(stasis_at), Names.BASIS])
-			tips.append(I18n.t("Collecting particles, merging them with %s and resolving them with %s all lower chaos.") % [kin, tide])
-			tips.append(I18n.t("Keep some energy in the grid: use fewer %s and %s, or add %s or %s, which raise chaos.") % [fewer_kin, fewer_tides, echo, prism])
+			lead = (I18n.t("%s: the board is all order.") if last_wave else I18n.t("%s: the board is all order, so the level ended early.")) % I18n.t(Names.ENDING_BASIS)
+			if has_chaos:
+				reasons.append(AttemptAnalysis.stasis_text(wave, chaos, stasis_at))
+			tips.append(AttemptAnalysis.chaos_advice(false, ops, false))
 		_:
 			# EARLY END (first world, the exact rule): an Observer got too many
-			# before the last turn, which ends the try at once. Then only that
+			# before the last wave, which ends the try at once. Then only that
 			# Observer is a reason: the waves that never came leave no short
 			# Observer, no required combo and no chaos to judge, and their
 			# particles were never lost (final review 2026-12-18, spec 15.11).
-			var early: bool = turns_total > 1 and turns_played > 0 and turns_played < turns_total
+			var early: bool = waves > 1 and played > 0 and played < waves
 			if early:
-				lead = I18n.t("The try ended on turn %d of %d: an %s got too many.") % [turns_played, turns_total, Names.OBSERVER]
-			elif turns_total == 1:
-				# A level of one turn (level 1): its own sentence.
-				lead = I18n.t("The one turn was played, but not every goal was met.")
-			elif turns_total > 0:
-				lead = I18n.tn("The %d turn was played, but not every goal was met.", "All %d turns were played, but not every goal was met.", turns_total) % turns_total
+				lead = I18n.t("The try ended in wave %d of %d: an %s got too many.") % [played, waves, Names.OBSERVER]
+			elif waves == 1:
+				# A level of one wave (level 1): its own sentence.
+				lead = I18n.t("The one wave was played, but not every goal was met.")
 			else:
-				lead = I18n.t("The last turn was played, but not every goal was met.")
+				lead = I18n.t("All waves were played, but not every goal was met.")
 			var zones: Variant = p_summary.get("zones", [])
-			var zone_missed: bool = false
-			if zones is Array:
-				var zone_list: Array = zones
-				for entry: Variant in zone_list:
-					if not (entry is Dictionary):
-						continue
-					var zone: Dictionary = entry
-					var delivered: int = int(_number(zone, "delivered", 0.0))
-					var state: StringName = StringName(zone.get("state", GameTypes.zone_state(delivered, _zone_need(zone))))
-					if state == GameTypes.ZONE_EXACT:
-						continue
-					if state == GameTypes.ZONE_OVER:
-						# Too many: calm, and no "check that particles reach it" tip.
-						reasons.append(I18n.fill_over(
-							I18n.tn("The %s in %s received %d of %d density: one more than it asks.", "The %s in %s received %d of %d density: %d more than it asks.", delivered - _zone_need(zone)),
-							[Names.OBSERVER, _describe_zone(zone), delivered, _zone_need(zone)], delivered - _zone_need(zone)))
-						continue
-					if early:
-						continue
-					zone_missed = true
-					reasons.append(I18n.t("The %s in %s received %d of %d density.") % [
-						Names.OBSERVER, _describe_zone(zone), int(_number(zone, "delivered", 0.0)), _zone_need(zone),
-					])
-			if zone_missed:
-				tips.append(I18n.t("Check that particles reach each %s and that it accepts their type. An %s counts density, so merging particles with %s before they arrive loses nothing while the sum is %d or less; density over %d is destroyed.") % [Names.OBSERVER, Names.OBSERVER, kin, GameTypes.MAX_DENSITY, GameTypes.MAX_DENSITY])
+			var zone_list: Array = zones if zones is Array else []
+			var zone_short: bool = false
+			# The ones without their number: [zone index, delivered, need].
+			var missed: Array = []
+			for index: int in zone_list.size():
+				if not (zone_list[index] is Dictionary):
+					continue
+				var zone: Dictionary = zone_list[index]
+				var delivered: int = int(_number(zone, "delivered", 0.0))
+				var need: int = _zone_need(zone)
+				var state: StringName = StringName(zone.get("state", GameTypes.zone_state(delivered, need)))
+				if state == GameTypes.ZONE_OVER or (state != GameTypes.ZONE_EXACT and not early):
+					zone_short = zone_short or state != GameTypes.ZONE_OVER
+					missed.append([int(_number(zone, "zone_index", float(index))), delivered, need])
+			var tagged: bool = _zones_need_tags(zone_list)
+			if missed.size() > 1 and not tagged:
+				reasons.append(AttemptAnalysis.the_observers(missed) + ".")
+				var each: PackedStringArray = PackedStringArray()
+				for entry: Array in missed:
+					each.append(_missed_text(AttemptAnalysis.observer_text(entry[0]), entry))
+				heard.append(" ".join(each))
+			else:
+				for entry: Array in missed:
+					var tag: String = "" if zone_list.size() == 1 else AttemptAnalysis.observer_text(entry[0])
+					reasons.append(_missed_text(tag if tag.is_empty() or tagged else AttemptAnalysis.one_observer(), entry))
+					heard.append(_missed_text(tag, entry))
+			if zone_short:
+				tips.append(I18n.t("Each %s takes only the type it shows. Turn more of those particles toward it.") % Names.OBSERVER)
 			var missing: Variant = [] if early else p_summary.get("missing_required_combos", [])
-			if missing is Array:
-				var missing_list: Array = missing
-				for combo_id: Variant in missing_list:
-					var combo: Dictionary = GameTypes.combo_by_id(StringName(str(combo_id)))
-					if combo.is_empty():
-						reasons.append(I18n.t("The required combo \"%s\" was not triggered.") % str(combo_id))
-						continue
-					var sequence: PackedInt32Array = PackedInt32Array(combo.get("sequence", []))
-					reasons.append(I18n.t("The required combo %s was not triggered.") % GameTypes.combo_name(StringName(str(combo_id))))
-					tips.append(I18n.t("For %s, one particle has to pass these operators in this order: %s.") % [
-						GameTypes.combo_name(StringName(str(combo_id))), _sequence_text(sequence),
-					])
-			# Chaos decides only after the last turn, never after an early end.
-			if early:
-				pass
-			elif has_chaos and chaos > zone_max:
-				reasons.append(I18n.t("Chaos ended at %s, above the %s zone of %s to %s.") % [_percent(chaos), Names.EQUILIBRIUM, _percent(zone_min), _percent(zone_max)])
-				tips.append(I18n.t("Lower chaos before the last turn ends: collect more particles, merge with %s or resolve with %s.") % [kin, tide])
-			elif has_chaos and chaos < zone_min:
-				reasons.append(I18n.t("Chaos ended at %s, below the %s zone of %s to %s.") % [_percent(chaos), Names.EQUILIBRIUM, _percent(zone_min), _percent(zone_max)])
-				tips.append(I18n.t("Raise chaos before the last turn ends: use fewer %s and %s, or add %s or %s.") % [fewer_kin, fewer_tides, echo, prism])
-			if lost > 0 and zone_missed:
+			var missing_list: Array = missing if missing is Array else []
+			for combo: Variant in missing_list:
+				var combo_id: StringName = StringName(str(combo))
+				if not GameTypes.combo_by_id(combo_id).is_empty():
+					reasons.append(AttemptAnalysis.required_text(combo_id))
+					tips.append(AttemptAnalysis.pass_text(combo_id))
+			# Chaos decides only after the last wave, never after an early end.
+			if has_chaos and not early and (chaos > zone_max or chaos < zone_min):
+				reasons.append(AttemptAnalysis.chaos_end_text(chaos, zone_min, zone_max))
+				tips.append(AttemptAnalysis.chaos_advice(chaos > zone_max, ops, lost > 0))
+			if lost > 0 and zone_short:
 				reasons.append(I18n.tn("%d particle was lost instead of collected.", "%d particles were lost instead of collected.", lost) % lost)
 			if reasons.is_empty() and not early:
-				reasons.append(I18n.t("At least one goal of the level was still open when the last turn ended."))
+				reasons.append(I18n.t("At least one goal of the level was still open when the last wave ended."))
 				tips.append(I18n.t("Open the hint during the level to see how the goals can be reached."))
-	return {"heading": heading, "lead": lead, "reasons": reasons, "tips": tips}
+	# Every other reason, which all come after the Observers', is heard as
+	# it is written.
+	heard.append_array(reasons.slice(heard.size()))
+	return {"heading": heading, "lead": lead, "reasons": reasons, "heard": heard, "tips": tips}
+
+
+## How an Observer missed its number, `entry` as [zone index, delivered,
+## need]; `who` as for AttemptAnalysis.short_text().
+static func _missed_text(who: String, entry: Array) -> String:
+	if int(entry[1]) > int(entry[2]):
+		return AttemptAnalysis.too_many_text(who, entry[1], entry[2])
+	return AttemptAnalysis.short_text(who, entry[1], entry[2])
+
+
+## True where the numbers of a summary's `zones` do not tell its Observers
+## apart, so that the page writes their tags.
+static func _zones_need_tags(zones: Array) -> bool:
+	var numbers: Array[int] = []
+	for zone: Variant in zones:
+		if zone is Dictionary:
+			numbers.append(int(_number(zone, "required", float(_zone_need(zone)))))
+	return AttemptAnalysis.same_numbers(numbers)
 
 
 func _build() -> void:
@@ -1090,14 +1211,19 @@ func _build() -> void:
 	else:
 		failure = explain_failure(outcome, summary, _limits())
 		_build_failure(mistakes_body, failure)
-	_build_par(summary_body)
-	_build_breakdown(summary_body)
-	_build_timing(summary_body)
-	if _portrait:
+	if not by_pieces:
+		_build_par(summary_body)
+		_build_points(summary_body)
+		_build_breakdown(summary_body)
+		_build_timing(summary_body)
+	_alone = is_win() and by_pieces and summary_body.get_child_count() == 0 and mistakes_body.get_child_count() == 0
+	if _alone:
+		_stand_alone()
+	elif _portrait:
 		_move_notes_to_pages(summary_body, mistakes_body)
 
 	var has_mistakes_tab: bool = mistakes_body.get_child_count() > 0
-	if summary_body.get_child_count() == 0 and not has_mistakes_tab:
+	if summary_body.get_child_count() == 0 and not has_mistakes_tab and not _alone:
 		var none: Label = _wrapped(I18n.t("No details were recorded for this attempt."), UiStyle.LABEL_MUTED)
 		none.name = "NoDetails"
 		summary_body.add_child(none)
@@ -1111,6 +1237,10 @@ func _build() -> void:
 		mistakes_scroll.free()
 	_build_tab_hint()
 	_tab_bar.visible = _tab_ids.size() > 1
+	var notes_title: Control = mistakes_body.get_node_or_null("MistakesTitle") as Control if has_mistakes_tab else null
+	if notes_title != null:
+		# The open tab says "What happened" already.
+		notes_title.visible = not _tab_bar.visible
 	var first: int = _tab_ids.find(TAB_MISTAKES)
 	if _start_tab != &"" and _tab_ids.has(_start_tab):
 		first = _tab_ids.find(_start_tab)
@@ -1118,17 +1248,74 @@ func _build() -> void:
 
 	var rule: HSeparator = HSeparator.new()
 	rule.name = "Rule"
+	if _sideways:
+		layout.add_theme_constant_override(&"separation", int(SIDEWAYS_EDGE_V))
+		rule.add_theme_constant_override(&"separation", 1)
 	layout.add_child(rule)
 	_build_buttons(layout)
 
 
+## ALONE (see the header): hides the tab area and centres the outcome in the
+## panel. Its lines get their widths in _fit_alone().
+func _stand_alone() -> void:
+	(_columns.get_node("TabArea") as Control).hide()
+	var trace: Control = _columns.get_node_or_null("Trace") as Control
+	if trace != null:
+		trace.hide()
+	if _outcome_scroll != null:
+		_outcome_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_outcome_box.size_flags_horizontal = Control.SIZE_EXPAND | Control.SIZE_SHRINK_CENTER
+	else:
+		_outcome_box.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_CENTER
+		_outcome_box.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
+	var eyebrow: HBoxContainer = _outcome_box.get_node("Eyebrow") as HBoxContainer
+	eyebrow.alignment = BoxContainer.ALIGNMENT_CENTER
+	(eyebrow.get_node("LevelLine") as Control).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_star_row.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	for line: Label in _alone_lines():
+		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		line.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+
+
+## ALONE: the outcome's lines of text, top to bottom.
+func _alone_lines() -> Array[Label]:
+	var lines: Array[Label] = [_heading]
+	for line_name: String in ["Par", "StarHint"]:
+		var line: Label = _outcome_box.get_node_or_null(line_name) as Label
+		if line != null:
+			lines.append(line)
+	return lines
+
+
+## ALONE: gives each line of text the smallest width that keeps its number of
+## lines (HeldText.balanced_width()), so a wrapped one is shared out evenly
+## round the middle. After the type was set.
+func _fit_alone() -> void:
+	if not _alone:
+		return
+	var column: float = _portrait_inner if _portrait else _outcome_box.custom_minimum_size.x
+	for line: Label in _alone_lines():
+		line.custom_minimum_size.x = _balanced(line, HeldText.whole(line), column)
+	var eyebrow: HBoxContainer = _outcome_box.get_node("Eyebrow") as HBoxContainer
+	var level_line: Label = eyebrow.get_node("LevelLine") as Label
+	level_line.custom_minimum_size.x = _balanced(level_line, level_line.text.to_upper(), column - _led.custom_minimum_size.x - float(eyebrow.get_theme_constant(&"separation")))
+
+
+## The width that `text` in `label`'s type gets in a column `column` px wide.
+static func _balanced(label: Label, text: String, column: float) -> float:
+	var face: Font = label.get_theme_font(&"font")
+	return minf(maxf(column, 0.0), ceilf(HeldText.balanced_width(text, face, label.get_theme_font_size(&"font_size"), floorf(column))) + 1.0)
+
+
 ## Upright: the outcome keeps the heading, the stars and the score (spec
-## 15.25); the notes under them go to the top of a page. The best score and
-## the next-star hint open Summary; a failure's lead opens What happened
-## (Summary when there is no such page). Their texts and names stay.
+## 15.25); the notes under them go to the top of a page. The best score (on
+## a level that stars by pieces the pieces used), the next-star hint and a
+## failure's lead open Summary: on What happened the first note says it. A
+## failure without notes or a Summary has its lead on What happened. Their
+## texts and names stay.
 func _move_notes_to_pages(summary_body: VBoxContainer, mistakes_body: VBoxContainer) -> void:
 	var at: int = 0
-	for note_name: String in ["Best", "StarHint"]:
+	for note_name: String in ["Par", "Best", "StarHint"]:
 		var note: Node = _outcome_box.get_node_or_null(note_name)
 		if note != null:
 			AriaSupport.move_subtree(note, summary_body, false)
@@ -1136,7 +1323,7 @@ func _move_notes_to_pages(summary_body: VBoxContainer, mistakes_body: VBoxContai
 			at += 1
 	var lead: Node = _outcome_box.get_node_or_null("Lead")
 	if lead != null:
-		var body: VBoxContainer = mistakes_body if mistakes_body.get_child_count() > 0 else summary_body
+		var body: VBoxContainer = summary_body if _has_mistakes() and summary_body.get_child_count() > 0 else mistakes_body
 		AriaSupport.move_subtree(lead, body, false)
 		body.move_child(lead, 0)
 
@@ -1148,7 +1335,18 @@ func _make_page(node_name: String) -> ScrollContainer:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus = true
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# A tap of a finger that trembles is no swipe: it turns its card.
+	scroll.scroll_deadzone = FingerScroll.SLOP
+	FingerScroll.watch(scroll)
+	scroll.scroll_started.connect(_on_page_dragged)
 	return scroll
+
+
+## The finger moves the page: its press opens no card, wherever it lifts, and
+## no card that is still turning pulls the page back under it.
+func _on_page_dragged() -> void:
+	_press_row = null
+	_reveal_row = null
 
 
 func _make_page_body(scroll: ScrollContainer, node_name: String) -> VBoxContainer:
@@ -1161,7 +1359,7 @@ func _make_page_body(scroll: ScrollContainer, node_name: String) -> VBoxContaine
 	pad.name = "Pad"
 	pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for side: StringName in [&"margin_left", &"margin_top", &"margin_bottom"]:
-		pad.add_theme_constant_override(side, UiStyle.SPACE_2)
+		pad.add_theme_constant_override(side, UiStyle.SPACE_1 if _sideways and side != &"margin_left" else UiStyle.SPACE_2)
 	pad.add_theme_constant_override(&"margin_right", UiStyle.SPACE_4)
 	pad.add_child(body)
 	scroll.add_child(pad)
@@ -1272,9 +1470,14 @@ func _build_win(summary_body: VBoxContainer, mistakes_body: VBoxContainer) -> vo
 		var best_label: Label = _wrapped(best_text, UiStyle.LABEL_MUTED)
 		best_label.name = "Best"
 		_outcome_box.add_child(best_label)
+	elif not par.is_empty():
+		var used_label: Label = _wrapped(ParCount.stars_text(int(par["used"]), int(par["best"])), UiStyle.LABEL_BODY)
+		used_label.name = "Par"
+		_outcome_box.add_child(used_label)
 
 	var star_hint: String = _next_star_text()
-	if _has_mistakes() and stars < 3:
+	if _has_mistakes() and stars < 3 and not _portrait:
+		# The star line over the notes says it (on a phone Summary does too).
 		star_hint = ""
 	if not star_hint.is_empty():
 		var hint: Label = _wrapped(star_hint, UiStyle.LABEL_MUTED)
@@ -1283,19 +1486,19 @@ func _build_win(summary_body: VBoxContainer, mistakes_body: VBoxContainer) -> vo
 
 	var level_node: Shell.LevelsScript = Shell.levels()
 	var last_level: int = level_node.get_level_count() if level_node != null else GameTypes.LEVEL_COUNT
-	if level_number >= last_level:
-		var save_node: Shell.SaveScript = Shell.saves()
+	var save_node: Shell.SaveScript = Shell.saves()
+	if level_number >= last_level and _all_levels_won(last_level):
 		var total: int = save_node.total_stars() if save_node != null else 0
 		var ending: Label = _wrapped(
 			I18n.t("%s holds. You have balanced the whole board: all %d levels are complete, with %d of %d stars. Thank you for playing.") % [Names.EQUILIBRIUM, last_level, total, last_level * 3],
 			UiStyle.LABEL_ACCENT)
 		ending.name = "Ending"
 		summary_body.add_child(ending)
-	elif _next_level == 0:
+	elif _next_level == 0 and level_number < last_level:
 		var waiting: Label = _wrapped(_no_next_text(), UiStyle.LABEL_MUTED)
 		waiting.name = "NoNextNote"
 		summary_body.add_child(waiting)
-	if stars >= 3 and bool(analysis.get("full_score", false)):
+	if stars >= 3 and bool(analysis.get("full_score", false)) and not by_pieces:
 		var clean: Label = _wrapped(I18n.t("Nothing to note."), UiStyle.LABEL_GOOD)
 		clean.name = "NoMistakes"
 		summary_body.add_child(clean)
@@ -1312,7 +1515,7 @@ func _build_failure(mistakes_body: VBoxContainer, failure: Dictionary) -> void:
 	_outcome_box.add_child(lead)
 
 	if not by_pieces:
-		_score_label = _wrapped(I18n.t("%s. Best score %s.") % [_score_text(score), Shell.format_score(best_score)], UiStyle.LABEL_NUMERIC)
+		_score_label = _wrapped(fail_score_text(score, best_score), UiStyle.LABEL_NUMERIC)
 		_score_label.name = "Score"
 		_outcome_box.add_child(_score_label)
 
@@ -1325,14 +1528,30 @@ func _build_failure(mistakes_body: VBoxContainer, failure: Dictionary) -> void:
 		_build_pattern(mistakes_body)
 
 
+## The score line of a try that was not won. A best score of 0 is left out:
+## it teaches nothing.
+static func fail_score_text(p_score: int, p_best: int) -> String:
+	if p_best <= 0:
+		return _score_text(p_score)
+	return I18n.t("%s. Best score %s.") % [_score_text(p_score), Shell.format_score(p_best)]
+
+
+## `text` with every sentence on a line of its own (a narrow column would
+## break "Score 0. Best score 280." before its last number).
+static func sentence_lines(text: String) -> String:
+	return text.replace(". ", ".\n")
+
+
 ## The generic explanation (explain_failure), used without an analysis.
 func _build_generic_failure(body: VBoxContainer, failure: Dictionary) -> void:
 	var reasons: Array = failure.get("reasons", [])
+	var heard: Array = failure.get("heard", reasons)
 	if not reasons.is_empty():
 		body.add_child(_section_title(I18n.t("What happened"), "ReasonsTitle"))
 		for i: int in reasons.size():
 			var reason: Label = _wrapped(str(reasons[i]), UiStyle.LABEL_BODY)
 			reason.name = "Reason%d" % (i + 1)
+			reason.accessibility_name = str(heard[i])
 			body.add_child(reason)
 	var tips: Array = failure.get("tips", [])
 	if not tips.is_empty():
@@ -1349,9 +1568,9 @@ func _build_mistakes(body: VBoxContainer) -> void:
 	body.add_child(_section_title(I18n.t("What happened"), "MistakesTitle"))
 	var star_text: String = str(analysis.get("star_line", ""))
 	if not star_text.is_empty():
-		var star_label: Label = _wrapped(star_text, UiStyle.LABEL_MUTED)
-		star_label.name = "StarLine"
-		body.add_child(star_label)
+		_star_line = _wrapped(star_text, UiStyle.LABEL_CAPTION)
+		_star_line.name = "StarLine"
+		body.add_child(_star_line)
 	var mistakes: Array = analysis.get("mistakes", [])
 	for i: int in mistakes.size():
 		body.add_child(_mistake_row(i, mistakes.size(), mistakes[i]))
@@ -1360,16 +1579,17 @@ func _build_mistakes(body: VBoxContainer) -> void:
 		var more: Label = _wrapped(more_text, UiStyle.LABEL_MUTED)
 		more.name = "MoreMistakes"
 		body.add_child(more)
-	var gap_text: String = str(analysis.get("turn_gap_text", ""))
+	# Points are worth nothing on a try that was not won.
+	var gap_text: String = str(analysis.get("turn_gap_text", "")) if is_win() else ""
 	if not gap_text.is_empty():
 		var gaps: Label = _wrapped(gap_text, UiStyle.LABEL_MUTED)
 		gaps.name = "TurnGaps"
 		body.add_child(gaps)
 
 
-## One card: pictogram | "Turn 2 - Hit a Barrier - About 60 points" / what /
-## Try / cue. "What" shows on the front face while the card has focus or the
-## pointer, "Try" in its place on the back face (see CARDS in the header).
+## One card: pictogram | the note's title / what it cost / cue. The advice
+## ("Try") takes the place of the cost line on the back face (see CARDS in
+## the header).
 func _mistake_row(index: int, total: int, mistake: Dictionary) -> PanelContainer:
 	var row: PanelContainer = CardPanel.new()
 	row.name = "Mistake%d" % (index + 1)
@@ -1393,17 +1613,14 @@ func _mistake_row(index: int, total: int, mistake: Dictionary) -> PanelContainer
 	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	texts.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	line.add_child(texts)
-	var head: Label = _wrapped(_mistake_head(mistake), UiStyle.LABEL_DANGER if blocking else UiStyle.LABEL_ACCENT)
+	var head: Label = _wrapped(str(mistake.get("title", "")), UiStyle.LABEL_BODY)
 	head.name = "Head"
 	texts.add_child(head)
-	var what: Label = _wrapped(str(mistake.get("what", "")), UiStyle.LABEL_BODY)
-	what.name = "What"
-	what.visible = false
-	texts.add_child(what)
-	row.set_meta(&"what_label", what)
+	if not str(mistake.get("cost_text", "")).is_empty():
+		texts.add_child(_cost_line(row, mistake))
 	var try_text: String = str(mistake.get("try", ""))
 	if not try_text.is_empty():
-		var tip: Label = _wrapped(I18n.t("Try: %s") % try_text, UiStyle.LABEL_MUTED)
+		var tip: Label = _wrapped(try_text, UiStyle.LABEL_MUTED)
 		tip.name = "Try"
 		_add_advice(row, texts, tip)
 	for child: Node in texts.get_children():
@@ -1413,12 +1630,34 @@ func _mistake_row(index: int, total: int, mistake: Dictionary) -> PanelContainer
 	return row
 
 
+## The quiet line under a note's title: what it cost ("Cost"), after its
+## picture ("CostStars"): one empty star for a star, all three for the win.
+func _cost_line(row: PanelContainer, mistake: Dictionary) -> HBoxContainer:
+	var line: HBoxContainer = HBoxContainer.new()
+	line.name = "CostLine"
+	line.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
+	var costs: StringName = StringName(str(mistake.get("costs", "")))
+	if costs == AttemptAnalysis.COST_WIN or costs == AttemptAnalysis.COST_STAR:
+		var picture: CostStars = CostStars.new()
+		picture.name = "CostStars"
+		picture.total = 3 if costs == AttemptAnalysis.COST_WIN else 1
+		picture.base_size = COST_STAR_BASE
+		picture.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		line.add_child(picture)
+		row.set_meta(&"cost_stars", picture)
+	var cost: Label = _wrapped(str(mistake.get("cost_text", "")), UiStyle.LABEL_CAPTION)
+	cost.name = "Cost"
+	line.add_child(cost)
+	row.set_meta(&"front_line", line)
+	return line
+
+
 ## Focus and pointer handling shared by the mistake cards and the pattern.
 func _wire_row(row: PanelContainer) -> void:
 	row.focus_entered.connect(_on_row_focus.bind(row))
 	row.focus_exited.connect(_on_row_blur.bind(row))
-	row.mouse_entered.connect(_show_what.bind(row))
-	row.mouse_exited.connect(_on_row_pointer_left.bind(row))
+	row.mouse_entered.connect(_on_row_pointer.bind(row, true))
+	row.mouse_exited.connect(_on_row_pointer.bind(row, false))
 	row.gui_input.connect(_on_row_input.bind(row))
 	# The card turns around its middle, whatever its size becomes.
 	row.resized.connect(_apply_flip.bind(row))
@@ -1477,6 +1716,7 @@ func is_card_open(row: PanelContainer) -> bool:
 
 ## Opens the card `row` when it is closed, closes it when it is open.
 func toggle_card(row: PanelContainer) -> void:
+	TapGuard.answered()
 	set_card_open(row, not is_card_open(row))
 
 
@@ -1507,7 +1747,7 @@ func set_card_open(row: PanelContainer, open: bool, announce: bool = true) -> vo
 		_reveal_row = row
 		_reveal_frames = 2
 	if announce:
-		Shell.announce(advice.text if open else I18n.t("What to try hidden."))
+		Shell.announce(str(advice.get_meta(META_PLAIN)) if open else I18n.t("What to try hidden."))
 
 
 ## True while the back face of `row` (its advice) is the one on screen. It
@@ -1563,7 +1803,7 @@ func _step_flips(delta: float) -> void:
 
 
 ## Ends the flip of `row` (also when none runs): the face that was asked
-## for, at full size, and the "what happened" line as it is asked for now.
+## for, at full size.
 func _end_flip(row: PanelContainer) -> void:
 	if row.has_meta(&"flip_t"):
 		row.remove_meta(&"flip_t")
@@ -1571,7 +1811,6 @@ func _end_flip(row: PanelContainer) -> void:
 		row.remove_meta(&"flip_carry")
 	if card_face_open(row) != is_card_open(row):
 		_show_face(row, is_card_open(row))
-	_apply_what(row)
 	_apply_flip(row)
 
 
@@ -1650,11 +1889,14 @@ func _apply_flips() -> void:
 func _refresh_card(row: PanelContainer) -> void:
 	row.custom_minimum_size = Vector2(0.0, UiStyle.SIZE_TARGET)
 	_style_row(row)
-	_apply_what(row, true)
+	var back: bool = card_face_open(row)
+	if row.has_meta(&"front_line"):
+		(row.get_meta(&"front_line") as Control).visible = not back
+	if row.has_meta(&"cost_stars"):
+		(row.get_meta(&"cost_stars") as CostStars).refresh(Shell.font_scale(), UiStyle.high_contrast())
 	if not card_has_advice(row):
 		row.accessibility_description = ""
 		return
-	var back: bool = card_face_open(row)
 	var advice: Label = row.get_meta(&"advice_label")
 	advice.visible = back
 	var chevron: Control = row.get_meta(&"advice_chevron")
@@ -1676,22 +1918,27 @@ func _fill_cue(row: PanelContainer) -> void:
 
 ## The panel of `row`: the front or the back face (UiStyle.panel_box "row" /
 ## "row_back": another shape, not another colour), blended towards its
-## focused look by as much as the key hints show (KEY HINTS). Every one of
-## these boxes has the same padding, so a card never changes size with it.
+## focused look by as much as the key hints show (KEY HINTS); under the
+## pointer it is raised, with no ring. Every one of these boxes has the same
+## padding, so a card never changes size with it.
 func _style_row(row: PanelContainer) -> void:
 	var back: bool = card_face_open(row)
 	var box: ChamferStyleBox = UiStyle.panel_box(&"row_back" if back else &"row")
+	var active: ChamferStyleBox = UiStyle.panel_box(&"row_back_active" if back else &"row_active")
 	var ring: float = _key_hints if bool(row.get_meta(&"row_focused", false)) else 0.0
+	var raised: float = 1.0 if bool(row.get_meta(&"row_hovered", false)) else ring
+	box.bg_color = box.bg_color.lerp(active.bg_color, raised)
 	if ring > 0.0:
-		var active: ChamferStyleBox = UiStyle.panel_box(&"row_back_active" if back else &"row_active")
-		box.bg_color = box.bg_color.lerp(active.bg_color, ring)
 		box.border_color = box.border_color.lerp(active.border_color, ring)
 		box.border_width = roundi(lerpf(float(box.border_width), float(active.border_width), ring))
+	if _sideways:
+		box.set_content_margin(SIDE_TOP, SIDEWAYS_CARD_PAD_V)
+		box.set_content_margin(SIDE_BOTTOM, SIDEWAYS_CARD_PAD_V)
 	row.add_theme_stylebox_override(&"panel", box)
 
 
-## "Closed. Press Enter or Space to show what to try." / "Open. Try: ...
-## Press Enter or Space to hide it." ("" for a card without advice).
+## "Closed. Press Enter or Space to show what to try." / "Open. Send one
+## less. Press Enter or Space to hide it." ("" for a card without advice).
 func _card_description(row: PanelContainer) -> String:
 	if not card_has_advice(row):
 		return ""
@@ -1702,7 +1949,7 @@ func _card_description(row: PanelContainer) -> String:
 		return I18n.t("Closed. Press %s to show what to try.") % keys
 	# The advice is written with signs ("a Kin [+]"); it is heard in words.
 	var advice: Label = row.get_meta(&"advice_label")
-	var advice_spoken: String = Names.spoken_text(advice.text)
+	var advice_spoken: String = Names.spoken_text(str(advice.get_meta(META_PLAIN)))
 	if keys.is_empty():
 		return I18n.t("Open. %s") % advice_spoken
 	return I18n.t("Open. %s Press %s to hide it.") % [advice_spoken, keys]
@@ -1727,28 +1974,17 @@ func _on_row_input(event: InputEvent, row: PanelContainer) -> void:
 	if click == null or click.button_index != MOUSE_BUTTON_LEFT:
 		return
 	if click.pressed:
-		_press_row = row
+		# A touch that stops a gliding page opens nothing.
+		_press_row = null if FingerScroll.gliding(_open_page()) else row
 		_press_at = click.global_position
 	elif _press_row == row:
 		_press_row = null
-		if click.global_position.distance_to(_press_at) <= TAP_SLOP:
+		if click.global_position.distance_to(_press_at) <= maxf(TAP_SLOP, FingerScroll.tap_reach(_open_page())):
 			toggle_card(row)
 		elif row.has_focus():
 			# A drag, not a tap: the focus announcement gave only the name
 			# (it expected a toggle), so say the card's state now.
 			Shell.announce(str(row.accessibility_description))
-
-
-## Upright: the focused card (_focus_row), grown by its "what happened"
-## line, fully in view when it fits the page.
-func _reveal_focused_card() -> void:
-	var row: PanelContainer = _focus_row
-	_focus_row = null
-	var scroll: ScrollContainer = _open_page()
-	if row == null or not is_instance_valid(row) or not row.has_focus() or scroll == null or not scroll.is_ancestor_of(row):
-		return
-	if row.size.y <= scroll.size.y:
-		scroll.ensure_control_visible(row)
 
 
 ## Scrolls the open page to the card that was just opened. A card that fits
@@ -1784,40 +2020,14 @@ func _draw_chevron(chevron: Control, row: PanelContainer) -> void:
 	chevron.draw_polyline(points, UiStyle.color(&"text.secondary"), maxf(2.0, side / 6.0), true)
 
 
-## "Turn 2 - Hit a Barrier - About 60 points" (the parts that exist).
-static func _mistake_head(mistake: Dictionary) -> String:
-	var parts: PackedStringArray = PackedStringArray()
-	var turn_head: String = str(mistake.get("turn_head", ""))
-	if not mistake.has("turn_head"):
-		# An analysis without turn_head (older params): from the turn_text.
-		turn_head = str(mistake.get("turn_text", ""))
-		if turn_head.begins_with("on "):
-			turn_head = turn_head.substr(3)
-		turn_head = turn_head.substr(0, 1).to_upper() + turn_head.substr(1)
-	parts.append(turn_head if not turn_head.is_empty() else I18n.t("Whole level"))
-	parts.append(str(mistake.get("label", "")))
+## One note as it is heard, without its advice: what happened, where, and
+## what it cost.
+static func mistake_title(mistake: Dictionary) -> String:
+	var heard: PackedStringArray = PackedStringArray([str(mistake.get("what", mistake.get("title", "")))])
 	var cost: String = str(mistake.get("cost_text", ""))
 	if not cost.is_empty():
-		parts.append(cost)
-	# The separator is a template, so a language can use its own dash.
-	var head: String = parts[0]
-	for i: int in range(1, parts.size()):
-		head = I18n.t_noted("%s - %s (parts of a note card's title)") % [head, parts[i]]
-	return head
-
-
-## The title of one mistake as spoken (head, what), without its advice.
-static func mistake_title(mistake: Dictionary) -> String:
-	return ("%s. %s" % [_mistake_head(mistake), str(mistake.get("what", ""))]).strip_edges()
-
-
-## One mistake as one spoken sentence group (head, what, try).
-static func mistake_text(mistake: Dictionary) -> String:
-	var text: String = mistake_title(mistake)
-	var try_text: String = str(mistake.get("try", ""))
-	if not try_text.is_empty():
-		text += " " + I18n.t("Try: %s") % try_text
-	return text
+		heard.append(cost)
+	return " ".join(heard)
 
 
 func _icon_side() -> float:
@@ -1827,13 +2037,6 @@ func _icon_side() -> float:
 func _on_row_focus(row: PanelContainer) -> void:
 	row.set_meta(&"row_focused", true)
 	_style_row(row)
-	_show_what(row, true)
-	if _portrait:
-		# Upright the page is short: the line the focus adds can push the
-		# card's bottom out of view. Shown whole again once laid out.
-		_focus_row = row
-		if not get_tree().process_frame.is_connected(_reveal_focused_card):
-			get_tree().process_frame.connect(_reveal_focused_card, CONNECT_ONE_SHOT)
 	Shell.notify_focus()
 	if Shell._silent_focus:
 		return
@@ -1848,30 +2051,13 @@ func _on_row_focus(row: PanelContainer) -> void:
 func _on_row_blur(row: PanelContainer) -> void:
 	row.set_meta(&"row_focused", false)
 	_style_row(row)
-	_show_what(row, false)
 
 
-func _on_row_pointer_left(row: PanelContainer) -> void:
-	_show_what(row, row.has_focus())
-
-
-## Asks for the "what happened" line of a mistake card (focus, the pointer)
-## or lets it go. It shows on the front face only (_apply_what()).
-func _show_what(row: PanelContainer, shown: bool = true) -> void:
-	row.set_meta(&"what_wanted", shown)
-	_apply_what(row)
-
-
-## The "what happened" line of `row` shows when it is asked for and the
-## front face is up; on the back face the advice has its place. While the
-## card turns the line stays as it is, so the card's height changes only
-## edge-on (`now`: the face is changing, apply it) and when the turn ends.
-func _apply_what(row: PanelContainer, now: bool = false) -> void:
-	if is_card_flipping(row) and not now:
-		return
-	var what: Variant = row.get_meta(&"what_label") if row.has_meta(&"what_label") else null
-	if what is Label and is_instance_valid(what):
-		(what as Label).visible = bool(row.get_meta(&"what_wanted", false)) and not card_face_open(row)
+## The pointer came over `row` or left it: raised or not. Never on a touch
+## phone, where a finger that has gone would leave the card raised.
+func _on_row_pointer(row: PanelContainer, over: bool) -> void:
+	row.set_meta(&"row_hovered", over and Keycap.hints_shown())
+	_style_row(row)
 
 
 # ----------------------------------------------------------------------------
@@ -2157,8 +2343,8 @@ static func clean_analysis(value: Variant) -> Dictionary:
 	return clean
 
 
-## The par line (spec 15.38): "You used 3; best is 2." Skipped without the
-## "par" param.
+## The par line of a score level (spec 15.38): "You used 3 pieces; the best
+## is 2." Skipped without the "par" param.
 func _build_par(body: VBoxContainer) -> void:
 	if par.is_empty():
 		return
@@ -2167,30 +2353,88 @@ func _build_par(body: VBoxContainer) -> void:
 	body.add_child(line)
 
 
-## Numbers from the summary, as two columns (labels, mono values). Skipped
-## without a summary.
-func _build_breakdown(body: VBoxContainer) -> void:
-	var rows: Array[PackedStringArray] = breakdown_rows(summary, rewinds_used, by_pieces)
+## Where the score came from (ScoreParts): one row per part, its points in a
+## column of their own, and last the score they add up to. Skipped without an
+## attempt record and on a score of 0.
+func _build_points(body: VBoxContainer) -> void:
+	var rows: Array[PackedStringArray] = ScoreParts.rows(attempt_record)
 	if rows.is_empty():
 		return
-	body.add_child(_section_title(I18n.t("Breakdown"), "BreakdownTitle"))
+	body.add_child(_section_title(I18n.t("Your points"), "PointsTitle"))
+	var grid: GridContainer = _value_grid("Points")
+	body.add_child(grid)
+	for index: int in rows.size():
+		var points: Label = _add_value_row(grid, rows[index], index == rows.size() - 1)
+		points.size_flags_horizontal = Control.SIZE_FILL
+		# Units under units: a label swaps left and right in a mirrored
+		# layout, numbers do not.
+		points.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if I18n.is_rtl() else HORIZONTAL_ALIGNMENT_RIGHT
+
+
+## The other numbers of the try (breakdown_rows()), as two columns (labels,
+## mono values). Skipped when there is nothing to tell.
+func _build_breakdown(body: VBoxContainer) -> void:
+	var rows: Array[PackedStringArray] = breakdown_rows(summary, rewinds_used)
+	if rows.is_empty():
+		return
+	body.add_child(_section_title(I18n.t("This try"), "BreakdownTitle"))
 	var grid: GridContainer = _value_grid("Breakdown")
 	body.add_child(grid)
-	for row: PackedStringArray in rows:
-		_add_value_row(grid, row, false)
+	var heard: Array[PackedStringArray] = breakdown_rows(summary, rewinds_used, true)
+	for index: int in rows.size():
+		_add_value_row(grid, rows[index], false)
+		(grid.get_child(2 * index) as Label).accessibility_name = heard[index][0]
 
 
 ## Planning + replay time per wave and the total (spec 15.14), laid out like
-## the breakdown. Skipped without timing.
+## the breakdown: each row a sum on one line, the heading says what is added
+## (a phone broke "0:12 planning + 0:04 replay = 0:16" in two on every wave).
+## A screen reader hears the words. Skipped without timing.
 func _build_timing(body: VBoxContainer) -> void:
 	var rows: Array[PackedStringArray] = WaveClock.result_rows(timing)
 	if rows.is_empty():
 		return
-	body.add_child(_section_title(I18n.t("Time"), "WaveTimesTitle"))
-	var grid: GridContainer = _value_grid("WaveTimes")
+	body.add_child(_section_title(I18n.t("Time: planning + pulse"), "WaveTimesTitle"))
+	var grid: GridContainer = _value_grid(TIME_GRID)
 	body.add_child(grid)
 	for index: int in rows.size():
-		_add_value_row(grid, rows[index], index == rows.size() - 1)
+		var last: bool = index == rows.size() - 1
+		# The heading says that these are times.
+		var row: PackedStringArray = PackedStringArray([I18n.t("Total") if last else rows[index][0].replace(" ", NO_BREAK_SPACE), time_sum(timing, index)])
+		_add_value_row(grid, row, last).accessibility_name = rows[index][1]
+		(grid.get_child(2 * index) as Label).accessibility_name = rows[index][0]
+
+
+## The sum of the wave record `index` of `p_timing` (WaveClock.clean_summary()),
+## past the last one of the whole try: "0:12 + 0:04 = 0:16", " (auto-pulse)"
+## when the countdown fired the wave. Left to right in every language. A sum
+## holds together (no-break spaces) unless `whole` is false.
+static func time_sum(p_timing: Dictionary, index: int, whole: bool = true) -> String:
+	var waves: Array = p_timing.get("waves", [])
+	var plan: float = _number(p_timing, "plan_total", 0.0)
+	var replay: float = _number(p_timing, "replay_total", 0.0)
+	var auto: bool = false
+	if index < waves.size():
+		var record: Dictionary = waves[index]
+		plan = _number(record, "plan", 0.0)
+		replay = _number(record, "replay", 0.0)
+		auto = bool(record.get("auto", false))
+	var sum: String = "%s + %s = %s" % [WaveClock.clock_text(plan), WaveClock.clock_text(replay), WaveClock.clock_text(plan + replay)]
+	sum = LTR_ISOLATE + (sum.replace(" ", NO_BREAK_SPACE) if whole else sum) + POP_ISOLATE
+	return I18n.t("%s (auto-pulse)") % sum if auto else sum
+
+
+## The sums of the table of times hold together while the widest of them fits
+## `room`, the width of the table; at a large font scale on a phone they break
+## between two of their numbers.
+func _join_sums(grid: GridContainer, room: float) -> void:
+	var whole: bool = true
+	for i: int in range(1, grid.get_child_count(), 2):
+		@warning_ignore("integer_division")
+		whole = whole and _longest_word(grid.get_child(i) as Label, time_sum(timing, i / 2)) <= room
+	for i: int in range(1, grid.get_child_count(), 2):
+		@warning_ignore("integer_division")
+		(grid.get_child(i) as Label).text = time_sum(timing, i / 2, whole)
 
 
 func _value_grid(node_name: String) -> GridContainer:
@@ -2198,59 +2442,80 @@ func _value_grid(node_name: String) -> GridContainer:
 	grid.name = node_name
 	grid.columns = 2
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	grid.add_theme_constant_override(&"h_separation", UiStyle.SPACE_6)
+	grid.add_theme_constant_override(&"h_separation", int(VALUE_GRID_GAP))
 	grid.add_theme_constant_override(&"v_separation", UiStyle.SPACE_1)
 	grid.resized.connect(_fit_value_grid.bind(grid))
 	return grid
 
 
+## Fits every [label, value] grid of the pages to the width they have now.
+func _fit_value_grids() -> void:
+	for grid: Node in find_children("*", "GridContainer", true, false):
+		_fit_value_grid(grid as GridContainer)
+
+
 ## Keeps a [label, value] grid inside its width without breaking a word: the
-## labels stay on one line while every row fits, else they wrap (as wide as
-## the values leave them, never narrower than their longest word); a value is
-## never narrower than its longest word, so "370" or "5 of 5" never break
-## inside a word or number.
+## labels stay on one line while every row fits; else the gap between the
+## columns gives way first (VALUE_GRID_GAP_SMALL), then the labels wrap (as
+## wide as the values leave them, never narrower than their longest word),
+## and last each value goes under its label; a value is never narrower than its
+## longest word, so "370", "5 of 5" or a sum of times never break inside.
 func _fit_value_grid(grid: GridContainer) -> void:
 	if not is_instance_valid(grid) or grid.size.x <= 0.0:
 		return
 	var labels: Array[Node] = grid.get_children()
-	var room: float = grid.size.x
-	if _portrait and _portrait_inner > 0.0:
-		# Upright the page's width comes from the window, not from a grid
-		# that is still as wide as its unwrapped rows.
-		room = minf(room, _upright_page_width())
-	var sep: float = float(grid.get_theme_constant(&"h_separation"))
+	# The page's width comes from the window, not from a grid that is still as
+	# wide as its unwrapped rows.
+	var room: float = minf(grid.size.x, _page_width())
+	if str(grid.name) == TIME_GRID:
+		_join_sums(grid, room)
 	var key_full: float = 0.0
 	var key_word: float = 0.0
 	var value_full: float = 0.0
+	var value_word: float = 0.0
 	for i: int in range(0, labels.size() - 1, 2):
 		var key_label: Label = labels[i] as Label
 		var value_label: Label = labels[i + 1] as Label
-		key_full = maxf(key_full, _text_width(key_label, key_label.text))
+		key_full = maxf(key_full, _text_width(key_label, HeldText.whole(key_label)))
 		key_word = maxf(key_word, _longest_word(key_label))
-		value_full = maxf(value_full, _text_width(value_label, value_label.text))
+		value_full = maxf(value_full, _text_width(value_label, HeldText.whole(value_label)))
 		value_label.custom_minimum_size.x = ceilf(_longest_word(value_label))
+		value_word = maxf(value_word, value_label.custom_minimum_size.x)
+	var sep: float = VALUE_GRID_GAP if key_full + VALUE_GRID_GAP + value_word <= room else VALUE_GRID_GAP_SMALL
+	grid.add_theme_constant_override(&"h_separation", int(sep))
 	var wrap_keys: bool = key_full + sep + value_full > room + 0.5
-	var key_width: float = clampf(room - sep - value_full, key_word, key_full)
-	if _portrait:
-		# Upright, when even a wrapped label and its value's longest word do
-		# not fit side by side, each value goes under its label.
-		var value_word: float = 0.0
-		for i: int in range(1, labels.size(), 2):
-			value_word = maxf(value_word, (labels[i] as Label).custom_minimum_size.x)
-		var stacked: bool = key_word + sep + value_word > room + 0.5
-		grid.columns = 1 if stacked else 2
-		if stacked:
-			key_width = room
+	# Where the values wrap anyway, a short label ("Wave 1") stays whole, as
+	# far as the longest word of a value leaves it the room.
+	var key_most: float = clampf(room - sep - value_word, key_word, key_full)
+	var key_width: float = clampf(maxf(room - sep - value_full, room * VALUE_GRID_KEY_SHARE), key_word, key_most)
+	# When even a wrapped label and its value's longest word do not fit side by
+	# side, each value goes under its label.
+	var stacked: bool = key_word + sep + value_word > room + 0.5
+	grid.columns = 1 if stacked else 2
+	if stacked:
+		key_width = room
 	for i: int in range(0, labels.size() - 1, 2):
 		var key_label: Label = labels[i] as Label
 		key_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if wrap_keys else TextServer.AUTOWRAP_OFF
 		key_label.custom_minimum_size.x = ceilf(minf(key_width, room)) if wrap_keys else 0.0
+		HeldText.hold(key_label)
 
 
-## Upright: the width of a tab page's body: the panel's inner width less
-## the page's inset box, its Pad (_make_page_body()) and the scroll bar.
-func _upright_page_width() -> float:
-	var width: float = _portrait_inner - float(UiStyle.SPACE_2 + UiStyle.SPACE_4)
+## The width the window leaves the tabs and their page: on a phone
+## _portrait_inner; else what the outcome column, the trace and the gaps
+## between them leave of the panel.
+func _tab_area_width() -> float:
+	if _portrait:
+		return _portrait_inner if _portrait_inner > 0.0 else INF
+	var trace: Control = _columns.get_node_or_null("Trace") as Control
+	var beside: float = _outcome_scroll.get_combined_minimum_size().x + (trace.get_combined_minimum_size().x if trace != null else 0.0)
+	return _inner_width() - beside - 2.0 * float(_columns.get_theme_constant(&"separation"))
+
+
+## The width of a tab page's body: the tab area's (_tab_area_width()) less the
+## page's inset box, its Pad (_make_page_body()) and the scroll bar.
+func _page_width() -> float:
+	var width: float = _tab_area_width() - float(UiStyle.SPACE_2 + UiStyle.SPACE_4)
 	var holder: Control = _tab_bar.get_parent().get_node_or_null("TabPanel") as Control if _tab_bar != null else null
 	if holder != null:
 		var box: StyleBox = holder.get_theme_stylebox(&"panel")
@@ -2269,10 +2534,11 @@ static func _text_width(label: Label, text: String) -> float:
 	return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, label.get_theme_font_size(&"font_size")).x
 
 
-## The width of the widest word of `label`'s text.
-static func _longest_word(label: Label) -> float:
+## The width of the widest word of `text` (label's own unless given) in
+## `label`'s font; held words, "0 of 3", count as one (HeldText).
+static func _longest_word(label: Label, text: String = "") -> float:
 	var widest: float = 0.0
-	for word: String in label.text.split(" ", false):
+	for word: String in HeldText.words(HeldText.whole(label) if text.is_empty() else text):
 		widest = maxf(widest, _text_width(label, word))
 	return widest
 
@@ -2295,84 +2561,56 @@ func _fit_heading() -> void:
 	var widest: float = _longest_word(_heading) * float(squeezed) / float(px)
 	if widest > width:
 		squeezed = maxi(UiStyle.MIN_TEXT_PX, floori(float(squeezed) * width / widest * 0.98))
+	if _sideways and not _alone:
+		# On one line of its column, down to the label step, before it wraps.
+		var one: int = _one_line_px(_heading, _heading.text, squeezed, width)
+		if one >= _squeezed_px(UiStyle.type_px(&"label")):
+			squeezed = one
 	if squeezed != px:
 		_heading.add_theme_font_size_override(&"font_size", squeezed)
 
 
 ## [label, value]: the label muted (plain text on the total row), the value
-## in the mono face, wrapping when it is long.
-func _add_value_row(grid: GridContainer, row: PackedStringArray, strong: bool) -> void:
+## in the mono face, wrapping when it is long. Returns the value's label.
+func _add_value_row(grid: GridContainer, row: PackedStringArray, strong: bool) -> Label:
 	var key_label: Label = _label(row[0], UiStyle.LABEL_BODY if strong else UiStyle.LABEL_MUTED)
 	key_label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	HeldText.watch(key_label)
 	grid.add_child(key_label)
 	var value_label: Label = _wrapped(row[1], UiStyle.LABEL_NUMERIC)
 	grid.add_child(value_label)
+	return value_label
 
 
-## [label, value] pairs describing a GameSession summary (empty when the
-## summary is empty), and last the row "Rewinds used" when `p_rewinds_used`
-## is above 0 (spec 15.19; shown with or without a summary).
-static func breakdown_rows(p_summary: Dictionary, p_rewinds_used: int = 0, p_by_pieces: bool = false) -> Array[PackedStringArray]:
-	var rows: Array[PackedStringArray] = _summary_rows(p_summary, p_by_pieces)
-	if p_rewinds_used > 0:
-		rows.append(PackedStringArray([I18n.t("Rewinds used"), str(p_rewinds_used)]))
-	return rows
-
-
-static func _summary_rows(p_summary: Dictionary, p_by_pieces: bool = false) -> Array[PackedStringArray]:
+## [label, value] pairs about a try that its points do not tell, and nothing
+## that teaches nothing: the waves played when it ended early, the particles
+## lost when there were any, what each Observer got when the level was not
+## won, the chaos at the end on a level with a gauge, and "Rewinds used" when
+## `p_rewinds_used` is above 0 (spec 15.19; shown with or without a summary).
+## Each of several Observers is "Observer" beside its number, and has its tag
+## where the numbers do not tell them apart and in what is `heard`.
+static func breakdown_rows(p_summary: Dictionary, p_rewinds_used: int = 0, heard: bool = false) -> Array[PackedStringArray]:
 	var rows: Array[PackedStringArray] = []
-	if p_summary.is_empty():
-		return rows
-	var turns_total: int = int(_number(p_summary, "turns_total", 0.0))
-	if turns_total > 0:
-		rows.append(PackedStringArray([I18n.t("Turns played"), I18n.t("%d of %d") % [int(_number(p_summary, "turns_played", 0.0)), turns_total]]))
-	var turn_scores: Variant = p_summary.get("turn_scores", [])
-	if turn_scores is Array and not p_by_pieces:
-		var score_list: Array = turn_scores
-		if not score_list.is_empty():
-			var parts: PackedStringArray = PackedStringArray()
-			for value: Variant in score_list:
-				parts.append(Shell.format_score(int(_number({"v": value}, "v", 0.0))))
-			rows.append(PackedStringArray([I18n.t("Score per turn"), " + ".join(parts)]))
-	if p_summary.has("collected_total"):
-		rows.append(PackedStringArray([I18n.t("Particles collected"), str(int(_number(p_summary, "collected_total", 0.0)))]))
-	if p_summary.has("lost_total"):
-		rows.append(PackedStringArray([I18n.t("Particles lost"), str(int(_number(p_summary, "lost_total", 0.0)))]))
-	var perfect: int = int(_number(p_summary, "perfect_turns", 0.0))
-	if perfect > 0 and not p_by_pieces:
-		rows.append(PackedStringArray([I18n.t("Perfect turns"), I18n.t("%d (+%d each)") % [perfect, GameTypes.PERFECT_TURN_BONUS]]))
-	var combos: Variant = p_summary.get("combos", [])
-	if combos is Array:
-		var combo_list: Array = combos
-		var counts: Dictionary = {}
-		for combo_name: Variant in combo_list:
-			var title: String = GameTypes.combo_title(combo_name)
-			counts[title] = int(counts.get(title, 0)) + 1
-		var combo_parts: PackedStringArray = PackedStringArray()
-		for combo_name: String in counts:
-			var times: int = counts[combo_name]
-			combo_parts.append(combo_name if times == 1 else "%s x%d" % [combo_name, times])
-		if not combo_parts.is_empty():
-			rows.append(PackedStringArray([I18n.t("Combos"), ", ".join(combo_parts)]))
-	var efficiency: int = int(_number(p_summary, "efficiency_bonus", 0.0))
-	if efficiency > 0 and not p_by_pieces:
-		rows.append(PackedStringArray([I18n.t("Unused operators"), "+%s" % Shell.format_score(efficiency)]))
-	var near_miss: int = int(_number(p_summary, "near_miss_bonus", 0.0))
-	if near_miss > 0 and not p_by_pieces:
-		rows.append(PackedStringArray([I18n.t("Near-miss bonus"), "+%s" % Shell.format_score(near_miss)]))
-	if p_summary.has("chaos") and bool(p_summary.get("entropy_enabled", false)):
-		var chaos: float = _number(p_summary, "chaos", 0.0)
-		rows.append(PackedStringArray([I18n.t("Final chaos"), I18n.t("%s (order %s)") % [_percent(chaos), _percent(100.0 - chaos)]]))
+	var waves: int = int(_number(p_summary, "turns_total", 0.0))
+	var played: int = int(_number(p_summary, "turns_played", 0.0))
+	if played < waves:
+		rows.append(PackedStringArray([I18n.t("Waves played"), I18n.t("%d of %d") % [played, waves]]))
+	var lost: int = int(_number(p_summary, "lost_total", 0.0))
+	if lost > 0:
+		rows.append(PackedStringArray([I18n.t("Particles lost"), str(lost)]))
 	var zones: Variant = p_summary.get("zones", [])
-	if zones is Array:
-		var zone_list: Array = zones
-		var zone_parts: PackedStringArray = PackedStringArray()
-		for entry: Variant in zone_list:
+	if zones is Array and not bool(p_summary.get("won", true)):
+		var tagged: bool = (zones as Array).size() > 1 and (heard or _zones_need_tags(zones))
+		for entry: Variant in (zones as Array):
 			if entry is Dictionary:
 				var zone: Dictionary = entry
-				zone_parts.append(I18n.t("%d of %d") % [int(_number(zone, "delivered", 0.0)), _zone_need(zone)])
-		if not zone_parts.is_empty():
-			rows.append(PackedStringArray([I18n.t("Density delivered"), ", ".join(zone_parts)]))
+				var index: int = int(_number(zone, "zone_index", 0.0)) if tagged else -1
+				rows.append(PackedStringArray([AttemptAnalysis.observer_text(index),
+						I18n.t("%d of %d") % [int(_number(zone, "delivered", 0.0)), _zone_need(zone)]]))
+	if p_summary.has("chaos") and bool(p_summary.get("entropy_enabled", false)):
+		rows.append(PackedStringArray([I18n.t("Chaos at the end"), _percent(_number(p_summary, "chaos", 0.0))]))
+	if p_rewinds_used > 0:
+		rows.append(PackedStringArray([I18n.t("Rewinds used"), str(p_rewinds_used)]))
 	return rows
 
 
@@ -2435,8 +2673,13 @@ func _build_buttons(layout: VBoxContainer) -> void:
 
 	var markers: Array = analysis.get("markers", [])
 	if not markers.is_empty() and not bool(analysis.get("full_score", false)):
-		_retry_mistakes_button = _make_button(I18n.t("Retry with notes on the board"), false,
+		var full_text: String = I18n.t("Retry with notes on the board")
+		_retry_mistakes_button = _make_button(I18n.t("Retry with notes") if _portrait else full_text, false,
 				I18n.t("Plays level %d again and shows the notes from your last try on the cells.") % level_number)
+		if _portrait:
+			# A phone's button has room for the short words only.
+			_retry_mistakes_button.accessibility_name = full_text
+			_retry_mistakes_button.tooltip_text = full_text
 		_retry_mistakes_button.name = "RetryMistakesButton"
 		_retry_mistakes_button.pressed.connect(_on_retry_with_mistakes)
 
@@ -2482,6 +2725,8 @@ func _build_buttons(layout: VBoxContainer) -> void:
 			_lines_box.add_child(button)
 		if _sideways:
 			_lines_box.size_flags_stretch_ratio = float(maxi(1, _side_buttons.size()))
+			# The one footer line is one line of text high.
+			_primary_button.custom_minimum_size.y = UiStyle.SIZE_TARGET
 		return
 	for button: Button in _side_buttons:
 		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -2743,21 +2988,23 @@ func _inner_width() -> float:
 	return get_viewport_rect().size.x - 2.0 * _page_margin() - 2.0 * _panel_padding()
 
 
-## Upright: the panel's own box with PORTRAIT_PANEL_PADDING on every side.
-static func _portrait_panel_box() -> StyleBox:
+## Upright: the panel's own box with PORTRAIT_PANEL_PADDING on every side,
+## `edge_v` above and below.
+static func _portrait_panel_box(edge_v: float = PORTRAIT_PANEL_PADDING) -> StyleBox:
 	var box: StyleBox = UiStyle.panel_box(&"panel")
-	for side: int in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+	for side: int in [SIDE_LEFT, SIDE_RIGHT]:
 		box.set_content_margin(side, PORTRAIT_PANEL_PADDING)
+	for side: int in [SIDE_TOP, SIDE_BOTTOM]:
+		box.set_content_margin(side, edge_v)
 	return box
 
 
-## Upright: the stars' base size (px at font scale 1.0): PORTRAIT_STAR_MAX,
-## or less when three stars and their gaps at `scale` would be wider than
-## `inner`.
-static func _portrait_star_base(scale: float, inner: float) -> float:
+## Upright: the stars' base size (px at font scale 1.0): `most`, or less when
+## three stars and their gaps at `scale` would be wider than `inner`.
+static func _portrait_star_base(scale: float, inner: float, most: float = PORTRAIT_STAR_MAX) -> float:
 	# A StarRow is 3 stars and 2 gaps of 0.22 star.
 	var fit: float = floorf(inner / (3.0 + 2.0 * 0.22) / maxf(scale, 0.1))
-	return maxf(8.0, minf(PORTRAIT_STAR_MAX, fit))
+	return maxf(8.0, minf(most, fit))
 
 
 ## Landscape: the stars keep STAR_BASE unless three of them at the font
@@ -2779,19 +3026,35 @@ func _fit_landscape_stars() -> void:
 		_star_row.refresh(scale, UiStyle.high_contrast())
 
 
+## In landscape: a win's score stands on one line of the outcome column, its
+## type smaller where the number is long. Measured with the final score, not
+## the one the intro is counting, so the column never grows while it counts.
+func _fit_landscape_score() -> void:
+	if _score_label == null or _portrait or not is_win():
+		return
+	var px: int = _one_line_px(_score_label, _score_text(score), UiStyle.type_px(&"title"), _outcome_box.custom_minimum_size.x)
+	if _score_label.get_theme_font_size(&"font_size") != px:
+		_score_label.add_theme_font_size_override(&"font_size", px)
+
+
 ## Sideways (SIDEWAYS in the header): the outcome column's width,
-## OUTCOME_SHARE of the panel's inner width or what its widest part that
+## SIDEWAYS_OUTCOME_SHARE of the panel's inner width or what its widest part that
 ## does not wrap needs, never more than SIDEWAYS_OUTCOME_MAX of it (the tabs
-## beside it keep the rest; the heading and a win's score are fitted to the
-## column, _fit_heading() and _apply_upright_type()), and the tab area's
-## width beside it (_portrait_inner): the rest, less the trace and the gaps.
+## beside it keep the rest; the heading, the stars and a win's score are
+## fitted to the column, _fit_heading() and _apply_upright_type(), so none of
+## them says how wide it is), and the tab area's width beside it (_portrait_inner): the rest, less the trace and the gaps.
 func _fit_sideways_columns() -> void:
 	var inner: float = _inner_width()
-	var column: float = roundf(minf(OUTCOME_WIDTH, inner * OUTCOME_SHARE))
+	if _alone:
+		_outcome_scroll.custom_minimum_size = Vector2.ZERO
+		_outcome_box.custom_minimum_size = Vector2(inner - float(UiStyle.SPACE_4), 0.0)
+		_portrait_inner = inner - float(UiStyle.SPACE_4)
+		return
+	var column: float = roundf(minf(OUTCOME_WIDTH, inner * SIDEWAYS_OUTCOME_SHARE))
 	var widest: float = 0.0
 	for child: Node in _outcome_box.get_children():
 		var part: Control = child as Control
-		if part != null and part.visible and part != _heading and not (is_win() and (part == _score_label or part == _score_row)):
+		if part != null and part.visible and part != _heading and part != _star_row and not (is_win() and (part == _score_label or part == _score_row)):
 			widest = maxf(widest, part.get_combined_minimum_size().x)
 	column = maxf(column, ceilf(widest) + float(UiStyle.SPACE_4))
 	column = minf(column, floorf(inner * SIDEWAYS_OUTCOME_MAX))
@@ -2821,11 +3084,18 @@ func _apply_upright_type() -> void:
 			var score_width: float = ceilf(face.get_string_size(_score_text(score), HORIZONTAL_ALIGNMENT_LEFT, -1.0, score_px).x) + 1.0 if face != null else 0.0
 			star_room = maxf(star_room * SIDEWAYS_STAR_SHARE, star_room - score_width - float(UiStyle.SPACE_3))
 		# Beside the score their share is their limit: no squeeze on top.
-		var star_squeeze: float = 1.0 if _sideways and _rescued(RESCUE_SCORE) else _squeeze
-		_star_row.base_size = maxf(8.0, floorf(_portrait_star_base(scale, star_room) * star_squeeze))
+		# ALONE has no score: its stars give way with its words.
+		var star_squeeze: float = 1.0 if _sideways and not _alone and _rescued(RESCUE_SCORE) else _squeeze
+		_star_row.base_size = maxf(8.0, floorf(_portrait_star_base(scale, star_room, ALONE_STAR_MAX if _alone and not _sideways else PORTRAIT_STAR_MAX) * star_squeeze))
 		_star_row.refresh(scale, UiStyle.high_contrast())
+	# The lamp keeps to the size of the level line's words.
+	var lamp: float = roundf(LED_SIDE * scale * _squeeze)
+	_led.custom_minimum_size = Vector2(lamp, lamp)
 	var level_line: Label = _outcome_box.get_node_or_null("Eyebrow/LevelLine") as Label
 	var squeezable: Array[Control] = [level_line]
+	if _alone:
+		# Alone they are in the part that never scrolls.
+		squeezable.append_array(_alone_lines().slice(1))
 	if _score_label != null:
 		squeezable.append(_score_label)
 	squeezable.append_array(_side_buttons)
@@ -2837,7 +3107,9 @@ func _apply_upright_type() -> void:
 			if is_win() and control == _score_label:
 				px = UiStyle.type_px(&"title")
 			var squeezed: int = _squeezed_px(px)
-			if control == _score_label and _rescued(RESCUE_SCORE):
+			if control == _score_label and _sideways and not is_win():
+				squeezed = _break_fail_score(squeezed)
+			elif control == _score_label and _rescued(RESCUE_SCORE):
 				if is_win() and _star_row != null:
 					# Beside the stars: on one line, or the word over the
 					# number where that is the larger type. Measured with
@@ -2850,10 +3122,9 @@ func _apply_upright_type() -> void:
 					var two: int = _two_line_px(_score_label, _score_lines(score), squeezed, room, stars_size.y)
 					stacked = two > one
 					squeezed = maxi(one, two)
-				elif not _sideways:
-					# A failure's sentence: one line of the whole width
-					# (sideways it wraps in the outcome column).
-					squeezed = _one_line_px(_score_label, TranslationServer.translate(_score_label.text), squeezed, _portrait_inner)
+				else:
+					# A failure's sentence: one line of the whole width.
+					squeezed = _one_line_px(_score_label, fail_score_text(score, best_score), squeezed, _portrait_inner)
 			elif control == _score_label and _sideways and is_win():
 				# SIDEWAYS: a win's score on one line of the outcome column.
 				squeezed = _one_line_px(_score_label, _score_text(score), squeezed, _outcome_box.custom_minimum_size.x)
@@ -2861,11 +3132,73 @@ func _apply_upright_type() -> void:
 				control.add_theme_font_size_override(&"font_size", squeezed)
 	_set_score_stacked(stacked)
 	if _primary_button != null:
-		_primary_button.add_theme_font_size_override(&"font_size", _squeezed_px(UiStyle.type_px(&"heading")))
+		_primary_button.add_theme_font_size_override(&"font_size", _squeezed_px(UiStyle.type_px(&"label" if _sideways else &"heading")))
 	if _sideways:
 		_fit_sideways_columns()
+	_fit_footer()
 	_fit_portrait_tabs(_portrait_inner)
 	_fit_heading()
+	_fit_alone()
+
+
+## Phones: the footer's words on one line where their type may stay at
+## ONE_LINE_BASE or above: upright each side button in its share of a line
+## (_portrait_lines()), sideways the whole footer, every button as wide as
+## its words need. Else they keep their type and wrap, as wide as each other.
+func _fit_footer() -> void:
+	var buttons: Array[Button] = _side_buttons.duplicate()
+	if _sideways:
+		buttons.push_front(_primary_button)
+	if buttons.is_empty() or _lines_box == null:
+		return
+	var px: int = buttons[0].get_theme_font_size(&"font_size")
+	var least: int = mini(px, _squeezed_px(UiStyle.text_px(ONE_LINE_BASE)))
+	var fitted: int = px
+	while fitted > least and not _footer_fits(buttons, fitted):
+		fitted -= 1
+	var one_line: bool = _footer_fits(buttons, fitted)
+	if one_line and fitted != px:
+		for button: Button in buttons:
+			button.add_theme_font_size_override(&"font_size", fitted)
+	if not _sideways:
+		return
+	var others: float = 0.0
+	for button: Button in buttons:
+		button.autowrap_mode = TextServer.AUTOWRAP_OFF if one_line else TextServer.AUTOWRAP_WORD_SMART
+		var need: float = _button_width(button, fitted)
+		if button == _primary_button:
+			_primary_row.size_flags_stretch_ratio = need if one_line else 1.0
+		else:
+			button.size_flags_stretch_ratio = need if one_line else 1.0
+			others += need
+	others += float(BUTTON_GAP * maxi(0, _side_buttons.size() - 1))
+	_lines_box.size_flags_stretch_ratio = others if one_line else float(maxi(1, _side_buttons.size()))
+
+
+## True when the words of `buttons` stand on one line at `px` (_fit_footer()).
+func _footer_fits(buttons: Array[Button], px: int) -> bool:
+	var room: float = _inner_width()
+	if _sideways:
+		var all: float = float(BUTTON_GAP * (buttons.size() - 1))
+		for button: Button in buttons:
+			all += _button_width(button, px)
+		return all <= room
+	var half: float = floorf((room - float(BUTTON_GAP)) / 2.0)
+	for i: int in buttons.size():
+		var alone: bool = i == buttons.size() - 1 and buttons.size() % 2 == 1
+		if _button_width(buttons[i], px) > (room if alone else half):
+			return false
+	return true
+
+
+## The width of `button` with its words on one line at `px`.
+static func _button_width(button: Button, px: int) -> float:
+	var face: Font = button.get_theme_font(&"font")
+	var style: StyleBox = button.get_theme_stylebox(&"normal")
+	var pad: float = style.get_minimum_size().x if style != null else 0.0
+	if face == null:
+		return pad
+	return ceilf(face.get_string_size(TranslationServer.translate(button.text), HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x) + 1.0 + pad
 
 
 ## `px` at the upright _squeeze, never under MIN_TEXT_PX (and `px` itself
@@ -2874,6 +3207,30 @@ func _squeezed_px(px: int) -> int:
 	if not _portrait or _squeeze >= 1.0:
 		return px
 	return mini(px, maxi(UiStyle.MIN_TEXT_PX, roundi(float(px) * _squeeze)))
+
+
+## SIDEWAYS, a failure's score line at `px`: where it is longer than one line
+## of the outcome column, a line for each of its sentences, at the largest
+## size from `px` down to FAIL_SCORE_SHARE of it at which each of them is one
+## line. Gives that size; `px` where there is none (it then wraps).
+func _break_fail_score(px: int) -> int:
+	var text: String = fail_score_text(score, best_score)
+	var face: Font = _score_label.get_theme_font(&"font")
+	var room: float = _outcome_box.custom_minimum_size.x
+	var fitted: int = px
+	if face != null and face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x > room:
+		var longest: String = ""
+		for sentence: String in sentence_lines(text).split("\n"):
+			if sentence.length() > longest.length():
+				longest = sentence
+		var line_px: int = _one_line_px(_score_label, longest, px, room)
+		if float(line_px) >= float(px) * FAIL_SCORE_SHARE:
+			text = sentence_lines(text)
+			fitted = line_px
+	if HeldText.whole(_score_label) != text:
+		_score_label.text = text
+		HeldText.hold(_score_label)
+	return fitted
 
 
 ## Upright, RESCUE_SCORE: the largest size from `px` down to MIN_TEXT_PX at
@@ -2990,13 +3347,21 @@ func _squeeze_upright() -> void:
 	if outcome_short and _outcome_scroll.size.y >= 1.0:
 		outcome_ratio = (_outcome_scroll.size.y + outcome_px) / _outcome_scroll.size.y
 	fits = fits and not outcome_short
-	if not fits and need.x <= view.x + 0.5 and _rescue < _rescue_list().size() and (Shell.font_scale() > 1.0 or outcome_short or _sideways):
+	# FIRST NOTE: a wish at font scale 1.0 that takes the rescue steps, never
+	# the type. Looked at twice, so a page that is still being laid out takes
+	# no step. Sideways only the star line gives the page height.
+	var note_px: float = first_note_short() if Shell.font_scale() <= 1.0 else 0.0
+	var note_steps: int = 1 if _sideways else RESCUE_STEPS.size()
+	var note_short: bool = note_px > 0.5 and absf(note_px - _note_short_was) <= 0.5 and _rescue < note_steps
+	_note_short_was = note_px
+	var rescued: bool = not fits and _rescue < RESCUE_STEPS.size() and (Shell.font_scale() > 1.0 or outcome_short or _sideways)
+	if (rescued or note_short) and need.x <= view.x + 0.5:
 		# THREE LINES: the next rescue step, before any type is squeezed;
 		# all that are left at once where the screen is short by more than
 		# RESCUE_ALL_SHARE of the window (they would all be taken one frame
 		# after another, and the fit must settle within a few frames).
-		if need.y > view.y * (1.0 + RESCUE_ALL_SHARE) or outcome_ratio > 1.0 + RESCUE_ALL_SHARE:
-			_rescue = _rescue_list().size()
+		if rescued and (need.y > view.y * (1.0 + RESCUE_ALL_SHARE) or outcome_ratio > 1.0 + RESCUE_ALL_SHARE):
+			_rescue = RESCUE_STEPS.size()
 		else:
 			_rescue += 1
 		_squeeze_checks = SQUEEZE_SETTLE_FRAMES
@@ -3007,7 +3372,7 @@ func _squeeze_upright() -> void:
 		return
 	# With the three lines still missing at the type of font scale 1.0, the
 	# squeeze goes on to its last floor.
-	if not fits and (page_floor_now > float(UiStyle.SIZE_TARGET) or outcome_short) and _squeeze <= floor_share + 0.001:
+	if not fits and (page_floor_now > float(UiStyle.SIZE_TARGET) or outcome_short or _alone) and _squeeze <= floor_share + 0.001:
 		floor_share *= SQUEEZE_LAST_SHARE
 	if fits or _squeeze <= floor_share + 0.001:
 		if _squeeze_checks > 0:
@@ -3028,30 +3393,50 @@ func _squeeze_upright() -> void:
 ## a frame later (a win's score at its full type is wider than the column
 ## until it is fitted). Asks the column again, and when the tab area is not
 ## as wide as the tabs were fitted to (_portrait_inner), fits the type again,
-## so no tab is fitted to a width it never gets (a name broken mid-word).
+## so no tab is fitted to a width it never gets (a name broken mid-word). At
+## most REFITS_MOST times in one fit: a column whose width answers the type
+## with another width would be fitted every frame for ever.
 func _settle_sideways() -> void:
 	_outcome_box.update_minimum_size()
 	_outcome_scroll.update_minimum_size()
 	_columns.queue_sort()
 	var area: Control = _columns.get_node_or_null("TabArea") as Control
-	if area != null and area.size.x > 0.0 and absf(area.size.x - _portrait_inner) > 0.5:
+	if area != null and area.visible and area.size.x > 0.0 and absf(area.size.x - _portrait_inner) > 0.5 and _refits < REFITS_MOST:
+		_refits += 1
 		_apply_upright_type()
 		_arrange_portrait()
 		_squeeze_checks = maxi(_squeeze_checks, 1)
 
 
 ## SIDEWAYS (see the header): how far, in px, the bottom of the score (a
-## win's beside its stars or under them, a failure's sentence) lies below the outcome column's visible
-## height with the column at its top; 0 when it shows, and on every other
-## screen and form.
+## win's beside its stars or under them, a failure's sentence; ALONE the
+## outcome's last line) lies below the outcome column's visible height with
+## the column at its top; 0 when it shows, and on every other screen and
+## form.
 func outcome_short() -> float:
-	if not _sideways or _outcome_scroll == null or _score_label == null:
+	if not _sideways or _outcome_scroll == null:
 		return 0.0
 	var last: Control = _score_row if _score_row != null else _score_label
-	if not last.is_visible_in_tree() or _outcome_scroll.size.y < 1.0:
+	if _alone:
+		last = _alone_lines().back()
+	if last == null or not last.is_visible_in_tree() or _outcome_scroll.size.y < 1.0:
 		return 0.0
 	var top: float = _outcome_scroll.get_global_rect().position.y - float(_outcome_scroll.scroll_vertical)
 	return maxf(0.0, last.get_global_rect().end.y - top - _outcome_scroll.size.y)
+
+
+## Phones (FIRST NOTE in the header): how far, in px, the bottom of the first
+## card lies below the open What happened page with the page at its top; 0
+## when it is whole, turned over, or on every other screen, tab and form.
+func first_note_short() -> float:
+	var page: ScrollContainer = _open_page()
+	if not _portrait or not _page_has_rows() or page == null or page.size.y < 1.0:
+		return 0.0
+	var first: PanelContainer = _mistake_rows[0]
+	if card_face_open(first) or is_card_flipping(first):
+		return 0.0
+	var top: float = page.get_global_rect().position.y - float(page.scroll_vertical)
+	return maxf(0.0, first.get_global_rect().end.y - top - page.size.y)
 
 
 ## Upright: the height the tab panel ("TabPanel") gets at least:
@@ -3060,6 +3445,8 @@ func outcome_short() -> float:
 ## edges (THREE LINES in the header); sideways PAGE_FLOOR_LINES_SIDEWAYS
 ## such lines at every font scale (SIDEWAYS in the header).
 func page_floor() -> float:
+	if _alone:
+		return 0.0
 	var least: float = float(UiStyle.SIZE_TARGET)
 	# Sideways the window is too low for three lines beside the outcome
 	# (SIDEWAYS in the header): one full line, at every font scale.
@@ -3078,33 +3465,19 @@ func page_floor() -> float:
 
 ## The RESCUE_STEPS taken so far (THREE LINES in the header; for tests).
 func rescue_steps() -> Array[StringName]:
-	return _rescue_list().slice(0, _rescue)
+	return RESCUE_STEPS.slice(0, _rescue)
 
 
 func _rescued(step: StringName) -> bool:
-	var list: Array[StringName] = _rescue_list()
-	return _portrait and list.has(step) and _rescue > list.find(step)
-
-
-## The rescue steps of this form: RESCUE_STEPS, sideways
-## RESCUE_STEPS_SIDEWAYS.
-func _rescue_list() -> Array[StringName]:
-	return RESCUE_STEPS_SIDEWAYS if _sideways else RESCUE_STEPS
+	return _portrait and _rescue > RESCUE_STEPS.find(step)
 
 
 ## Applies the rescue steps that are not type (the type ones are in
-## _apply_upright_type() and _fit_heading()): the short label, and a win's
-## score beside its stars.
+## _apply_upright_type() and _fit_heading()): the line over the notes goes (on
+## a phone Summary says it too), and a win's score stands beside its stars.
 func _apply_rescue() -> void:
-	if _retry_mistakes_button != null:
-		var long_text: String = I18n.t("Retry with notes on the board")
-		if _rescued(RESCUE_LABEL):
-			_retry_mistakes_button.text = I18n.t("Retry with notes")
-			_retry_mistakes_button.accessibility_name = long_text
-			_retry_mistakes_button.tooltip_text = long_text
-		elif _retry_mistakes_button.text != long_text:
-			_retry_mistakes_button.text = long_text
-			_retry_mistakes_button.tooltip_text = _retry_mistakes_button.accessibility_description
+	if _star_line != null:
+		_star_line.visible = not _rescued(RESCUE_STAR_LINE)
 	if _star_row == null or _score_label == null or not is_win():
 		return
 	var beside: bool = _rescued(RESCUE_SCORE)
@@ -3143,9 +3516,17 @@ func _queue_squeeze() -> void:
 		get_tree().process_frame.connect(_squeeze_upright, CONNECT_ONE_SHOT)
 
 
-## Upright: the tabs share the bar's width; their text gets smaller (never
-## under MIN_TEXT_PX) until each word of every name fits its tab, so a name
-## wraps between words and is never cut.
+## Whether the fit of a phone screen is still taking its steps, one a frame
+## (for tests and shots: the screen a player sees is the settled one).
+func fit_pending() -> bool:
+	return is_inside_tree() and get_tree().process_frame.is_connected(_squeeze_upright)
+
+
+## Phones: each tab's name on one line, every tab as wide as its name needs,
+## where the type may stay at ONE_LINE_BASE or above. Else the tabs share the
+## bar's width equally and their text gets smaller (never under MIN_TEXT_PX)
+## until each word of every name fits its tab, so a name wraps between words.
+## A name is never cut.
 func _fit_portrait_tabs(inner: float) -> void:
 	if _tabs.is_empty():
 		return
@@ -3154,24 +3535,47 @@ func _fit_portrait_tabs(inner: float) -> void:
 		tab.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 		tab.tooltip_text = ""
 		tab.remove_theme_font_size_override(&"font_size")
-	var gap: float = float(_tab_bar.get_theme_constant(&"separation"))
-	var each: float = floorf((inner - gap * float(_tabs.size() - 1)) / float(_tabs.size()))
+	var names_room: float = inner - float(_tab_bar.get_theme_constant(&"separation")) * float(_tabs.size() - 1)
+	var each: float = floorf(names_room / float(_tabs.size()))
 	var first: Button = _tabs[0]
 	var style: StyleBox = first.get_theme_stylebox(&"normal")
-	var room: float = each - (style.get_minimum_size().x if style != null else 0.0)
+	var extra: float = style.get_minimum_size().x if style != null else 0.0
 	# The LED beside the name takes its room too.
 	if first.icon != null and not first.expand_icon and first.icon_alignment != HORIZONTAL_ALIGNMENT_CENTER:
-		room -= float(first.icon.get_width()) + float(first.get_theme_constant(&"h_separation"))
+		extra += float(first.icon.get_width()) + float(first.get_theme_constant(&"h_separation"))
+	var room: float = each - extra
 	var face: Font = first.get_theme_font(&"font")
 	if face == null or room <= 0.0:
 		return
 	var base_px: int = first.get_theme_font_size(&"font_size")
 	var px: int = _squeezed_px(base_px)
-	while px > UiStyle.MIN_TEXT_PX and _widest_tab_word(face, px) > room:
+	var one: int = px
+	while one > mini(px, _squeezed_px(UiStyle.text_px(ONE_LINE_BASE))) and _tab_names_width(face, one, extra) > names_room:
+		one -= 1
+	var one_line: bool = _tab_names_width(face, one, extra) <= names_room
+	for tab: Button in _tabs:
+		tab.autowrap_mode = TextServer.AUTOWRAP_OFF if one_line else TextServer.AUTOWRAP_WORD_SMART
+		tab.size_flags_stretch_ratio = _tab_name_width(face, tab, one) + extra if one_line else 1.0
+	if one_line:
+		px = one
+	while not one_line and px > UiStyle.MIN_TEXT_PX and _widest_tab_word(face, px) > room:
 		px -= 1
 	if px != base_px:
 		for tab: Button in _tabs:
 			tab.add_theme_font_size_override(&"font_size", px)
+
+
+## The width of `tab`'s name in `face` at `px`, and of all the names, each
+## with `extra` px round it.
+static func _tab_name_width(face: Font, tab: Button, px: int) -> float:
+	return ceilf(face.get_string_size(TranslationServer.translate(tab.text), HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x) + 1.0
+
+
+func _tab_names_width(face: Font, px: int, extra: float) -> float:
+	var all: float = 0.0
+	for tab: Button in _tabs:
+		all += _tab_name_width(face, tab, px) + extra
+	return all
 
 
 ## The widest word of the tab names in `face` at `px`.
@@ -3189,13 +3593,14 @@ func _widest_tab_word(face: Font, px: int) -> float:
 func _restyle() -> void:
 	var scale: float = Shell.font_scale()
 	_squeeze = 1.0
+	_refits = 0
 	_squeeze_checks = SQUEEZE_SETTLE_FRAMES
 	if _rescue != 0:
 		_rescue = 0
 		_apply_rescue()
 	var compact: bool = _is_compact()
 	var inner: float = _inner_width()
-	var page_v: int = int(PAGE_MARGIN_V_COMPACT if compact else PAGE_MARGIN_V)
+	var page_v: int = int(SIDEWAYS_EDGE_V if _sideways else (PAGE_MARGIN_V_COMPACT if compact else PAGE_MARGIN_V))
 	for side: StringName in [&"margin_left", &"margin_right"]:
 		_page.add_theme_constant_override(side, int(_page_margin()))
 	for side: StringName in [&"margin_top", &"margin_bottom"]:
@@ -3204,7 +3609,7 @@ func _restyle() -> void:
 	if _sideways:
 		# Beside the tabs (SIDEWAYS): the tab area takes what the outcome
 		# column, the gaps and the trace leave.
-		_panel.add_theme_stylebox_override(&"panel", _portrait_panel_box())
+		_panel.add_theme_stylebox_override(&"panel", _portrait_panel_box(SIDEWAYS_EDGE_V))
 		_columns.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
 		_fit_sideways_columns()
 	elif _portrait:
@@ -3226,13 +3631,13 @@ func _restyle() -> void:
 			_score_label.add_theme_font_size_override(&"font_size", UiStyle.type_px(&"title"))
 		else:
 			_score_label.add_theme_color_override(&"font_color", UiStyle.color(&"text.secondary"))
-	var led_side: float = roundf(12.0 * scale)
+	var led_side: float = roundf(LED_SIDE * scale)
 	_led.custom_minimum_size = Vector2(led_side, led_side)
 	_led.queue_redraw()
 	if _star_row != null:
 		_star_row.refresh(scale, UiStyle.high_contrast())
 	if _primary_button != null:
-		_primary_button.add_theme_font_size_override(&"font_size", UiStyle.type_px(&"heading"))
+		_primary_button.add_theme_font_size_override(&"font_size", UiStyle.type_px(&"label" if _sideways else &"heading"))
 	for i: int in _tabs.size():
 		_tabs[i].custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, UiStyle.SIZE_TAB)
 		# An LED lit on the open tab: selected is never colour alone.
@@ -3249,8 +3654,8 @@ func _restyle() -> void:
 	else:
 		_fit_outcome_column(column, inner, compact)
 	_fit_heading()
-	for grid: Node in find_children("*", "GridContainer", true, false):
-		_fit_value_grid(grid as GridContainer)
+	_fit_alone()
+	_fit_value_grids()
 	if _pattern_line != null:
 		_pattern_line.vertical = scale > DISPLAY_MAX_SCALE or _portrait
 	for icon: MistakePictogram in _pictograms:
@@ -3281,6 +3686,7 @@ func _restyle() -> void:
 ## size changes (_refit_outcome()).
 func _fit_outcome_column(column: float, inner: float, compact: bool) -> void:
 	_outcome_fit = Vector3(column, inner, 1.0 if compact else 0.0)
+	_fit_landscape_score()
 	var clip: bool = false
 	if _tab_bar.visible:
 		var tabs: float = _tab_bar.get_combined_minimum_size().x
@@ -3298,6 +3704,7 @@ func _fit_outcome_column(column: float, inner: float, compact: bool) -> void:
 				_outcome_scroll.custom_minimum_size = Vector2(fitted, 0.0)
 				_outcome_box.custom_minimum_size = Vector2(fitted - float(UiStyle.SPACE_4), 0.0)
 				_fit_heading()
+				_fit_landscape_score()
 			clip = spare + 0.5 < _outcome_box.get_combined_minimum_size().x + float(UiStyle.SPACE_4)
 		else:
 			# The full layout keeps its outcome column; a translation whose
@@ -3332,6 +3739,7 @@ func _tab_full_width(tab: Button) -> float:
 func _refit_outcome() -> void:
 	if _outcome_fit.z > 0.5 and is_inside_tree():
 		_fit_outcome_column(_outcome_fit.x, _outcome_fit.y, true)
+		_fit_value_grids()
 
 
 ## The colour token of the outcome (heading and LED).
@@ -3417,6 +3825,18 @@ func _find_next_level() -> int:
 	return candidate
 
 
+## Every level has a star. (A save from before levels 2-10 were added can win
+## the last level with those never played.)
+func _all_levels_won(last_level: int) -> bool:
+	var save_node: Shell.SaveScript = Shell.saves()
+	if save_node == null:
+		return false
+	for n: int in range(1, last_level + 1):
+		if save_node.get_stars(n) <= 0:
+			return false
+	return true
+
+
 func _no_next_text() -> String:
 	var level_node: Shell.LevelsScript = Shell.levels()
 	if level_node != null and not level_node.has_level(level_number + 1):
@@ -3425,11 +3845,12 @@ func _no_next_text() -> String:
 
 
 func _next_star_text() -> String:
-	# The next star is a score threshold: none where stars count pieces.
+	# The next star is a score threshold, or fewer pieces where stars count
+	# pieces.
 	if by_pieces:
-		return ""
+		return ParCount.next_star_text(stars, int(par["best"])) if not par.is_empty() else ""
 	if stars >= 3:
-		return I18n.t("Top rating: 3 of 3 stars.")
+		return ""
 	var key: String = "star_3" if stars == 2 else "star_2"
 	var threshold: int = int(_number(summary, key, 0.0))
 	if threshold <= 0:
@@ -3453,15 +3874,19 @@ func _level_title() -> String:
 	return I18n.t("Level %d: %s") % [level_number, level_name]
 
 
-## The entropy limits of this level (game defaults when the level has no
-## entropy block or cannot be read).
+## What explain_failure() needs to know of this level: the operators it
+## gives and its entropy limits (left out, so the game defaults, when the
+## level has no entropy block or cannot be read).
 func _limits() -> Dictionary:
 	var limits: Dictionary = {}
 	var level_node: Shell.LevelsScript = Shell.levels()
 	if level_node == null or not level_node.has_level(level_number):
 		return limits
 	var level: LevelData = level_node.load_level(level_number)
-	if level == null or not level.entropy_enabled:
+	if level == null:
+		return limits
+	limits["ops"] = AttemptAnalysis.stocked(level)
+	if not level.entropy_enabled:
 		return limits
 	limits["equilibrium_min"] = level.equilibrium_min
 	limits["equilibrium_max"] = level.equilibrium_max
@@ -3475,9 +3900,12 @@ func _announcement() -> String:
 		var text: String = I18n.t("Level complete. %s. %s. %d of 3 stars.") % [_level_title(), _score_text(score), stars]
 		if by_pieces:
 			text = I18n.t("Level complete. %s. %d of 3 stars.") % [_level_title(), stars]
+			for line: String in [ParCount.stars_text(int(par["used"]), int(par["best"])) if not par.is_empty() else "", _next_star_text()]:
+				if not line.is_empty():
+					text += " " + line
 		if _next_button == null and level_number >= GameTypes.LEVEL_COUNT:
 			text += " " + I18n.t("You have completed the final level.")
-		if stars >= 3 and bool(analysis.get("full_score", false)):
+		if stars >= 3 and bool(analysis.get("full_score", false)) and not by_pieces:
 			text += " " + I18n.t("Nothing to note.")
 		elif _has_mistakes():
 			text += " " + _mistakes_announcement()
@@ -3495,7 +3923,7 @@ func _announcement() -> String:
 		if _has_advice():
 			parts.append(I18n.t(CARDS_HINT))
 		return " ".join(parts)
-	var reasons: Array = failure.get("reasons", [])
+	var reasons: Array = failure.get("heard", [])
 	for reason: Variant in reasons:
 		parts.append(str(reason))
 	var tips: Array = failure.get("tips", [])
@@ -3536,10 +3964,18 @@ func _mistakes_announcement() -> String:
 	return " ".join(parts)
 
 
+## A right-to-left `text` with every operator's name and sign kept left to
+## right, "Kin [+]" as the tray draws it: a Hebrew line turned them around
+## (GameBoard.signed_written() does the same for the status line).
+static func isolated_names(text: String) -> String:
+	return RegEx.create_from_string("[A-Za-z]+ \\[[-+*/]\\]").sub(text, LTR_ISOLATE + "$0" + POP_ISOLATE, true)
+
+
 ## A label with a Theme type variation (UiStyle.LABEL_* / HEADER_*).
 func _label(text: String, variation: StringName) -> Label:
 	var label: Label = Label.new()
-	label.text = text
+	label.text = isolated_names(text) if I18n.is_rtl() else text
+	label.set_meta(META_PLAIN, text)
 	label.theme_type_variation = variation
 	# The language's paragraph direction, never AUTO (which follows the
 	# first strong letter: a Hebrew note that opens with "O1" or a Latin name
@@ -3553,6 +3989,7 @@ func _wrapped(text: String, variation: StringName) -> Label:
 	var label: Label = _label(text, variation)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	HeldText.watch(label)
 	return label
 
 
@@ -3582,37 +4019,6 @@ static func _percent(value: float) -> String:
 ## marks, spec 15.29); an entry without "need" (older params) its required.
 static func _zone_need(zone: Dictionary) -> int:
 	return int(_number(zone, "need", _number(zone, "required", 0.0)))
-
-
-## "row 5, column 1 (accepts Amplitude)" for a zone_progress() entry; rows and
-## columns count from 1.
-static func _describe_zone(zone: Dictionary) -> String:
-	var where: String = I18n.t("the grid")
-	var pos: Variant = zone.get("pos")
-	if pos is Vector2i:
-		var cell: Vector2i = pos
-		where = I18n.t("row %d, column %d") % [cell.y + 1, cell.x + 1]
-	var accepts: Variant = zone.get("accepts", [])
-	if accepts is Array:
-		var accept_list: Array = accepts
-		if accept_list.is_empty() or accept_list.size() >= GameTypes.PARTICLE_TYPE_COUNT:
-			return I18n.t("%s (accepts any type)") % where
-		var names: PackedStringArray = PackedStringArray()
-		for type: Variant in accept_list:
-			names.append(GameTypes.particle_type_word(int(_number({"v": type}, "v", -1.0))))
-		return I18n.t("%s (accepts %s)") % [where, KeyBindings.join_labels(names, "and")]
-	return where
-
-
-## "Prism [/], then Kin [+], then Tide [-]".
-static func _sequence_text(sequence: PackedInt32Array) -> String:
-	var parts: PackedStringArray = PackedStringArray()
-	for op_type: int in sequence:
-		parts.append(Names.signed(op_type))
-	var text: String = parts[0] if not parts.is_empty() else ""
-	for i: int in range(1, parts.size()):
-		text = I18n.t("%s, then %s") % [text, parts[i]]
-	return text
 
 
 ## Numeric value of `source[key]`, `fallback` when missing or not a number.

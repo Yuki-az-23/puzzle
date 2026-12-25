@@ -389,17 +389,34 @@ func continue_on() -> void:
 		return
 	_leaving = true
 	_hold_music(false)
-	var saves: Shell.SaveScript = Shell.saves()
-	var levels: Shell.LevelsScript = Shell.levels()
-	var target: StringName = Shell.SCREEN_TITLE
-	var lead: int = 0
-	if saves != null and levels != null:
-		lead = saves.first_stretch_lead(levels.has_level)
-		target = route_target(saves.total_stars(), levels.has_level(1), lead)
+	var lead: int = _lead()
+	var target: StringName = next_screen()
 	if target == Shell.SCREEN_GAME:
 		Shell.go_to(target, {"level_number": lead if lead > 0 else 1})
 	else:
 		Shell.go_to(target, {})
+
+
+## Where Continue leads right now (route_target() of the save).
+func next_screen() -> StringName:
+	var saves: Shell.SaveScript = Shell.saves()
+	var levels: Shell.LevelsScript = Shell.levels()
+	if saves == null or levels == null:
+		return Shell.SCREEN_TITLE
+	return route_target(saves.total_stars(), levels.has_level(1), _lead())
+
+
+# The first stretch lead's level of the save, or 0.
+func _lead() -> int:
+	var saves: Shell.SaveScript = Shell.saves()
+	var levels: Shell.LevelsScript = Shell.levels()
+	return saves.first_stretch_lead(levels.has_level) if saves != null and levels != null else 0
+
+
+## Nothing moves but the drawing's slow breath, so Main may load the next
+## screens meanwhile (screen_warmer.gd).
+func calm_now() -> bool:
+	return not is_arriving() and not _leaving
 
 
 ## The whole note as one run of sentences for screen readers: the note, the

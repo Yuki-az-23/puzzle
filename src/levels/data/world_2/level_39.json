@@ -4,27 +4,15 @@
   "name": "Funnel",
   "world": 2,
   "intro": "Gather each stream with a Kin before it reaches the Tide.",
-  "hint": "Keep the Tide in front of the Observer. Each wave, put a Kin on the stream that sends particles, so they reach the Tide together: Perfect Loop.",
+  "hint": "Keep the Tide in front of the Observer. Each wave, put a Kin on every stream that sends particles, so each reaches the Tide as one: Perfect Loop.",
   "tutorial": [
     {
-      "caption": "The [subtractor:Tide] | [bad:shatters] small particles",
+      "caption": "Not merged first: | the [subtractor:Tide] [bad:shatters] them",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [3]}],
         "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
         "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}]
-      }
-    },
-    {
-      "caption": "[adder:Kin], then [subtractor:Tide]: | [combo:Perfect Loop]",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [3]}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
-        "operators": [
-          {"type": "adder", "pos": [1, 1], "dir": "right"},
-          {"type": "subtractor", "pos": [3, 1], "dir": "right"}
-        ]
       }
     }
   ],

@@ -8,12 +8,20 @@ extends "res://tests/test_base.gd"
 ## every change shown can be made with the stock at hand, and a player who
 ## only follows the hints wins every shipped level (tests/hint_follower.gd),
 ## also from a spoilt board.
+## And THE WAVE'S MOVES: the hint names the moves follow me plays, so a piece
+## that stands idle goes to its cell before a new one comes from stock, and a
+## player who follows the hints uses no more pieces than the stored line.
 ##
 ## Levels come from the shipped data at run time (whatever files exist, each
 ## with its stored solution), so no test depends on one level's numbers.
 
 const HintPlanner := preload("res://src/systems/hint_planner.gd")
 const HintFollower := preload("res://tests/hint_follower.gd")
+const FollowPlan := preload("res://src/systems/follow_plan.gd")
+const ParCount := preload("res://src/systems/par_count.gd")
+
+## More hints than this in one wave means they go in circles.
+const HINTS_MOST: int = 40
 
 
 # ----------------------------------------------------------------------------
@@ -81,17 +89,20 @@ func test_empty_board_on_turn_1_gets_a_hint_on_every_level() -> void:
 		assert_true(Rect2i(Vector2i.ZERO, level.grid_size).encloses(rect), "level %d: the region is inside the grid" % level.number)
 
 
-func test_each_press_goes_one_tier_further_and_stops_at_exact() -> void:
+## Phone audit 2026-12-22 (D2): the press after the last tier hides the hint
+## (before, every further press stayed at EXACT).
+func test_each_press_goes_one_tier_further_and_the_last_one_hides() -> void:
 	var level: LevelData = _levels()[0]
 	var plan: Dictionary = HintPlanner.plan(GameSession.create(level))
 	var tier: int = HintPlanner.first_tier(plan)
 	var seen: Array[int] = [tier]
-	for i: int in 5:
+	while tier != HintPlanner.TIER_NONE and seen.size() < 9:
 		tier = HintPlanner.next_tier(plan, tier)
 		seen.append(tier)
-	assert_eq(seen[seen.size() - 1], HintPlanner.TIER_EXACT, "ends at EXACT")
-	for i: int in range(1, seen.size()):
-		assert_true(seen[i] >= seen[i - 1], "never less specific (%s)" % str(seen))
+	assert_eq(seen[seen.size() - 1], HintPlanner.TIER_NONE, "the press after the last one hides it (%s)" % str(seen))
+	assert_eq(seen[seen.size() - 2], HintPlanner.TIER_EXACT, "the last one is EXACT (%s)" % str(seen))
+	for i: int in range(1, seen.size() - 1):
+		assert_eq(seen[i], seen[i - 1] + 1, "one step more specific (%s)" % str(seen))
 	assert_eq(HintPlanner.next_tier(plan, HintPlanner.TIER_BROAD), HintPlanner.TIER_CELL)
 	assert_eq(HintPlanner.next_tier(plan, HintPlanner.TIER_CELL), HintPlanner.TIER_EXACT)
 	assert_eq(HintPlanner.next_tier(plan, HintPlanner.TIER_NONE), HintPlanner.first_tier(plan), "from hidden: the first tier")
@@ -103,6 +114,8 @@ func test_first_tier_follows_the_distance() -> void:
 	far["target_score"] = 100
 	far["distance"] = 90
 	far["corrections"] = [{}]
+	# BROAD lights a stream, so there must be one (phone audit, D3).
+	far["path"]["cells"] = [Vector2i(0, 0), Vector2i(1, 0)]
 	assert_eq(HintPlanner.first_tier(far), HintPlanner.TIER_BROAD, "most of the score missing: BROAD")
 	var close: Dictionary = far.duplicate(true)
 	close["distance"] = 20
@@ -114,7 +127,7 @@ func test_first_tier_follows_the_distance() -> void:
 	solved["solved"] = true
 	assert_eq(HintPlanner.first_tier(solved), HintPlanner.TIER_SOLVED)
 	assert_eq(HintPlanner.first_tier(HintPlanner.empty_plan()), HintPlanner.TIER_NONE, "no plan: NONE")
-	assert_eq(HintPlanner.next_tier(solved, HintPlanner.TIER_SOLVED), HintPlanner.TIER_SOLVED, "SOLVED stays")
+	assert_eq(HintPlanner.next_tier(solved, HintPlanner.TIER_SOLVED), HintPlanner.TIER_NONE, "SOLVED has one thing to say: the next press hides it")
 
 
 func test_the_solution_arrangement_is_solved() -> void:
@@ -161,11 +174,20 @@ func test_corrections_are_ranked_by_measured_gain() -> void:
 		for i: int in range(1, corrections.size()):
 			var a: Dictionary = corrections[i - 1]
 			var b: Dictionary = corrections[i]
-			assert_true(int(a["gain"]) >= int(b["gain"]), "level %d: gain %d before %d" % [level.number, int(a["gain"]), int(b["gain"])])
+			# The wave's moves first, of them those on a running stream
+			# (test_hint_light), then by gain.
+			assert_true(bool(a["needed"]) or not bool(b["needed"]), "level %d: a move of the wave after another way" % level.number)
+			if a["needed"] != b["needed"]:
+				continue
+			assert_true(bool(a["on_stream"]) or not bool(b["on_stream"]), "level %d: a change on a stream after one off it" % level.number)
+			if a["on_stream"] == b["on_stream"]:
+				assert_true(int(a["gain"]) >= int(b["gain"]), "level %d: gain %d before %d" % [level.number, int(a["gain"]), int(b["gain"])])
 			ranked += 1
 		var top: Dictionary = plan["top"]
+		assert_true(bool(top["needed"]), "level %d: the top correction is a move of the wave" % level.number)
 		for correction: Dictionary in corrections:
-			assert_true(int(top["gain"]) >= int(correction["gain"]), "level %d: the top correction has the largest gain" % level.number)
+			if correction["needed"] == top["needed"] and correction["on_stream"] == top["on_stream"]:
+				assert_true(int(top["gain"]) >= int(correction["gain"]), "level %d: the top correction has the largest gain" % level.number)
 	assert_true(ranked > 0, "some plan has more than one correction")
 
 
@@ -219,7 +241,7 @@ func test_describe_names_the_cell_type_and_direction_only_when_asked() -> void:
 	assert_true(exact_text.contains("facing %s" % GameTypes.dir_name(top["dir"])), exact_text)
 	assert_true(broad_text.begins_with("Hint: look"), broad_text)
 	assert_false(broad_text.contains("column %d," % (pos.x + 1)) and broad_text.contains("row %d," % (pos.y + 1)), "BROAD does not give the exact cell: " + broad_text)
-	assert_eq(HintPlanner.describe(HintPlanner.empty_plan(), HintPlanner.TIER_NONE), "No hint for this turn.")
+	assert_eq(HintPlanner.describe(HintPlanner.empty_plan(), HintPlanner.TIER_NONE), "No hint for this wave.")
 
 
 # ----------------------------------------------------------------------------
@@ -301,6 +323,234 @@ func test_hints_used_is_counted_and_free() -> void:
 	session.apply_actions(level.solution_actions(0))
 	session.resolve_pulse()
 	assert_eq(session.get_summary()["hints_used"], 2, "kept through the pulse")
+
+
+# ----------------------------------------------------------------------------
+# The wave's moves: no piece too many
+# ----------------------------------------------------------------------------
+
+## Wave 2 of a level whose wave 1 runs in row 1, where a Kin on (4, 1) turned
+## it down to the Observer; row 1 is an empty lane now and row 3 runs, and
+## with `both` a second stream in row 6, to an Observer of its own.
+func _after_wave_1(wave_2: Array, both: bool = false) -> GameSession:
+	var sources: Array = [source([0, 1], "red", "right", [1, 0]), source([0, 3], "red", "right", [0, 1])]
+	var collectors: Array = [collector([4, 5], ["red"], 2)]
+	if both:
+		sources.append(source([6, 6], "red", "left", [0, 1]))
+		collectors.append(collector([5, 0], ["red"], 1))
+	var level: LevelData = make_level({
+		"sources": sources, "collection_zones": collectors, "operators_available": {"adder": 3},
+		"solution": [{"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [4, 1], "dir": "down"}]}, {"turn": 1, "actions": wave_2}],
+	})
+	assert_true(level.is_valid() and level.has_solution, "the level loads: %s" % str(level.errors))
+	return _played(level, 1)
+
+
+## Second round of the phone audit: the hint asked for a second Kin on the
+## running stream while the first one stood idle in the lane before. The move
+## and the placement fill the same cell, and only the move is a move of the
+## wave: a new piece leaves the old one over.
+func test_an_idle_piece_moves_before_a_new_one_comes() -> void:
+	var session: GameSession = _after_wave_1([{"op": "move", "from": [4, 1], "to": [4, 3]}])
+	assert_true(session.stock_remaining(ADDER) > 0, "a new Kin could be placed")
+	var plan: Dictionary = HintPlanner.plan(session)
+	var top: Dictionary = plan["top"]
+	assert_eq([top["kind"], top["from"], top["pos"]], [HintPlanner.KIND_MOVE, Vector2i(4, 1), Vector2i(4, 3)], "the idle Kin goes to the running stream")
+	assert_true(plan["path"]["into"] and plan["path"]["idle"], "no stream runs where it stands: the one it goes into is lit")
+	assert_eq(HintFollower.perform(session, top), "")
+	assert_true(HintPlanner.plan(session)["solved"], "one move, and the wave is ready")
+	assert_eq(session.operators_placed().size(), 1, "with one piece on the board")
+
+
+## A wave that needs one piece more than the board has: the new one is a move
+## of the wave too, and it lies on a running stream, so it comes first; the
+## idle piece then goes to the cell that is left for it.
+func test_a_new_piece_comes_first_only_where_the_wave_needs_one_more() -> void:
+	var session: GameSession = _after_wave_1([{"op": "move", "from": [4, 1], "to": [5, 6]}, {"op": "rotate", "pos": [5, 6], "dir": "up"},
+		{"op": "place", "type": "adder", "pos": [4, 3], "dir": "down"}], true)
+	var said: Array = []
+	for step: int in HINTS_MOST:
+		var plan: Dictionary = HintPlanner.plan(session)
+		if bool(plan["solved"]):
+			break
+		assert_true(HintPlanner.has_stream(plan), "a stream is lit")
+		said.append([plan["top"]["kind"], plan["top"]["pos"], plan["path"]["into"]])
+		assert_eq(HintFollower.perform(session, plan["top"]), "")
+		assert_true(session.operators_placed().size() <= 2, "never more than the two of the goal")
+	assert_eq(said, [[HintPlanner.KIND_PLACE, Vector2i(4, 3), false], [HintPlanner.KIND_MOVE, Vector2i(5, 6), true],
+		[HintPlanner.KIND_ROTATE, Vector2i(5, 6), false]])
+
+
+## A goal cell that holds another type, with a piece of the right type idle
+## elsewhere: the wrong one goes, the idle one comes. A swap from stock would
+## leave the idle one over.
+func test_an_idle_piece_goes_before_a_swap_from_stock() -> void:
+	var session: GameSession = make_session({"operators_available": {"adder": 2, "subtractor": 2}})
+	session.place_operator(ADDER, Vector2i(3, 1), RIGHT)
+	session.place_operator(SUBTRACTOR, Vector2i(5, 5), RIGHT)
+	var target: Array[Dictionary] = [{"type": SUBTRACTOR, "pos": Vector2i(3, 1), "dir": RIGHT, "order": 1}]
+	var said: Array = []
+	for step: int in HINTS_MOST:
+		var moves: Array[Dictionary] = _moves_of(HintPlanner.corrections_between(HintPlanner.arrangement_of(session), target, session))
+		if moves.is_empty():
+			break
+		said.append([moves[0]["kind"], moves[0]["from"], moves[0]["pos"]])
+		assert_eq(HintFollower.perform(session, moves[0]), "")
+	assert_eq(said, [[HintPlanner.KIND_REMOVE, Vector2i(3, 1), Vector2i(3, 1)], [HintPlanner.KIND_MOVE, Vector2i(5, 5), Vector2i(3, 1)]])
+
+
+## The corrections that are moves of the wave.
+func _moves_of(corrections: Array[Dictionary]) -> Array[Dictionary]:
+	return corrections.filter(func(correction: Dictionary) -> bool: return bool(correction["needed"]))
+
+
+## True when `correction` is one of `steps` (FollowPlan.steps()): a turn is a
+## rotate there, and a swap is a removal and a placement.
+func _is_a_step(correction: Dictionary, steps: Array[Dictionary]) -> bool:
+	var kind: StringName = correction["kind"]
+	var wanted: Array[StringName] = [kind]
+	if kind == HintPlanner.KIND_ROTATE:
+		wanted = [FollowPlan.KIND_TURN]
+	elif kind == HintPlanner.KIND_REPLACE:
+		wanted = [FollowPlan.KIND_REMOVE, FollowPlan.KIND_PLACE]
+	for want: StringName in wanted:
+		var found: bool = false
+		for step: Dictionary in steps:
+			found = found or (step["kind"] == want and step["pos"] == correction["pos"] and step["from"] == correction["from"])
+		if not found:
+			return false
+	return true
+
+
+## Every level, every wave of its stored line, every hint until the wave is
+## ready: the change the hint names is one that follow me plays on the same
+## board, so the two never say different things of one piece.
+func test_the_hint_names_the_moves_follow_me_plays() -> void:
+	var problems: PackedStringArray = PackedStringArray()
+	var checked: int = 0
+	for level: LevelData in _levels():
+		var session: GameSession = GameSession.create(level)
+		while not session.is_finished:
+			var goal: Array[Dictionary] = HintPlanner.target_arrangement(level, session.turn_index)
+			for step: int in HINTS_MOST:
+				var plan: Dictionary = HintPlanner.plan(session)
+				if bool(plan["solved"]) or bool(plan["lost"]) or not bool(plan["ok"]):
+					break
+				var steps: Array[Dictionary] = FollowPlan.steps(HintPlanner.arrangement_of(session), goal, session)
+				if not _is_a_step(plan["top"], steps):
+					problems.append("L%d wave %d, hint %d: %s %s to %s" % [level.number, session.turn_index + 1, step + 1, plan["top"]["kind"], plan["top"]["from"], plan["top"]["pos"]])
+				checked += 1
+				if not HintFollower.perform(session, plan["top"]).is_empty():
+					problems.append("L%d wave %d, hint %d cannot be done" % [level.number, session.turn_index + 1, step + 1])
+					break
+			session.resolve_pulse()
+			if not session.is_finished:
+				session.begin_plan()
+	assert_true(checked > 300, "%d hints were looked at" % checked)
+	assert_true(problems.is_empty(), "%d: %s" % [problems.size(), "; ".join(problems.slice(0, 12))])
+
+
+## How many pieces of each type `arrangement` has (index = OpType).
+func _type_counts(arrangement: Array[Dictionary]) -> Array[int]:
+	var counts: Array[int] = [0, 0, 0, 0]
+	for entry: Dictionary in arrangement:
+		counts[int(entry["type"])] += 1
+	return counts
+
+
+## Spoilt boards of every level, on a wave of its stored line: whichever of the
+## wave's moves is made next, it is one of follow me's, the last one ends on
+## the goal, and on the way there are never more pieces of a type than the
+## board had or the goal has.
+func test_the_wave_s_moves_end_on_the_goal_in_any_order() -> void:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	var made: int = 0
+	for level: LevelData in _levels():
+		for seed_value: int in [1, 2, 3]:
+			rng.seed = level.number * 100 + seed_value
+			var session: GameSession = _played(level, rng.randi_range(0, level.turns - 1))
+			HintFollower.scramble_board(session, rng)
+			var goal: Array[Dictionary] = HintPlanner.target_arrangement(level, session.turn_index)
+			var had: Array[int] = _type_counts(HintPlanner.arrangement_of(session))
+			var wanted: Array[int] = _type_counts(goal)
+			var where: String = "level %d, wave %d, seed %d" % [level.number, session.turn_index + 1, seed_value]
+			for step: int in HINTS_MOST:
+				var corrections: Array[Dictionary] = HintPlanner.corrections_between(HintPlanner.arrangement_of(session), goal, session)
+				if corrections.is_empty():
+					break
+				var moves: Array[Dictionary] = _moves_of(corrections)
+				assert_false(moves.is_empty(), "%s: no move among %d corrections" % [where, corrections.size()])
+				if moves.is_empty():
+					break
+				var move: Dictionary = moves[rng.randi_range(0, moves.size() - 1)]
+				assert_true(_is_a_step(move, FollowPlan.steps(HintPlanner.arrangement_of(session), goal, session)), "%s: the %s %s to %s is none of follow me's" % [where, move["kind"], move["from"], move["pos"]])
+				assert_eq(HintFollower.perform(session, move), "", where)
+				var now: Array[int] = _type_counts(HintPlanner.arrangement_of(session))
+				for op_type: int in GameTypes.OP_TYPE_COUNT:
+					assert_true(now[op_type] <= maxi(had[op_type], wanted[op_type]), "%s: a %s too many" % [where, GameTypes.op_name(op_type)])
+				made += 1
+			assert_true(FollowPlan.matches(HintPlanner.arrangement_of(session), goal), "%s: the goal is reached" % where)
+	assert_true(made > 500, "%d moves were made" % made)
+
+
+## Levels 1-10 star by pieces. The stored board with any one of its pieces on
+## any wrong cell: the hints are followed until the board is ready (the
+## Observer then says "tap me"), and the try still ends with every star.
+func test_a_piece_on_a_wrong_cell_costs_no_star() -> void:
+	var starts: int = 0
+	var problems: PackedStringArray = PackedStringArray()
+	for level: LevelData in _levels():
+		if not level.stars_by_pieces:
+			continue
+		var goal: Array[Dictionary] = HintPlanner.target_arrangement(level, 0)
+		for off: int in goal.size():
+			for index: int in level.grid_size.x * level.grid_size.y:
+				var at: Vector2i = Vector2i(index % level.grid_size.x, index / level.grid_size.x)
+				var session: GameSession = GameSession.create(level)
+				var stands: bool = true
+				for i: int in goal.size():
+					stands = stands and session.place_operator(int(goal[i]["type"]), at if i == off else goal[i]["pos"], goal[i]["dir"])
+				if not stands or session.would_win(session.preview_pulse()):
+					continue
+				starts += 1
+				var said: PackedStringArray = PackedStringArray()
+				for step: int in HINTS_MOST:
+					var plan: Dictionary = HintPlanner.plan(session)
+					if session.would_win(session.preview_pulse()) or bool(plan["solved"]) or bool(plan["lost"]):
+						break
+					said.append("%s %s to %s" % [plan["top"]["kind"], plan["top"]["from"], plan["top"]["pos"]])
+					assert_eq(HintFollower.perform(session, plan["top"]), "")
+				session.resolve_pulse()
+				if session.stars != 3:
+					problems.append("L%d, piece on %s: %s: %d stars with %d pieces" % [level.number, at, ", ".join(said), session.stars, session.pieces_used()])
+	assert_true(starts > 200, "%d starts" % starts)
+	assert_true(problems.is_empty(), "%d of %d: %s" % [problems.size(), starts, "; ".join(problems.slice(0, 8))])
+
+
+## The stored board with one piece too many on any free cell: the hint takes
+## it away before it says that the wave is ready.
+func test_a_piece_too_many_is_taken_away_before_ready() -> void:
+	var starts: int = 0
+	for level: LevelData in _levels():
+		if not level.stars_by_pieces:
+			continue
+		var goal: Array[Dictionary] = HintPlanner.target_arrangement(level, 0)
+		for index: int in level.grid_size.x * level.grid_size.y:
+			var at: Vector2i = Vector2i(index % level.grid_size.x, index / level.grid_size.x)
+			var session: GameSession = GameSession.create(level)
+			for entry: Dictionary in goal:
+				session.place_operator(int(entry["type"]), entry["pos"], entry["dir"])
+			if not session.place_operator(ADDER, at, RIGHT):
+				continue
+			starts += 1
+			for step: int in HINTS_MOST:
+				var plan: Dictionary = HintPlanner.plan(session)
+				if bool(plan["solved"]) or bool(plan["lost"]):
+					break
+				assert_eq(HintFollower.perform(session, plan["top"]), "")
+			session.resolve_pulse()
+			assert_eq(session.stars, 3, "level %d, one more on %s: 3 stars" % [level.number, at])
+	assert_true(starts > 80, "%d starts" % starts)
 
 
 # ----------------------------------------------------------------------------
@@ -413,7 +663,7 @@ func test_a_level_that_cannot_be_won_any_more_is_lost() -> void:
 	assert_eq(plan["route"], HintPlanner.ROUTE_NONE)
 	assert_true((plan["top"] as Dictionary).is_empty(), "it points at nothing")
 	assert_eq(HintPlanner.first_tier(plan), HintPlanner.TIER_LOST)
-	assert_eq(HintPlanner.next_tier(plan, HintPlanner.TIER_LOST), HintPlanner.TIER_LOST, "LOST stays")
+	assert_eq(HintPlanner.next_tier(plan, HintPlanner.TIER_LOST), HintPlanner.TIER_NONE, "LOST has one thing to say: the next press hides it")
 	assert_eq(HintPlanner.next_tier(plan, HintPlanner.TIER_EXACT), HintPlanner.TIER_LOST, "a tier shown before goes to LOST")
 	var text: String = HintPlanner.describe(plan, HintPlanner.TIER_LOST)
 	assert_true(text.contains("no known way to win") and text.contains("Restart"), text)
@@ -535,12 +785,17 @@ func test_line_wins_plays_the_rest_of_the_level() -> void:
 			assert_false(HintPlanner.line_wins(session, [nothing]), "level %d: an empty board for every turn does not win" % level.number)
 
 
+## With every star, and never with more pieces on the board at a pulse than
+## the stored line has (levels 12, 13 and 16 had one more, second round of the
+## phone audit).
 func test_following_the_hints_wins_every_level() -> void:
 	var levels: Array[LevelData] = _levels()
 	assert_true(levels.size() > 0, "shipped levels with solutions exist")
 	for level: LevelData in levels:
 		var report: Dictionary = HintFollower.play(level)
 		assert_true(report["won"], "level %d: %s" % [level.number, HintFollower.summary_line(report)])
+		assert_eq(int(report["stars"]), 3, "level %d: 3 stars" % level.number)
+		assert_true(int(report["pieces"]) <= ParCount.of_solution(level), "level %d: %s" % [level.number, HintFollower.summary_line(report)])
 
 
 func test_following_the_hints_wins_from_a_spoilt_board_too() -> void:

@@ -3,22 +3,19 @@
   "number": 42,
   "name": "Cooling Off",
   "world": 2,
-  "intro": "Cool the gauge, but not into Basis; end near the bottom edge.",
-  "hint": "The Tide on the middle column cools the first wave. Take it away for the second, or the gauge sinks to Basis. Bring it back for the last wave and end just inside the bottom edge.",
+  "intro": "Cool the gauge, but not into Basis; end near the cold edge.",
+  "hint": "The Tide on the middle column cools the first wave. Take it away for the second, or the gauge sinks to Basis. Bring it back for the last wave and end just inside the cold edge.",
   "tutorial": [
     {
-      "caption": "The [subtractor:Tide] cools: | too cold is [bad:Basis]",
+      "caption": "End near the zone's edge: | [good:bonus points]",
+      "cue": "end",
       "demo": {
         "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6, "wave": [3]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 9}],
         "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
-        "entropy": {"start": 33}
+        "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 70, "stagnation_threshold": 34, "start": 57}
       }
-    },
-    {
-      "caption": "End near its edge: | [good:near-miss bonus]",
-      "point": "gauge"
     }
   ],
   "grid_size": [5, 5],

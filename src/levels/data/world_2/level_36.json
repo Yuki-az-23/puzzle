@@ -3,28 +3,23 @@
   "number": 36,
   "name": "Simmer",
   "world": 2,
-  "intro": "Refined particles cool the gauge; small ones heat it toward Overlord.",
-  "hint": "The dense particles come from the top, then the bottom, then the top again. Each wave, put the Tide on their column and the Kin where they meet the middle row, so they arrive refined.",
+  "intro": "The Tide cools the gauge; what arrives heats it toward Overlord.",
+  "hint": "The 3s come from the top, then the bottom, then the top again. Each wave, put the Tide on their column and the Kin where they meet the middle row, so they arrive refined.",
   "tutorial": [
     {
-      "caption": "Every particle in | pushes [chaos:chaos] up",
+      "caption": "What arrives | [chaos:heats] the gauge",
+      "cue": "collect",
       "demo": {
         "grid_size": [5, 3],
-        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "density": 4}],
-        "collection_zones": [{"position": [3, 2], "accepts": ["red"], "required": 4}],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "wave": [9]}],
+        "collection_zones": [{"position": [3, 2], "accepts": ["red"], "required": 9}],
         "operators": [{"type": "adder", "pos": [3, 0], "dir": "down"}],
-        "entropy": {"start": 50}
+        "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 62, "stagnation_threshold": 20, "start": 45}
       }
     },
     {
-      "caption": "The [subtractor:Tide] | brings it back down",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "density": 4}],
-        "collection_zones": [{"position": [3, 2], "accepts": ["red"], "required": 4}],
-        "operators": [{"type": "subtractor", "pos": [3, 0], "dir": "down"}],
-        "entropy": {"start": 50}
-      }
+      "caption": "The diamond shows | where this pulse ends",
+      "point": "gauge"
     }
   ],
   "grid_size": [5, 5],

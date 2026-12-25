@@ -344,6 +344,8 @@ const CONTRAST_PAIRS: Array = [
 	# The thin gauge's words over the board (spec 15.34, B.3): BASIS
 	# and OVERLORD in stage.muted (above), EQUILIBRIUM in status.good.
 	[&"status.good", &"board.bg", 4.5],
+	# A combo's banner (game_board.gd, THE WAVE BANNER).
+	[&"status.warn", &"board.bg", 4.5],
 	# The board's glass cells (look port T4 review): the counts, tags and
 	# focus ring on a cell, the Observer's fill arc and the waiting marks'
 	# wedge, and the Observer's forecast count (first world, Part D: the
@@ -351,6 +353,8 @@ const CONTRAST_PAIRS: Array = [
 	[&"text.primary", &"cell.glass", 4.5], [&"stage.muted", &"cell.glass", 4.5],
 	[&"focus.ring", &"cell.glass", 3.0],
 	[&"collector.fill", &"cell.glass", 3.0], [&"light.solus", &"cell.glass", 3.0],
+	# The spill of too many, on the dark rim round a small cell's glass.
+	[&"collector.fill", &"board.bg", 3.0],
 	# The refused-move edge (look port T5) on the board and on a glass cell.
 	[&"board.refused", &"board.bg", 3.0], [&"board.refused", &"cell.glass", 3.0],
 	# Basis's flash plate text and tint on the board.
@@ -552,8 +556,9 @@ const BUTTON_PULSE_COMPACT: StringName = &"ButtonPulseCompact"
 ## (12 x 8 px), so it keeps the size of the button it replaces.
 const BUTTON_GLASS: StringName = &"ButtonGlass"
 ## The HUD's icon buttons (HudIcons.attach(), task 9 of "simpler start"): a
-## round black-glass pill, icon_button_side() square (44 px at least, grown
-## with the font scale), no content margins; the icon is drawn on it.
+## round black-glass pill, 44 px square at least (HudIcons gives it the size
+## of its scale), no content margins; the icon is drawn on it, and the board
+## screen's low pill has a small word under the icon.
 const BUTTON_ICON: StringName = &"ButtonIcon"
 const PANEL_CHAMFER: StringName = &"PanelChamfer"
 const PANEL_ROW: StringName = &"PanelRow"
@@ -1223,8 +1228,10 @@ static func icon_button_side() -> float:
 
 
 ## The box of a round icon button in `state`: a glass pill with no content
-## margins whose round is a full circle (max_radius -1) at its
-## icon_button_side() square minimum size.
+## margins whose round is a full circle (max_radius -1). Its least size is
+## the target (SIZE_TARGET) at every font scale; HudIcons gives the button the
+## size its scale asks for (a control held back at a large font scale stays
+## 44 px, mobile audit design 2026-12-22, E1).
 static func icon_button_box(state: StringName) -> GlassPillBox:
 	var out: GlassPillBox = pill_box(state, &"glass")
 	out.content_margin_left = 0.0
@@ -1232,8 +1239,7 @@ static func icon_button_box(state: StringName) -> GlassPillBox:
 	out.content_margin_top = 0.0
 	out.content_margin_bottom = 0.0
 	out.max_radius = -1.0
-	var side: float = icon_button_side()
-	out.min_size = Vector2(side, side)
+	out.min_size = Vector2(SIZE_TARGET, SIZE_TARGET)
 	return out
 
 
@@ -1541,7 +1547,7 @@ static func _build_buttons(t: Theme) -> void:
 		# Its edge is the title's neutral grey (PILL_EDGE_STAGE).
 		[BUTTON_GLASS, &"glass", 12.0, 8.0, PILL_EDGE_STAGE],
 	]
-	# The icon buttons: round, no margins, an icon_button_side() square.
+	# The icon buttons: round, no margins, sized by HudIcons.
 	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]:
 		t.set_stylebox(state, BUTTON_ICON, icon_button_box(state))
 	var icon_colors: Dictionary = pill_font_colors(&"glass")

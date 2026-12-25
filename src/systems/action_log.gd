@@ -49,9 +49,9 @@ extends RefCounted
 ##     rewind          to (the wave gone back to, from 1)
 ##     rewind_refuse   why (REWIND_WHYS)
 ##     tut_open        again (true when the player opened it: the Tutorial
-##                     key or pill, the hint chip, the Hint panel; or it was
-##                     opened before in this visit. False for the game's own
-##                     openings, spec 15.30: a first visit, after two tries)
+##                     key or pill, the Hint panel; or it was opened before in
+##                     this visit. False for the game's own openings, spec
+##                     15.30: a first visit, after two tries)
 ##     tut_step        step (the tutorial's own index, from 0)
 ##     tut_close       skipped
 ##     marks           on (true or false: the mistakes toggle)

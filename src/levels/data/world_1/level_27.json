@@ -4,7 +4,7 @@
   "name": "The Fork",
   "world": 1,
   "intro": "At the fork, turn the Kin [+] to the Observer of the type that comes.",
-  "hint": "Lead Frequency onto the row with a Kin, then turn the Kin at the fork up to Frequency's Observer.",
+  "hint": "Put a second Kin on Frequency's stream, facing right; turn the first up to Frequency's Observer.",
   "tutorial": [
     {
       "caption": "One row, two [collector:Observers]: | turn the [adder:Kin]",

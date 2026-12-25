@@ -4,128 +4,16 @@
   "name": "Side Door",
   "world": 1,
   "intro": "A Barrier blocks the Observer's open side.",
-  "hint": "Turn a Kin down above the Observer; next wave, move it below, turn it up, add a Kin turned left.",
+  "hint": "Put a Kin above the Observer, facing down; next wave, move it below, facing up, and add one facing left.",
   "tutorial": [
-    {
-      "caption": "Turn the [adder:Kin] | before the [wall:Barrier]",
-      "cue": "end",
-      "demo": {
-        "grid_size": [
-          3,
-          3
-        ],
-        "sources": [
-          {
-            "position": [
-              1,
-              2
-            ],
-            "type": "red",
-            "direction": "up"
-          }
-        ],
-        "collection_zones": [
-          {
-            "position": [
-              0,
-              0
-            ],
-            "accepts": [
-              "red"
-            ]
-          }
-        ],
-        "obstacles": [
-          {
-            "position": [
-              1,
-              0
-            ],
-            "type": "wall"
-          }
-        ],
-        "operators": [
-          {
-            "type": "adder",
-            "pos": [
-              1,
-              1
-            ],
-            "dir": "right"
-          }
-        ],
-        "turns": [
-          {
-            "actions": [
-              {
-                "op": "rotate",
-                "pos": [
-                  1,
-                  1
-                ],
-                "dir": "left"
-              }
-            ]
-          }
-        ],
-        "pulse": false
-      }
-    },
     {
       "caption": "Two [adder:Kin] | go round the [wall:Barrier]",
       "demo": {
-        "grid_size": [
-          3,
-          3
-        ],
-        "sources": [
-          {
-            "position": [
-              1,
-              2
-            ],
-            "type": "red",
-            "direction": "up"
-          }
-        ],
-        "collection_zones": [
-          {
-            "position": [
-              0,
-              0
-            ],
-            "accepts": [
-              "red"
-            ]
-          }
-        ],
-        "obstacles": [
-          {
-            "position": [
-              1,
-              0
-            ],
-            "type": "wall"
-          }
-        ],
-        "operators": [
-          {
-            "type": "adder",
-            "pos": [
-              1,
-              1
-            ],
-            "dir": "left"
-          },
-          {
-            "type": "adder",
-            "pos": [
-              0,
-              1
-            ],
-            "dir": "up"
-          }
-        ]
+        "grid_size": [3, 3],
+        "sources": [{"position": [1, 2], "type": "red", "direction": "up"}],
+        "collection_zones": [{"position": [0, 0], "accepts": ["red"]}],
+        "obstacles": [{"position": [1, 0], "type": "wall"}],
+        "operators": [{"type": "adder", "pos": [1, 1], "dir": "left"}, {"type": "adder", "pos": [0, 1], "dir": "up"}]
       }
     }
   ],

@@ -3,30 +3,52 @@ extends Control
 ## of the intro panel when the level file has a "tutorial". One step at a
 ## time, each a few large words (tutorial_caption.gd) appearing in step with
 ## a demonstration (tutorial_stage.gd) that the real simulation resolved
-## (src/systems/tutorial_demo.gd), or with a highlight on a part of the HUD.
+## (src/systems/tutorial_demo.gd), or with a frame round a part of the HUD.
 ##
 ##     const TutorialPlayer := preload("res://src/ui/tutorial_player.gd")
-##     player.right_margin = hud_width        # keep the HUD visible
-##     player.top_margin = strip_bottom       # portrait: the info strip
-##     player.bottom_margin = panel_height    # portrait: the control panel
 ##     player.open(level, {&"tray": tray_control, &"pulse": pulse_button, ...})
 ##     player.closed.connect(...)
 ##
 ## The player is a full-screen overlay: it dims the board, swallows pointer
 ## input and keeps keyboard focus on its own buttons while it is open.
 ##
+## THE CARD (audit design 2026-12-22, section C). Where everything stands,
+## and how large, is decided by TutorialLayout (src/ui/tutorial_layout.gd,
+## pure; read its header): the player measures its parts (_ask()), and puts
+## them where the plan says (_place()). The card may cover the whole dimmed
+## HUD. It is planned again for every step, on a resize, on a change of the
+## look or the keys, and when the control a step names has moved.
+##
+## A STEP ABOUT A CONTROL ("point", or a caption that names one with a
+## [pulse:...] mark). The card stands where the control is not; the control
+## shows bright through the dimmed board with a frame round it, drawn on the
+## dimmed layer (Dim) under the card, never over it. With no room beside the
+## control, or when it is not whole on the screen, there is no frame and the
+## card shows a small picture of it (TutorialStage.show_control()). The
+## rectangle is read from the live control, so a HUD that moves its parts
+## needs nothing here; it is what the control shows, not the room it keeps
+## free (shown_rect()).
+##
+## POINTER LINES tie the marked words to their pieces in the picture, on
+## windows of at least LINES_FROM points that are not a phone held sideways.
+## They start under the caption's last line. Either every named piece has its
+## line or none has: none where one would cross a word, a number or another
+## piece (pointer_lines(), layer Leaders; TutorialLayout.pointer_lines()).
+##
 ## CONTROLS (the player sets the pace; nothing ever advances on its own)
-##   Next     the Next button, Confirm (ui_accept) on it, Move right, or a
-##            tap on the picture. After the last step it closes the tutorial.
+##   Next     the Next button, Confirm (ui_accept) on it, Move right, a tap
+##            on the picture, or a tap on the control the step frames ("Tap
+##            Pulse" is answered by a tap on Pulse; the control itself is not
+##            pressed). After the last step it closes the tutorial.
 ##   Back     the Back button or Move left
 ##   Replay   the Replay button or Move up / Move down
 ##   Skip     the Skip button; the board also closes the tutorial on Back
 ##            (ui_cancel) through close().
 ##   A tap on the picture while it is still moving finishes the animation.
-##   Pips     the step progress (step_progress.gd) sits under the picture
-##            at the panel's leading edge (with the caption; owner
-##            2026-12-02), above the buttons: one pip per step (done / current /
-##            upcoming by shape) and "Step 2 of 5". A click, a tap or Confirm
+##   Pips     the step progress (step_progress.gd) sits above the buttons at
+##            the card's leading edge (with the caption; owner 2026-12-02):
+##            one pip per step (done / current / upcoming by shape) and "Step 2
+##            of 5" where there is room. A click, a tap or Confirm
 ##            on a pip shows that step; Tab reaches the pips first, then the
 ##            buttons, and a focused pip is announced ("Step 2 of 5, done.
 ##            Press <the Confirm keys> to show it.").
@@ -48,9 +70,9 @@ extends Control
 ## name, intro, captions and alt come from the level file and go through
 ## I18n.t_data() (captions via Step.shown_words()) before their tokens are
 ## filled; the player's own texts through I18n.t() / I18n.tn(). The board
-## is pinned left to right, but the panel's content follows the language:
-## right to left (Hebrew) the caption, title, pips and buttons are mirrored;
-## the miniature grid (Stage) stays left to right.
+## is pinned left to right, but the card follows the language: right to left
+## (Hebrew) it is the mirror image; the miniature grid (Stage) stays left to
+## right.
 ##
 ## TIMER MODES (first world, fix round 1 of Task 6.3): open() is told
 ## whether the player's Auto-pulse timer setting is Off and shows only the
@@ -67,29 +89,10 @@ extends Control
 ## buttons show no keycap, the tooltips leave "Shortcut:" out, and a step
 ## with a caption_touch shows that key-free caption (Step.shown_words(true));
 ## screen readers still get the caption with its key. When the hints come
-## back (KeyHints.changed) the step is shown again with its keys.
-##
-## SIDEWAYS PHONES (spec 15.35): in the sideways phone form (UiStyle.form()
-## is FORM_SIDEWAYS; a flip reopens the board, so the panel is built once per
-## form) the panel is short and wide: the picture stands beside the words
-## (Column/Sides: Picture, then Caption, the words taking SIDE_WORDS_SHARE
-## of the width; Sides/Words holds the caption), and the buttons sit in the
-## foot row under both (Column/Foot), keeping one line at font scale 2.0 on
-## the SE 1st gen held sideways (568x270). The pips keep one line
-## (_place_pips()): beside the buttons in the foot when both fit the
-## panel's width, else under the words when the caption is shorter than
-## the picture and the words column is wide enough, else under the picture
-## (Sides/Picture). The picture shows the gauge in its one-row thin form
-## (TutorialStage.thin_gauge) and keeps the size its demo needs
-## (TutorialStage.least_size(run), the step's own run), the density steps
-## read the panel's real height (_panel_height()), and at density 3 the caption may
-## shrink to TutorialCaption.MIN_SHRINK_DEEP as upright. Last, when the
-## panel is still over the window and the words column is taller than the
-## picture, the caption gives way by what is over (TutorialCaption.max_height,
-## at most down to the picture's height; never below its font floor), so
-## every step fits at 752x290, 667x325 and 568x270 at font scale 2.0
-## (test_hud_layout_smoke, SIDEWAYS TUTORIAL). In right to left
-## the sides swap with the language; the picture stays left to right inside.
+## back (KeyHints.changed) the step is shown again with its keys. Where the
+## keycaps would cost the card a second line of buttons, smaller words on
+## them, or a smaller picture sideways, the buttons go without them
+## (_layout_panel()); tooltips and descriptions keep the keys.
 ##
 ## Tests drive it with next() / back() / replay() / skip() and read state().
 
@@ -101,73 +104,74 @@ signal step_changed(index: int)
 const LevelData := preload("res://src/levels/level_data.gd")
 const TutorialData := preload("res://src/levels/tutorial_data.gd")
 const TutorialDemo := preload("res://src/systems/tutorial_demo.gd")
+const EntropyManager := preload("res://src/systems/entropy_manager.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
+const TutorialLayout := preload("res://src/ui/tutorial_layout.gd")
+const TutorialPicture := preload("res://src/ui/tutorial_picture.gd")
 const TutorialCaption := preload("res://src/ui/tutorial_caption.gd")
 const TutorialStage := preload("res://src/ui/tutorial_stage.gd")
+const GridCell := preload("res://src/grid/grid_cell.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
 const StepProgress := preload("res://src/ui/step_progress.gd")
 const GameEventsScript := preload("res://src/autoload/game_events.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const Names := preload("res://src/systems/names.gd")
+const TapGuard := preload("res://src/ui/tap_guard.gd")
+const FingerScroll := preload("res://src/ui/finger_scroll.gd")
 
-## What a "point" target is called. A target that is a board piece is
-## named by POINT_PIECES instead: a proper name, never translated.
-const POINT_NAMES: Dictionary = {
-	&"tray": "Operator tray", &"wave": "Next wave", &"pulse": "Pulse button", &"gauge": "Chaos gauge",
-	&"score": "Score", &"hint": "Hint button",
-}
 ## The "point" targets that are board pieces (spec 15.27): the name, which
-## also fills the "%s" of its POINT_SENTENCES entry.
+## fills the "%s" of its POINT_SENTENCES entry and is never translated.
 const POINT_PIECES: Dictionary = {
 	&"collectors": Names.OBSERVERS,
 }
 ## What a screen reader hears for a "point" step with no `alt`: one whole
 ## sentence per target, so a language can make the verb agree with the noun.
 const POINT_SENTENCES: Dictionary = {
-	&"tray": "The operator tray is highlighted.", &"wave": "The next wave is highlighted.",
+	&"tray": "The piece tray is highlighted.", &"wave": "The next wave is highlighted.",
 	&"pulse": "The pulse button is highlighted.", &"gauge": "The chaos gauge is highlighted.",
 	&"score": "The score is highlighted.", &"collectors": "The %s are highlighted.",
-	&"hint": "The hint button is highlighted.",
+	&"hint": "The hint button is highlighted.", &"rewind": "The rewind button is highlighted.",
+	&"pieces": "The piece count is highlighted.",
 }
-const PANEL_MAX: Vector2 = Vector2(880.0, 680.0)
-const PANEL_MIN: Vector2 = Vector2(280.0, 260.0)
-## SIDEWAYS PHONES: the share of the panel's inner width the words column
-## takes beside the picture.
-const SIDE_WORDS_SHARE: float = 0.64
-## SIDEWAYS PHONES: the gap between the picture and the words.
-const SIDE_GAP: int = 12
-## The least height of a demo picture with the compact spacing.
-const STAGE_MIN_COMPACT: float = 72.0
-## A step ties at most this many emphasised words to things in the picture.
-const MAX_LEADERS: int = 3
-## Re-layouts _relayout() may start in a row on its own (see _relayout_streak).
-const MAX_RELAYOUT_STREAK: int = 3
-
-## Pixels at the right edge of the screen the panel keeps clear, so the HUD
-## stays visible for the steps that point at it.
-var right_margin: float = 0.0:
-	set(value):
-		right_margin = maxf(0.0, value)
-		if _panel != null:
-			_layout_panel()
-
-## Pixels at the top and the bottom of the screen the panel keeps clear
-## (the portrait HUD's info strip and control panel, spec 15.25). Dropped
-## with right_margin when the panel does not fit (see _layout_panel()).
-var top_margin: float = 0.0:
-	set(value):
-		top_margin = maxf(0.0, value)
-		if _panel != null:
-			_layout_panel()
-
-var bottom_margin: float = 0.0:
-	set(value):
-		bottom_margin = maxf(0.0, value)
-		if _panel != null:
-			_layout_panel()
+## The caption's sizes at font scale 1.0, by form (TutorialLayout): the
+## comfortable one (its full size is TutorialCaption.BASE_FONT_SIZE), and the
+## least one. At a larger font scale the least one grows with it to at most
+## CAPTION_LARGE; only a picture that would get very small goes below that.
+const CAPTION_COMFORT: Dictionary = {
+	UiStyle.FORM_UPRIGHT: 24, UiStyle.FORM_SIDEWAYS: 22, UiStyle.FORM_LANDSCAPE: 30,
+}
+const CAPTION_LEAST: Dictionary = {
+	UiStyle.FORM_UPRIGHT: 18, UiStyle.FORM_SIDEWAYS: 16, UiStyle.FORM_LANDSCAPE: 18,
+}
+const CAPTION_LARGE: int = 24
+const TITLE_FONT: int = 15
+const BUTTON_FONT: int = 16
+const NEXT_FONT: int = 19
+## From the card's edge to its content: on a phone, in a window, in a small
+## (compact) window.
+const PAD_PHONE: float = 13.0
+const PAD_WIDE: float = 20.0
+const PAD_COMPACT: float = 16.0
+## The least width of Next in a window.
+const NEXT_WIDE: float = 150.0
+## POINTER LINES: the narrowest window that has them, how many a step shows
+## at most, and how far under the caption's last line they start.
+const LINES_FROM: float = 600.0
+const LINE_START: float = 2.0
+## The frame round a control: its line (one more in high contrast), its
+## corners, and the seconds of one slow breath.
+const FRAME_LINE: float = 3.0
+const FRAME_CORNER: float = 8.0
+const FRAME_BREATH: float = 2.4
+## The controls that are only words and lines up to their edges, with no box
+## of their own: their frame stands this much further out than a button's.
+const READOUTS: Array[StringName] = [&"wave", &"score", &"collectors", &"gauge", &"pieces"]
+const READOUT_AIR: float = 3.0
+## The room beside the last word of a framed readout (shown_rect()).
+const WORDS_AIR: float = 4.0
 
 var _level: LevelData = null
 var _tutorial: TutorialData = null
@@ -186,52 +190,31 @@ var _reveal_in: float = -1.0
 var _settle_frames: int = 0
 var _cue_shown: bool = true
 var _bindings: KeyBindings = null
-## The panel's minimum size at the last layout, and whether a re-layout is
-## already queued (see _queue_relayout()).
-var _laid_out_min: Vector2 = Vector2.ZERO
-var _relayout_queued: bool = false
-## Re-layouts in a row that _relayout() started on its own (no step change,
-## resize or setting change between them). A layout can change the minimum
-## size it is compared with (the density steps change the caption's lines),
-## so without this cap two layouts could queue each other forever.
-var _relayout_streak: int = 0
-var _in_relayout: bool = false
-## How tight the panel is laid out (_apply_density()): 0 normal, 1 compact
-## spacing, 2 compact spacing without the title line, with room for only
-## the words of the step shown, wrapped to at most 2 lines.
-var _density: int = 0
-## Upright: the buttons' keycaps are off because the panel was wider than
-## the window with them (_layout_panel()).
-var _wide_bare: bool = false
-## The last step of _layout_panel_steps(): a panel still taller than the
-## window at density 3 shows the gauge in its thin form (one row, the note
-## on one line), as on a sideways phone.
-var _thin_fallback: bool = false
-## Density 3:the buttons show no keycap (_key_of()).
-var _bare_caps: bool = false
-var _header: HBoxContainer = null
-var _margin: MarginContainer = null
-var _column: VBoxContainer = null
-## SIDEWAYS PHONES: true when the picture stands beside the words.
-var _side_by_side: bool = false
-var _buttons: HFlowContainer = null
+## Where everything stands now (TutorialLayout.plan()), and the control's
+## rectangle it was planned for.
+var _plan: Dictionary = {}
+var _planned_target: Rect2 = Rect2()
+## Sizes measured since the look, the keys or the language last changed: the
+## buttons by the share of their text (negative keys: without keycaps), and
+## the step's caption by width and font.
+var _button_sizes: Dictionary[int, Array] = {}
+var _caption_sizes: Dictionary[Vector2i, Dictionary] = {}
+## Whether the buttons carry their keycaps (TOUCH PHONES).
+var _caps: bool = true
 
 var _dim: Control = null
-var _panel: PanelContainer = null
+## The finger went down on the framed control (_gui_input()).
+var _answer_down: bool = false
+## Where a press on the card went down (INF: none is on its way).
+var _panel_press: Vector2 = Vector2.INF
+var _panel: Panel = null
 var _title: Label = null
-## The header's two forms (_fit_title()): "Level 29: At Most Nine", and the
-## level number alone for a header too narrow for the whole line (a phone
+## The title's two forms (_fit_title()): "Level 29: At Most Nine", and the
+## level number alone for a card too narrow for the whole line (a phone
 ## upright at a large font scale), so the title is never cut with "...".
 var _title_full: String = ""
 var _title_short: String = ""
 var _progress: StepProgress = null
-## SIDEWAYS PHONES: the picture column (Sides/Picture), the words column
-## (Sides/Words) and the foot row (Column/Foot) the pips move between
-## (_place_pips()); null otherwise.
-var _picture: VBoxContainer = null
-var _words: VBoxContainer = null
-var _foot: HBoxContainer = null
-var _pips_flags: int = Control.SIZE_FILL
 var _caption: TutorialCaption = null
 var _stage: TutorialStage = null
 var _back_button: Button = null
@@ -305,9 +288,8 @@ func open(level: LevelData, targets: Dictionary[StringName, Control] = {}, start
 	set_process_input(true)
 	_title_full = I18n.t("Level %d: %s") % [level.number, I18n.t_data(level.name)]
 	_title_short = I18n.t("Level %d") % level.number
-	_fit_title()
+	_button_sizes.clear()
 	_refresh_key_hints()
-	_layout_panel()
 	_show_step(TutorialData.step_in(start_step, _steps.size()), true)
 	_focus_next()
 	return true
@@ -400,7 +382,7 @@ func finish_animation() -> void:
 ##  animating: bool,
 ##  reduced_motion: bool, static: bool (the still picture is showing),
 ##  cue_shown: bool (the second caption part was released), point: StringName,
-##  highlighted: bool (a point step found its HUD element), spoken: String
+##  highlighted: bool (the control of a point step has its frame), spoken: String
 ##  (the last announcement), demo_ok: bool (the demo played without problems),
 ##  can_back: bool, can_replay: bool, next_text: String,
 ##  progress_text: String ("Step 2 of 5"), pips: Array[StringName] (the
@@ -430,7 +412,7 @@ func state() -> Dictionary:
 	info["shown_caption"] = " ".join(shown)
 	info["point"] = step.point
 	info["static"] = _stage.is_static()
-	info["highlighted"] = step.point != &"" and _target_rect(step.point).has_area()
+	info["highlighted"] = step.point != &"" and control_frame().has_area()
 	if step.demo != null:
 		info["demo_ok"] = _run_for(_index).is_ok()
 	info["can_back"] = not _back_button.disabled
@@ -456,9 +438,32 @@ func get_caption() -> TutorialCaption:
 	return _caption
 
 
-## The step progress under the picture (for tests).
+## The step progress above the buttons (for tests).
 func get_progress() -> StepProgress:
 	return _progress
+
+
+## The control of the board the step on screen names (its `point`, or its
+## [pulse:] / [gauge:] mark), &"" for none.
+func named_control() -> StringName:
+	return _point_of(current_step())
+
+
+## Where that control is right now, in the player's own pixels; empty while
+## it is hidden, cut, or not on this level.
+func named_rect() -> Rect2:
+	return _target_rect(named_control())
+
+
+## Where everything stands now (TutorialLayout.plan(); for tests).
+func layout_plan() -> Dictionary:
+	return _plan
+
+
+## The frame round the control the step is about, in this control's pixels;
+## empty when there is none.
+func control_frame() -> Rect2:
+	return _plan.get("frame", Rect2()) if _open else Rect2()
 
 
 # ----------------------------------------------------------------------------
@@ -473,139 +478,54 @@ func _build() -> void:
 	add_child(_dim)
 	_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-	_panel = PanelContainer.new()
+	_panel = Panel.new()
 	_panel.name = "Panel"
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	# The board above is pinned left to right (game_board.gd); the card's
+	# words, pips and buttons follow the language (spec 15.22).
+	_panel.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
 	ThemePalette.style_panel(_panel)
 	_panel.gui_input.connect(_on_panel_gui_input)
-	# The button flow's height depends on the width it was last sorted at, so
-	# the first layout (before the panel had its width) can be too tall: lay
-	# out again, once per frame, whenever the minimum size changes.
-	_panel.minimum_size_changed.connect(_queue_relayout)
 	add_child(_panel)
 
-	var margin: MarginContainer = MarginContainer.new()
-	margin.name = "Margin"
-	margin.mouse_filter = Control.MOUSE_FILTER_PASS
-	# The board above is pinned left to right (game_board.gd); the panel's
-	# words, pips and buttons follow the language (Hebrew mirrors them,
-	# spec 15.22). Only the miniature grid stays left to right.
-	margin.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
-	_panel.add_child(margin)
-	_margin = margin
-	var column: VBoxContainer = VBoxContainer.new()
-	column.name = "Column"
-	column.mouse_filter = Control.MOUSE_FILTER_PASS
-	margin.add_child(column)
-	_column = column
-
-	var header: HBoxContainer = HBoxContainer.new()
-	header.name = "Header"
-	header.mouse_filter = Control.MOUSE_FILTER_PASS
-	header.add_theme_constant_override(&"separation", 12)
-	column.add_child(header)
-	_header = header
-	_title = ThemePalette.make_label("", 15, ThemePalette.text_dim())
+	# The order of the children is the order they are read in.
+	_title = ThemePalette.make_label("", TITLE_FONT, ThemePalette.text_dim())
 	_title.name = "Title"
-	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_title.clip_text = true
-	_title.resized.connect(_fit_title)
-	header.add_child(_title)
-
-	# SIDEWAYS PHONES (see the header): the picture beside the words.
-	_side_by_side = UiStyle.form() == UiStyle.FORM_SIDEWAYS
-	var sides: HBoxContainer = null
-	var picture: VBoxContainer = null
-	if _side_by_side:
-		sides = HBoxContainer.new()
-		sides.name = "Sides"
-		sides.mouse_filter = Control.MOUSE_FILTER_PASS
-		sides.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		sides.add_theme_constant_override(&"separation", SIDE_GAP)
-		column.add_child(sides)
-		picture = VBoxContainer.new()
-		picture.name = "Picture"
-		picture.mouse_filter = Control.MOUSE_FILTER_PASS
-		picture.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		picture.add_theme_constant_override(&"separation", 4)
+	_panel.add_child(_title)
 
 	_caption = TutorialCaption.new()
 	_caption.name = "Caption"
-	_caption.resized.connect(_redraw_leaders)
-	if sides == null:
-		column.add_child(_caption)
+	_panel.add_child(_caption)
 
 	_stage = TutorialStage.new()
 	_stage.name = "Stage"
 	_stage.layout_direction = Control.LAYOUT_DIRECTION_LTR
-	_stage.resized.connect(_redraw_leaders)
+	_stage.frame_level = _frame_level
 	_stage.cue_reached.connect(_on_cue_reached)
 	_stage.finished.connect(_redraw_leaders)
-	if sides != null:
-		_stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		picture.add_child(_stage)
-		sides.add_child(picture)
-		var words: VBoxContainer = VBoxContainer.new()
-		words.name = "Words"
-		words.mouse_filter = Control.MOUSE_FILTER_PASS
-		words.alignment = BoxContainer.ALIGNMENT_CENTER
-		words.add_theme_constant_override(&"separation", 4)
-		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		words.size_flags_stretch_ratio = SIDE_WORDS_SHARE / (1.0 - SIDE_WORDS_SHARE)
-		sides.add_child(words)
-		_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		words.add_child(_caption)
-		_words = words
-	else:
-		column.add_child(_stage)
+	_panel.add_child(_stage)
 
-	# Step progress: under the picture at the leading edge, above the buttons.
 	_progress = StepProgress.new()
 	_progress.step_chosen.connect(_on_pip_chosen)
 	_progress.pip_focused.connect(_on_pip_focused)
-	_pips_flags = _progress.size_flags_horizontal
-	if picture != null:
-		picture.add_child(_progress)
-	else:
-		column.add_child(_progress)
+	_panel.add_child(_progress)
 
-	var buttons: HFlowContainer = HFlowContainer.new()
-	buttons.name = "Buttons"
-	buttons.mouse_filter = Control.MOUSE_FILTER_PASS
-	buttons.alignment = FlowContainer.ALIGNMENT_CENTER
-	buttons.add_theme_constant_override(&"h_separation", 10)
-	buttons.add_theme_constant_override(&"v_separation", 8)
-	if picture != null:
-		# SIDEWAYS PHONES: the foot row, where the pips go beside the
-		# buttons when both fit one line (_place_pips()).
-		var foot: HBoxContainer = HBoxContainer.new()
-		foot.name = "Foot"
-		foot.mouse_filter = Control.MOUSE_FILTER_PASS
-		foot.alignment = BoxContainer.ALIGNMENT_CENTER
-		foot.add_theme_constant_override(&"separation", SIDE_GAP)
-		column.add_child(foot)
-		buttons.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		foot.add_child(buttons)
-		_foot = foot
-		_picture = picture
-	else:
-		column.add_child(buttons)
-	_buttons = buttons
-	_skip_button = Keycap.make_button(I18n.t("Skip"), I18n.t("Skip the tutorial"), "", 16)
+	_skip_button = Keycap.make_button(I18n.t("Skip"), I18n.t("Skip the tutorial"), "", BUTTON_FONT)
 	_skip_button.name = "SkipButton"
 	_skip_button.pressed.connect(_on_button.bind(&"skip"))
-	_back_button = Keycap.make_button(I18n.t("Back"), I18n.t("Previous step"), "", 16)
+	_back_button = Keycap.make_button(I18n.t("Back"), I18n.t("Previous step"), "", BUTTON_FONT)
 	_back_button.name = "BackButton"
 	_back_button.pressed.connect(_on_button.bind(&"back"))
-	_replay_button = Keycap.make_button(I18n.t("Replay"), I18n.t("Replay this step"), "", 16)
+	_replay_button = Keycap.make_button(I18n.t("Replay"), I18n.t("Replay this step"), "", BUTTON_FONT)
 	_replay_button.name = "ReplayButton"
 	_replay_button.pressed.connect(_on_button.bind(&"replay"))
-	_next_button = Keycap.make_button(I18n.t("Next"), I18n.t("Next step"), "", 19, ThemePalette.good())
+	_next_button = Keycap.make_button(I18n.t("Next"), I18n.t("Next step"), "", NEXT_FONT, ThemePalette.good())
 	_next_button.name = "NextButton"
 	_next_button.pressed.connect(_on_button.bind(&"next"))
-	for button: Button in [_skip_button, _back_button, _replay_button, _next_button]:
-		buttons.add_child(button)
+	for button: Button in _buttons():
+		_panel.add_child(button)
 
 	_leaders = Control.new()
 	_leaders.name = "Leaders"
@@ -613,314 +533,144 @@ func _build() -> void:
 	_leaders.draw.connect(_draw_leaders)
 	add_child(_leaders)
 	_leaders.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_apply_density(0)
 
 
-## Spacing of the panel (see _density): the normal values, or the compact
-## ones when the window is compact and the panel would not fit otherwise
-## (_layout_panel). Touch targets stay at least ThemePalette.MIN_TOUCH_TARGET.
-## The title hidden at level 2 is also the HUD's level name, and screen
-## readers still hear the level's intro when the tutorial opens.
-func _apply_density(level: int) -> void:
-	_density = level
-	var compact: bool = level > 0
-	_header.visible = level < 2
-	_caption.max_lines = 2 if level >= 2 else TutorialCaption.MAX_LINES
-	# Upright and on a sideways phone, density 3 also lets a long caption
-	# (nl, rm at font scale 2.0 on 360x560; level 64, then 25, at 568x270) shrink
-	# further, to the text floor.
-	_caption.min_shrink = TutorialCaption.MIN_SHRINK_DEEP if level >= 3 and (UiStyle.portrait_form() or _side_by_side) else TutorialCaption.MIN_SHRINK
-	_progress.tight = level >= 3
-	var bare: bool = level >= 3 or _wide_bare
-	if _bare_caps != bare:
-		_bare_caps = bare
-		_refresh_key_hints()
-		Keycap.set_button_key(_next_button, _key_of(KeyBindings.ACCEPT))
-	for side: StringName in [&"margin_left", &"margin_right", &"margin_top", &"margin_bottom"]:
-		_margin.add_theme_constant_override(side, 6 if compact else 8)
-	_column.add_theme_constant_override(&"separation", 6 if compact else 10)
-	_buttons.add_theme_constant_override(&"v_separation", 4 if compact else 8)
-	_next_button.custom_minimum_size = Vector2(
-		float(ThemePalette.MIN_TOUCH_TARGET) if level >= 3 else 150.0, float(ThemePalette.MIN_TOUCH_TARGET) if compact else 50.0)
+## The buttons in their order on the card (TutorialLayout's).
+func _buttons() -> Array[Button]:
+	return [_skip_button, _back_button, _replay_button, _next_button]
 
 
-## The header shows the whole title when it fits its width, else the level
-## number alone ("Level 5"): the name is the HUD's level line too, and screen
-## readers hear the level's intro when the tutorial opens.
-func _fit_title() -> void:
-	if _title == null or _title_full.is_empty():
-		return
-	var font: Font = _title.get_theme_font(&"font")
-	var font_size: int = _title.get_theme_font_size(&"font_size")
-	var needed: float = font.get_string_size(_title_full, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
-	var text: String = _title_full if needed <= _title.size.x or _title.size.x <= 0.0 else _title_short
-	if _title.text != text:
-		_title.text = text
-
-
-## Lays the panel out. On a compact window (UiStyle.is_compact) a panel that
-## would not fit gets the compact spacing and a shorter picture; if it still
-## does not fit it may cover the HUD (right_margin, top_margin and
-## bottom_margin are dropped together) to get the room that saves rows of
-## words and buttons; then (large font scales) it drops the title line and
-## keeps this step's words to 2 lines; and last (a phone held upright at a
-## large font scale) the buttons lose their keycaps and the pips shrink to
-## the touch target (density 3, BARE CAPS: tooltips and descriptions keep
-## the keys; upright, the name tag of a step without a demo is shorter too,
-## and the caption may shrink to TutorialCaption.MIN_SHRINK_DEEP). A demo's
-## picture is never shorter than its demo needs (TutorialStage.least_size()
-## at the panel's inner width: the grid at MIN_CELL, the gauge and its
-## wrapped note); a gauge step whose panel is still too tall at density 3
-## shows the gauge in its thin one-row form (_thin_fallback).
-##
-## Upright (spec 15.25), a panel that is still wider than the window (a
-## long translated button word with its keycap at a large font scale) drops
-## the buttons' keycaps too, at whatever density it is (_wide_bare), and is
-## laid out again.
+## Plans the card for the step on screen and puts everything in its place.
+## With key hints shown, the buttons drop their keycaps where those cost a
+## second line of buttons, the size of their words or a larger picture.
 func _layout_panel() -> void:
-	if not _in_relayout:
-		_relayout_streak = 0
-	_wide_bare = false
-	_layout_panel_steps()
-	if UiStyle.portrait_form() and not _bare_caps and _panel.position.x + _panel.size.x > size.x - 4.0 + 0.5:
-		_wide_bare = true
-		_layout_panel_steps()
-
-
-## Whether the step on screen shows a demo with the chaos gauge.
-func _stage_has_gauge() -> bool:
-	var step: TutorialData.Step = current_step()
-	if step == null or step.kind() != TutorialData.KIND_DEMO:
-		return false
-	var run: TutorialDemo = _run_for(_index)
-	return run != null and run.entropy_enabled and run.entropy != null
-
-
-## The steps of _layout_panel() from density 0 up.
-func _layout_panel_steps() -> void:
-	_caption.max_height = 0.0
-	_thin_fallback = false
-	if _density != 0 or _bare_caps != _wide_bare:
-		_apply_density(0)
-	var top: float = minf(top_margin, size.y * 0.5)
-	var bottom: float = minf(bottom_margin, maxf(0.0, size.y - top - PANEL_MIN.y))
-	_layout_panel_in(size.x - right_margin, top, bottom)
-	if not UiStyle.is_compact(size):
+	if not _open or _panel == null or size.x < 1.0 or size.y < 1.0:
 		return
-	var room: float = size.y - top - bottom - 8.0
-	if _panel_height() > room:
-		_apply_density(1)
-		_layout_panel_in(size.x - right_margin, top, bottom)
-	if _panel_height() > room:
-		room = size.y - 8.0
-		_layout_panel_in(size.x)
-	if _panel_height() > room:
-		_apply_density(2)
-		_layout_panel_in(size.x)
-	if _panel_height() > room:
-		_apply_density(3)
-		_layout_panel_in(size.x)
-	# Still over (a gauge level at a large font scale on a small window):
-	# the gauge takes its thin one-row form, as on a sideways phone.
-	if not _side_by_side and _panel_height() > room and _stage_has_gauge():
-		_thin_fallback = true
-		_layout_panel_in(size.x)
-	# SIDEWAYS PHONES: last, a words column taller than the picture gives
-	# way: the caption shrinks (TutorialCaption.max_height) by what the
-	# panel is over, at most down to the picture's height.
-	for _pass: int in 2:
-		if not _side_by_side or _panel_height() <= room:
-			break
-		var over: float = _panel_height() - room
-		var spare: float = _words.get_combined_minimum_size().y - _picture.get_combined_minimum_size().y
-		if spare <= 0.5:
-			break
-		var caption_h: float = _caption.get_combined_minimum_size().y
-		_caption.max_height = maxf(1.0, caption_h - minf(over, spare))
-		_layout_panel_in(size.x)
+	_set_caps(true)
+	var plan: Dictionary = TutorialLayout.plan(_ask())
+	if Keycap.hints_shown():
+		var cramped: bool = int(plan["button_lines"]) > 1 or float(plan["share"]) < 1.0 or not bool(plan["fits"])
+		if cramped or UiStyle.form() == UiStyle.FORM_SIDEWAYS:
+			_set_caps(false)
+			var bare: Dictionary = TutorialLayout.plan(_ask())
+			if int(bare["button_lines"]) < int(plan["button_lines"]) or float(bare["share"]) > float(plan["share"]) \
+					or float(bare["cell"]) > float(plan["cell"]) or (bool(bare["fits"]) and not bool(plan["fits"])):
+				plan = bare
+			else:
+				_set_caps(true)
+	_plan = plan
+	_place()
 
 
-## The panel's height after a layout: its size, or its least height when a
-## sort after it made the content taller (a picture made wider by a row of
-## pips squeezes the words, which then wrap to more lines).
-func _panel_height() -> float:
-	return maxf(_panel.size.y, _panel.get_combined_minimum_size().y)
-
-
-## Lays the panel out centred in the screen's `width` px from the left,
-## between `top` and `bottom` px from the top and bottom edges.
-func _layout_panel_in(width: float, top: float = 0.0, bottom: float = 0.0) -> void:
-	var area: Vector2 = Vector2(maxf(PANEL_MIN.x + 16.0, width), maxf(0.0, size.y - top - bottom))
+## The question for TutorialLayout.plan(): the step on screen and the sizes
+## of its parts.
+func _ask() -> Dictionary:
+	var form: StringName = UiStyle.form()
+	var phone: bool = form != UiStyle.FORM_LANDSCAPE
 	var scale_now: float = ThemePalette.font_scale()
-	var limit: Vector2 = Vector2(PANEL_MAX.x, PANEL_MAX.y * clampf(scale_now, 1.0, 1.5))
-	var wanted: Vector2 = Vector2(
-		clampf(area.x - 32.0, PANEL_MIN.x, limit.x), clampf(area.y - 24.0, PANEL_MIN.y, limit.y))
-	# Room for the longest caption, so the picture does not jump between steps.
-	if _tutorial != null:
-		var inner: float = _caption_width(wanted.x)
-		var tallest: float = 0.0
-		for step: TutorialData.Step in _steps:
-			if _density < 2 or step == current_step():
-				tallest = maxf(tallest, _caption.height_for(step.shown_words(_touch_caption()), inner))
-		_caption.reserve_height = tallest
-		# The caption wraps to the width it is about to get, so the height
-		# measured below is final (a later sort does not change it and start
-		# another layout).
-		_caption.fit_width(inner)
-	# A step with a demo gets the tall panel. A step that points at the HUD
-	# needs only its words: the panel shrinks, but its bottom edge - and so
-	# the buttons - stays where it was, and the board shows above it.
-	var step: TutorialData.Step = current_step()
-	var compact: bool = step != null and step.demo == null
-	# Upright at density 3 the name tag of a step without a demo is shorter
-	# (TutorialStage.tight_chip, spec 15.25); landscape keeps its size.
-	_stage.tight_chip = _density >= 3 and UiStyle.portrait_form()
-	_stage.custom_minimum_size = Vector2(0.0, float(ThemePalette.font_size(20)) * _stage.chip_lines() + 8.0 if compact else (STAGE_MIN_COMPACT if _density > 0 else 110.0))
-	_stage.thin_gauge = _side_by_side or _thin_fallback
-	if _side_by_side and not compact:
-		# SIDEWAYS PHONES: the picture shares its column with the pips; it
-		# keeps the size its demo needs (TutorialStage.least_size()).
-		var least: Vector2 = _stage.least_size(_run_for(_index) if step != null and step.kind() == TutorialData.KIND_DEMO else null)
-		_stage.custom_minimum_size = Vector2(least.x, maxf(_stage.custom_minimum_size.y, least.y))
-	elif not compact:
-		# Upright and sideways the picture is as wide as the panel; it keeps
-		# the height its demo needs (the grid at MIN_CELL, the gauge and its
-		# note wrapped at that width, or beside the grid when that is
-		# shorter), above STAGE_MIN_COMPACT's 72 px.
-		var least_wide: Vector2 = _stage.least_size(_run_for(_index) if step != null and step.kind() == TutorialData.KIND_DEMO else null, _inner_width(wanted.x))
-		_stage.custom_minimum_size.y = maxf(_stage.custom_minimum_size.y, least_wide.y)
-	_panel.custom_minimum_size = Vector2.ZERO
-	if _side_by_side:
-		# SIDEWAYS PHONES: the pips keep one line: beside the buttons when
-		# both fit the panel's width, else under the words when they are
-		# shorter than the picture and wide enough, else under the picture.
-		_progress.custom_minimum_size.x = 0.0
-		var pips_w: float = _one_line_width(_progress)
-		_progress.custom_minimum_size.x = pips_w
-		var inner_w: float = _inner_width(wanted.x)
-		var words_w: float = _caption_width(wanted.x)
-		var place: Container = _foot
-		if inner_w - float(SIDE_GAP) - _one_line_width(_buttons) < pips_w:
-			place = _picture
-			if words_w >= pips_w and _caption.get_combined_minimum_size().y < _stage.custom_minimum_size.y:
-				place = _words
-		_place_pips(place)
-	# The flows (pips, buttons) and the caption are as tall as the width
-	# they were last sorted at, so sort now, at this width, before measuring
-	# (twice: a child's new height can change its parent's sort).
-	for _pass: int in 2:
-		_panel.size = wanted
-		_sort_now(_panel)
-	var needed: Vector2 = _panel.get_combined_minimum_size()
-	if needed.x > wanted.x:
-		# Something (a button row) is wider: the caption gets that width.
-		_caption.fit_width(_caption_width(needed.x))
-		needed = _panel.get_combined_minimum_size()
-	var tall: Vector2 = Vector2(maxf(wanted.x, needed.x), maxf(wanted.y, needed.y))
-	var top_left: Vector2 = Vector2(maxf(4.0, (area.x - tall.x) * 0.5), maxf(4.0, (area.y - tall.y) * 0.5)).floor()
-	var actual: Vector2 = Vector2(tall.x, needed.y) if compact else tall
-	_panel.size = actual
-	# Never below the window: on a short (compact) window the bottom stays 4 px
-	# above the edge even when the panel is as tall as the area.
-	_panel.position = Vector2(top_left.x, top + maxf(0.0, minf(top_left.y + tall.y - actual.y, area.y - 4.0 - actual.y)))
-	_sort_now(_panel)
-	_laid_out_min = _panel.get_combined_minimum_size()
+	var least: int = CAPTION_LEAST[form]
+	var run: TutorialDemo = _demo_of(_index)
+	var point: StringName = _point_of(current_step())
+	_planned_target = _target_rect(point)
+	_stage.phone = phone
+	var picture: Callable = Callable()
+	if run != null:
+		picture = func(box: Vector2) -> Dictionary: return _stage.measure(run, box)
+	var control: Callable = Callable()
+	if point != &"":
+		control = func(width: float) -> Vector2: return _stage.control_size(point, width)
+	return {
+		"view": size, "form": form, "scale": scale_now,
+		"pad": PAD_PHONE if phone else (PAD_COMPACT if UiStyle.is_compact(size) else PAD_WIDE),
+		"reach": float((UiStyle.BORDER_FOCUS_HIGH_CONTRAST if ThemePalette.high_contrast() else UiStyle.BORDER_FOCUS) + UiStyle.FOCUS_GAP),
+		"title": ceilf(_title.get_minimum_size().y),
+		"top": ThemePalette.font_size(TutorialCaption.BASE_FONT_SIZE), "step": maxi(2, roundi(2.0 * scale_now)),
+		"comfort": maxi(least, ThemePalette.font_size(CAPTION_COMFORT[form])),
+		"floor": clampi(ThemePalette.font_size(least), least, maxi(least, CAPTION_LARGE)), "last": least,
+		"caption": _caption_size, "picture": picture, "control": control,
+		"pips": _progress.size_in,
+		"buttons": _measured_buttons, "next": NEXT_WIDE,
+		"target": _planned_target, "rtl": _panel.is_layout_rtl(),
+	}
+
+
+## The caption of the step at `px` in `width` (TutorialCaption.lay_out()).
+func _caption_size(width: float, px: int) -> Dictionary:
+	var key: Vector2i = Vector2i(roundi(width * 10.0), px)
+	if not _caption_sizes.has(key):
+		_caption_sizes[key] = TutorialCaption.lay_out(_caption.words(), width, px, _caption.is_layout_rtl())
+	return _caption_sizes[key]
+
+
+## The least sizes of the buttons with their words at `share` of their size.
+## Next has room for both its words, so the buttons stand still from step to
+## step.
+func _measured_buttons(share: float) -> Array[Vector2]:
+	var key: int = roundi(share * 1000.0) * (1 if _caps else -1)
+	if not _button_sizes.has(key):
+		_set_button_share(share)
+		var sizes: Array[Vector2] = []
+		for button: Button in _buttons():
+			sizes.append(button.get_combined_minimum_size())
+		var word: String = _next_button.text
+		for other: String in [I18n.t("Next"), I18n.t("Got it")]:
+			_next_button.text = other
+			sizes[3] = sizes[3].max(_next_button.get_combined_minimum_size())
+		_next_button.text = word
+		_button_sizes[key] = sizes
+	return _button_sizes[key]
+
+
+func _set_button_share(share: float) -> void:
+	for button: Button in _buttons():
+		var full: int = ThemePalette.font_size(NEXT_FONT if button == _next_button else BUTTON_FONT)
+		var px: int = maxi(UiStyle.MIN_TEXT_PX, roundi(float(full) * share))
+		if button.get_theme_font_size(&"font_size") != px:
+			button.add_theme_font_size_override(&"font_size", px)
+
+
+## Puts every part where the plan says.
+func _place() -> void:
+	var card: Rect2 = _plan["panel"]
+	_panel.size = card.size
+	_panel.position = card.position
+	_put(_title, _plan["title"])
+	_fit_title()
+	var words: Rect2 = _plan["caption"]
+	_caption.font_px = _plan["font"]
+	_caption.fit_width(words.size.x)
+	_put(_caption, words)
+	_put(_stage, _plan["picture"])
+	_progress.room = (_plan["pips"] as Rect2).size.x
+	_put(_progress, _plan["pips"])
+	_set_button_share(_plan["share"])
+	var buttons: Array[Button] = _buttons()
+	for index: int in buttons.size():
+		_put(buttons[index], (_plan["buttons"] as Array)[index])
 	_settle_frames = 3
 	_dim.queue_redraw()
 	_redraw_leaders()
 
 
-## SIDEWAYS PHONES: puts the pips in `target`: the foot row beside the
-## buttons (which saves the sides a row), under the words or under the
-## picture. A focused pip keeps the focus, and the Tab links are made again.
-func _place_pips(target: Container) -> void:
-	if target == null:
+## `part` at `rect` on the card; hidden when that is empty.
+static func _put(part: Control, rect: Rect2) -> void:
+	part.visible = rect.has_area()
+	part.size = rect.size
+	part.position = rect.position
+
+
+## The title shows the whole line when it fits its width, else the level
+## number alone ("Level 5"): the name is the HUD's level line too, and screen
+## readers hear the level's intro when the tutorial opens.
+func _fit_title() -> void:
+	if _title_full.is_empty():
 		return
-	var in_foot: bool = target == _foot
-	if _progress.get_parent() == target:
-		return
-	var focused: int = -1
-	if is_inside_tree():
-		var owner_now: Control = get_viewport().gui_get_focus_owner()
-		focused = _progress.pips().find(owner_now as Button) if owner_now is Button else -1
-	_progress.get_parent().remove_child(_progress)
-	target.add_child(_progress)
-	# In the foot the buttons take the rest of the width; under the picture
-	# the pips fill its width (and centre inside it).
-	_progress.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if in_foot else _pips_flags
-	_progress.size_flags_vertical = Control.SIZE_SHRINK_CENTER if in_foot else Control.SIZE_FILL
-	if in_foot:
-		_foot.move_child(_progress, 0)
-	_link_focus()
-	if focused >= 0 and focused < _progress.pips().size():
-		_progress.pips()[focused].grab_focus()
-
-
-## The width `flow` needs to show all its visible children on one line.
-static func _one_line_width(flow: FlowContainer) -> float:
-	var width: float = 0.0
-	var count: int = 0
-	for child: Node in flow.get_children():
-		var item: Control = child as Control
-		if item != null and item.visible:
-			width += item.get_combined_minimum_size().x
-			count += 1
-	return width + float(maxi(0, count - 1) * flow.get_theme_constant(&"h_separation"))
-
-
-## Sorts `control` and every container below it now, top down, instead of
-## in the deferred flush (whose order between nested containers is not
-## fixed), so their minimum sizes are those of the size just given.
-static func _sort_now(control: Control) -> void:
-	if control is Container:
-		control.notification(Container.NOTIFICATION_SORT_CHILDREN)
-	for child: Node in control.get_children():
-		var inner: Control = child as Control
-		if inner != null and inner.visible:
-			_sort_now(inner)
-
-
-## The caption's width in a panel `panel_width` pixels wide: the panel's
-## box and the margins taken off (beside the picture, SIDEWAYS PHONES, only
-## the words column's share).
-func _caption_width(panel_width: float) -> float:
-	var inner: float = _inner_width(panel_width)
-	if _side_by_side:
-		inner = floorf((inner - float(SIDE_GAP)) * SIDE_WORDS_SHARE)
-	return maxf(60.0, inner)
-
-
-## The column's width in a panel `panel_width` pixels wide: the panel's box
-## and the margins taken off.
-func _inner_width(panel_width: float) -> float:
-	var box: StyleBox = _panel.get_theme_stylebox(&"panel")
-	var sides: float = box.get_minimum_size().x if box != null else 0.0
-	sides += float(_margin.get_theme_constant(&"margin_left") + _margin.get_theme_constant(&"margin_right"))
-	return panel_width - sides
-
-
-func _queue_relayout() -> void:
-	if _relayout_queued or not _open:
-		return
-	_relayout_queued = true
-	# On the next frame, not deferred: the containers sort in the deferred
-	# flush, in no fixed order, and a check between two of their sorts
-	# would see a half-sorted panel.
-	if is_inside_tree():
-		get_tree().process_frame.connect(_relayout, CONNECT_ONE_SHOT)
-	else:
-		_relayout_queued = false
-
-
-func _relayout() -> void:
-	_relayout_queued = false
-	if _relayout_streak >= MAX_RELAYOUT_STREAK:
-		return
-	if _open and _panel != null and not _panel.get_combined_minimum_size().is_equal_approx(_laid_out_min):
-		_relayout_streak += 1
-		_in_relayout = true
-		_layout_panel()
-		_in_relayout = false
+	var font: Font = _title.get_theme_font(&"font")
+	var font_size: int = _title.get_theme_font_size(&"font_size")
+	var needed: float = font.get_string_size(_title_full, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
+	var text: String = _title_full if needed <= _title.size.x else _title_short
+	if _title.text != text:
+		_title.text = text
 
 
 ## Key caps and descriptions that name a key, as the keys are bound right
@@ -928,18 +678,20 @@ func _relayout() -> void:
 ## the word, and screen readers get it as text in the description.
 func _refresh_key_hints() -> void:
 	_next_button.accessibility_name = I18n.t("Next step")
-	Keycap.set_button_key(_back_button, _key_of(KeyBindings.MOVE_LEFT))
 	_back_button.accessibility_description = I18n.t("Shows the step before this one.") + _shortcut(KeyBindings.MOVE_LEFT)
-	Keycap.set_button_key(_replay_button, _key_of(KeyBindings.MOVE_UP))
-	Keycap.set_button_key(_skip_button, _key_of(KeyBindings.BACK))
 	_skip_button.accessibility_description = I18n.t("Closes the tutorial and starts the level.") + _shortcut(KeyBindings.BACK)
 	_set_tip(_back_button, I18n.t("Shows the step before this one."), KeyBindings.MOVE_LEFT)
 	_set_tip(_skip_button, I18n.t("Closes the tutorial and starts the level."), KeyBindings.BACK)
+	_set_caps(_caps)
 
 
-## The keycap a button shows for `action`: none at density 3 (BARE CAPS).
-func _key_of(action: StringName) -> String:
-	return "" if _bare_caps else KeyBindings.label(action)
+## Gives the buttons their keycaps, or takes them off.
+func _set_caps(on: bool) -> void:
+	_caps = on
+	var actions: Array[StringName] = [KeyBindings.BACK, KeyBindings.MOVE_LEFT, KeyBindings.MOVE_UP, KeyBindings.ACCEPT]
+	var buttons: Array[Button] = _buttons()
+	for index: int in buttons.size():
+		Keycap.set_button_key(buttons[index], KeyBindings.label(actions[index]) if on else "")
 
 
 ## The tooltip of `button`: `text` and its "Shortcut:" sentence with the
@@ -980,38 +732,61 @@ func _run_for(index: int) -> TutorialDemo:
 	return _runs[index]
 
 
+## The demo step `index` shows; null for a step without one, or with one
+## that did not play.
+func _demo_of(index: int) -> TutorialDemo:
+	if index < 0 or index >= _steps.size() or _steps[index].demo == null:
+		return null
+	var run: TutorialDemo = _run_for(index)
+	return null if run.beats.is_empty() else run
+
+
+## The control `step` is about: its "point", else the one its caption names
+## (a [pulse:...] mark; [gauge:...] only without a demo, whose picture has a
+## gauge of its own). &"" for none.
+static func _point_of(step: TutorialData.Step) -> StringName:
+	if step == null:
+		return &""
+	if step.point != &"":
+		return step.point
+	for word: TutorialData.Word in step.words:
+		if word.kind == &"pulse" or (word.kind == &"gauge" and step.demo == null):
+			return word.kind
+	return &""
+
+
 func _show_step(index: int, announce_it: bool) -> void:
+	TapGuard.changed()
 	_index = index
+	_answer_down = false
+	_panel_press = Vector2.INF
 	var step: TutorialData.Step = _steps[index]
 	var total: int = _steps.size()
 	var last: bool = index >= total - 1
 	var animate: bool = not ThemePalette.reduced_motion()
+	var run: TutorialDemo = _demo_of(index)
+	var point: StringName = _point_of(step)
 	_progress.show_step(index, total)
-
+	_next_button.text = I18n.t("Got it") if last else I18n.t("Next")
 	_caption.set_words(step.shown_words(_touch_caption()))
+	_caption_sizes.clear()
+	if run == null and point != &"":
+		_scroll_to(point)
+		_stage.show_control(point, _offered(), EntropyManager.from_level(_level) if _level.entropy_enabled else null)
+	else:
+		_stage.clear()
 	_layout_panel()
+
 	_reveal_in = -1.0
 	_cue_shown = step.segments < 2 or not animate
+	_caption.start(not animate)
 	var waits_for_stage: bool = false
-	match step.kind():
-		TutorialData.KIND_DEMO:
-			var run: TutorialDemo = _run_for(index)
-			if run.beats.is_empty():
-				_stage.clear()
-			else:
-				_caption.start(not animate)
-				_stage.show_run(run, animate, maxf(0.35, _caption.first_part_seconds() * 0.7))
-				waits_for_stage = animate and run.cue_beat >= 0
-		TutorialData.KIND_POINT:
-			_scroll_to(step.point)
-			var pointed: Rect2 = _target_rect(step.point)
-			_stage.show_pointer(_point_name(step.point), pointed.get_center().y if pointed.has_area() else -1.0)
-		_:
-			_stage.clear()
-	if not waits_for_stage:
-		_caption.start(not animate)
-		if animate and step.segments > 1:
-			_reveal_in = _caption.first_part_seconds() + 0.35
+	if run != null:
+		_stage.show_run(run, animate, maxf(0.35, _caption.first_part_seconds() * 0.7),
+			TutorialPicture.caption_kinds(_caption.words()), _demo_of(index - 1))
+		waits_for_stage = animate and run.cue_beat >= 0
+	if animate and step.segments > 1 and not waits_for_stage:
+		_reveal_in = _caption.first_part_seconds() + 0.35
 
 	_back_button.disabled = index == 0
 	_replay_button.disabled = not animate
@@ -1022,8 +797,6 @@ func _show_step(index: int, announce_it: bool) -> void:
 		_set_tip(_replay_button, I18n.t("Plays this step again."), KeyBindings.MOVE_UP)
 	else:
 		Keycap.set_tooltip(_replay_button, _replay_button.accessibility_description, "")
-	_next_button.text = I18n.t("Got it") if last else I18n.t("Next")
-	Keycap.set_button_key(_next_button, _key_of(KeyBindings.ACCEPT))
 	_next_button.accessibility_name = I18n.t("Close the tutorial") if last else I18n.t("Next step")
 	_link_focus()
 
@@ -1038,6 +811,16 @@ func _show_step(index: int, announce_it: bool) -> void:
 	_dim.queue_redraw()
 	_redraw_leaders()
 	step_changed.emit(index)
+
+
+## The operator types the level offers, for the tray's small picture.
+func _offered() -> Array[int]:
+	var types: Array[int] = []
+	for op_type: int in _level.operators_available:
+		if _level.stock_of(op_type) > 0:
+			types.append(op_type)
+	types.sort()
+	return types
 
 
 ## What a screen reader is told for a step: once per opening the level's full
@@ -1074,15 +857,6 @@ func _step_speech(step: TutorialData.Step) -> String:
 	return " ".join(parts)
 
 
-## What a "point" target is called, in the active language (POINT_NAMES).
-static func _point_name(point: StringName) -> String:
-	if POINT_PIECES.has(point):
-		return str(POINT_PIECES[point])
-	if not POINT_NAMES.has(point):
-		return String(point)
-	return I18n.t(str(POINT_NAMES[point]))
-
-
 func _announce(text: String) -> void:
 	_spoken = text
 	var events: GameEventsScript = _events()
@@ -1101,7 +875,7 @@ func _events() -> GameEventsScript:
 func _link_focus() -> void:
 	var usable: Array[Button] = []
 	usable.append_array(_progress.pips())
-	for button: Button in [_skip_button, _back_button, _replay_button, _next_button]:
+	for button: Button in _buttons():
 		button.focus_mode = Control.FOCUS_NONE if button.disabled else Control.FOCUS_ALL
 		if not button.disabled:
 			usable.append(button)
@@ -1128,13 +902,74 @@ func _focus_next() -> void:
 		_next_button.grab_focus()
 
 
-## The screen rectangle of a HUD element a step points at; empty when the
-## board gave none or it is hidden.
+## The rectangle of the control a step is about (what it shows of itself,
+## shown_rect()), in this control's pixels; empty when the board gave none,
+## when it is hidden, or when a scrolled part of the HUD cuts it off.
 func _target_rect(point: StringName) -> Rect2:
 	var target: Control = _targets.get(point)
 	if target == null or not is_instance_valid(target) or not target.is_visible_in_tree():
 		return Rect2()
-	return target.get_global_rect()
+	var rect: Rect2 = shown_rect(target)
+	var node: Node = target.get_parent()
+	while node != null:
+		var around: Control = node as Control
+		if around != null and around.clip_contents and not around.get_global_rect().grow(0.5).encloses(rect):
+			return Rect2()
+		node = node.get_parent()
+	var own: Rect2 = Rect2(get_global_transform().affine_inverse() * rect.position, rect.size)
+	var window: Rect2 = Rect2(Vector2.ZERO, size)
+	if READOUTS.has(point) and window.grow(0.5).encloses(own):
+		return own.grow(READOUT_AIR).intersection(window)
+	return own
+
+
+## What a control shows, in global pixels. A row of parts is as large as the
+## parts that show something, and a label as wide as its words: the score
+## keeps room for a longer number and for its last gain, and a frame round
+## that room is a frame round nothing. A control that draws itself is what its
+## drawn_rect() says (the wave readout, the count of pieces), or its whole
+## rectangle.
+static func shown_rect(target: Control) -> Rect2:
+	var whole: Rect2 = target.get_global_rect()
+	var label: Label = target as Label
+	if label != null:
+		return _words_rect(label, whole)
+	if target.has_method(&"drawn_rect"):
+		var drawn: Rect2 = target.call(&"drawn_rect")
+		return (target.get_global_transform() * drawn).intersection(whole) if drawn.has_area() else whole
+	if not (target is Container):
+		return whole
+	var shown: Rect2 = Rect2()
+	for child: Node in target.get_children():
+		var part: Control = child as Control
+		if part == null or not part.visible or part.top_level or part.modulate.a <= 0.0:
+			continue
+		var rect: Rect2 = shown_rect(part)
+		if rect.has_area():
+			shown = shown.merge(rect) if shown.has_area() else rect
+	shown = shown.intersection(whole)
+	return shown if shown.has_area() else whole
+
+
+## The words of a label of one line in its rectangle `whole` (nothing for an
+## empty one).
+static func _words_rect(label: Label, whole: Rect2) -> Rect2:
+	var text: String = label.atr(label.text)
+	if text.is_empty():
+		return Rect2()
+	if label.autowrap_mode != TextServer.AUTOWRAP_OFF or text.contains("\n"):
+		return whole
+	var wide: float = label.get_theme_font(&"font").get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, label.get_theme_font_size(&"font_size")).x
+	var free: float = maxf(0.0, whole.size.x - ceilf(wide) - WORDS_AIR)
+	var share: float = 0.0
+	match label.horizontal_alignment:
+		HORIZONTAL_ALIGNMENT_CENTER:
+			share = 0.5
+		HORIZONTAL_ALIGNMENT_RIGHT:
+			share = 1.0
+	if label.is_layout_rtl():
+		share = 1.0 - share
+	return Rect2(whole.position + Vector2(free * share, 0.0), Vector2(whole.size.x - free, whole.size.y))
 
 
 ## Brings a HUD element into view when the HUD's info block is scrolled.
@@ -1195,14 +1030,37 @@ func _input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 
-## A tap on the picture: finish the animation, or go on when it is over.
+## A tap on the control the step frames is the answer it asks for: the lesson
+## goes on (CONTROLS in the header). It counts when the finger is lifted on
+## it, as on a button.
+func _gui_input(event: InputEvent) -> void:
+	var button: InputEventMouseButton = event as InputEventMouseButton
+	if button == null or button.button_index != MOUSE_BUTTON_LEFT:
+		return
+	var on_control: bool = control_frame().has_point(button.position)
+	var answered: bool = _answer_down and on_control and not button.pressed
+	_answer_down = button.pressed and on_control
+	if answered:
+		_on_button(&"next")
+
+
+## A tap on the card (its picture, its words): finish the animation, or go on
+## when it is over. It counts when the finger lifts near where it came down
+## (FingerScroll.TAP_REACH): a swipe over the card does nothing.
 func _on_panel_gui_input(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton):
 		return
 	var button: InputEventMouseButton = event
-	if not button.pressed or button.button_index != MOUSE_BUTTON_LEFT:
+	if button.button_index != MOUSE_BUTTON_LEFT:
 		return
 	_panel.accept_event()
+	if button.pressed:
+		_panel_press = button.global_position
+		return
+	var tapped: bool = _panel_press.distance_to(button.global_position) <= FingerScroll.TAP_REACH
+	_panel_press = Vector2.INF
+	if not tapped:
+		return
 	if is_animating():
 		finish_animation()
 	else:
@@ -1247,12 +1105,16 @@ func _process(delta: float) -> void:
 		if _reveal_in < 0.0:
 			_cue_shown = true
 			_caption.reveal_segment(1)
-	var step: TutorialData.Step = current_step()
-	var pulsing: bool = step != null and step.point != &"" and not ThemePalette.reduced_motion()
-	if _settle_frames > 0 or pulsing or is_animating():
+	# The HUD is laid out a frame after its level was loaded, and moves its
+	# parts on a change of the look: the card then stands aside again.
+	if not _target_rect(_point_of(current_step())).is_equal_approx(_planned_target):
+		_layout_panel()
+	var breathes: bool = control_frame().has_area() and not _still_frame()
+	if _settle_frames > 0 or breathes or is_animating():
 		_settle_frames = maxi(0, _settle_frames - 1)
 		_dim.queue_redraw()
 		_leaders.queue_redraw()
+		_stage.refresh_frames()
 
 
 func _on_setting_changed(_key: StringName, _value: Variant) -> void:
@@ -1260,15 +1122,16 @@ func _on_setting_changed(_key: StringName, _value: Variant) -> void:
 		return
 	ThemePalette.restyle_tree(self)
 	_stage.refresh_theme()
+	_button_sizes.clear()
 	if _open:
-		_layout_panel()
 		_show_step(_index, false)
 
 
 ## A key was rebound: buttons, key caps and descriptions name the new keys.
-func _on_key_bindings_changed(_action: StringName) -> void:
+func _on_key_bindings_changed(_action_id: StringName) -> void:
 	if _panel == null:
 		return
+	_button_sizes.clear()
 	_refresh_key_hints()
 	if _open:
 		_show_step(_index, false)
@@ -1289,23 +1152,22 @@ func _redraw_leaders() -> void:
 # Drawing
 # ----------------------------------------------------------------------------
 
-func _hole() -> Rect2:
-	var step: TutorialData.Step = current_step()
-	if step == null or step.point == &"":
-		return Rect2()
-	var target: Rect2 = _target_rect(step.point)
-	if not target.has_area():
-		return Rect2()
-	var local: Rect2 = Rect2(get_global_transform().affine_inverse() * target.position, target.size)
-	return local.grow(8.0)
+## How strongly the stage draws the frame of a piece: as far as its word in
+## the caption has appeared (TutorialStage.frame_level).
+func _frame_level(kind: StringName, nth: int) -> float:
+	return 1.0 if kind == &"" else _caption.mark_progress(kind, nth)
 
 
-## Darkens everything behind the panel, except the HUD element a step points at.
+## Darkens everything under the card, except the control a step is about,
+## which gets its frame. Right behind the card it is wholly dark: at the
+## card's cut corners a bit of the gauge looked out (second picture round,
+## F22).
 func _draw_dim() -> void:
 	if not _open:
 		return
 	var shade: Color = Color(UiStyle.color(&"bg.base"), 0.8 if ThemePalette.high_contrast() else 0.66)
-	var hole: Rect2 = _hole()
+	_dim.draw_rect(_panel.get_rect(), Color(shade, 1.0), true)
+	var hole: Rect2 = control_frame()
 	if not hole.has_area():
 		_dim.draw_rect(Rect2(Vector2.ZERO, size), shade, true)
 		return
@@ -1313,75 +1175,70 @@ func _draw_dim() -> void:
 	_dim.draw_rect(Rect2(0.0, hole.end.y, size.x, maxf(0.0, size.y - hole.end.y)), shade, true)
 	_dim.draw_rect(Rect2(0.0, hole.position.y, maxf(0.0, hole.position.x), hole.size.y), shade, true)
 	_dim.draw_rect(Rect2(hole.end.x, hole.position.y, maxf(0.0, size.x - hole.end.x), hole.size.y), shade, true)
+	_draw_control_frame(hole)
+
+
+## True when the control's frame does not breathe.
+static func _still_frame() -> bool:
+	return ThemePalette.reduced_motion() or ThemePalette.high_contrast()
+
+
+## The frame round a control, whole inside `frame`: a line in the light of
+## the stage, like the caption's word for the control, breathing slowly.
+func _draw_control_frame(frame: Rect2) -> void:
+	var width: float = FRAME_LINE + (1.0 if ThemePalette.high_contrast() else 0.0)
+	var level: float = 1.0 if _still_frame() else 0.8 + 0.2 * cos(_clock * TAU / FRAME_BREATH)
+	var points: PackedVector2Array = GridCell.rounded_points(frame.grow(-width * 0.5), FRAME_CORNER)
+	points.append(points[0])
+	_dim.draw_polyline(points, Color(UiStyle.color(&"bg.base"), 0.8), width + 2.0)
+	_dim.draw_polyline(points, Color(UiStyle.color(&"light.solus"), level), width, true)
+
+
+## POINTER LINES (see the header) on screen now: [{kind, nth, from, to,
+## level}], in this control's pixels.
+func pointer_lines() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if not _open or _demo_of(_index) == null or size.x < LINES_FROM or UiStyle.form() == UiStyle.FORM_SIDEWAYS:
+		return out
+	var caption_at: Vector2 = _panel.position + _caption.position
+	var stage_at: Vector2 = _panel.position + _stage.position
+	var words: Array[Rect2] = []
+	var under: float = 0.0
+	for rect: Rect2 in _caption.word_rects():
+		words.append(Rect2(rect.position + caption_at, rect.size))
+		under = maxf(under, rect.end.y + caption_at.y)
+	for rect: Rect2 in _stage.word_boxes():
+		words.append(Rect2(rect.position + stage_at, rect.size))
+	var pieces: Array[Rect2] = []
+	for rect: Rect2 in _stage.piece_boxes():
+		pieces.append(Rect2(rect.position + stage_at, rect.size))
+	var to_local: Transform2D = get_global_transform().affine_inverse()
+	var marks: Array[Dictionary] = []
+	var starts: Array[Vector2] = []
+	var named: Array[Rect2] = []
+	var seen: Dictionary[StringName, int] = {}
+	for kind: StringName in TutorialPicture.caption_kinds(_caption.words()):
+		var nth: int = seen.get(kind, 0)
+		seen[kind] = nth + 1
+		for place: Rect2 in _stage.places_of(kind, nth):
+			marks.append({"kind": kind, "nth": nth, "place": place})
+			starts.append(Vector2(_caption.mark_rect(kind, nth).get_center().x + caption_at.x, under + LINE_START))
+			named.append(Rect2(to_local * place.position, place.size))
+	var lines: Array[PackedVector2Array] = TutorialLayout.pointer_lines(starts, named, words, pieces)
+	for index: int in lines.size():
+		# Only from a word that is up to a piece that is on the board already.
+		var mark: Dictionary = marks[index]
+		var level: float = _caption.mark_progress(mark["kind"], mark["nth"])
+		if level > 0.0 and _stage.places_of(mark["kind"], mark["nth"], true).has(mark["place"]):
+			out.append({"kind": mark["kind"], "nth": mark["nth"], "from": lines[index][0], "to": lines[index][1], "level": level})
+	return out
 
 
 func _draw_leaders() -> void:
-	if not _open:
-		return
-	var step: TutorialData.Step = current_step()
-	if step == null:
-		return
-	match step.kind():
-		TutorialData.KIND_POINT:
-			_draw_point_leader()
-		TutorialData.KIND_DEMO:
-			_draw_word_leaders(step)
-
-
-## A frame around the HUD element and an arrow to it from the name tag.
-func _draw_point_leader() -> void:
-	var hole: Rect2 = _hole()
-	if not hole.has_area():
-		return
-	var accent: Color = ThemePalette.focus()
-	var beat: float = 0.0 if ThemePalette.reduced_motion() else 0.5 + 0.5 * sin(_clock * 4.0)
-	var frame: Rect2 = hole.grow(2.0 + 3.0 * beat)
-	_leaders.draw_rect(frame, Color(UiStyle.color(&"bg.base"), 0.85), false, 8.0)
-	_leaders.draw_rect(frame, accent, false, 4.0)
-	var chip: Rect2 = _stage.chip_rect()
-	if not chip.has_area():
-		return
-	var to_local: Transform2D = get_global_transform().affine_inverse()
-	var start: Vector2 = to_local * Vector2(chip.end.x, chip.get_center().y)
-	var end: Vector2 = Vector2(frame.position.x - 6.0, clampf(start.y, frame.position.y + 10.0, frame.end.y - 10.0))
-	if end.x <= start.x + 12.0:
-		return
-	var direction: Vector2 = (end - start).normalized()
-	var shadow: Color = Color(UiStyle.color(&"bg.base"), 0.85)
-	_leaders.draw_line(start, end - direction * 14.0, shadow, 10.0, true)
-	_leaders.draw_line(start, end - direction * 14.0, accent, 5.0, true)
-	ThemePalette.draw_arrow_head(_leaders, end + direction * 3.0, direction, 28.0, 30.0, shadow)
-	ThemePalette.draw_arrow_head(_leaders, end, direction, 22.0, 22.0, accent)
-
-
-## Ties emphasised words to the things they name on the stage: a frame around
-## the thing and a dotted line down to it from under the word.
-func _draw_word_leaders(step: TutorialData.Step) -> void:
-	var to_local: Transform2D = get_global_transform().affine_inverse()
-	var caption_origin: Transform2D = to_local * _caption.get_global_transform()
-	var drawn: int = 0
-	for kind: StringName in step.emphasis_kinds():
-		if drawn >= MAX_LEADERS:
-			break
-		var progress: float = _caption.mark_progress(kind)
-		var target_global: Rect2 = _stage.target_rect(kind)
-		if progress <= 0.0 or not target_global.has_area():
-			continue
-		drawn += 1
-		var mark: Rect2 = _caption.mark_rect(kind)
-		var target: Rect2 = Rect2(to_local * target_global.position, target_global.size)
-		var color: Color = TutorialCaption.kind_color(kind)
+	for line: Dictionary in pointer_lines():
+		var color: Color = TutorialCaption.kind_color(line["kind"])
 		if color.get_luminance() < 0.35:
 			color = color.lightened(0.35)
-		color.a = progress
-		var shadow: Color = Color(UiStyle.color(&"bg.base"), 0.8 * progress)
-		var frame: Rect2 = target.grow(3.0)
-		_leaders.draw_rect(frame, shadow, false, 6.0)
-		_leaders.draw_rect(frame, color, false, 3.0)
-		var font_px: float = float(_caption.font_pixels())
-		var start: Vector2 = caption_origin * Vector2(mark.get_center().x, mark.get_center().y + font_px * 0.72)
-		var end: Vector2 = Vector2(clampf(start.x, frame.position.x + 6.0, frame.end.x - 6.0), frame.position.y - 2.0)
-		if end.y <= start.y + 6.0:
-			continue
-		ThemePalette.draw_dotted_line(_leaders, start, end, shadow, 5.0, 7.0, 5.0)
-		ThemePalette.draw_dotted_line(_leaders, start, end, color, 2.5, 7.0, 5.0)
+		color.a = line["level"]
+		ThemePalette.draw_dotted_line(_leaders, line["from"], line["to"], Color(UiStyle.color(&"bg.base"), 0.8 * color.a), 5.0, 7.0, 5.0)
+		ThemePalette.draw_dotted_line(_leaders, line["from"], line["to"], color, 2.5, 7.0, 5.0)

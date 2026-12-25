@@ -3,22 +3,27 @@
   "number": 11,
   "name": "Next Column",
   "world": 1,
-  "intro": "Move the Kin [+] after the stream.",
+  "intro": "Each wave adds to the Observer's number. Move the Kin [+] to the new stream.",
   "hint": "Put the Kin where the stream falls, level with the Observer; next wave, move it under the new stream.",
   "cue": "New: each wave comes from elsewhere.",
   "tutorial": [
     {
-      "caption": "A [adder:Kin] | turns them its way",
+      "caption": "The next wave | comes from elsewhere",
+      "cue": "lost",
       "demo": {
         "grid_size": [4, 3],
-        "sources": [{"position": [0, 0], "type": "red", "direction": "down"}],
-        "collection_zones": [{"position": [3, 2], "accepts": ["red"]}],
-        "operators": [{"type": "adder", "pos": [0, 2], "dir": "right"}]
+        "sources": [
+          {"position": [0, 0], "type": "red", "direction": "down", "wave": [1, 0]},
+          {"position": [1, 0], "type": "red", "direction": "down", "wave": [0, 1]}
+        ],
+        "collection_zones": [{"position": [3, 2], "accepts": ["red"], "required": 2}],
+        "operators": [{"type": "adder", "pos": [0, 2], "dir": "right"}],
+        "turns": [{"actions": []}, {"actions": []}]
       }
     },
     {
-      "caption": "Next wave | move the [adder:Kin]",
-      "cue": "end",
+      "caption": "Move the [adder:Kin] | to the new stream",
+      "cue": "place",
       "demo": {
         "grid_size": [4, 3],
         "sources": [

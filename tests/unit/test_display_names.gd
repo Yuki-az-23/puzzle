@@ -40,6 +40,10 @@ const OperatorFactory := preload("res://src/operators/operator_factory.gd")
 const OperatorBase := preload("res://src/operators/operator_base.gd")
 const ComboGoals := preload("res://src/ui/combo_goals.gd")
 const LevelManagerScript := preload("res://src/levels/level_manager.gd")
+const I18nCatalog := preload("res://tests/i18n_catalog.gd")
+
+## The end of the two long play data texts (Settings, the title's card).
+const PLAY_DATA_END: String = "which we publish for anyone to use."
 
 ## The working names, whole words, any case.
 const OLD_WORDS: Array[String] = [
@@ -85,6 +89,19 @@ const ONE_WORD_INTERNAL: Dictionary = {
 ## Sentences that hold an old story word but are provably never shown:
 ## path -> the literals, each with a comment saying why.
 const INTERNAL_SENTENCES: Dictionary = {
+}
+## Sentences that name a colour the player sees on the board, not a particle
+## type: path -> the literals. The frames of "Retry with notes" (phone audit
+## 2026-12-22, rule G7) are status.danger, a red in both contrast modes and
+## every vision mode (test_note_marks.gd checks it).
+const COLOUR_SENTENCES: Dictionary = {
+	"res://src/main/game_board.gd": [
+		"Red frame: a note from your last try. Tap it to read it.",
+		"Red frame: a note from your last try.",
+		"Red frames: notes from your last try. Tap one to read it.",
+		"Red frames: notes from your last try.",
+		"Red: last try.",
+	],
 }
 ## The display names: only names.gd may write them in a string. The plurals
 ## are listed because a whole-word match of "Emitter" does not see "Emitters".
@@ -211,7 +228,7 @@ func test_names_table() -> void:
 	assert_eq([Names.emitter_initial(), Names.observer_initial()], ["E", "O"])
 	assert_eq([Names.emitter_tag(0), Names.observer_tag(1)], ["E1", "O2"])
 	assert_eq(Names.WORLDS, ["Hum", "Surge", "Feedback", "Undertow", "Stillness"] as Array[String])
-	assert_eq(GameTypes.describe_particle(GameTypes.ParticleType.RED, 5, GameTypes.ParticleState.DRIFTING), "Amplitude circle particle, density 5, drifting")
+	assert_eq(GameTypes.describe_particle(GameTypes.ParticleType.RED, 5, GameTypes.ParticleState.DRIFTING), "Amplitude circle particle worth 5, drifting")
 	assert_eq(Names.OPERATORS.size(), GameTypes.OP_TYPE_COUNT)
 	assert_eq(Names.OPERATOR_SIGNS, GameTypes.OP_SYMBOLS, "the signs are the game's symbols")
 	assert_eq(Names.operator(ADDER), "Kin")
@@ -289,7 +306,7 @@ func test_world_names_do_not_carry_the_working_names() -> void:
 		assert_false(world_name.is_empty(), "world %d has a name" % world)
 		_expect_clean(world_name, "world %d" % world)
 		for word: String in WORLD_OLD_WORDS:
-			assert_false(world_name.to_lower().contains(word), "world %d is named after the working name of an operator: %s" % [world, world_name])
+			assert_false(world_name.to_lower().contains(word), "world %d is named after the working name of a piece: %s" % [world, world_name])
 	assert_eq(levels.world_name(5), "Stillness")
 	assert_ne(levels.world_name(5), Names.EQUILIBRIUM, "world 5 is no longer the band's name")
 	levels.free()
@@ -310,7 +327,7 @@ func test_level_names_do_not_repeat_a_name_that_means_something_else() -> void:
 			if old_words_in_names(level.name, Names.operator(op_type)):
 				assert_true(old_words_in_names(level.intro, Names.operator(op_type)),
 					"level %d is named '%s' but its intro is not about the %s" % [n, level.name, Names.operator(op_type)])
-				assert_eq(level.name, Names.operator(op_type), "level %d: an operator's name in a longer level name reads as something else" % n)
+				assert_eq(level.name, Names.operator(op_type), "level %d: a piece's name in a longer level name reads as something else" % n)
 
 
 func test_the_gauge_names_are_taught_where_the_gauge_begins() -> void:
@@ -364,10 +381,7 @@ func test_display_name_functions_use_the_table() -> void:
 		_expect_clean(str(combo["name"]), "combo name")
 		_expect_clean(MissedPattern.sequence_name(combo["sequence"]), "MissedPattern.sequence_name()")
 		_expect_clean(MissedPattern.sequence_words(combo["sequence"]), "MissedPattern.sequence_words()")
-	for kind: String in AttemptAnalysis.KIND_LABELS:
-		_expect_clean(str(AttemptAnalysis.KIND_LABELS[kind]), "AttemptAnalysis.KIND_LABELS[%s]" % kind)
-	assert_eq(AttemptAnalysis.KIND_LABELS["overload"], Names.OVERLORD)
-	assert_eq(AttemptAnalysis.KIND_LABELS["stasis"], Names.BASIS)
+	assert_eq(AttemptAnalysis.observer_text(1), "%s %s" % [Names.OBSERVER, Names.observer_tag(1)], "a note names an Observer as the board tags it")
 	for word: Variant in TutorialDemo.KIND_WORDS.values():
 		_expect_clean(str(word), "TutorialDemo.KIND_WORDS")
 	for state: String in GameTypes.PARTICLE_STATE_NAMES:
@@ -449,19 +463,26 @@ func test_no_level_text_uses_a_working_name() -> void:
 
 func test_note_cycle_is_taught() -> void:
 	# Level 54 (the old 17) teaches the Prism's cycle (spec 15.27, A.9): each piece shifts
-	# to the next note, Amplitude, Frequency, Resonance, Decay, then back.
+	# to the next type, Amplitude, Frequency, Resonance, Decay, then back.
 	var level: LevelData = LevelData.load_from_file("res://src/levels/data/world_4/level_54.json")
 	assert_true(level.is_valid(), str(level.errors))
 	var from: int = 0
 	for name_text: String in Names.PARTICLES:
 		var at: int = level.intro.find(name_text, from)
-		assert_true(at >= 0, "level 54's intro names %s after the notes before it: %s" % [name_text, level.intro])
+		assert_true(at >= 0, "level 54's intro names %s after the types before it: %s" % [name_text, level.intro])
 		if at >= 0:
 			from = at + name_text.length()
 	assert_true(level.intro.find(Names.PARTICLES[0], from) >= 0, "level 54's intro returns to %s after %s: %s" % [Names.PARTICLES[0], Names.PARTICLES[-1], level.intro])
-	# The generic word is "type" (as in every other text); the intro says once
-	# that the notes are the types of particle.
-	assert_true(level.intro.contains("types of particle"), "level 54's intro says that the notes are the types of particle: %s" % level.intro)
+	# One word for one thing (audit 2026-12-22, H): "type", as in every other
+	# text. "Note" was a second word for it that nothing explained; it stays
+	# in two level names (Note Shift, Two Notes Away) and nowhere else.
+	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
+		var other: LevelData = LevelData.load_from_file("res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(n), n])
+		var texts: PackedStringArray = [other.intro, other.hint, other.cue]
+		for step: Variant in other.tutorial.steps:
+			texts.append(step.caption)
+		for text: String in texts:
+			assert_true(old_words_in(text, ["note", "notes", "density", "dense", "cluster", "clusters"]).is_empty(), "level %d says a word nothing explains: %s" % [n, text])
 
 
 func test_every_operator_is_introduced_with_its_sign() -> void:
@@ -595,7 +616,7 @@ func test_no_sentence_in_the_scripts_uses_a_working_name() -> void:
 						found.append(word)
 				assert_true(found.is_empty(), "%s:%d writes a working name (%s) in a text: %s" % [
 					path, line_index + 1, ", ".join(found), literal])
-				var internal_sentences: Array = INTERNAL_SENTENCES.get(path, [])
+				var internal_sentences: Array = INTERNAL_SENTENCES.get(path, []) + COLOUR_SENTENCES.get(path, [])
 				if not internal_sentences.has(literal):
 					var story: String = old_words_in(literal, OLD_STORY_WORDS)
 					assert_true(story.is_empty(), "%s:%d writes an old story word (%s) in a text: %s" % [
@@ -615,6 +636,27 @@ static func _is_display_word(literal: String) -> bool:
 		if c.to_lower() == c.to_upper():
 			return false
 	return true
+
+
+## What the player puts on the board is a "piece" (phone audit, 2026-12-24):
+## no English text calls it an operator, the singular of a counted text
+## included (it is in no catalog, so no reader of those sees it). Left: the
+## notes in brackets (never shown) and the play data texts, whose words are
+## the owner's.
+func test_no_english_text_calls_a_piece_an_operator() -> void:
+	var found: Dictionary = I18nCatalog.collect()
+	var word: RegEx = RegEx.create_from_string("(?i)\\boperators?\\b")
+	var note: RegEx = RegEx.create_from_string("\\s*\\([^()]*\\)$")
+	var approved: int = 0
+	for key: String in (found["texts"] as Dictionary):
+		if key.ends_with(PLAY_DATA_END):
+			approved += 1
+			continue
+		assert_null(word.search(note.sub(key, "")), "'%s' (%s) says operator" % [key, found["texts"][key]])
+	assert_eq(approved, 2, "the two long play data texts are left out, no other")
+	for plural: String in (found["plurals"] as Dictionary):
+		for form: String in [plural, str(found["plurals"][plural])]:
+			assert_null(word.search(form), "'%s' says operator" % form)
 
 
 func test_one_word_texts_are_told_from_ids() -> void:

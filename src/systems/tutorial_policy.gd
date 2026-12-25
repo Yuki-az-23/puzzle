@@ -74,8 +74,10 @@ extends RefCounted
 ##   on every teaching level above the first stretch (a level file with a
 ##   "cue", so a new teaching level needs no list here: 11 (the waves step,
 ##   also in the list), 14 (the countdown step), 19, 24, 29, 32, 35, 38, 41,
-##   45, 48, 51, 54, 57), the demo plays every wave while the level has no
-##   finished try yet. Never on the first stretch (2 to FIRST_STRETCH_LAST),
+##   45, 46, 48, 51, 54, 55, 57, 58), the demo plays every wave while the
+##   level has no finished try yet. Not on a level of DEMO_TOO_LONG (47): one
+##   of its waves would play longer than FollowPlan.MAX_SEC; it keeps its cue
+##   and its pictures. Never on the first stretch (2 to FIRST_STRETCH_LAST),
 ##   though each of its boards has a cue: the demo plays the stored best
 ##   line, so on a stars-by-fewest-pieces board it would hand over the
 ##   3-star answer before the player tries (design Part I, Task 6.4).
@@ -108,6 +110,10 @@ const FAILS_TO_FOLLOW_STRETCH: int = 2
 ## old levels 1-4 (rule 1), renumbered to 1 and 11-13 (first world design
 ## Part A).
 const FIRST_VISIT_PLAIN: Array[int] = [1, 11, 12, 13]
+## Teaching levels with no first-visit demo: a wave of theirs would play
+## longer than FollowPlan.MAX_SEC (level 47 wave 3: 8.8 s; audit 2026-12-22,
+## H). test_follow_plan measures it, so a new board drops out by itself.
+const DEMO_TOO_LONG: Array[int] = [47]
 
 const SHOW_TUTORIAL: StringName = &"tutorial"
 const SHOW_CUE: StringName = &"cue"
@@ -167,7 +173,7 @@ static func follow_at_start(level: int, fails: int, stars: int, has_solution: bo
 static func follow_first_visit(level: int, attempts: int, stars: int, has_solution: bool, has_cue: bool) -> bool:
 	if level < 1 or is_first_stretch(level):
 		return false
-	if not FIRST_VISIT_PLAIN.has(level) and not has_cue:
+	if DEMO_TOO_LONG.has(level) or (not FIRST_VISIT_PLAIN.has(level) and not has_cue):
 		return false
 	if not has_solution or stars > 0:
 		return false

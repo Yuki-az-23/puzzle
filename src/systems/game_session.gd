@@ -217,7 +217,7 @@ func can_place(op_type: int, pos: Vector2i) -> bool:
 ## Why can_place() is false, as a short sentence ("" when it is allowed).
 func placement_problem(op_type: int, pos: Vector2i) -> String:
 	if phase != PHASE_PLAN:
-		return I18n.t("Operators can change once the pulse has finished.")
+		return I18n.t("Pieces can change once the pulse has finished.")
 	return grid.placement_problem(op_type, pos)
 
 
@@ -565,6 +565,52 @@ func fill_after(preview: TurnResult) -> Array[Dictionary]:
 ## incomplete. False for a null preview.
 func would_win(preview: TurnResult) -> bool:
 	return preview != null and preview.outcome == GameTypes.OUTCOME_WIN
+
+
+## THE PLAIN SUM: the most Observer `zone_index` can hold at the end of the
+## level when it holds `holds` and the waves from `from_turn` on are still to
+## leave the Emitters: everything they send of a type it takes. No operator
+## makes more of it but an Echo, so a level with one gives -1 (no sum); with a
+## Prism in the stock a type can turn into another, so every type counts. An
+## upper bound only: reaching it is not promised. Changes nothing.
+func most_at_end(zone_index: int, holds: int, from_turn: int) -> int:
+	if level.stock_of(GameTypes.OpType.MULTIPLIER) > 0:
+		return -1
+	var any_type: bool = level.stock_of(GameTypes.OpType.DIVIDER) > 0
+	var most: int = holds
+	for source: LevelData.SourceDef in level.sources:
+		if not any_type and not level.collectors[zone_index].accepts.has(source.type):
+			continue
+		for turn: int in range(from_turn, turns_total):
+			most += source.count_for_turn(turn) * source.density
+	return most
+
+
+## THE PLAIN SUM for the whole level: true when the Emitters have too little
+## left to give every Observer its number, whatever stands on the board: too
+## little for one of them (most_at_end()), or for all together, who share what
+## is sent. `holds` has what each Observer holds, `from_turn` is the first wave
+## still to leave. False with an Echo in the stock (no sum); true is a proof.
+## Changes nothing.
+func too_little_left(holds: PackedInt32Array, from_turn: int) -> bool:
+	var asked: int = 0
+	var takes: Array[int] = []
+	for index: int in level.collectors.size():
+		var most: int = most_at_end(index, holds[index], from_turn)
+		if most < 0:
+			return false
+		if most < level.collectors[index].required:
+			return true
+		if holds[index] < level.collectors[index].required:
+			asked += level.collectors[index].required - holds[index]
+			takes.append_array(level.collectors[index].accepts)
+	var any_type: bool = level.stock_of(GameTypes.OpType.DIVIDER) > 0
+	var left: int = 0
+	for source: LevelData.SourceDef in level.sources:
+		if any_type or takes.has(source.type):
+			for turn: int in range(from_turn, turns_total):
+				left += source.count_for_turn(turn) * source.density
+	return left < asked
 
 
 ## True when every collector has received exactly its need (required + waiting
@@ -1018,8 +1064,8 @@ static func _same_ops(a: Array, b: Array) -> bool:
 ##     reason + cell + type. `cell` is the last cell inside the grid the
 ##     particle stood on (the collector itself for &"rejected"); `at` is the
 ##     event's own position (outside the grid for &"exit").
-##   capped: [{cell, units, type}] density destroyed by the cap of 9, per
-##     Adder and particle type.
+##   capped: [{cell, units, type, merges}] density destroyed by the cap of 9,
+##     per Adder and particle type, and in how many merges.
 ##   endings: [{chain: Array[int], cell, end: String, count, waves}]
 ##     operator history of particles that were collected ("collect") or lost
 ##     (the loss reason), grouped by chain + the cell of the last operator
@@ -1047,6 +1093,7 @@ func _record_turn(result: TurnResult, in_band: bool) -> Dictionary:
 	var losses: Dictionary[String, Dictionary] = {}
 	# Keyed by (x, y, particle type).
 	var capped: Dictionary[Vector3i, int] = {}
+	var capped_merges: Dictionary[Vector3i, int] = {}
 	var endings: Dictionary[String, Dictionary] = {}
 	var combos: Array = []
 	for event: Dictionary in result.all_events():
@@ -1093,6 +1140,7 @@ func _record_turn(result: TurnResult, in_band: bool) -> Dictionary:
 							merged_type = type_of.get(int(merged_ids[0]), 0)
 						var cap_key: Vector3i = Vector3i(op_pos.x, op_pos.y, merged_type)
 						capped[cap_key] = capped.get(cap_key, 0) + discarded
+						capped_merges[cap_key] = capped_merges.get(cap_key, 0) + 1
 			&"combo":
 				var combo_pos: Vector2i = event["pos"]
 				combos.append({"id": String(event["id"]), "cell": [combo_pos.x, combo_pos.y]})
@@ -1129,7 +1177,7 @@ func _record_turn(result: TurnResult, in_band: bool) -> Dictionary:
 
 	var capped_list: Array = []
 	for cap_key: Vector3i in capped:
-		capped_list.append({"cell": [cap_key.x, cap_key.y], "units": capped[cap_key], "type": cap_key.z})
+		capped_list.append({"cell": [cap_key.x, cap_key.y], "units": capped[cap_key], "type": cap_key.z, "merges": capped_merges[cap_key]})
 	return {
 		"turn": result.turn,
 		"arrangement": arrangement,

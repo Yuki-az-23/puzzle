@@ -66,6 +66,7 @@ const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
 const AriaSupport := preload("res://src/ui/aria_support.gd")
 const Shell := preload("res://src/main/main.gd")
 const TutorialPolicy := preload("res://src/systems/tutorial_policy.gd")
+const TapGuard := preload("res://src/ui/tap_guard.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_full_game_save.cfg"
@@ -122,6 +123,8 @@ var _expect_start: StringName = &"tutorial"
 
 
 func _initialize() -> void:
+	# This test taps faster than a person can.
+	TapGuard.off = true
 	process_frame.connect(_run, CONNECT_ONE_SHOT)
 	create_timer(WATCHDOG_SEC).timeout.connect(_on_watchdog)
 
@@ -587,7 +590,13 @@ func _check_result_screen(n: int, stars: int, score: int, count: int) -> void:
 	var analysis: Dictionary = screen.get(&"analysis")
 	if stars >= 3:
 		var none: Control = _find("NoMistakes") as Control
-		_check(bool(analysis.get("full_score", false)) and none != null and none.is_visible_in_tree(), "level %d: a 3-star win says 'Nothing to note.'" % n)
+		if n <= GameTypes.FIRST_STRETCH_LAST:
+			# Stars by pieces (1 to 10): the line of the pieces says it.
+			var pieces: Label = _find("Par") as Label
+			_check(bool(analysis.get("full_score", false)) and none == null and pieces != null and pieces.is_visible_in_tree() and pieces.text.ends_with("that is the best."),
+				"level %d: a 3-star win says 'that is the best.' (%s)" % [n, pieces.text if pieces != null else ""])
+		else:
+			_check(bool(analysis.get("full_score", false)) and none != null and none.is_visible_in_tree(), "level %d: a 3-star win says 'Nothing to note.'" % n)
 
 
 ## The menus and the board take their colours from one palette (UiStyle
@@ -717,11 +726,11 @@ func _test_settings_round_trip(board: Control) -> void:
 	# Settings has one tab per category: open the Controls tab first.
 	if not await _press(_find_button("ControlsTab"), "Settings: Controls tab"):
 		return
-	# Rebind "Rotate operator" with the keyboard: Enter on Change, then Q.
+	# Rebind "Rotate piece" with the keyboard: Enter on Change, then Q.
 	var change: Button = _find_button("Change_rotate_operator")
-	if await _press(change, "Change key of Rotate operator"):
+	if await _press(change, "Change key of Rotate piece"):
 		await _key(KEY_Q)
-	_check(_bindings.all_keys(KeyBindings.ROTATE).has(KEY_Q) and not _bindings.all_keys(KeyBindings.ROTATE).has(KEY_R), "Rotate operator is now Q")
+	_check(_bindings.all_keys(KeyBindings.ROTATE).has(KEY_Q) and not _bindings.all_keys(KeyBindings.ROTATE).has(KEY_R), "Rotate piece is now Q")
 	_check(KeyBindings.label(KeyBindings.ROTATE) == "Q", "key hints now name Q (%s)" % KeyBindings.label(KeyBindings.ROTATE))
 
 	await _press(_find_button("BackButton"), "settings: Back")

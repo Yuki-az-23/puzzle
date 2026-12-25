@@ -230,7 +230,8 @@ extends RefCounted
 ##                                      they name. KIND: adder, subtractor,
 ##                                      multiplier, divider, red, blue, green,
 ##                                      yellow, wall, source, collector, chaos,
-##                                      order, good, bad, combo.
+##                                      order, good, bad, combo, pulse (the
+##                                      Pulse button), gauge (the chaos gauge).
 ##                                    {key:ACTION} / {keys:ACTION}  a key cap
 ##                                      with the key as it is bound right now
 ##                                      (same ACTION ids as in "intro"). Say the
@@ -272,7 +273,8 @@ extends RefCounted
 ##   then ONE of the following, or neither for a caption on its own:
 ##
 ##   "point": "tray",               highlights a part of the HUD: tray, wave,
-##                                  pulse, gauge, score, collectors, hint.
+##                                  pulse, gauge, score, collectors, hint,
+##                                  rewind.
 ##
 ##   "demo": {                      a MINIATURE LEVEL that is resolved by the
 ##                                  real rules (GameSession) and replayed with

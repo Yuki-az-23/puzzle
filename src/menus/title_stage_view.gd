@@ -204,6 +204,10 @@ const PLATE_ALPHA: float = 1.0
 
 ## Called each step; true holds the model (no new cycle starts).
 var hold_check: Callable = Callable()
+## Called each step; true keeps the dark before the next cycle a little
+## longer (the title: the next screens are still being loaded). Unlike
+## hold_check nobody says when it ends, so the view goes on asking.
+var wait_check: Callable = Callable()
 ## Called at the end of every step() (see the header's last paragraph).
 var after_step: Callable = Callable()
 ## False: the view never changes its own processing (a test steps it).
@@ -424,7 +428,7 @@ func step(delta: float) -> void:
 	var living: bool = _kind == LookLevel.TITLE_LIVING
 	if living:
 		var stage: TitleStage = model()
-		stage.hold = _held()
+		stage.hold = _held() or _waiting()
 		stage.step(seconds)
 		if _shown_cycle != _model.cycle_index():
 			_refresh_ends()
@@ -630,6 +634,19 @@ func settled() -> bool:
 
 func _held() -> bool:
 	return hold_check.is_valid() and bool(hold_check.call())
+
+
+func _waiting() -> bool:
+	return wait_check.is_valid() and bool(wait_check.call())
+
+
+## Nothing of the stage moves and nothing is about to: it is settled, or
+## its cycle waits in the dark (wait_check). Main loads the next screens in
+## such moments (src/main/screen_warmer.gd).
+func calm_now() -> bool:
+	if settled():
+		return true
+	return _kind == LookLevel.TITLE_LIVING and _waiting() and model().cycle_time() < 0.0 and not _replay.is_running()
 
 
 # ----------------------------------------------------------------------------

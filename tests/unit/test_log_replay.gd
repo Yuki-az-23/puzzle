@@ -134,7 +134,7 @@ func test_finish_mid_take_puts_every_bead_back_to_neutral() -> void:
 			if layer.count() > 0 and not _all_neutral(layer):
 				caught = true
 				break
-		assert_true(caught, "a moment with a bead in an operator's look")
+		assert_true(caught, "a moment with a bead in a piece's look")
 		replay.finish()
 		assert_true(layer.count() > 0, "the particles stay (the owner clears them)")
 		assert_true(_all_neutral(layer), "every look value is neutral at once")

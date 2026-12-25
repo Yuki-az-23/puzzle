@@ -315,8 +315,8 @@ static func observer_ghost(level: StringName) -> StringName:
 ## How the spill of an Observer's too-many forecast is drawn (first world,
 ## Part D; OBSERVER_SPILLS): a glow at Full and Light, a plain arc under
 ## reduced motion, an outline (its two edges) in high contrast. Never red or
-## the good colour: the cell draws it in light.solus. An unknown level reads
-## as Full.
+## the good colour: the cell draws it in the light of its ring. An unknown
+## level reads as Full.
 static func observer_spill(level: StringName) -> StringName:
 	if level == CONTRAST:
 		return SPILL_OUTLINE

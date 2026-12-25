@@ -4,10 +4,10 @@
   "name": "Separate Ways",
   "world": 1,
   "intro": "Both types at once: give each type its own Kin [+].",
-  "hint": "Turn Frequency off its row before it meets Amplitude, and send each type to its own Observer.",
+  "hint": "Lead Frequency's stream up to the top row. A Kin there sends it to the right.",
   "tutorial": [
     {
-      "caption": "One [adder:Kin] for both: | [red:one] is [bad:lost]",
+      "caption": "One [adder:Kin] for both: | [blue:one] is [bad:lost]",
       "demo": {
         "grid_size": [5, 3],
         "sources": [

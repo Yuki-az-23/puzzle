@@ -114,7 +114,7 @@ func test_follow_table() -> void:
 ## level 44 never on a first visit. The first stretch's boards (2-10, Task
 ## 6.2) each carry a cue, but the demo plays the stored best line, so they
 ## have none on a first visit (first world design Part I, Task 6.4).
-const FIRST_VISIT_FOLLOW: Array[int] = [1, 11, 12, 13, 14, 19, 24, 29, 32, 35, 38, 41, 45, 48, 51, 54, 57]
+const FIRST_VISIT_FOLLOW: Array[int] = [1, 11, 12, 13, 14, 19, 24, 29, 32, 35, 38, 41, 45, 46, 48, 51, 54, 55, 57, 58]
 
 
 ## First world design Part I (Task 6.4): every board of the first stretch

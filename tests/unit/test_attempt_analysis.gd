@@ -12,6 +12,7 @@ extends "res://tests/test_base.gd"
 
 const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const LevelComplete := preload("res://src/menus/level_complete.gd")
+const GridCell := preload("res://src/grid/grid_cell.gd")
 
 
 # ----------------------------------------------------------------------------
@@ -116,7 +117,7 @@ func test_invalid_input_gives_empty_result() -> void:
 	# A garbage attempt does not crash and still says something about the win.
 	var junk: Dictionary = AttemptAnalysis.analyse(make_level(), {"turns": [], "zones": []})
 	assert_false(junk["won"])
-	assert_true(str(junk["star_line"]).begins_with("No stars"))
+	assert_eq(junk["star_line"], "", "a try that was not won has no star line (G6)")
 
 
 # ----------------------------------------------------------------------------
@@ -134,14 +135,14 @@ func test_too_many_note() -> void:
 	assert_true(_find(analysis, AttemptAnalysis.KIND_COLLECTOR).is_empty(), "never a short row for it")
 	assert_eq(row["cells"], [[6, 3]])
 	assert_eq(row["count"], 1)
-	assert_true(str(row["note"]).ends_with("O1 got 5 of 4: one more than it asks."), str(row["note"]))
+	assert_eq(row["title"], "The Observer got 5 of 4: one more than it asks.", "a lone Observer has no tag on the board")
+	assert_eq(row["note"], "Last try. The Observer got 5 of 4: one more than it asks.")
 	assert_eq(row["try"], "Send one less.")
-	assert_eq(row["label"], "Observer got too many")
-	assert_eq(row["cost_text"], "Cost the win")
+	assert_eq(row["cost_text"], "This cost the win.")
 	var more: Dictionary = AttemptAnalysis.analyse(make_level(), _attempt([_record(1)], {
 		"zones": [{"zone_index": 0, "pos": [6, 3], "delivered": 9, "required": 7, "waiting": 0, "need": 7}]}))
 	var many: Dictionary = _find(more, AttemptAnalysis.KIND_TOO_MANY)
-	assert_true(str(many["note"]).ends_with("O1 got 9 of 7: 2 more than it asks."), str(many["note"]))
+	assert_eq(many["note"], "Last try. The Observer got 9 of 7: 2 more than it asks.")
 	assert_eq(many["try"], "Send 2 less.")
 	# Exactly what it asks is no mistake.
 	var exact: Dictionary = AttemptAnalysis.analyse(make_level(), _attempt([_record(1)], {
@@ -158,13 +159,14 @@ func test_exit_loss_from_a_real_session() -> void:
 	assert_false(exit.is_empty(), "an exit mistake is listed: %s" % str(_kinds(analysis)))
 	assert_eq(exit["cells"], [[6, 3]], "the last cell inside the grid")
 	assert_eq(exit["turn"], 1)
-	assert_true(str(exit["what"]).contains("left the grid from row 4, column 7"))
+	assert_eq(exit["title"], "Wave 1: 1 particle missed everything.")
+	assert_true(str(exit["what"]).ends_with("Where: row 4, column 7."), str(exit["what"]))
 	assert_eq(exit["cost"], GameTypes.POINTS_PER_DENSITY)
 	# The collector that came up short is first: it cost the win.
 	assert_eq(_kinds(analysis)[0], "collector")
-	assert_eq(_find(analysis, "collector")["cost_text"], "Cost the win")
-	assert_eq(_find(analysis, "collector")["label"], "Observer short")
-	assert_true(str(_find(analysis, "collector")["try"]).contains("was lost on the way"), "short collector points at the losses")
+	assert_eq(_find(analysis, "collector")["cost_text"], "This cost the win.")
+	assert_eq(_find(analysis, "collector")["title"], "The Observer got 0 of 1.")
+	assert_true(str(_find(analysis, "collector")["try"]).contains("the other notes show where"), "short collector points at the losses")
 
 
 func test_wall_loss_from_a_real_session() -> void:
@@ -173,9 +175,9 @@ func test_wall_loss_from_a_real_session() -> void:
 	var wall: Dictionary = _find(AttemptAnalysis.analyse_session(session), "wall")
 	assert_false(wall.is_empty())
 	assert_eq(wall["cells"], [[3, 3]], "the cell before the wall")
-	assert_true(str(wall["what"]).contains("ran into a Barrier after row 4, column 4"))
-	assert_eq(wall["label"], "Hit a Barrier", "the label is filled with the piece's name")
-	assert_true(str(wall["note"]).begins_with("Last attempt: "))
+	assert_true(str(wall["what"]).ends_with("Where: row 4, column 4."), str(wall["what"]))
+	assert_eq(wall["title"], "Wave 1: 1 particle hit a Barrier.", "the title is filled with the piece's name")
+	assert_eq(wall["note"], "Last try. Wave 1: 1 particle hit a Barrier.")
 
 
 func test_rejected_loss_from_a_real_session() -> void:
@@ -184,10 +186,29 @@ func test_rejected_loss_from_a_real_session() -> void:
 	var rejected: Dictionary = _find(AttemptAnalysis.analyse_session(session), "rejected")
 	assert_false(rejected.is_empty())
 	assert_eq(rejected["cells"], [[6, 3]], "the collector cell")
-	assert_true(str(rejected["what"]).contains("turned away 1 Amplitude circle particle"))
-	assert_true(str(rejected["try"]).contains("Amplitude circle"))
-	assert_true(str(rejected["try"]).contains("to an Observer that accepts them"))
-	assert_eq(rejected["label"], "Observer of another type")
+	assert_eq(rejected["title"], "Wave 1: the Observer turned away 1 Amplitude circle particle.")
+	assert_true(str(rejected["try"]).begins_with("It takes only Frequency square."), str(rejected["try"]))
+
+
+## R5: where no Observer of the level takes a type, no advice sends it to one:
+## it names the piece of the level that deals with it. (A way off the board is
+## no help: a particle that leaves it heats the gauge just as much.)
+func test_a_type_no_observer_takes_needs_a_piece() -> void:
+	var zones: Array = [collector([6, 3], ["blue"], 1)]
+	var tries: Dictionary[String, Dictionary] = {
+		"A Prism [/] can change their type.": {"adder": 1, "subtractor": 1, "divider": 1},
+		"A Tide [-] shatters 1s and 2s.": {"adder": 1, "subtractor": 1},
+		"": {"adder": 1},
+	}
+	for advice: String in tries:
+		var session: GameSession = make_session({"collection_zones": zones, "operators_available": tries[advice]})
+		session.resolve_pulse()
+		var rejected: Dictionary = _find(AttemptAnalysis.analyse_session(session), "rejected")
+		assert_eq(str(rejected["try"]), ("It takes only Frequency square. No Observer on this board takes Amplitude circle particles. " + advice).strip_edges())
+	# A second Observer that takes them: the way there.
+	var two: GameSession = make_session({"collection_zones": [collector([6, 3], ["blue"], 1), collector([6, 5], ["red"], 1)]})
+	two.resolve_pulse()
+	assert_eq(str(_find(AttemptAnalysis.analyse_session(two), "rejected")["try"]), "It takes only Frequency square. Send Amplitude circle particles to an Observer that takes them.")
 
 
 # ----------------------------------------------------------------------------
@@ -201,7 +222,7 @@ func test_timeout_loss() -> void:
 	assert_false(timeout.is_empty())
 	assert_eq(timeout["count"], 2)
 	assert_eq(timeout["cost"], 4 * GameTypes.POINTS_PER_DENSITY)
-	assert_true(str(timeout["what"]).contains("caught in a loop"))
+	assert_true(str(timeout["what"]).contains("went round in a loop"))
 
 
 func test_density_cap() -> void:
@@ -210,7 +231,7 @@ func test_density_cap() -> void:
 	assert_false(cap.is_empty())
 	assert_eq(cap["cells"], [[3, 3]])
 	assert_eq(cap["cost"], 3 * GameTypes.POINTS_PER_DENSITY * 2, "the turn's combo multiplier counts")
-	assert_true(str(cap["what"]).contains("density cap of 9"))
+	assert_true(str(cap["what"]).contains("It keeps 9; 3 were lost."), str(cap["what"]))
 
 
 func test_density_cap_that_cost_the_win_comes_first() -> void:
@@ -231,14 +252,14 @@ func test_density_cap_that_cost_the_win_comes_first() -> void:
 	assert_eq(session.outcome, GameTypes.OUTCOME_INCOMPLETE)
 	var record: Dictionary = session.get_attempt_record()
 	var turns: Array = record["turns"]
-	assert_eq((turns[0] as Dictionary)["capped"], [{"cell": [2, 3], "units": 3, "type": GameTypes.ParticleType.RED}])
+	assert_eq((turns[0] as Dictionary)["capped"], [{"cell": [2, 3], "units": 3, "type": GameTypes.ParticleType.RED, "merges": 1}])
 	var analysis: Dictionary = AttemptAnalysis.analyse(level, record)
 	var mistakes: Array = analysis["mistakes"]
 	assert_eq(str((mistakes[0] as Dictionary)["kind"]), "cap", "the cap loss is the first card: %s" % str(_kinds(analysis)))
 	assert_eq(int((mistakes[0] as Dictionary)["stars"]), 1, "it cost the win")
+	assert_eq(str((mistakes[0] as Dictionary)["title"]), "Wave 1: a Kin was given 12. It keeps 9; 3 were lost.", "one merge: the real number it was given")
 	var short: Dictionary = _find(analysis, "collector")
-	assert_true(str(short["try"]).contains("merges over 9 destroyed 3 density"), str(short["try"]))
-	assert_false(str(short["try"]).contains("or merge them"), "it does not advise more merging")
+	assert_true(str(short["try"]).contains("A Kin keeps at most 9, and 3 were lost there: let fewer particles meet at one Kin."), str(short["try"]))
 
 
 func test_density_cap_carries_the_perfect_bonus_it_spoiled() -> void:
@@ -251,9 +272,9 @@ func test_density_cap_carries_the_perfect_bonus_it_spoiled() -> void:
 	for mistake: Dictionary in mistakes:
 		if str(mistake["kind"]) == "cap":
 			costs.append(int(mistake["cost"]))
-	costs.sort()
-	assert_eq(costs, [2 * GameTypes.POINTS_PER_DENSITY, GameTypes.POINTS_PER_DENSITY + GameTypes.PERFECT_TURN_BONUS],
-		"the bonus is counted once, on the turn's first cap row")
+	# Two Kins, one card (ONE CARD in the analysis' header).
+	assert_eq(costs, [3 * GameTypes.POINTS_PER_DENSITY + GameTypes.PERFECT_TURN_BONUS] as Array[int],
+		"the bonus of the wave is counted once")
 	assert_true(_find(analysis, "perfect").is_empty(), "no second row for the same bonus")
 	# With a lost particle the bonus belongs to the 'No perfect turn' row.
 	var lossy: Dictionary = _record(0, {"perfect": false, "perfect_bonus": 0, "lost": 1,
@@ -307,7 +328,7 @@ func test_density_cap_of_a_type_nobody_misses_is_not_win_blocking() -> void:
 	]})
 	var analysis: Dictionary = AttemptAnalysis.analyse(level, attempt)
 	assert_eq(int(_find(analysis, "cap")["stars"]), 0)
-	assert_true(str(_find(analysis, "collector")["try"]).contains("route more particles"), "the usual advice")
+	assert_true(str(_find(analysis, "collector")["try"]).contains("turn more Frequency square particles toward it"), "the usual advice")
 	# A record from before the type was kept: never win-blocking.
 	var old: Dictionary = _record(0, {"capped": [{"cell": [3, 3], "units": 3}]})
 	assert_eq(int(_find(AttemptAnalysis.analyse(level, _attempt([old])), "cap")["stars"]), 0)
@@ -342,7 +363,7 @@ func test_chaos_out_of_band_per_turn_and_at_the_end() -> void:
 			continue
 		if int(mistake["stars"]) == 1:
 			final_found = true
-			assert_true(str(mistake["what"]).contains("below the Equilibrium zone"), str(mistake["what"]))
+			assert_eq(str(mistake["title"]), "Chaos ended at 20%. To win it must be from 30% to 70%.")
 		else:
 			turn_found = true
 			assert_eq(mistake["turn"], 1)
@@ -367,7 +388,7 @@ func test_perfect_turn_missed() -> void:
 	var record: Dictionary = _record(0, {"perfect": false, "collected": 0, "lost": 0})
 	var perfect: Dictionary = _find(AttemptAnalysis.analyse(make_level(), _attempt([record])), "perfect")
 	assert_false(perfect.is_empty())
-	assert_true(str(perfect["what"]).contains("nothing was collected"))
+	assert_true(str(perfect["what"]).contains("Nothing reached an Observer."), str(perfect["what"]))
 	assert_eq(perfect["cost"], GameTypes.PERFECT_TURN_BONUS)
 
 
@@ -381,6 +402,68 @@ func test_near_miss_on_a_win() -> void:
 	# Earned near-miss: nothing to say about it.
 	var earned: Dictionary = AttemptAnalysis.analyse(level, _won([_record(0)], {"entropy_enabled": true, "near_miss_bonus": 200}))
 	assert_true(_find(earned, "near_miss").is_empty())
+
+
+## Results review 2026-12-24, R3: a note never blames what the best play does
+## as well. The best moves with one idle piece more on the board give two
+## stars, and the piece is the one note that says "This cost a star.": not
+## that chaos ended far from an edge, and not a wave whose chaos left the
+## zone, where the best play's did the same.
+## On 61 the best play gives a Kin 12, which keeps 9.
+func test_a_note_never_blames_what_the_best_play_does() -> void:
+	for n: int in [38, 40, 45, 51, 52, 57, 61, 62]:
+		var level: LevelData = LevelData.load_from_file("res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(n), n])
+		var session: GameSession = _idle_win(level)
+		assert_true(session != null, "level %d can be won with an idle piece" % n)
+		if session == null:
+			continue
+		var analysis: Dictionary = AttemptAnalysis.analyse_session(session)
+		var blamed: PackedStringArray = PackedStringArray()
+		for mistake: Dictionary in analysis["mistakes"]:
+			if str(mistake["cost_text"]).contains("star"):
+				blamed.append(str(mistake["kind"]))
+		assert_eq(blamed, PackedStringArray(["efficiency"]), "level %d: %s" % [n, str(_kinds(analysis))])
+		assert_true(_find(analysis, "near_miss").is_empty(), "level %d: the best play ends far from an edge too" % n)
+		assert_true(_find(analysis, "balance").is_empty(), "level %d: the best play leaves the zone in the same waves" % n)
+
+
+## The same for the best play itself: read as a win that wants a star, it
+## earns no note on any level.
+func test_the_best_play_earns_no_note() -> void:
+	for n: int in range(11, GameTypes.LEVEL_COUNT + 1):
+		var level: LevelData = LevelData.load_from_file("res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(n), n])
+		var session: GameSession = GameSession.create(level)
+		while not session.is_finished:
+			session.apply_actions(level.solution_actions(session.turn_index))
+			session.resolve_pulse()
+			if not session.is_finished:
+				session.begin_plan()
+		var attempt: Dictionary = session.get_attempt_record()
+		attempt["stars"] = 2
+		var analysis: Dictionary = AttemptAnalysis.analyse(level, attempt)
+		assert_eq(_kinds(analysis), [] as Array[String], "level %d" % n)
+
+
+## The best play of `level` with one piece more, placed in its last wave where
+## the try is still won, with two stars; null when there is no such place.
+func _idle_win(level: LevelData) -> GameSession:
+	for op_type: int in GameTypes.OP_TYPE_COUNT:
+		for index: int in level.grid_size.x * level.grid_size.y:
+			var session: GameSession = GameSession.create(level)
+			var placed: bool = false
+			while not session.is_finished:
+				session.apply_actions(level.solution_actions(session.turn_index))
+				if session.turn_index == level.turns - 1:
+					@warning_ignore("integer_division")
+					placed = session.place_operator(op_type, Vector2i(index % level.grid_size.x, index / level.grid_size.x), Vector2i.RIGHT)
+					if not placed:
+						break
+				session.resolve_pulse()
+				if not session.is_finished:
+					session.begin_plan()
+			if placed and session.outcome == GameTypes.OUTCOME_WIN and session.stars == 2:
+				return session
+	return null
 
 
 func test_efficiency_and_unused_operator_need_the_reference() -> void:
@@ -464,8 +547,27 @@ func test_half_combo_in_an_attempt() -> void:
 	assert_eq(half["count"], 4)
 	# Bonus + the points the combo multiplier would have added.
 	assert_eq(half["cost"], 75 + 40 * (2 - 1))
-	assert_true(str(half["what"]).contains("one operator short of Quantum Collapse"), str(half["what"]))
+	assert_true(str(half["what"]).contains("one piece short of the combo Quantum Collapse"), str(half["what"]))
 	assert_true(str(half["try"]).contains("Tide [-]"))
+
+
+## R6: a wave takes the highest multiplier of its combos and never multiplies
+## twice, so where it has it already the advice promises the bonus alone.
+func test_half_combo_in_a_wave_that_is_doubled_already() -> void:
+	var ending: Dictionary = {"chain": [MULTIPLIER], "cell": [3, 3], "end": "collect", "count": 4}
+	var plain: Dictionary = _find(AttemptAnalysis.analyse(make_level(), _attempt([_record(0, {"collected_points": 40, "endings": [ending]})])), "half_combo")
+	assert_true(str(plain["try"]).contains("the wave's points x2, and 75 more."), str(plain["try"]))
+	var doubled: Dictionary = _find(AttemptAnalysis.analyse(make_level(), _attempt([_record(0, {"collected_points": 40, "multiplier": 2, "endings": [ending]})])), "half_combo")
+	assert_eq(doubled["cost"], 75)
+	assert_false(str(doubled["try"]).contains("x2"), str(doubled["try"]))
+	assert_true(str(doubled["try"]).contains("That makes the combo: 75 points more."), str(doubled["try"]))
+	# One card for two waves: the factor only where it is true for both.
+	for first: int in [1, 2]:
+		var both: Dictionary = _find(AttemptAnalysis.analyse(make_level(), _attempt([
+				_record(0, {"collected_points": 40, "multiplier": first, "endings": [ending]}),
+				_record(1, {"collected_points": 40, "multiplier": 3 - first, "endings": [ending]})])), "half_combo")
+		assert_eq(both["turns"], [1, 2], "one card")
+		assert_false(str(both["try"]).contains("x2"), str(both["try"]))
 
 
 func test_half_combo_needs_the_operators_in_stock() -> void:
@@ -500,8 +602,7 @@ func test_repeats_on_the_same_cell_merge() -> void:
 			assert_eq(mistake["turns"], [1, 2, 3])
 			assert_eq(mistake["count"], 3)
 			assert_eq(mistake["cost"], 3 * 2 * GameTypes.POINTS_PER_DENSITY)
-			assert_eq(mistake["turn_text"], "on turns 1-3")
-			assert_true(str(mistake["what"]).contains("3 particles (6 density)"), str(mistake["what"]))
+			assert_eq(str(mistake["title"]), "Waves 1-3: 3 particles missed everything.")
 	assert_eq(exits, 1, "one merged entry")
 	assert_eq(_find(analysis, "perfect")["turns"], [1, 2, 3], "the perfect-turn misses merge too")
 
@@ -515,28 +616,56 @@ func test_ranking_win_blockers_then_cost() -> void:
 	var kinds: Array[String] = _kinds(analysis)
 	assert_eq(kinds[0], "collector", "what cost the win comes first")
 	assert_true(kinds.find("wall") < kinds.find("exit"), "the costlier loss comes first: %s" % str(kinds))
+	# "Not perfect" comes last on a try that was not won
+	# (test_a_try_that_was_not_won_names_its_losses_first).
+	assert_eq(kinds[kinds.size() - 1], "perfect", str(kinds))
 	var costs: Array[int] = []
 	for mistake: Dictionary in analysis["mistakes"]:
-		if int(mistake["stars"]) == 0:
+		if int(mistake["stars"]) == 0 and str(mistake["kind"]) != "perfect":
 			costs.append(int(mistake["cost"]))
+	assert_eq(costs.size(), 2)
 	for i: int in range(1, costs.size()):
 		assert_true(costs[i - 1] >= costs[i], "costs fall: %s" % str(costs))
 
 
+## Points mean nothing on a try that was not won: there the notes that say where
+## the particles went stand before the one that only says a wave was not
+## perfect (it is worth 100 points, a lost particle 10). On a win the cost
+## decides, as always.
+func test_a_try_that_was_not_won_names_its_losses_first() -> void:
+	var record: Dictionary = _record(0, {"lost": 1, "perfect": false, "losses": [
+		{"reason": "exit", "cell": [6, 3], "at": [7, 3], "type": RED, "count": 1, "density": 1}]})
+	assert_eq(_kinds(AttemptAnalysis.analyse(make_level(), _attempt([record]))), ["collector", "exit", "perfect"] as Array[String])
+	var capped: Dictionary = _record(0, {"lost": 1, "perfect": false, "capped": [{"cell": [3, 3], "units": 1, "type": BLUE}]})
+	var won: Array[String] = _kinds(AttemptAnalysis.analyse(make_level(), _won([capped])))
+	assert_true(won.find("perfect") < won.find("cap"), "a win: the costlier first: %s" % str(won))
+
+
 func test_list_is_capped_with_and_more() -> void:
+	# Fourteen losses at Barriers are one card (ONE CARD in the analysis'
+	# header), so the list is filled by eight Observers that got nothing.
 	var losses: Array = []
 	for y: int in 7:
 		for x: int in 2:
 			losses.append({"reason": "wall", "cell": [x, y], "at": [x, y], "type": RED, "count": 1, "density": 1})
 	var record: Dictionary = _record(0, {"lost": losses.size(), "perfect": false, "losses": losses})
-	var analysis: Dictionary = AttemptAnalysis.analyse(make_level(), _attempt([record]))
+	var collectors: Array = []
+	var zones: Array = []
+	for i: int in AttemptAnalysis.MAX_SHOWN + 2:
+		var pos: Array = [5 + i % 2, i / 2]
+		collectors.append(collector(pos, ["red"], 1))
+		zones.append({"zone_index": i, "pos": pos, "delivered": 0, "required": 1, "waiting": 0, "need": 1})
+	var level: LevelData = make_level({"sources": [source([0, 6], "red", "right", [1])], "collection_zones": collectors})
+	assert_true(level.is_valid(), str(level.errors))
+	var analysis: Dictionary = AttemptAnalysis.analyse(level, _attempt([record], {"zones": zones}))
 	var shown: Array = analysis["mistakes"]
 	assert_eq(shown.size(), AttemptAnalysis.MAX_SHOWN)
 	assert_eq(int(analysis["more"]), int(analysis["total"]) - AttemptAnalysis.MAX_SHOWN)
 	assert_true(int(analysis["more"]) > 0)
 	assert_eq(analysis["more_text"], "And %d more smaller notes." % int(analysis["more"]))
 	# The board gets a marker for every mistake with a cell, not only the shown ones.
-	assert_true((analysis["markers"] as Array).size() >= losses.size(), "markers cover the hidden mistakes too")
+	assert_eq(_find(analysis, "wall"), {}, "the Barrier's card is one of those left out")
+	assert_true((analysis["markers"] as Array).size() >= losses.size() + zones.size(), "markers cover the hidden mistakes too")
 
 
 func _strings_in(value: Variant, out: PackedStringArray) -> void:
@@ -617,9 +746,70 @@ func test_failure_explanation_has_no_blame_words() -> void:
 				texts.append(line)
 			_expect_no_blame(texts, "explain_failure(%s, %s)" % [outcome, summary])
 	var over: Dictionary = LevelComplete.explain_failure(GameTypes.OUTCOME_OVERLOAD, summaries[0])
-	assert_true(str(over["reasons"][0]).contains("a level ends there as soon as chaos is that high"), str(over["reasons"]))
+	assert_eq(str(over["reasons"][0]), "Wave 2: chaos rose to 97%. The level ends at 95%.")
 	var under: Dictionary = LevelComplete.explain_failure(GameTypes.OUTCOME_STASIS, summaries[2])
-	assert_true(str(under["reasons"][0]).contains("a level ends there as soon as chaos is that low"), str(under["reasons"]))
+	assert_eq(str(under["reasons"][0]), "Wave 2: chaos fell to 3%. The level ends at 5%.")
+	var bare: Dictionary = LevelComplete.explain_failure(GameTypes.OUTCOME_OVERLOAD, summaries[1])
+	assert_eq(str(bare["reasons"][0]), "The last wave: chaos rose to 97%. The level ends at 95%.", "no wave in the summary")
+	# R7: "so the level ended early" only when a wave was left.
+	assert_true(str(over["lead"]).ends_with("chaos rules, so the level ended early."), str(over["lead"]))
+	assert_true(str(under["lead"]).ends_with("the board is all order, so the level ended early."), str(under["lead"]))
+	for ending: Array in [[GameTypes.OUTCOME_OVERLOAD, 97.0, ": chaos rules."], [GameTypes.OUTCOME_STASIS, 3.0, ": the board is all order."]]:
+		var lead: String = str(LevelComplete.explain_failure(ending[0], {"chaos": ending[1], "turns_played": 3, "turns_total": 3})["lead"])
+		assert_true(lead.ends_with(ending[2]), "in the last wave: %s" % lead)
+
+
+## The words of the notes, not the old ones of the simulation: no turn, no
+## density, nothing resolved, no row or column, and only the pieces the level
+## gives in the advice on chaos.
+func test_failure_explanation_speaks_like_the_notes() -> void:
+	var summary: Dictionary = {"turns_played": 3, "turns_total": 3, "chaos": 90.0, "entropy_enabled": true,
+		"lost_total": 2, "missing_required_combos": [&"perfect_loop"],
+		"zones": [{"zone_index": 0, "pos": Vector2i(6, 1), "accepts": [0], "delivered": 2, "required": 2, "need": 2, "state": &"exact"},
+			{"zone_index": 1, "pos": Vector2i(6, 3), "accepts": [0], "delivered": 1, "required": 4, "need": 4, "state": &"short"}]}
+	var limits: Dictionary = {"ops": [GameTypes.OpType.ADDER, GameTypes.OpType.SUBTRACTOR]}
+	for outcome: StringName in [GameTypes.OUTCOME_OVERLOAD, GameTypes.OUTCOME_STASIS, GameTypes.OUTCOME_INCOMPLETE]:
+		var told: Dictionary = LevelComplete.explain_failure(outcome, summary, limits)
+		var lines: PackedStringArray = PackedStringArray([str(told["lead"])])
+		lines.append_array(PackedStringArray(told["reasons"]))
+		lines.append_array(PackedStringArray(told["tips"]))
+		var all: String = " ".join(lines)
+		for word: String in [" turn ", " turns ", "density", "resolve", "row ", "column ", "triggered", "Echo", "Prism"]:
+			assert_false(all.contains(word), "%s: no '%s' (%s)" % [outcome, word, all])
+	var missed: Dictionary = LevelComplete.explain_failure(GameTypes.OUTCOME_INCOMPLETE, summary, limits)
+	assert_true((missed["reasons"] as Array).has("One Observer got 1 of 4."), str(missed["reasons"]))
+	assert_true((missed["heard"] as Array).has("Observer O2 got 1 of 4."), "heard with its tag: %s" % str(missed["heard"]))
+	assert_eq((missed["heard"] as Array).size(), (missed["reasons"] as Array).size(), "each reason has its heard form")
+	summary["zones"] = (summary["zones"] as Array).slice(1)
+	assert_true((LevelComplete.explain_failure(GameTypes.OUTCOME_INCOMPLETE, summary, limits)["reasons"] as Array).has("The Observer got 1 of 4."), "a lone Observer has no tag")
+	assert_true((missed["reasons"] as Array).has("This level needs the combo Perfect Loop. It did not happen."), str(missed["reasons"]))
+
+
+## Several Observers at once, on the page without an analysis: one sentence
+## with every number; tags only where two ask for the same number (WHICH
+## OBSERVER); heard, each with its tag.
+func test_failure_explanation_names_several_observers_at_once() -> void:
+	var zones: Array = [{"zone_index": 0, "delivered": 0, "required": 16, "need": 16, "state": &"short"},
+		{"zone_index": 1, "delivered": 0, "required": 14, "need": 14, "state": &"short"}]
+	var summary: Dictionary = {"turns_played": 3, "turns_total": 3, "zones": zones}
+	var told: Dictionary = LevelComplete.explain_failure(GameTypes.OUTCOME_INCOMPLETE, summary)
+	assert_eq(told["reasons"], ["The Observers got 0 of 16 and 0 of 14."] as Array[String])
+	assert_eq(told["heard"], ["Observer O1 got 0 of 16. Observer O2 got 0 of 14."] as Array[String])
+	zones[0]["delivered"] = 17
+	zones[0]["state"] = &"over"
+	summary["turns_played"] = 2
+	told = LevelComplete.explain_failure(GameTypes.OUTCOME_INCOMPLETE, summary)
+	assert_eq(told["reasons"], ["One Observer got 17 of 16: one more than it asks."] as Array[String], "an early end names the one with too many")
+	assert_eq(told["heard"], ["Observer O1 got 17 of 16: one more than it asks."] as Array[String])
+	summary["turns_played"] = 3
+	for zone: Dictionary in zones:
+		zone["delivered"] = 1
+		zone["required"] = 3
+		zone["need"] = 3
+		zone["state"] = &"short"
+	told = LevelComplete.explain_failure(GameTypes.OUTCOME_INCOMPLETE, summary)
+	assert_eq(told["reasons"], ["Observer O1 got 1 of 3.", "Observer O2 got 1 of 3."] as Array[String], "the same number: the tags tell them apart")
+	assert_eq(told["heard"], told["reasons"])
 
 
 func test_analysis_is_deterministic() -> void:
@@ -645,7 +835,7 @@ func test_result_is_plain_data() -> void:
 	assert_false(text.contains("Vector2i"), "cells are [x, y] Arrays")
 	assert_false(text.contains("Object("), "no objects")
 	for marker: Dictionary in analysis["markers"]:
-		assert_true(marker.has("turn") and marker.has("cells") and marker.has("kind") and marker.has("text"))
+		assert_true(marker.has("turn") and marker.has("cells") and marker.has("kind") and marker.has("title") and marker.has("text"))
 
 
 # ----------------------------------------------------------------------------
@@ -687,11 +877,12 @@ func test_never_reveals_the_solution() -> void:
 		for mistake: Dictionary in analysis["mistakes"]:
 			for cell: Array in mistake["cells"]:
 				assert_true(allowed.has("%d,%d" % [int(cell[0]), int(cell[1])]), "level %d: mistake cell %s comes from the attempt" % [n, str(cell)])
-			for key: String in ["what", "try", "note", "place"]:
+			for key: String in ["title", "what", "try", "note", "place"]:
 				texts.append(str(mistake[key]))
 		for marker: Dictionary in analysis["markers"]:
 			for cell: Array in marker["cells"]:
 				assert_true(allowed.has("%d,%d" % [int(cell[0]), int(cell[1])]), "level %d: marker cell %s comes from the attempt" % [n, str(cell)])
+			texts.append(str(marker["title"]))
 			texts.append(str(marker["text"]))
 		var all_text: String = "\n".join(texts)
 		# No cell the solution uses but the attempt did not is ever named.
@@ -716,9 +907,10 @@ func test_never_reveals_the_solution() -> void:
 # ----------------------------------------------------------------------------
 
 func test_star_line() -> void:
-	assert_true(AttemptAnalysis.star_line(false, 0, 0, 100, 200).begins_with("No stars this time"))
-	assert_eq(AttemptAnalysis.star_line(true, 1, 70, 100, 200), "30 points short of 2 stars (100 needed).")
-	assert_eq(AttemptAnalysis.star_line(true, 2, 2820, 1000, 2850), "30 points short of 3 stars (2,850 needed).")
+	assert_eq(AttemptAnalysis.star_line(false, 0, 0, 100, 200), "", "the notes say it all")
+	assert_eq(AttemptAnalysis.star_line(true, 1, 70, 100, 200), "30 more points make 2 stars.")
+	assert_eq(AttemptAnalysis.star_line(true, 2, 2820, 1000, 2850), "30 more points make 3 stars.")
+	assert_eq(AttemptAnalysis.star_line(true, 2, 2849, 1000, 2850), "1 more point makes 3 stars.")
 	assert_eq(AttemptAnalysis.star_line(true, 3, 3000, 1000, 2850), "Nothing to note.")
 
 
@@ -730,17 +922,16 @@ func test_turn_gaps_against_the_best_known_play() -> void:
 	var gaps: Array = analysis["turn_gaps"]
 	assert_eq(gaps.size(), 1)
 	assert_eq(gaps[0]["gap"], 25)
-	assert_eq(analysis["turn_gap_text"], "Points behind the best known play: 25 on turn 1.")
+	assert_eq(analysis["turn_gap_text"], "Points behind the best play: 25 on wave 1.")
 	var none: Dictionary = AttemptAnalysis.analyse(level, _attempt([]))
-	assert_eq(none["turn_gap_text"], "Turn 1 was never played.")
+	assert_eq(none["turn_gap_text"], "Wave 1 was never played.")
 
 
 func test_text_helpers() -> void:
-	assert_eq(AttemptAnalysis.turns_text([2]), "turn 2")
-	assert_eq(AttemptAnalysis.turns_text([3, 1, 2]), "turns 1-3")
-	assert_eq(AttemptAnalysis.turns_text([1, 3, 5]), "turns 1, 3 and 5")
-	assert_eq(AttemptAnalysis.turns_text([1, 2, 4]), "turns 1-2 and 4")
-	assert_eq(AttemptAnalysis.turns_text([]), "")
+	assert_eq(AttemptAnalysis.waves_heading([2]), "Wave 2")
+	assert_eq(AttemptAnalysis.waves_heading([3, 1, 2]), "Waves 1-3")
+	assert_eq(AttemptAnalysis.waves_heading([1, 3, 5]), "Waves 1, 3 and 5")
+	assert_eq(AttemptAnalysis.waves_heading([1, 2, 4]), "Waves 1-2 and 4")
 	assert_eq(AttemptAnalysis.cell_text([4, 1]), "row 2, column 5")
 	assert_eq(AttemptAnalysis.cell_text([]), "")
 
@@ -828,9 +1019,11 @@ func test_waiting_shortfall_explained() -> void:
 	assert_false(item.is_empty(), "the Observer shortfall is listed")
 	assert_eq(item["cells"], [[6, 5]], "the collector's own cell only")
 	assert_eq(item["count"], 2, "short by its need, not its base amount")
-	assert_true(str(item["what"]).contains("received 1 of 3 density"), str(item["what"]))
-	var sentence: String = "O2 waited on wave 1 and wave 2 and asked for 2 more. Try reaching it in an earlier wave."
+	assert_eq(str(item["title"]), "One Observer got 1 of 3.")
+	assert_true(str(item["what"]).begins_with("Observer O2 got 1 of 3."), str(item["what"]))
+	var sentence: String = "It waited on wave 1 and wave 2, so it asked for 2 more. Reach it in an earlier wave."
 	assert_true(str(item["note"]).contains(sentence), str(item["note"]))
+	assert_eq(str(item["try"]), sentence, "the card's advice is the waiting, not more particles")
 	# No cell but the Observers' is ever named or marked.
 	for mistake: Dictionary in analysis["mistakes"]:
 		for cell: Array in mistake["cells"]:
@@ -864,7 +1057,7 @@ func test_waiting_sentence_names_only_the_marks_still_standing() -> void:
 	var item: Dictionary = _find(AttemptAnalysis.analyse(make_level(), _attempt(turns, {"zones": [zone]})), "collector")
 	assert_false(item.is_empty())
 	assert_eq(item["count"], 2)
-	var sentence: String = "O1 waited on wave 3 and wave 4 and asked for 2 more. Try reaching it in an earlier wave."
+	var sentence: String = "It waited on wave 3 and wave 4, so it asked for 2 more. Reach it in an earlier wave."
 	assert_true(str(item["note"]).contains(sentence), str(item["note"]))
 
 
@@ -928,7 +1121,7 @@ func test_early_over_lists_only_too_many() -> void:
 	assert_false(kinds.has(AttemptAnalysis.KIND_REQUIRED), "no required-combo row: %s" % str(kinds))
 	for mistake: Dictionary in analysis["mistakes"]:
 		if str(mistake["kind"]) == AttemptAnalysis.KIND_BALANCE:
-			assert_false(str(mistake["what"]).contains("The last turn"), "no final balance row: %s" % str(mistake["what"]))
+			assert_false(str(mistake["what"]).contains("To win it must be"), "no final balance row: %s" % str(mistake["what"]))
 	# A cap row of a type that is short elsewhere does not cost the win then.
 	var capped: Dictionary = _record(0, {"zone_delivered": [3, 0],
 			"capped": [{"cell": [3, 3], "type": RED, "units": 2}]})
@@ -964,9 +1157,9 @@ func test_won_attempt_has_no_loss_rows() -> void:
 	assert_false(_find(AttemptAnalysis.analyse_session(lost), AttemptAnalysis.KIND_EXIT).is_empty())
 
 
-## The result lead after an early end names the turn it ended on, and the
+## The result lead after an early end names the wave it ended in, and the
 ## reasons name only the Observer that got too many: no chaos (chaos decides
-## only after the last turn, sim F5), no short Observer whose waves never
+## only after the last wave, sim F5), no short Observer whose waves never
 ## came, no required combo of an unplayed wave, no lost particles (final
 ## review 2026-12-18; the generic path, with no analysis).
 func test_failure_lead_after_an_early_over() -> void:
@@ -975,18 +1168,33 @@ func test_failure_lead_after_an_early_over() -> void:
 		"zones": [{"pos": [6, 3], "delivered": 5, "required": 4, "need": 4, "state": &"over"},
 			{"pos": [6, 5], "delivered": 0, "required": 2, "need": 2, "state": &"short"}]}
 	var told: Dictionary = LevelComplete.explain_failure(GameTypes.OUTCOME_INCOMPLETE, summary)
-	assert_eq(told["lead"], "The try ended on turn 2 of 4: an Observer got too many.")
+	assert_eq(told["lead"], "The try ended in wave 2 of 4: an Observer got too many.")
 	assert_eq(told["reasons"].size(), 1, "only the too-many reason: %s" % str(told["reasons"]))
 	assert_true(" ".join(told["reasons"]).contains("one more than it asks"), str(told["reasons"]))
 	for reason: String in told["reasons"]:
-		for word: String in ["Chaos ended", "0 of 2", "required combo", "lost"]:
+		for word: String in ["Chaos ended", "0 of 2", "needs the combo", "lost"]:
 			assert_false(reason.contains(word), "no '%s' after an early end: %s" % [word, reason])
-	for tip: String in told["tips"]:
-		assert_false(tip.contains("Check that particles reach") or tip.contains("one particle has to pass"), tip)
+	assert_eq((told["tips"] as Array).size(), 0, "no advice on an Observer, a combo or chaos: %s" % str(told["tips"]))
 	summary["turns_played"] = 4
 	var played: Dictionary = LevelComplete.explain_failure(GameTypes.OUTCOME_INCOMPLETE, summary)
-	assert_eq(played["lead"], "All 4 turns were played, but not every goal was met.")
+	assert_eq(played["lead"], "All waves were played, but not every goal was met.")
 	var reasons: String = " ".join(played["reasons"])
-	assert_true(reasons.contains("Chaos ended"), "after the last turn chaos is a reason")
-	for word: String in ["0 of 2", "required combo", "lost"]:
-		assert_true(reasons.contains(word), "after the last turn '%s' is a reason: %s" % [word, reasons])
+	assert_true(reasons.contains("Chaos ended"), "after the last wave chaos is a reason")
+	for word: String in ["0 of 2", "needs the combo", "lost"]:
+		assert_true(reasons.contains(word), "after the last wave '%s' is a reason: %s" % [word, reasons])
+
+
+## Two copies of one rule: the board draws an Observer's tag where two ask
+## for the same number (GridCell.names_needed()), and the notes, which know
+## nothing of the board, write it there (same_numbers()).
+func test_the_notes_name_an_observer_where_the_board_draws_its_tag() -> void:
+	var with_tags: Array[int] = []
+	for number: int in range(1, GameTypes.LEVEL_COUNT + 1):
+		var level: LevelData = LevelData.load_from_file("res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(number), number])
+		var asked: Array[int] = []
+		for collector: LevelData.CollectorDef in level.collectors:
+			asked.append(collector.required)
+		assert_eq(AttemptAnalysis.same_numbers(asked), GridCell.names_needed(asked), "level %d: %s" % [number, asked])
+		if GridCell.names_needed(asked):
+			with_tags.append(number)
+	assert_true(with_tags.size() > 0 and with_tags.size() < GameTypes.LEVEL_COUNT, "levels with tags: %s" % [with_tags])

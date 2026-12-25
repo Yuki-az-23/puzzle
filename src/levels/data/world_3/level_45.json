@@ -3,27 +3,17 @@
   "number": 45,
   "name": "Echo",
   "world": 3,
-  "intro": "Echo [*] copies a density 1 particle; every copy adds chaos.",
-  "hint": "A second Echo doubles them again. Give each stream its own Echo, facing its Observer. Chaos starts low and must end between 30 and 80. Frequency wakes on wave 2.",
-  "cue": "New: Echo [*].",
+  "intro": "Echo [*] makes two out of one; every copy heats the gauge.",
+  "hint": "A second Echo doubles them again. Give each stream its own Echo, facing its Observer. Chaos starts low and must end between 30 and 80. Frequency comes on wave 2.",
+  "cue": "New: an Echo [*] makes copies.",
   "tutorial": [
     {
-      "caption": "The [multiplier:Echo]: | one in, two out",
+      "caption": "New piece: [multiplier:Echo]. | One in, two out",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right"}],
         "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 2}],
-        "operators": [{"type": "multiplier", "pos": [2, 1], "dir": "right"}]
-      }
-    },
-    {
-      "caption": "Every copy | pushes [chaos:chaos] up",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [3]}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 6}],
-        "operators": [{"type": "multiplier", "pos": [2, 1], "dir": "right"}],
-        "entropy": {"start": 50}
+        "operators": [{"type": "multiplier", "pos": [1, 1], "dir": "right"}]
       }
     },
     {
@@ -34,8 +24,7 @@
         "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 4}],
         "operators": [{"type": "multiplier", "pos": [1, 1], "dir": "right"}, {"type": "multiplier", "pos": [3, 1], "dir": "right"}]
       }
-    },
-    {"caption": "Make only | what you need", "point": "gauge"}
+    }
   ],
   "grid_size": [8, 8],
   "operators_available": {"adder": 1, "subtractor": 0, "multiplier": 2, "divider": 0},

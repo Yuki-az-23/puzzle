@@ -113,10 +113,13 @@ extends Node
 ## turned down a little (DUCK_*), so a 30-particle cascade does not clip.
 ##
 ## Synthesis takes about 500 ms in total (measured headless, music and the F
-## variants included), so it is spread over frames (WARMUP_BUDGET_USEC per
-## frame, a few seconds in all) and startup does not stall; a sound that is
-## needed earlier is finished on the spot (at most about 45 ms, for the sung
-## World 5 phrase and the perfect-turn chord with its vowel pad).
+## variants included; on a slow phone's browser about 7 s), so it is spread
+## over frames and startup does not stall. synthesis_budget() is its share of
+## a frame: WARMUP_BUDGET_USEC while the picture stands still, and
+## WARMUP_BUDGET_PULSE_USEC while a pulse plays, whose frames have little to
+## spare. A sound that is needed earlier is finished on the spot (at most
+## about 45 ms, for the sung World 5 phrase and the perfect-turn chord with
+## its vowel pad).
 
 const AudioSynth := preload("res://src/systems/audio_synth.gd")
 const EntropyMood := preload("res://src/systems/entropy_mood.gd")
@@ -152,8 +155,10 @@ const SAVE_SECTION: String = "audio"
 const SAVE_KEY_SFX: String = "sfx_volume"
 const SAVE_KEY_MUSIC: String = "music_volume"
 const SILENT_DB: float = -80.0
-## Synthesis time per frame while sounds are still being prepared.
-const WARMUP_BUDGET_USEC: int = 3000
+## Synthesis time per frame while sounds are still being prepared: on a
+## picture that stands still, and while a pulse plays.
+const WARMUP_BUDGET_USEC: int = 6000
+const WARMUP_BUDGET_PULSE_USEC: int = 1500
 const MUSIC_FADE_SEC: float = 4.0
 ## Chaos within this distance of the overload / stagnation threshold warns.
 const WARNING_MARGIN: float = 10.0
@@ -270,6 +275,8 @@ var _audio_init: Node = null
 var _streams: Dictionary[StringName, AudioStreamWAV] = {}
 var _jobs: Dictionary[StringName, AudioSynth.Job] = {}
 var _pending: Array[StringName] = []
+## A pulse is being shown (from its start to the end of its replay).
+var _pulse_plays: bool = false
 
 var _players: Array[AudioStreamPlayer] = []
 var _voice_sound: Array[StringName] = []
@@ -324,7 +331,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_flush_queue(_now())
-	_warm_up(WARMUP_BUDGET_USEC)
+	_warm_up(synthesis_budget())
 	_update_mood(delta)
 	_update_music(delta)
 
@@ -478,6 +485,11 @@ func is_music_held() -> bool:
 ## True once the music layers have been started.
 func is_music_playing() -> bool:
 	return _music_started
+
+
+## Microseconds of a frame that go to sounds that are not ready yet.
+func synthesis_budget() -> int:
+	return WARMUP_BUDGET_PULSE_USEC if _pulse_plays else WARMUP_BUDGET_USEC
 
 
 ## True when every sound effect, F variant and music layer has been
@@ -662,6 +674,7 @@ func _on_placement_rejected(_pos: Vector2i) -> void:
 
 
 func _on_pulse_started(_turn: int) -> void:
+	_pulse_plays = true
 	play(&"pulse")
 
 
@@ -715,6 +728,7 @@ func _on_cascade_event(event: Dictionary) -> void:
 
 
 func _on_turn_finished(result: RefCounted) -> void:
+	_pulse_plays = false
 	if result == null:
 		return
 	var chaos_after: Variant = result.get(&"chaos_after")
@@ -875,6 +889,9 @@ func _chaos_limits() -> Vector2:
 
 # Starts following `session` (a GameSession, or null for the neutral mood).
 func _track_mood_session(session: Object) -> void:
+	# A board left in the middle of a pulse sends no turn_finished; its session
+	# goes then, so the budget of a still picture is back (_warmup_budget()).
+	_pulse_plays = false
 	_mood_entropy = null
 	_mood_session = null
 	_mood_chaos = 50.0

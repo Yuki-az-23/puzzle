@@ -5,10 +5,7 @@ extends "res://tests/test_base.gd"
 ## preview draws it through Particle.draw_icon() at a size that shows
 ## everything), the
 ## halo rules (no glow under reduced motion or in high contrast, the Dense
-## ring instead), crystallize() with its reveal delay, the crystal effect
-## timing and restyle (CrystalField), the fragment / crystal effects
-## (ParticleSpawner: shards in each fragment's colour, crystal before
-## shatter), the cell role descriptions (GridCell, spec 14.1) and the
+## ring instead), the cell role descriptions (GridCell, spec 14.1) and the
 ## operators as glass pills that light up (OperatorView: the light rises
 ## and falls, a placed operator fades in, no aura in high contrast or under
 ## reduced motion, the pill's shape at small sizes, a fade never cuts) and
@@ -35,8 +32,8 @@ extends "res://tests/test_base.gd"
 
 const Particle := preload("res://src/particles/particle.gd")
 const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
-const CrystalField := preload("res://src/ui/crystal_field.gd")
 const GridCell := preload("res://src/grid/grid_cell.gd")
+const ObserverRing := preload("res://src/grid/observer_ring.gd")
 const Names := preload("res://src/systems/names.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
 const SettingsScript := preload("res://src/autoload/settings_manager.gd")
@@ -131,7 +128,7 @@ func test_pulse_scale() -> void:
 
 func test_particle_has_no_crystal_of_its_own() -> void:
 	# The Prism's split is a fan (spec 15.33): a particle is never hidden and
-	# never wears crystal facets. The perfect turn's crystal is the spawner's.
+	# never wears crystal facets. The perfect wave's are CrystalField's.
 	var particle: Particle = Particle.new()
 	for gone: StringName in [&"crystallize", &"is_crystallized", &"reveal_delay"]:
 		assert_false(particle.has_method(gone), "Particle.%s() is gone" % gone)
@@ -146,18 +143,14 @@ func test_particle_has_no_crystal_of_its_own() -> void:
 
 
 # ----------------------------------------------------------------------------
-# ParticleSpawner: the crystal effect, the operators' light, what is left behind
+# ParticleSpawner: the operators' light, what is left behind
 # ----------------------------------------------------------------------------
 
-func test_crystal_effect_plays_and_ends() -> void:
-	var spawner: ParticleSpawner = ParticleSpawner.new()
-	tree.root.add_child(spawner)
-	spawner.add_effect(ParticleSpawner.EFFECT_CRYSTAL, Vector2(32, 32), Color.GREEN, "", 0.9)
-	assert_eq(spawner.effect_count(), 1)
-	for i: int in 70:
-		spawner._process(1.0 / 60.0)
-	assert_eq(spawner.effect_count(), 0, "gone after its 1.0 s")
-	spawner.free()
+func test_nothing_crystallizes_over_an_observer() -> void:
+	# Phone audit 2026-12-22, F7: a crystal grew over the Observer's number.
+	# The perfect wave's light lies under the pieces (CrystalField).
+	var spawner_script: Script = ParticleSpawner
+	assert_false("EFFECT_CRYSTAL" in spawner_script.get_script_constant_map(), "no crystal in the particle layer")
 
 
 const OPERATOR_EFFECTS: Array[StringName] = [
@@ -282,7 +275,7 @@ func test_operator_effects_wait_behind_the_dozen() -> void:
 		spawner.add_effect(ParticleSpawner.EFFECT_COLLECT, Vector2(32.0 * i, 32.0), Color.WHITE)
 	for index: int in OPERATOR_EFFECTS.size():
 		spawner.add_operator_effect(OPERATOR_EFFECTS[index], Vector2(32.0 * index, 96.0), Color.WHITE, "1:%d" % index, {}, 0.5, 0.35)
-	assert_eq(spawner.waiting_count(), OPERATOR_EFFECTS.size(), "over the dozen an operator's light waits")
+	assert_eq(spawner.waiting_count(), OPERATOR_EFFECTS.size(), "over the dozen a piece's light waits")
 	assert_true(spawner.dropped_effects().is_empty(), "none is left out")
 	for i: int in 30:
 		spawner._process(1.0 / 60.0)
@@ -354,144 +347,6 @@ func test_at_most_eight_remains() -> void:
 
 
 # ----------------------------------------------------------------------------
-# CrystalField: timing
-# ----------------------------------------------------------------------------
-
-func test_wave_starts_in_the_middle() -> void:
-	var cells: Vector2i = Vector2i(5, 5)
-	assert_near(CrystalField.cell_delay(Vector2i(2, 2), cells), 0.0, "the middle first")
-	assert_near(CrystalField.cell_delay(Vector2i(0, 0), cells), 1.0, "a corner last")
-	assert_true(CrystalField.cell_delay(Vector2i(1, 2), cells) < CrystalField.cell_delay(Vector2i(0, 2), cells))
-	assert_near(CrystalField.cell_delay(Vector2i.ZERO, Vector2i.ONE), 0.0, "a 1x1 grid")
-
-
-func test_cell_amount() -> void:
-	var cells: Vector2i = Vector2i(6, 4)
-	for y: int in cells.y:
-		for x: int in cells.x:
-			var cell: Vector2i = Vector2i(x, y)
-			assert_near(CrystalField.cell_amount(cell, cells, 0.0, false), 0.0, "nothing lit at the start")
-			assert_near(CrystalField.cell_amount(cell, cells, 1.0, false), 1.0, "every cell lit at the end")
-			assert_near(CrystalField.cell_amount(cell, cells, 0.0, true), 1.0, "reduced motion: all at once")
-
-
-func test_flood_never_flashes() -> void:
-	# One swell up and down: rises, then never rises again.
-	var peak_seen: bool = false
-	var previous: float = 0.0
-	for i: int in range(0, 101):
-		var at: float = float(i) / 100.0
-		var alpha: float = CrystalField.flood_alpha(CrystalField.MODE_PERFECT, at, false, false)
-		assert_true(alpha <= CrystalField.FLOOD_PEAK + 0.0001, "never brighter than the peak")
-		if alpha < previous - 0.0001:
-			peak_seen = true
-		elif peak_seen:
-			assert_true(alpha <= previous + 0.0001, "no second rise at %.2f" % at)
-		previous = alpha
-	assert_near(CrystalField.flood_alpha(CrystalField.MODE_PERFECT, 1.0, false, false), 0.0, "gone at the end")
-
-
-func test_no_light_under_reduced_motion_or_high_contrast() -> void:
-	for at: float in [0.0, 0.25, 0.5, 1.0]:
-		for kind: StringName in [CrystalField.MODE_PERFECT, CrystalField.MODE_FINALE]:
-			assert_near(CrystalField.flood_alpha(kind, at, true, false), 0.0, "reduced motion: no fill")
-			assert_near(CrystalField.flood_alpha(kind, at, false, true), 0.0, "high contrast: no glow")
-			assert_near(CrystalField.facet_alpha(kind, at, true), 0.85, "reduced motion: steady facets")
-	assert_near(CrystalField.flood_alpha(CrystalField.MODE_NONE, 0.5, false, false), 0.0)
-	assert_near(CrystalField.facet_alpha(CrystalField.MODE_NONE, 0.5, false), 0.0)
-
-
-func test_finale_holds() -> void:
-	assert_near(CrystalField.facet_alpha(CrystalField.MODE_FINALE, 1.0, false), 1.0, "the finale stays crystallized")
-	assert_near(CrystalField.flood_alpha(CrystalField.MODE_FINALE, 1.0, false, false), CrystalField.FINALE_FILL)
-	assert_near(CrystalField.facet_alpha(CrystalField.MODE_PERFECT, 1.0, false), 0.0, "a perfect turn fades")
-	assert_true(CrystalField.duration_of(CrystalField.MODE_FINALE) > CrystalField.duration_of(CrystalField.MODE_PERFECT))
-
-
-func test_field_steps() -> void:
-	var field: CrystalField = CrystalField.new()
-	assert_false(field.is_active())
-	field.play(CrystalField.MODE_PERFECT, Vector2i(4, 4), 40.0, Color.GREEN)
-	assert_true(field.is_active())
-	assert_eq(field.get_state().get("mode"), CrystalField.MODE_PERFECT)
-	field.step(CrystalField.PERFECT_SECONDS * 0.5)
-	assert_near(field.progress(), 0.5, "halfway", 0.01)
-	field.step(CrystalField.PERFECT_SECONDS)
-	assert_false(field.is_active(), "a perfect turn ends by itself")
-	field.play(CrystalField.MODE_FINALE, Vector2i(4, 4), 40.0, Color.GREEN)
-	field.step(CrystalField.FINALE_SECONDS * 3.0)
-	assert_true(field.is_active(), "the finale holds")
-	assert_near(field.progress(), 1.0)
-	field.stop()
-	assert_false(field.is_active())
-	field.free()
-
-
-func test_field_fades_out_instead_of_cutting() -> void:
-	var field: CrystalField = CrystalField.new()
-	field.play(CrystalField.MODE_PERFECT, Vector2i(5, 5), 64.0, Color.WHITE)
-	field.set_process(false)
-	field.step(CrystalField.PERFECT_SECONDS * 0.3)
-	var before: float = field.get_state()["flood_alpha"]
-	assert_true(before > 0.2, "the flood is bright (%.2f)" % before)
-	field.fade_out()
-	assert_true(field.is_active() and field.is_fading(), "fade_out() does not cut the flood")
-	assert_near(float(field.get_state()["flood_alpha"]), before, "it starts from what was showing")
-	var last: float = before
-	var last_facets: float = field.get_state()["facet_alpha"]
-	for _index: int in 3:
-		field.step(0.05)
-		var now: float = field.get_state()["flood_alpha"]
-		var facets: float = field.get_state()["facet_alpha"]
-		assert_true(field.is_active() and now < last and now > 0.0, "it only gets weaker (%.3f after %.3f)" % [now, last])
-		assert_true(facets < last_facets, "the facets too")
-		last = now
-		last_facets = facets
-	field.step(0.06)
-	assert_false(field.is_active(), "gone after %.2f s" % CrystalField.FADE_SECONDS)
-	assert_near(CrystalField.FADE_SECONDS, 0.2)
-	field.fade_out()
-	assert_false(field.is_active(), "fading nothing is nothing")
-	# play() during a fade starts a whole new effect.
-	field.play(CrystalField.MODE_PERFECT, Vector2i(5, 5), 64.0, Color.WHITE)
-	field.set_process(false)
-	field.step(0.3)
-	field.fade_out()
-	field.play(CrystalField.MODE_PERFECT, Vector2i(5, 5), 64.0, Color.WHITE)
-	field.set_process(false)
-	assert_false(field.is_fading())
-	# Reduced motion and high contrast have no fill: the stop stays instant.
-	# (No SettingsManager here: the field's captured flags stand in for it.)
-	field.play(CrystalField.MODE_PERFECT, Vector2i(5, 5), 64.0, Color.WHITE)
-	field.set_process(false)
-	field.reduced = true
-	field.fade_out()
-	assert_false(field.is_active(), "reduced motion: at once")
-	field.play(CrystalField.MODE_PERFECT, Vector2i(5, 5), 64.0, Color.WHITE)
-	field.set_process(false)
-	field.high_contrast = true
-	field.fade_out()
-	assert_false(field.is_active(), "high contrast: at once")
-	field.free()
-
-
-func test_field_restyles() -> void:
-	var field: CrystalField = CrystalField.new()
-	field.play(CrystalField.MODE_FINALE, Vector2i(4, 4), 40.0, Color.GREEN)
-	field.step(CrystalField.FINALE_SECONDS * 2.0)
-	assert_false(field.is_processing(), "the held finale stops processing")
-	field.restyle(Color.YELLOW)
-	assert_eq(field.color, Color.YELLOW, "the new colour is used at once")
-	assert_eq(field.get_state().get("mode"), CrystalField.MODE_FINALE, "the effect keeps playing")
-	assert_false(field.is_processing(), "a held finale stays still")
-	field.play(CrystalField.MODE_PERFECT, Vector2i(4, 4), 40.0, Color.GREEN)
-	field.step(0.1)
-	field.restyle(Color.WHITE)
-	assert_true(field.is_processing(), "a running wave keeps going")
-	field.free()
-
-
-# ----------------------------------------------------------------------------
 # GridCell: the debug wireframe's labels (spec 15.27: Emitter, Observer)
 # ----------------------------------------------------------------------------
 
@@ -543,7 +398,7 @@ func test_cell_roles() -> void:
 	cell.set_next_count(2)
 	var source_text: String = cell.describe_role()
 	assert_true(source_text.contains("Frequency square particles"), source_text)
-	assert_true(source_text.contains("density 3"), source_text)
+	assert_true(source_text.contains("worth 3"), source_text)
 	assert_true(source_text.contains("travelling down"), source_text)
 	assert_true(source_text.contains("Next wave: 2 particles"), source_text)
 	cell.set_next_count(0)
@@ -953,20 +808,20 @@ func test_cell_glass_tokens() -> void:
 	for token: StringName in contrast:
 		assert_true(UiStyle.color_for(token, true, &"off").is_equal_approx(contrast[token]), "%s in high contrast: %s" % [token, UiStyle.color_for(token, true, &"off")])
 	assert_eq(UiStyle.color_for(&"cell.top", true, &"off").a, 0.0, "no top light in high contrast")
-	assert_true(GridCell.OBSERVER_TRACK > GridCell.OBSERVER_RING, "the track outside the inner ring")
-	assert_true(GridCell.OBSERVER_TRACK + GridCell.OBSERVER_FILL_WIDTH * 0.5 <= 0.5 - GridCell.GLASS_INSET + 0.005, "the fill arc stays on the glass")
+	var roomy: Dictionary = ObserverRing.shape(96.0)
+	assert_true((roomy[&"half"] as float) - (roomy[&"stroke"] as float) > (roomy[&"inner"] as float), "the track outside the inner ring")
+	assert_true((roomy[&"half"] as float) <= 96.0 * (0.5 - GridCell.GLASS_INSET + 0.005), "the fill arc stays on the glass")
 
 
-## An Observer's rings never cross what it holds (look port T4 review): at
-## every drawn size, in both contrast modes, with 1-3 accepted types or
-## "ANY", any count and 0-3 waiting marks, the icons and the count's glyph
-## box lie inside the inner ring's clear circle (or, where the count at
-## 12 px does not fit it, the count is on a plate: test_cell_labels), the
-## count is never under 12 px and keeps its normal size on a roomy cell, and
-## each mark lies
-## outside what the Observer holds, inside the window the rings and the
-## fill arc leave round the bottom, and on its cell with its bezel; the
-## beads sit in the glass's bottom edge and never overlap each other.
+## An Observer's ring never crosses what it holds (look port T4 review,
+## phone audit F2): at every drawn size, in both contrast modes, with 1-3
+## accepted types or "ANY", any count and 0-3 waiting marks, the icons and
+## the count's glyph box lie in the ring's clear region (ObserverRing,
+## test_cell_labels), the count is never under 12 px and keeps its normal
+## size on a roomy cell, and each mark lies outside what the Observer holds,
+## inside the window the ring and the arc leave round the bottom, and on its
+## cell with its bezel; the beads sit in the glass's bottom edge and never
+## overlap each other.
 func test_observer_rings_clear_the_text_icons_and_marks() -> void:
 	for hc: bool in [false, true]:
 		for extent: float in [28.0, 44.0, 48.0, 64.0, 96.0, 140.0]:
@@ -975,22 +830,26 @@ func test_observer_rings_clear_the_text_icons_and_marks() -> void:
 					for marks: int in ([0, 1, 2, 3] if extent >= GridCell.MARKS_MIN_EXTENT else [0]):
 						var layout: Dictionary = GridCell.observer_layout(extent, accepts, marks, text, "ANY" if accepts == 0 else "", hc)
 						var what: String = "%dpx hc=%s accepts=%d %s marks=%d" % [extent, hc, accepts, text, marks]
-						var clear: float = layout[&"clear"]
-						var reach: float = layout[&"reach"]
-						var in_rings: bool = layout[&"form"] == GridCell.FORM_RING
-						if in_rings:
-							assert_true(reach <= clear + 0.01, "%s: the content reaches %.1f, the ring is at %.1f" % [what, reach, clear])
 						assert_true((layout[&"count_size"] as int) >= UiStyle.MIN_TEXT_PX, "%s: the count is at least 12 px" % what)
+						assert_ne(layout[&"form"], GridCell.FORM_PLATE, "%s: no plate over the ring" % what)
+						var ring: Dictionary = layout[&"ring"] as Dictionary
+						var held: Array[Rect2] = []
+						var count_size: int = layout[&"count_size"] as int
+						for line: Dictionary in layout[&"lines"] as Array[Dictionary]:
+							held.append(_digit_box(line[&"text"] as String, count_size, line[&"at"] as Vector2))
+						for box: Rect2 in held:
+							assert_true(ObserverRing.clears(ring, box), "%s: the count %s is inside the ring" % [what, box])
+						var icon: float = layout[&"icon_radius"] as float
+						for at: Vector2 in layout[&"icons"] as Array[Vector2]:
+							assert_true(ObserverRing.clears_disc(ring, at, icon), "%s: an icon is inside the ring" % what)
+							held.append(Rect2(at - Vector2(icon, icon), Vector2(icon, icon) * 2.0))
 						var radius: float = layout[&"mark_radius"]
 						var gap: float = layout[&"gap"]
-						var plate: Rect2 = layout[&"plate"] as Rect2
 						for at: Vector2 in layout[&"marks"] as Array[Vector2]:
 							var outer: float = radius + GridCell.MARK_RIM_PX
-							if in_rings:
-								assert_true(at.length() - outer >= reach - 0.01, "%s: a mark clears the count and icons" % what)
-							else:
-								# A count on a plate (test_cell_labels): the mark clears the plate.
-								assert_true(not plate.intersects(Rect2(at - Vector2(outer, outer), Vector2(outer, outer) * 2.0)), "%s: a mark clears the count's plate" % what)
+							for box: Rect2 in held:
+								var near: Vector2 = Vector2(clampf(at.x, box.position.x, box.end.x), clampf(at.y, box.position.y, box.end.y))
+								assert_true(near.distance_to(at) >= outer - 0.01, "%s: a mark clears the count and icons (%.1f)" % [what, near.distance_to(at)])
 							var bezel: float = outer + (layout[&"bezel_width"] as float) * 0.5
 							assert_true(at.length() + bezel <= extent * 0.5, "%s: a mark and its bezel stay on its cell" % what)
 							assert_eq(layout[&"bezel_width"], 2.0 if hc else 1.0, "%s: the bezel is as wide as the glass outline" % what)
@@ -1026,6 +885,12 @@ func test_observer_rings_clear_the_text_icons_and_marks() -> void:
 # ----------------------------------------------------------------------------
 # GridCell: glass cells, Observers that keep light (Dark Stage)
 # ----------------------------------------------------------------------------
+
+## The glyph box of `text` at `px` centred on `at`.
+func _digit_box(text: String, px: int, at: Vector2) -> Rect2:
+	var half: Vector2 = Vector2(ThemePalette.font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x, float(px) * GridCell.GLYPH_HALF_EM * 2.0) * 0.5
+	return Rect2(at - half, half * 2.0)
+
 
 func _observer_cell(required_density: int) -> GridCell:
 	var cell: GridCell = GridCell.new()
@@ -1155,9 +1020,9 @@ func _look(entry: Array, contrast: bool, reduced: bool) -> void:
 	settings.set(&"reduced_motion", reduced)
 
 
-## FORECAST (first world, Part D): a planned Observer's count shows what it
-## will hold after the pulse, at once, in the ghost's stage.muted while it
-## differs from now; the ghost arc is a held light that rises over 0.5 s and
+## FORECAST (first world, Part D; phone audit F1): a planned Observer's
+## count shows what it will hold after the pulse, at once, as strong as a
+## count of now; the ghost arc is a held light that rises over 0.5 s and
 ## falls over 0.8 s, and jumps under reduced motion. Off on a cell that does
 ## not show forecasts (the tutorial's and the title's).
 func test_forecast_ghost_eases_as_a_light() -> void:
@@ -1178,7 +1043,7 @@ func test_forecast_ghost_eases_as_a_light() -> void:
 	cell.set_forecast(3, 4, GameTypes.ZONE_SHORT)
 	assert_true(cell.forecast_differs(), "3 of 4 after the pulse, 1 now")
 	assert_eq(cell.shown_count_text(), "3/4", "the count changes at once")
-	assert_eq(cell.count_token(), &"stage.muted", "in the ghost's style")
+	assert_eq(cell.count_token(), &"text.primary", "as strong as a count of now")
 	assert_near(cell.ghost_level(), 0.0, "the ghost arc does not jump on")
 	cell._process(0.25)
 	assert_near(cell.ghost_level(), 0.5, "half lit after 0.25 s", 0.01)
@@ -1214,12 +1079,14 @@ func test_forecast_ghost_eases_as_a_light() -> void:
 	_drop_theme_settings(entry, contrast, reduced)
 
 
-## FORECAST (first world, Part D): too many is calm. An over forecast's
-## count is the ghost's stage.muted and nothing the forecast draws is
-## status.good or a red token; the spill sits outside the track in
-## light.solus, on the cell, as a glow at Full and Light, plain under
-## reduced motion and an outline in high contrast. Exact now still gets the
-## good colour (it is not a forecast).
+## FORECAST (first world, Part D; phone audit F1): too many is calm. An over
+## forecast's count is light.solus and nothing the forecast draws is
+## status.good or a red token; the spill sits in the ring's own light
+## (collector.fill: light.solus, yellow in high contrast) clear outside
+## the ring (test_observer_states: on a small cell the ring draws in for it),
+## on the cell, as a glow at Full and Light, plain under reduced motion and an
+## outline in high contrast, with an exclamation mark in the types' place.
+## Exact now still gets the good colour (it is not a forecast).
 func test_over_forecast_is_calm() -> void:
 	var entry: Array = _theme_settings()
 	var settings: Node = entry[0]
@@ -1234,18 +1101,18 @@ func test_over_forecast_is_calm() -> void:
 		cell._process(2.0)
 		var what: String = "hc=%s reduced=%s" % [mode[0], mode[1]]
 		assert_eq(cell.shown_count_text(), "5/4", what)
-		assert_eq(cell.count_token(), &"stage.muted", "%s: the over count is the ghost's, not good" % what)
+		assert_eq(cell.count_token(), &"light.solus", "%s: the over count is the spill's, not good" % what)
 		var spills: Array[Dictionary] = _ops_of(cell, &"spill")
 		assert_false(spills.is_empty(), "%s: the spill is drawn" % what)
 		assert_eq(cell.spill_style(), mode[2], "%s: the spill's style" % what)
-		var outer: float = 64.0 * GridCell.OBSERVER_TRACK + maxf(3.0, 64.0 * GridCell.OBSERVER_FILL_WIDTH) * 0.5
+		var half: float = ObserverRing.shape(64.0, mode[0])[&"half"] as float
 		for op: Dictionary in spills:
-			assert_eq(op[&"token"], &"light.solus", "%s: the spill is light.solus" % what)
+			assert_eq(op[&"token"], &"collector.fill", "%s: the spill is the ring's light" % what)
 			if op[&"op"] != &"arc":
 				continue
-			var inner_edge: float = (op[&"radius"] as float) - (op[&"width"] as float) * 0.5
-			var outer_edge: float = (op[&"radius"] as float) + (op[&"width"] as float) * 0.5
-			assert_true(inner_edge >= outer - 0.01, "%s: outside the track (%.2f < %.2f)" % [what, inner_edge, outer])
+			var inner_edge: float = half - (op[&"inset"] as float) - (op[&"width"] as float) * 0.5
+			var outer_edge: float = half - (op[&"inset"] as float) + (op[&"width"] as float) * 0.5
+			assert_true(inner_edge >= half + 1.49, "%s: a gap outside the ring (%.2f, %.2f)" % [what, inner_edge, half])
 			assert_true(outer_edge <= 32.0 + 0.01, "%s: on the cell (%.2f)" % [what, outer_edge])
 		if mode[2] == &"outline":
 			assert_true(spills.size() >= 2, "%s: an outline is two edges" % what)
@@ -1253,6 +1120,7 @@ func test_over_forecast_is_calm() -> void:
 			assert_eq(spills.size(), 1, "%s: plain is one arc, no glow" % what)
 		else:
 			assert_true(spills.size() > 1, "%s: the glow adds softer arcs" % what)
+		assert_eq(_ops_of(cell, &"over").size(), 1, "%s: and its exclamation mark" % what)
 		for op: Dictionary in cell.forecast_ops():
 			assert_false(op[&"token"] in never, "%s: the forecast never draws %s" % [what, op[&"token"]])
 		cell.free()
@@ -1263,7 +1131,7 @@ func test_over_forecast_is_calm() -> void:
 	exact.set_forecast(4, 4, GameTypes.ZONE_EXACT)
 	assert_false(exact.forecast_differs(), "exact now, nothing more")
 	assert_eq(exact.count_token(), &"status.good", "exact now keeps the good colour")
-	assert_true(_ops_of(exact, &"spill").is_empty(), "and spills nothing")
+	assert_true(_ops_of(exact, &"spill").is_empty() and _ops_of(exact, &"over").is_empty(), "and spills nothing")
 	exact.free()
 	_drop_theme_settings(entry, contrast, reduced)
 
@@ -1449,6 +1317,41 @@ func test_only_the_high_contrast_drawing_has_a_core() -> void:
 	assert_false(Particle.core_shown(40.0, false, true), "none on a big bead either")
 
 
+## In high contrast a small mark (the types inside an Observer, a bead on a
+## late board) is mostly its type's colour. Phone audit, 2026-12-22: the
+## black outline was 2 to 3 px wide at any size and the pattern's dots ran
+## together, so a mark 7 px across was a black blob with a speck of colour.
+func test_a_small_mark_in_high_contrast_shows_its_colour() -> void:
+	var entry: Array = _theme_settings()
+	var node: Node = entry[0]
+	var was_contrast: bool = node.get(&"high_contrast_mode")
+	var was_reduced: bool = node.get(&"reduced_motion")
+	node.set(&"high_contrast_mode", true)
+	for type: int in GameTypes.PARTICLE_TYPE_COUNT:
+		var shape: StringName = GameTypes.particle_shape(type)
+		for radius: float in [2.4, 3.6, 5.4, 7.0, 8.0, 12.0, 24.0]:
+			# Half of the outline lies inside the shape. The fill left is the
+			# shape again, smaller by that half on every side.
+			var whole: PackedVector2Array = Particle.shape_points(shape, radius)
+			var inner: float = _inradius(whole)
+			var share: float = pow((inner - Particle.flat_outline_width(shape, radius) * 0.5) / inner, 2.0)
+			assert_true(share >= 0.6, "%s of %.1f px: %.0f %% of it is its colour" % [shape, radius, share * 100.0])
+			if radius >= Particle.FLAT_PLAIN_BELOW:
+				assert_true(Particle.flat_outline_width(shape, radius) >= 2.0, "%s of %.1f px keeps its 2 px outline" % [shape, radius])
+	assert_near(Particle.flat_outline_width(&"square", Particle.FLAT_PLAIN_BELOW - 0.01), Particle.flat_outline_width(&"square", Particle.FLAT_PLAIN_BELOW), "no jump at the threshold", 0.01)
+	assert_false(Particle.flat_pattern_shown(5.4), "a mark in an Observer: no room for a pattern")
+	assert_true(Particle.flat_pattern_shown(Particle.FLAT_PLAIN_BELOW), "from 8 px the pattern is read")
+	_drop_theme_settings(entry, was_contrast, was_reduced)
+
+
+## The distance from the middle (the origin) to the nearest side of `points`.
+func _inradius(points: PackedVector2Array) -> float:
+	var least: float = INF
+	for i: int in points.size():
+		least = minf(least, Geometry2D.get_closest_point_to_segment(Vector2.ZERO, points[i], points[(i + 1) % points.size()]).length())
+	return least
+
+
 func test_bead_detail_thresholds() -> void:
 	assert_eq(Particle.bead_detail(40.0), Particle.DETAIL_FULL)
 	assert_eq(Particle.bead_detail(12.0), Particle.DETAIL_FULL, "from 12 px: the big tiles, everything")
@@ -1536,7 +1439,7 @@ func test_excited_keeps_a_solid_trail_in_high_contrast() -> void:
 const EFFECT_KINDS: Array[StringName] = [
 	ParticleSpawner.EFFECT_RING, ParticleSpawner.EFFECT_COLLECT,
 	ParticleSpawner.EFFECT_LOST, ParticleSpawner.EFFECT_SPAWN, ParticleSpawner.EFFECT_FLASH,
-	ParticleSpawner.EFFECT_TEXT, ParticleSpawner.EFFECT_CRYSTAL,
+	ParticleSpawner.EFFECT_TEXT,
 	ParticleSpawner.EFFECT_GATHER, ParticleSpawner.EFFECT_SHED, ParticleSpawner.EFFECT_ECHO, ParticleSpawner.EFFECT_SPLIT,
 ]
 
@@ -1862,6 +1765,33 @@ func test_drop_waiting_ends_the_queue_but_not_what_plays() -> void:
 	assert_eq(spawner.waiting_count(), 0, "none waits after the replay ends")
 	assert_eq(spawner.effect_count(), ParticleSpawner.MAX_LIT_EFFECTS, "the dozen that play keep playing")
 	assert_true(spawner.dropped_effects().is_empty(), "the cut queue is not counted as dropped")
+	spawner.free()
+	_drop_theme_settings(entry, was_contrast, was_reduced)
+
+
+## The wave's banner and the end plate take the floating texts away that lie
+## under them now or on their way up, and nothing else.
+func test_end_texts_takes_the_words_under_a_plate() -> void:
+	var entry: Array = _theme_settings()
+	var node: Node = entry[0]
+	var was_contrast: bool = node.get(&"high_contrast_mode")
+	var was_reduced: bool = node.get(&"reduced_motion")
+	node.set(&"high_contrast_mode", false)
+	node.set(&"reduced_motion", false)
+	var spawner: ParticleSpawner = ParticleSpawner.new()
+	tree.root.add_child(spawner)
+	spawner.add_effect(ParticleSpawner.EFFECT_TEXT, Vector2(100.0, 300.0), Color.WHITE, "+20", 0.9, 14)
+	spawner.add_effect(ParticleSpawner.EFFECT_TEXT, Vector2(400.0, 300.0), Color.WHITE, "+30", 0.9, 14)
+	spawner.add_effect(ParticleSpawner.EFFECT_RING, Vector2(100.0, 300.0), Color.WHITE)
+	var now: Rect2 = spawner.text_rect(spawner.effects_of(ParticleSpawner.EFFECT_TEXT)[0])
+	spawner.end_texts(Rect2(0.0, now.end.y + 1.0, 800.0, 200.0))
+	assert_eq(spawner.effects_of(ParticleSpawner.EFFECT_TEXT).size(), 2, "a plate under the words leaves them")
+	# Just over the first word: it is not there yet, but it rises into it.
+	spawner.end_texts(Rect2(now.position - Vector2(0.0, 6.0), Vector2(now.size.x, 4.0)))
+	var left: Array[Dictionary] = spawner.effects_of(ParticleSpawner.EFFECT_TEXT)
+	assert_eq(left.size(), 1, "the word that rises into the plate goes")
+	assert_eq(left[0]["text"], "+30", "the other one stays")
+	assert_eq(spawner.effects_of(ParticleSpawner.EFFECT_RING).size(), 1, "and so does what is no word")
 	spawner.free()
 	_drop_theme_settings(entry, was_contrast, was_reduced)
 
@@ -2230,6 +2160,49 @@ func test_digit_fades_in_the_glass() -> void:
 	assert_near(Particle.glass_digit_alpha(-1.0), 1.0, "clamped")
 
 
+func test_digit_and_sign_take_turns_in_the_glass() -> void:
+	# Phone audit #212: a digit under the pill's sign read as neither.
+	var most: float = 0.0
+	for step: int in 101:
+		var inside: float = float(step) / 100.0
+		assert_near(Particle.glass_digit_alpha(inside) * Particle.glass_sign_alpha(inside), 0.0, "never both (immerse %.2f)" % inside)
+		assert_true(Particle.glass_sign_alpha(inside) >= most - 0.000001, "the sign only rises as the bead goes in")
+		most = Particle.glass_sign_alpha(inside)
+	assert_near(Particle.glass_sign_alpha(0.0), 0.0)
+	assert_near(Particle.glass_sign_alpha(1.0), 1.0, "in the glass the sign reads alone")
+
+
+func test_what_an_operator_made_stands_whole_over_it() -> void:
+	# Phone audit #212: the outputs came out of the glass over 1.35 steps, so
+	# they left the operator under its sign and glow. Now they are out of it
+	# GLASS_OUT_STEPS after the landing, still on the operator's cell (the
+	# next slide starts 0.4 step after it), with the size and the mark still
+	# easing.
+	assert_true(ReplayLooks.GLASS_OUT_STEPS < 1.0 - GameBoard.MOVE_FRACTION, "before they leave the cell")
+	for turn: TurnResult in [_free_turn(), _chained_turn(), _split_turn()]:
+		var plan: OperatorEffectPlan = OperatorEffectPlan.build(turn)
+		var looks: ReplayLooks = ReplayLooks.new()
+		looks.begin(plan, null, GameBoard.MOVE_FRACTION)
+		for entry: Dictionary in plan.entries:
+			var step: int = entry["step"]
+			var at: Dictionary = looks.values(step, GameBoard.MOVE_FRACTION, true)
+			var out: Dictionary = looks.values(step, GameBoard.MOVE_FRACTION + ReplayLooks.GLASS_OUT_STEPS, true)
+			var before: float = 1.0
+			for tick: int in 7:
+				var now: Dictionary = looks.values(step, GameBoard.MOVE_FRACTION + ReplayLooks.GLASS_OUT_STEPS * float(tick) / 6.0, true)
+				for part: Dictionary in entry["parts"]:
+					for record: Dictionary in part["outputs"]:
+						var id: int = record["id"]
+						assert_true(float(now[id]["immerse"]) <= before + 0.000001, "%s: it only comes out" % entry["key"])
+						before = maxf(0.0, now[id]["immerse"])
+			for part: Dictionary in entry["parts"]:
+				for record: Dictionary in part["outputs"]:
+					var id: int = record["id"]
+					assert_near(at[id]["immerse"], 1.0, "%s: in the glass at the landing" % entry["key"])
+					assert_near(out[id]["immerse"], 0.0, "%s: whole over the sign" % entry["key"])
+					assert_true(float(out[id]["mark"]) < 1.0, "%s: its mark still grows" % entry["key"])
+
+
 func test_bead_in_the_glass_fits_the_pill() -> void:
 	var cell: float = 64.0
 	for density: int in range(1, GameTypes.MAX_DENSITY + 1):
@@ -2323,7 +2296,7 @@ func test_replay_looks_are_neutral_outside_the_window() -> void:
 	assert_eq(sign["cell"], Vector2i(1, 0))
 	assert_eq(sign["op"], GameTypes.OpType.SUBTRACTOR)
 	assert_eq(sign["dir"], RIGHT)
-	assert_near(sign["alpha"], particle.immerse, "at the bead's immerse")
+	assert_near(sign["alpha"], Particle.glass_sign_alpha(particle.immerse), "it rises once the bead's digit has gone")
 	assert_true(particle.immerse_color.is_equal_approx(ThemePalette.operator_color(GameTypes.OpType.SUBTRACTOR)), "tinted by the operator colour")
 	# The landing: the board applies the output, then the looks.
 	particle.apply_snapshot(turn.steps[1][1]["outputs"][0])
@@ -2337,7 +2310,8 @@ func test_replay_looks_are_neutral_outside_the_window() -> void:
 	looks.start_step(2)
 	particle.position = layer.cell_center(Vector2i(2, 0))
 	looks.frame(2, 0.2, false)
-	assert_true(particle.mark > 0.0 and particle.mark < 1.0 and particle.immerse > 0.0 and particle.immerse < 1.0, "half way out")
+	assert_true(particle.mark > 0.0 and particle.mark < 1.0, "its mark is still growing")
+	assert_near(particle.immerse, 0.0, "it left the glass long ago (GLASS_OUT_STEPS)")
 	assert_true(layer.signs().is_empty(), "a bead that has slid on covers no sign")
 	var last: float = GameBoard.MOVE_FRACTION + OperatorEffectPlan.OUT_STEPS
 	looks.frame(2, last - 1.0 - 0.01, true)

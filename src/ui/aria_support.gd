@@ -18,7 +18,7 @@ extends Node
 ## Labels are left to the addon (it reads their text as a paragraph).
 ##
 ## GROUPS: the addon does not mirror containers, so a group name set on one
-## (the HUD's operator tray, an HBoxContainer named "Operators") would never
+## (the HUD's operator tray, an HBoxContainer named "Pieces") would never
 ## reach the browser. described() gives the first Button or Range inside a
 ## group container (group_name(): the nearest parent within GROUP_DEPTH
 ## levels that opts in with set_meta(GROUP_META, true) and has an

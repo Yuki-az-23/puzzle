@@ -15,7 +15,7 @@ const REBUILT_LEVELS: Array[int] = [1, 14, 19, 24, 29, 32, 35, 38, 41, 44]
 ## Part A), and the teaching levels after them (spec 15.40; the old 21 left
 ## in Task 28, when every level had a countdown). A practice level has no
 ## cue.
-const CUE_LEVELS: Array[int] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 19, 24, 29, 32, 35, 38, 41, 45, 48, 51, 54, 57]
+const CUE_LEVELS: Array[int] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 19, 24, 29, 32, 35, 38, 41, 45, 46, 47, 48, 51, 54, 55, 57, 58]
 ## The last level with "entropy": null (Hum and Clean Cut 32-34, spec 15.40).
 const LAST_WITHOUT_ENTROPY: int = 34
 
@@ -219,11 +219,14 @@ func test_waiting_levels() -> void:
 ## (the countdown step: each wave has a clock), 19, 24, 29 (Hum, one new
 ## limit per level: two streams in one Kin, an Observer's own type, the cap
 ## of 9), 32 (Tide), 35 (the gauge's chaos end),
-## 38 (the Perfect Loop), 41 (the gauge's order end), 45 (Echo), 48
-## (Resonance), 51 (Prism), 54 (notes), 57 (waiting Observers). Level 60 has
+## 38 (the Perfect Loop), 41 (the gauge's cold end), 45 (Echo), 46 (copies
+## are fast), 47 (Quantum Collapse), 48 (Resonance), 51 (Prism), 54 (the
+## circle of types), 55 (the combo of three), 57 (waiting Observers), 58 (Full
+## Spectrum); 46, 47, 55 and 58 since the audit of 2026-12-22 (H: a level that
+## brings a new rule says so). Level 60 has
 ## none since every level from 14 has a countdown (spec 15.36 as amended,
-## 15.41). Level 57 keeps its waiting Observers and its six tutorial steps
-## (step 5 is waiting_trail).
+## 15.41). Level 57 keeps its waiting Observers; its first tutorial step
+## shows them (test_tutorial::test_waiting_step_shows_a_mark_that_shrinks).
 func test_cue_levels() -> void:
 	var expected: Array[int] = CUE_LEVELS
 	var found: Array[int] = []
@@ -247,7 +250,7 @@ func test_cue_levels() -> void:
 	assert_eq(found, expected)
 	var waiting: LevelData = LevelData.load_from_file("res://src/levels/data/world_4/level_57.json")
 	assert_true(waiting.has_waiting(), "level 57 keeps its waiting Observer")
-	assert_eq(waiting.tutorial.steps.size(), 6, "level 57 keeps its six tutorial steps")
+	assert_true(waiting.tutorial.steps[0].demo != null and waiting.tutorial.steps[0].demo.level.has_waiting(), "level 57 shows its new thing first")
 
 
 ## Simpler start: a level's intro is one short sentence and its hint is

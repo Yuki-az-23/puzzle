@@ -5,9 +5,10 @@
   "world": 4,
   "intro": "Prism, Kin, then Tide on the same particles: combo x3, needed once.",
   "hint": "The Tide shatters the leftovers, so the gauge stays calm. Put the Prism where Amplitude and Frequency cross. On the last wave, move Prism and Kin onto the new Frequency path, before the Tide.",
+  "cue": "New: Prism, Kin, Tide: a x3 combo.",
   "tutorial": [
     {
-      "caption": "[divider:Prism], [adder:Kin], [subtractor:Tide]: | [combo:combo x3]",
+      "caption": "[divider:Prism], [adder:Kin], [subtractor:Tide]: | [combo:Fragment-Gather-Resolve]",
       "demo": {
         "grid_size": [7, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 8}],
@@ -16,7 +17,7 @@
       }
     },
     {
-      "caption": "It [subtractor:shatters] leftovers: | the [order:gauge] stays calm",
+      "caption": "The [subtractor:Tide] shatters leftover 2s: | the gauge [order:stays cool]",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 2, "wave": [2]}],
@@ -24,10 +25,6 @@
         "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
         "entropy": {"start": 60}
       }
-    },
-    {
-      "caption": "The whole turn | scores [combo:x3]",
-      "point": "score"
     }
   ],
   "grid_size": [10, 10],

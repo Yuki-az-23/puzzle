@@ -20,15 +20,19 @@ extends SceneTree
 ## 3. A real turn: forced chaos, the stored solution, an animated replay; the
 ##    backdrop follows the replayed chaos and, while planning, shows the
 ##    gauge's predicted value.
+##    Level 62, whose stored wave 1 passes the Overlord line on its way: the
+##    gauge stops before the line while the pulse runs (fault F4) and the
+##    backdrop does not; a wave that ends past it takes the gauge there.
 ## 4. Reduced motion, then high contrast + a colour-blind mode: the same sweep
 ##    gives a still image (mood jumps, flow and breath do not move), muted
 ##    strength and thicker pattern lines.
-## 5. Upright (spec 15.25), the same level at 390x664: the HUD's gauge is
-##    the thin form (at most 24 px tall at font scale 1.0, the info strip's
-##    line under its two top lines), draws the prediction diamond and the advice arrow (what its
-##    last draw put on screen, drawn_marks()) and keeps its accessible
-##    name and description; the same chaos values announce exactly what
-##    they announce on the landscape board.
+## 5. Upright (spec 15.25), the same level at 390x664: the HUD's gauge is at
+##    most 24 px tall at font scale 1.0, stands in its plan rect over the
+##    board, draws the prediction diamond, writes chaos now and after the
+##    pulse and its three names, with nothing at the bar's end (what its
+##    last draw put on screen, drawn_marks()) and keeps its
+##    accessible name and description; the same chaos values announce exactly
+##    what they announce on the landscape board.
 ## Every part ends with a check that the engine logged no error.
 ##
 ## Exit code = number of failed checks (max 100). Progress and settings go to
@@ -158,11 +162,12 @@ func _run() -> void:
 	_check(chaotic > 0, "a level with entropy exists (level %d)" % chaotic)
 	if plain > 0:
 		await _test_plain_level(plain)
+	await _test_pulse_in_motion()
 	if chaotic > 0:
 		await _test_sweep(chaotic)
 		await _test_real_turn(chaotic)
 		await _test_still_and_muted(chaotic)
-		await _test_thin_gauge(chaotic)
+		await _test_upright_gauge(chaotic)
 		await _test_gauge_tap(chaotic)
 	_finish()
 
@@ -395,6 +400,48 @@ func _test_real_turn(n: int) -> void:
 	await _free_board(board)
 
 
+## PASSES_THE_LINE: its stored wave 1 runs past the Overlord line and comes
+## back under it before the wave ends. Then the same wave from a chaos so
+## high that it ends past the line.
+const PASSES_THE_LINE: int = 62
+
+func _test_pulse_in_motion() -> void:
+	print("")
+	print("--- level %d: a pulse that passes an end's line on its way ---" % PASSES_THE_LINE)
+	for forced: float in [NAN, 95.0] as Array[float]:
+		var board: Control = await _make_board(PASSES_THE_LINE)
+		var session: GameSession = board.get("session") as GameSession
+		var backdrop: EntropyBackdrop = _backdrop_of(board)
+		var gauge: EntropyGauge = _gauge_of(board)
+		var line: float = session.entropy.overload_threshold
+		board.call("set_cascade_speed", 30.0)
+		_check(board.call("play_solution_step"), "play_solution_step()")
+		await _frames(3)
+		if not is_nan(forced):
+			session.entropy.chaos = forced
+		_check(board.call("start_pulse"), "start_pulse()")
+		var most: float = 0.0
+		var most_behind: float = 0.0
+		var said: String = ""
+		var deadline: int = Time.get_ticks_msec() + 12000
+		while board.call("is_replaying") and Time.get_ticks_msec() < deadline:
+			if gauge.get_chaos() > most:
+				most = gauge.get_chaos()
+				said = gauge.accessibility_name
+			most_behind = maxf(most_behind, backdrop.get_chaos())
+			await process_frame
+			if not board.call("is_replaying"):
+				break
+		_check(most_behind >= line, "the pulse passes the line at %.0f (%.0f)" % [line, most_behind])
+		_check(is_equal_approx(most, line - 1.0), "the gauge stops at %.0f (%.1f, \"%s\")" % [line - 1.0, most, said])
+		_check(said.contains(str(roundi(line - 1.0))), "and says so (\"%s\")" % said)
+		await _frames(3)
+		_check(is_equal_approx(gauge.get_chaos(), session.chaos), "the wave's end: the gauge shows the session's chaos (%.0f)" % session.chaos)
+		_check(session.is_finished == not is_nan(forced) and (session.chaos >= line) == not is_nan(forced), "the try ends only where the wave ends past the line (%.0f, outcome %s)" % [session.chaos, session.outcome])
+		await _free_board(board)
+	_check_no_errors("while a pulse passes an end's line")
+
+
 func _test_still_and_muted(n: int) -> void:
 	print("")
 	print("--- level %d: reduced motion, then high contrast + colour-blind ---" % n)
@@ -528,16 +575,16 @@ func _test_gauge_tap(n: int) -> void:
 	_check_no_errors("after the readout's timer outlived its board")
 
 
-func _test_thin_gauge(n: int) -> void:
+func _test_upright_gauge(n: int) -> void:
 	print("")
-	print("--- level %d upright: the thin gauge ---" % n)
+	print("--- level %d upright: the gauge ---" % n)
 	var wide: Control = await _make_framed_board(n, Vector2(1280.0, 720.0), false)
 	var landscape: Array = await _gauge_story(wide)
 	await _free_framed_board(wide)
 	var frame: Vector2 = Vector2(390.0, 664.0)
 	var board: Control = await _make_framed_board(n, frame, true)
 	var gauge: EntropyGauge = _gauge_of_any(board)
-	_check(gauge != null and bool(gauge.get("thin")), "the portrait HUD's gauge is the thin form")
+	_check(gauge != null, "the portrait HUD has the gauge")
 	if gauge == null:
 		await _free_framed_board(board)
 		return
@@ -557,13 +604,14 @@ func _test_thin_gauge(n: int) -> void:
 	await _frames(2)
 	var marks: Dictionary = gauge.call("drawn_marks")
 	_check(marks.get(&"diamond", false) == true, "it draws the prediction diamond (%s)" % str(marks))
-	_check(int(marks.get(&"advice", -99)) == gauge.advice() and gauge.advice() != EntropyMood.PUSH_NONE,
-		"it draws the advice arrow (%s, advice %d)" % [str(marks), gauge.advice()])
+	_check(marks.get(&"numbers", []) == EntropyGauge.numbers(gauge.get_chaos(), gauge.get_predicted()) and (marks.get(&"numbers", []) as Array).size() == 2,
+		"it writes chaos now and after the pulse (%s, %.0f and %.0f)" % [str(marks), gauge.get_chaos(), gauge.get_predicted()])
+	_check(not marks.has(&"advice"), "nothing stands at the bar's end (%s)" % str(marks))
 	_check(marks.get(&"marker", false) == true, "it draws the current value's marker")
-	_check(marks.get(&"words", false) == EntropyGauge.words_shown(gauge.size.x),
-		"it draws the three words exactly when the board is %d px wide or more (%.0f)" % [int(EntropyGauge.WORDS_MIN_WIDTH), gauge.size.x])
+	_check(marks.get(&"words", false) == true and gauge.names_drawn().size() == 3,
+		"it always writes its three names (%s at %.0f px)" % [", ".join(gauge.names_drawn()), gauge.size.x])
 	_check(not (landscape[0] as PackedStringArray).is_empty() and portrait[0] == landscape[0],
 		"it announces what the landscape gauge announces (%s / %s)" % [str(portrait[0]), str(landscape[0])])
 	_check(portrait[1] == landscape[1] and portrait[2] == landscape[2], "it keeps the accessible name and description")
-	_check_no_errors("with the thin gauge")
+	_check_no_errors("with the gauge upright")
 	await _free_framed_board(board)

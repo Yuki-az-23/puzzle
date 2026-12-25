@@ -4,11 +4,11 @@
   "name": "Shortcut",
   "world": 1,
   "intro": "Two Kin are all you have.",
-  "hint": "Turn down at the first cell, then right along the bottom row.",
-  "cue": "New: the stock is tight.",
+  "hint": "Put a Kin right after the stream's start, facing down; the second goes below it, in the bottom row.",
+  "cue": "New: you have only two Kin.",
   "tutorial": [
     {
-      "caption": "[adder:Kin] are few: | [good:turn early]",
+      "caption": "Only two [adder:Kin]: | [good:turn early]",
       "demo": {
         "grid_size": [4, 3],
         "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],

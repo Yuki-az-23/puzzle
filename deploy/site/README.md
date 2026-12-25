@@ -51,9 +51,11 @@ The Worker (`src/worker.ts` is the entry, the rules are in `src/site.ts`):
   page gets a policy without them, and `build-site.sh` adds a `<meta>` policy
   that allows only its one inline script, by sha256. `/api/*` answers get
   `default-src 'none'`.
-- Serves `/play/index.wasm` from `index.wasm.gz` with `Content-Encoding: gzip`.
-  The engine is about 37 MB, which is over Cloudflare's 25 MiB limit for one
-  static file. Gzipped it is about 9 MB.
+- Serves `/play/index.wasm` and `/play/index.pck` from the packed copies that
+  `scripts/pack.mjs` writes: `.br` with `Content-Encoding: br`, or `.gz` for a
+  browser that takes no Brotli. The engine is about 37 MB, over Cloudflare's
+  25 MiB limit for one static file, and Cloudflare does not compress a `.pck`
+  by itself.
 
 The game's service worker is ours, not Godot's: `build-site.sh` copies
 `src/play-sw.js` over the `play/index.service.worker.js` the export writes.
@@ -141,6 +143,8 @@ npx wrangler dev --local --var RAILWAY_URL:http://127.0.0.1:8787 --var EDGE_SECR
 
    ```sh
    curl -sI https://equilibrium.solorpunk.com/ | grep -i cache-control       # no-cache
+   curl -sI -H 'Accept-Encoding: br' https://equilibrium.solorpunk.com/play/index.wasm     # application/wasm, br
+   curl -sI -H 'Accept-Encoding: br' https://equilibrium.solorpunk.com/play/index.pck      # application/octet-stream, br
    curl -sI -H 'Accept-Encoding: gzip' https://equilibrium.solorpunk.com/play/index.wasm   # application/wasm, gzip
    curl -s -X POST https://equilibrium.solorpunk.com/api/signup \
      -H 'Content-Type: application/json' \

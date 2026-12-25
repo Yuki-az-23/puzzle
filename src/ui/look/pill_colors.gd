@@ -26,6 +26,17 @@ extends RefCounted
 ## glow of every kind in every mode. Kinds are GameTypes.OpType: Kin, Tide,
 ## Echo, Prism.
 ##
+## THE RIM (phone audit 2026-12-22, F5): an idle pill is black glass, and on
+## the black board a placed piece lost the colour its tray tile had taught.
+## `rim(kind, mode)` is a thin line just inside its edge in the operator's
+## own colour (GameTypes.op_color(), opaque: made paler, Kin's comes too near
+## a particle under tritanopia, and dimmed over the black glass Echo's and
+## Tide's do), `rim_width(long_half)` its width.
+## The board's shader and the drawn pill (OperatorView.draw_operator()) take
+## both from here, so a piece looks like its tile. It belongs to the idle
+## glass: as the pill lights, the fill covers it. tests/unit/test_pill_rim.gd
+## holds its contrast and its distance from particles and other rims.
+##
 ## `material(kind, mode, high_contrast)` is one shared ShaderMaterial per
 ## kind, set again only when the mode or high contrast changed; the size
 ## (`half_size`) and the light (`lit`) are instance uniforms of each pill.
@@ -71,6 +82,11 @@ const NEAREST_PASSING: Dictionary = {
 }
 ## The idle pill's black glass (#020203).
 const IDLE_GLASS: Color = Color(0.008, 0.008, 0.012, 1.0)
+## The rim's width as a share of the pill's half length, and its least and
+## most in layout points.
+const RIM_SHARE: float = 0.116
+const RIM_LEAST: float = 1.25
+const RIM_MOST: float = 2.5
 ## The sign's colour, idle and lit (the page's #cfd4d8 -> white).
 const SIGN_IDLE: Color = Color("#cfd4d8")
 const SIGN_LIT: Color = Color(1.0, 1.0, 1.0, 1.0)
@@ -128,6 +144,17 @@ static func idle_glow(kind: int, mode: StringName = &"off") -> Color:
 	return _value(kind, mode, &"glow", IDLE_GLOW[_index(kind)])
 
 
+## The idle pill's rim: the operator's own colour in `mode`.
+static func rim(kind: int, mode: StringName = &"off") -> Color:
+	return GameTypes.op_color(_index(kind), mode)
+
+
+## The rim's width for a pill whose half length is `long_half` (the shader
+## computes the same from u_rim_width).
+static func rim_width(long_half: float) -> float:
+	return clampf(long_half * RIM_SHARE, RIM_LEAST, RIM_MOST)
+
+
 ## The fill colour at `t` along the pill (0 the leading end, 1 the
 ## trailing end), the page's linear-gradient over its five stops.
 static func fill_at(colors: Array[Color], t: float) -> Color:
@@ -161,6 +188,7 @@ static func material(kind: int, mode: StringName = &"off", high_contrast: bool =
 			var made: ShaderMaterial = ShaderMaterial.new()
 			made.shader = shader
 			made.set_shader_parameter(&"u_pad", PILL_PAD)
+			made.set_shader_parameter(&"u_rim_width", Vector3(RIM_SHARE, RIM_LEAST, RIM_MOST))
 			_materials.append(made)
 			_material_modes.append(&"")
 			_material_hc.append(-1)
@@ -177,6 +205,7 @@ static func material(kind: int, mode: StringName = &"off", high_contrast: bool =
 		shared.set_shader_parameter(&"u_sheen_a", _v4(pair[0]))
 		shared.set_shader_parameter(&"u_sheen_b", _v4(pair[1]))
 		shared.set_shader_parameter(&"u_idle", _v4(idle_glow(index, mode)))
+		shared.set_shader_parameter(&"u_rim", _v4(rim(index, mode)))
 		shared.set_shader_parameter(&"u_flat", _v4(GameTypes.op_color(index, mode)))
 		shared.set_shader_parameter(&"u_hc", 1.0 if high_contrast else 0.0)
 	return shared

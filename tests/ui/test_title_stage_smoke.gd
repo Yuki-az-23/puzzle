@@ -111,6 +111,8 @@ var _save: Node = null
 var _main: Control = null
 var _signals_seen: Dictionary[String, int] = {}
 var _counting: bool = false
+## Seconds of frame time _frames() has waited for (the engine's own deltas).
+var _waited_sec: float = 0.0
 # English placements of the band's inside, for the Hebrew pass.
 var _english_inside: Dictionary = {}
 
@@ -137,6 +139,7 @@ func _check(condition: bool, what: String) -> void:
 func _frames(count: int = 2) -> void:
 	for i: int in count:
 		await process_frame
+		_waited_sec += root.get_process_delta_time()
 
 
 func _section(title: String) -> void:
@@ -393,7 +396,7 @@ func _test_living() -> void:
 	_check(off_line.is_empty(), "every bead stays on the baseline %s" % str(off_line))
 	_check(outside.is_empty(), "every bead stays inside the band %s" % str(outside))
 	_check(into_column == 0, "no bead reaches into the title's column (%d)" % into_column)
-	_check(early_light.is_empty(), "no pill lights before an operator acts (first real operate at step %d) %s" % [first_act, str(early_light)])
+	_check(early_light.is_empty(), "no pill lights before a piece acts (first real operate at step %d) %s" % [first_act, str(early_light)])
 	var lit_columns: Array[int] = []
 	lit_columns.assign(lit_ever.keys())
 	lit_columns.sort()
@@ -770,14 +773,22 @@ func _test_live_change() -> void:
 		wash_before = maxf(wash_before, ground.pill_act(_ground_key(p)))
 	_check(wash_before > 0.0, "the lit pill lights the ground before the change (%.2f)" % wash_before)
 	ground.set_process(false)
+	# A frame of its own first: the next frame's delta must not count the
+	# steps above.
+	await _frames(1)
+	_waited_sec = 0.0
 	await _set_setting(&"reduced_motion", &"reduced_motion", true)
 	await _frames(2)
 	_take_over(view)
 	_check(_view() == view and view.kind() == LookLevel.TITLE_STILL, "the same view turns still (%s)" % str(view.kind()))
 	# The ground's wash eases out with the level (never cut): the gate falls
 	# over StageLight.FALL_SECONDS, at most one frame's share a frame.
-	# (The setting change lets the ground process again: two frames passed.)
-	_check(ground.operator_gate() > 0.9, "the ground's wash is not cut by the setting change (gate %.2f)" % ground.operator_gate())
+	# (The setting change lets the ground process again: the frames waited
+	# for since then count, with the time the engine gave each of them, and
+	# one frame more for the one being drawn.)
+	var passed_sec: float = _waited_sec + root.get_process_delta_time()
+	var least: float = 1.0 - passed_sec / StageLight.FALL_SECONDS - 0.03
+	_check(ground.operator_gate() >= least, "the ground's wash is not cut by the setting change (gate %.2f after %.2f s, at least %.2f)" % [ground.operator_gate(), passed_sec, least])
 	ground.set_process(false)
 	var gate_jump: float = 0.0
 	var gate_was: float = ground.operator_gate()

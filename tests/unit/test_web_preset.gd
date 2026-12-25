@@ -3,9 +3,14 @@ extends "res://tests/test_base.gd"
 ## exported page, so they read the preset instead: its head include must keep
 ## asking iOS Safari for "playback" audio, or a phone on silent plays nothing
 ## (spec 15.24); its PWA orientation must be "any", so a phone held upright
-## gets the portrait layout (spec 15.25); its exclude filter must leave the
-## npm and build folders (deploy/, services/, build/) out of index.pck; the
+## gets the portrait layout (spec 15.25); it draws at most 2 pixels a point; it
+## drops the browser's copy of a finger's movement and takes a cancelled touch
+## off the screen before it lifts it; its exclude filter must leave the npm and
+## build folders (deploy/, services/, build/) out of index.pck; the
 ## baked look textures (grain tiles, the glass bead atlas) must go in.
+
+
+const FingerScroll := preload("res://src/ui/finger_scroll.gd")
 
 
 func test_web_head_include_asks_for_playback_audio() -> void:
@@ -20,6 +25,75 @@ func test_web_head_include_asks_for_playback_audio() -> void:
 	assert_true(head.contains("if(navigator.audioSession)"), "guarded on audioSession")
 	assert_true(head.contains("navigator.audioSession.type=\"playback\""), "asks for playback")
 	assert_true(head.contains("try{") and head.contains("catch(e){}"), "can never stop the page")
+
+
+# A scratch script once went out inside the game's package: the preset takes
+# every folder that its exclude filter does not name.
+func test_no_scratch_folder_is_in_the_project() -> void:
+	for folder: String in DirAccess.get_directories_at("res://"):
+		assert_false(folder.begins_with("tmp"), "res://%s goes to the players" % folder)
+
+
+# A phone with 3 pixels a point draws 2.25 times as many pixels as at 2, for
+# a picture that looks the same (mobile audit 2026-12-22). The engine sizes its
+# canvas by window.devicePixelRatio, so the page tells it at most 2.
+# deploy/site/test/game-head.test.ts runs the script itself.
+func test_the_page_gives_at_most_two_pixels_a_point() -> void:
+	var cfg: ConfigFile = ConfigFile.new()
+	assert_eq(cfg.load("res://export_presets.cfg"), OK)
+	var head: String = ""
+	for each: String in cfg.get_sections():
+		if each.begins_with("preset.") and not each.ends_with(".options") and cfg.get_value(each, "name", "") == "Web":
+			head = str(cfg.get_value(each + ".options", "html/head_include", ""))
+	var at: int = head.find("devicePixelRatio")
+	assert_true(at > 0, "the page speaks to the pixel ratio")
+	assert_true(head.contains("Math.min(2,"), "at most 2")
+	var script: String = head.substr(head.rfind("<script>", at))
+	assert_true(script.begins_with("<script>try{") and script.substr(0, script.find("</script>")).ends_with("catch(e){}"), "and can never stop the page")
+
+
+# The engine hears a finger twice on the web: "touchmove", and the browser's
+# copy of it, "pointermove". A page then ran twice as far as the finger, and a
+# tap that shook by 5 px was a swipe (mobile audit 2026-12-24). The page drops
+# the copy while a finger is down; a mouse always passes.
+# deploy/site/test/game-head.test.ts runs the script itself.
+func test_the_page_drops_the_copy_of_a_fingers_movement() -> void:
+	var cfg: ConfigFile = ConfigFile.new()
+	assert_eq(cfg.load("res://export_presets.cfg"), OK)
+	var head: String = ""
+	for each: String in cfg.get_sections():
+		if each.begins_with("preset.") and not each.ends_with(".options") and cfg.get_value(each, "name", "") == "Web":
+			head = str(cfg.get_value(each + ".options", "html/head_include", ""))
+	var at: int = head.find("\"pointermove\"")
+	assert_true(at > 0, "the page listens for the copy")
+	var script: String = head.substr(head.rfind("<script>", at))
+	script = script.substr(0, script.find("</script>"))
+	assert_true(script.contains("\"touchstart\"") and script.contains("\"touchend\"") and script.contains("\"touchcancel\""), "it knows when a finger is down")
+	assert_true(script.contains("e.pointerType!==\"mouse\"") and script.contains("stopImmediatePropagation()"), "a mouse passes")
+	assert_true(script.begins_with("<script>try{") and script.ends_with("catch(e){}"), "and can never stop the page")
+
+
+# A touch that the phone takes away ("touchcancel": a call, the swipe that
+# leaves the browser) is a lift to the engine: a finger that came up over Pulse
+# from the screen's lower edge sent the wave (mobile audit 2026-12-24). The page
+# moves it farther off than FingerScroll.FAR and lifts it there.
+# deploy/site/test/game-head.test.ts runs the script itself.
+func test_the_page_takes_a_cancelled_touch_off_the_screen() -> void:
+	var cfg: ConfigFile = ConfigFile.new()
+	assert_eq(cfg.load("res://export_presets.cfg"), OK)
+	var head: String = ""
+	for each: String in cfg.get_sections():
+		if each.begins_with("preset.") and not each.ends_with(".options") and cfg.get_value(each, "name", "") == "Web":
+			head = str(cfg.get_value(each + ".options", "html/head_include", ""))
+	var at: int = head.find("addEventListener(\"touchcancel\"")
+	assert_true(at > 0, "the page listens for it")
+	var script: String = head.substr(head.rfind("<script>", at))
+	script = script.substr(0, script.find("</script>"))
+	assert_true(script.contains("stopImmediatePropagation()") and script.find("\"touchmove\"") < script.find("\"touchend\"") and script.contains("\"touchmove\""), "the engine hears a move, then a lift")
+	var far: String = script.get_slice("clientX:", 1).get_slice(",", 0)
+	# The canvas has at least one pixel a point, a sideways phone's view at most 1.15 pixels a unit.
+	assert_true(FingerScroll.taken(Vector2(far.to_float() / 1.5, 0.0)), "farther off than any finger (%s)" % far)
+	assert_true(script.begins_with("<script>try{") and script.ends_with("catch(e){}"), "and can never stop the page")
 
 
 func test_pwa_orientation_any() -> void:
@@ -78,8 +152,13 @@ func test_grain_tiles_are_exported() -> void:
 	var excluded: String = str(cfg.get_value(section, "exclude_filter", ""))
 	for pattern: String in excluded.split(",", false):
 		var each: String = pattern.strip_edges()
-		for tile: String in ["assets/look/grain/grain_220.png", "assets/look/grain/stats.json"]:
+		for tile: String in ["assets/look/grain/grain_220.png", "assets/look/grain/grain_440.png", "assets/look/grain/stats.json"]:
 			assert_false(tile.matchn(each), "%s is not excluded by %s" % [tile, each])
+	# The page tells the engine at most 2 pixels a point (html/head_include,
+	# deploy/site/test/game-head.test.ts), so the picture for 3 would only be
+	# downloaded (245 KB).
+	assert_true(excluded.contains("assets/look/grain/grain_660.png"), "the grain for 3 pixels a point stays out of the web export")
+	assert_true(str(cfg.get_value(section + ".options", "html/head_include", "")).contains("Math.min(2,"), "because the page caps the pixels a point at 2")
 	var included: String = str(cfg.get_value(section, "include_filter", ""))
 	assert_true(included.contains("assets/look/grain/stats.json"), "the grain stats are included")
 	for side: int in [220, 440, 660]:

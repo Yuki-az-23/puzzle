@@ -3,8 +3,8 @@
   "number": 60,
   "name": "Knife Edge",
   "world": 5,
-  "intro": "Equilibrium is narrow here: too much order ends the try too.",
-  "hint": "Equilibrium is narrow: too much order ends the try too. Refine heavy Amplitude before merging; merge light Frequency first. When Frequency grows, add an Echo before its Tide; when a new Emitter heats the last wave, take the Echo away.",
+  "intro": "Equilibrium is narrow here: too cold ends the try too.",
+  "hint": "Equilibrium is narrow, and too cold ends the try too. Refine big Amplitude before merging; merge small Frequency first. When Frequency grows, add an Echo before its Tide; when a new stream heats the last wave, take it away.",
   "_design": {
     "exact_rule": "2026-12-17 exact rule: required set to the stored line's delivery (was 12, 10); redesign in project 2.",
     "board": "Teaches the narrow band (20 points, 40-60, start 50). Amplitude Emitter [0,2] (density 3) sends 0, 3, 2 right along row 2 (silent in wave 1 since 2026-12-02, see trap); Frequency Emitter [0,7] (singles) sends 4, 6, 6 right along row 7; a second Amplitude Emitter [9,9] wakes in wave 3 with 8 singles straight up column 9 into the Amplitude Observer [9,5]. Stored line (3 stars, not the highest score, see score): red Tide [3,2] down then Kin [3,5] right (placed in wave 1 by the stored solution, needed from wave 2), blue Divider [2,7], Kin [5,7] up, Tide [5,4] right (Fragment-Gather-Resolve) in wave 1; an Echo [5,6] up between the blue Kin and Tide in wave 2 (Full Spectrum); the Echo taken away in wave 3. Required: Amplitude 12 (the solution delivers 0 + 9 + 14 = 23), Frequency 10 (raised from 8 on 2026-12-02 so the Frequency of wave 1 cannot be thrown away: the solution delivers 4 + 6 + 3 = 13). Chaos: each particle sent +3 (the gauge stops at 100), each one delivered -2, each absorbed by a Kin -2, each refined -2, each collapse by a Tide -6, each extra copy +4.",
@@ -25,41 +25,8 @@
       "point": "gauge"
     },
     {
-      "caption": "Too much [chaos:chaos] | [bad:ends it]",
-      "cue": "end",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [4]}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 8}],
-        "operators": [{"type": "multiplier", "pos": [2, 1], "dir": "right"}],
-        "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 70, "stagnation_threshold": 30, "start": 50}
-      }
-    },
-    {
-      "caption": "Too much [order:order] | [bad:ends it] too",
-      "cue": "end",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6, "wave": [2]}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 6}],
-        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
-        "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 70, "stagnation_threshold": 30, "start": 48}
-      }
-    },
-    {
       "caption": "The last wave | is bigger",
       "point": "wave"
-    },
-    {
-      "caption": "Weigh each operator | against the others",
-      "cue": "end",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "density": 6}, {"position": [0, 2], "type": "blue", "direction": "right"}],
-        "collection_zones": [{"position": [4, 0], "accepts": ["red"], "required": 3}, {"position": [4, 2], "accepts": ["blue"], "required": 2}],
-        "operators": [{"type": "subtractor", "pos": [2, 0], "dir": "right"}, {"type": "multiplier", "pos": [2, 2], "dir": "right"}],
-        "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 70, "stagnation_threshold": 30, "start": 50}
-      }
     }
   ],
   "grid_size": [10, 10],

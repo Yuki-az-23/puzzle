@@ -404,4 +404,4 @@ func test_operator_descriptions() -> void:
 	assert_eq(op.get_symbol(), "+")
 	assert_eq(op.get_display_name(), "Kin")
 	assert_eq(op.get_id_name(), "Adder", "the working name stays the id")
-	assert_eq(op.describe(), "Kin, plus, operator facing right, row 3, column 4")
+	assert_eq(op.describe(), "Kin, plus, piece facing right, row 3, column 4")

@@ -16,7 +16,6 @@ const TutorialData := preload("res://src/levels/tutorial_data.gd")
 const TutorialDemo := preload("res://src/systems/tutorial_demo.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const TutorialStage := preload("res://src/ui/tutorial_stage.gd")
-const TutorialCaption := preload("res://src/ui/tutorial_caption.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const Names := preload("res://src/systems/names.gd")
 const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
@@ -101,34 +100,6 @@ func test_caption_markup_is_split_into_words() -> void:
 	assert_eq(step.word_count(), 5)
 	# Markup removed, a full stop instead of the trailing comma.
 	assert_eq(step.plain_caption(), "A Kin turns them (collected).")
-
-
-## SIDEWAYS PHONES (tutorial_player.gd): a caption given max_height shrinks
-## its font until it fits that height, never below min_shrink; with no
-## limit it keeps the font its lines allow.
-func test_caption_shrinks_to_max_height() -> void:
-	var level: LevelData = _level_with([{"caption": "Lost particles | push [chaos:chaos] up"}])
-	assert_true(level.is_valid(), str(level.errors))
-	var words: Array[TutorialData.Word] = level.tutorial.steps[0].words
-	var caption: TutorialCaption = TutorialCaption.new()
-	caption.max_lines = 2
-	caption.set_words(words)
-	caption.fit_width(400.0)
-	var free_height: float = caption.custom_minimum_size.y
-	var free_font: int = caption.font_pixels()
-	assert_true(free_height > 0.0, "the caption has a height (%.0f)" % free_height)
-	caption.max_height = free_height - 20.0
-	assert_true(caption.custom_minimum_size.y <= free_height - 20.0 + 0.01,
-		"the caption fits max_height (%.0f <= %.0f)" % [caption.custom_minimum_size.y, free_height - 20.0])
-	assert_true(caption.font_pixels() < free_font, "the font shrank (%d < %d)" % [caption.font_pixels(), free_font])
-	assert_eq(caption.height_for(words, 400.0), caption.custom_minimum_size.y, "height_for() follows max_height")
-	# An impossible limit stops at the shrink floor.
-	caption.max_height = 1.0
-	var floor_px: int = maxi(ThemePalette.font_size(14), roundi(float(ThemePalette.font_size(TutorialCaption.BASE_FONT_SIZE)) * caption.min_shrink))
-	assert_eq(caption.font_pixels(), floor_px, "never below min_shrink or the text floor")
-	caption.max_height = 0.0
-	assert_eq(caption.font_pixels(), free_font, "no limit: the font its lines allow")
-	caption.free()
 
 
 func test_multi_word_emphasis_counts_every_word() -> void:
@@ -227,8 +198,9 @@ func test_every_key_caption_has_a_key_free_touch_caption() -> void:
 			var touch: String = str(entry.get("caption_touch", ""))
 			assert_false(touch.strip_edges().is_empty(), "level %d step %d names a key and needs a caption_touch" % [n, i + 1])
 			assert_false(touch.contains("{key:") or touch.contains("{keys:"), "level %d step %d: caption_touch names no key" % [n, i + 1])
-	# Level 14 (Pulse), 15-17 (turn) and 24 name a key today.
-	assert_true(checked >= 3, "the key captions of levels 14, 24 and others are checked (%d)" % checked)
+	# Level 15 (turn) names a key today; 14 says "Tap Pulse or the Observer"
+	# since the audit of 2026-12-22.
+	assert_true(checked >= 1, "the key caption of level 15 is checked (%d)" % checked)
 
 
 func test_point_step() -> void:
@@ -559,6 +531,27 @@ func test_demo_taps_follow_the_cycle() -> void:
 	assert_eq(TutorialDemo._cycle_taps("remove", GameTypes.DIR_UP, GameTypes.DIR_UP), 1)
 
 
+## "End near the zone's edge: bonus points" and "This time the hot edge: bonus
+## points" stood over the level's own gauge, whose dot was outside the zone
+## then (fourth phone round, N14): each shows an end just inside that edge,
+## and the word under the gauge says so.
+func test_a_step_about_the_zone_s_edge_ends_inside_it() -> void:
+	for at: Array in [[42, false], [43, true]]:
+		var level: LevelData = LevelData.load_from_file(level_path(at[0]))
+		var step: TutorialData.Step = level.tutorial.steps[0]
+		assert_not_null(step.demo, "level %d, step 1 plays" % at[0])
+		if step.demo == null:
+			continue
+		var run: TutorialDemo = TutorialDemo.run(step.demo, step.cue)
+		var low: float = run.entropy.equilibrium_min
+		var high: float = run.entropy.equilibrium_max
+		assert_eq([low, high], [level.equilibrium_min, level.equilibrium_max], "level %d: the zone of its own gauge" % at[0])
+		var off: float = high - run.chaos_end if at[1] else run.chaos_end - low
+		assert_true(off >= 0.0 and off <= GameTypes.NEAR_MISS_MARGIN, "level %d ends at %.0f, zone %.0f to %.0f" % [at[0], run.chaos_end, low, high])
+		assert_eq(run.outcome, GameTypes.OUTCOME_WIN, "level %d: the example wins" % at[0])
+		assert_true(run.gauge_note().ends_with("inside the zone"), run.gauge_note())
+
+
 func test_demo_two_pulses() -> void:
 	var run: TutorialDemo = _run_step({"caption": "Re-arrange | each pulse", "demo": _demo({
 		"turns": [{"actions": [{"op": "place", "type": "adder", "pos": [2, 1], "dir": "down"}]},
@@ -599,6 +592,29 @@ func test_demo_gauge_note() -> void:
 	assert_true(run.chaos_end > 50.0, "lost particles push chaos up (%.1f)" % run.chaos_end)
 	assert_true(run.gauge_note().begins_with("Chaos 50 to "), run.gauge_note())
 	assert_true(run.describe().contains("Chaos goes from 50 to"), run.describe())
+	# The verdict in the thermometer's words; the end that was reached by name.
+	run.outcome = GameTypes.OUTCOME_INCOMPLETE
+	for shown: Array in [[50.0, "inside the zone"], [run.entropy.equilibrium_max + 1.0, "too hot"], [run.entropy.equilibrium_min - 1.0, "too cold"]]:
+		run.chaos_end = shown[0]
+		assert_eq(run.gauge_note(), "Chaos 50 to %d: %s" % [roundi(shown[0]), shown[1]])
+	run.outcome = GameTypes.OUTCOME_OVERLOAD
+	assert_true(run.gauge_note().ends_with(": too hot, " + Names.OVERLORD), run.gauge_note())
+	run.outcome = GameTypes.OUTCOME_STASIS
+	assert_true(run.gauge_note().ends_with(": too cold, " + Names.BASIS), run.gauge_note())
+
+
+## A picture says what its words say: a caption that names an end of the
+## gauge shows a try that ends there (levels 42 and 43 said "too cold is
+## Basis" over a pointer that stood at 28, with Basis at 5).
+func test_a_caption_that_ends_the_try_shows_the_end() -> void:
+	var checked: int = 0
+	for demo: Dictionary in preload("res://tests/unit/test_tutorial_picture.gd").all_demos():
+		var words: String = " ".join((demo["step"] as TutorialData.Step).shown_words().map(func(word: TutorialData.Word) -> String: return word.text)).to_lower()
+		for pair: Array in [["too hot ends the try", GameTypes.OUTCOME_OVERLOAD], ["too cold ends the try", GameTypes.OUTCOME_STASIS], ["is overlord", GameTypes.OUTCOME_OVERLOAD], ["is basis", GameTypes.OUTCOME_STASIS]]:
+			if words.contains(pair[0]):
+				checked += 1
+				assert_eq((demo["run"] as TutorialDemo).outcome, pair[1], "%s: \"%s\"" % [demo["where"], words])
+	assert_true(checked >= 2, "%d captions name an end" % checked)
 
 
 func test_demo_runs_are_deterministic() -> void:
@@ -616,9 +632,57 @@ func test_demo_runs_are_deterministic() -> void:
 
 func test_operate_word() -> void:
 	assert_eq(TutorialDemo.operate_word({"kind": GameTypes.KIND_PASS}), "")
-	assert_eq(TutorialDemo.operate_word({"kind": GameTypes.KIND_MERGE, "actions": [{"kind": GameTypes.KIND_MERGE, "discarded": 3}]}), "max 9: -3")
-	assert_eq(TutorialDemo.operate_word({"kind": GameTypes.KIND_FRAGMENT, "removed": [], "actions": []}), TutorialDemo.UNBROKEN_WORD)
+	assert_eq(TutorialDemo.operate_word({"kind": GameTypes.KIND_MERGE, "actions": [{"kind": GameTypes.KIND_MERGE, "discarded": 3}]}), "9 at most: 3 lost")
+	assert_eq(TutorialDemo.operate_word({"kind": GameTypes.KIND_FRAGMENT, "removed": [], "actions": []}), "", "a Prism that breaks nothing only turns: no word, as for a Kin")
 	assert_eq(TutorialDemo.operate_word({"kind": GameTypes.KIND_DUPLICATE, "actions": []}), "copy")
+
+
+## A combo's line in the picture says what its number does (a fresh reader of
+## level 38 read "x2" and could not tell what is doubled).
+func test_a_combo_s_line_says_what_is_multiplied() -> void:
+	var level: LevelData = LevelData.load_from_file(_path(38))
+	var texts: PackedStringArray = PackedStringArray()
+	for label: Dictionary in TutorialDemo.run(level.tutorial.steps[0].demo).frame(-1).labels:
+		if label["kind"] == &"combo":
+			texts.append(label["text"])
+	assert_eq(texts, PackedStringArray(["Perfect Loop: points x2"]))
+
+
+## An Echo copies only a particle of density 1; a bigger one it splits, and
+## nothing is added (multiplier.gd). Its word in the picture says which.
+func test_an_echo_says_copy_or_split() -> void:
+	for density: int in [1, 2, 3, 6, 9] as Array[int]:
+		var run: TutorialDemo = _run_step({"caption": "An Echo | at work", "demo": _demo({
+			"sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": density}],
+			"operators": [{"type": "multiplier", "pos": [2, 1], "dir": "right"}],
+			"collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": maxi(2, density)}],
+		})})
+		assert_true(run.is_ok(), str(run.problems))
+		var words: PackedStringArray = PackedStringArray()
+		for label: Dictionary in run.frame(0).labels:
+			if label["kind"] == GameTypes.KIND_DUPLICATE:
+				words.append(label["text"])
+		assert_eq(words, PackedStringArray(["copy" if density == 1 else "split"]), "an Echo that gets a %d" % density)
+
+
+## Fault 141 (level 49): the caption said "split" and the picture "copy". A
+## caption's marked word for what an operator does stands in its picture too.
+func test_the_picture_uses_the_caption_s_word() -> void:
+	var named: int = 0
+	for n: int in shipped_levels():
+		var level: LevelData = LevelData.load_from_file(level_path(n))
+		for step: TutorialData.Step in level.tutorial.steps:
+			if step.demo == null:
+				continue
+			var shown: PackedStringArray = PackedStringArray()
+			for label: Dictionary in TutorialDemo.run(step.demo, step.cue).frame(-1).labels:
+				shown.append(label["text"])
+			for word: TutorialData.Word in step.words:
+				var said: String = word.text.to_lower().trim_suffix("s")
+				if word.kind != &"" and said in ["merge", "copy", "split", "refine", "collapse", "shatter"]:
+					named += 1
+					assert_true(shown.has(said), "level %d step %d says '%s', its picture %s" % [n, step.index + 1, word.text, shown])
+	assert_true(named >= 4, "%d captions name what a piece does" % named)
 
 
 # ----------------------------------------------------------------------------
@@ -627,7 +691,7 @@ func test_operate_word() -> void:
 
 ## Disagreements between a demo step's caption and what its demo really does:
 ## an operator named in the caption is on the stage, a colour named is there,
-## a [wall:...] has a wall, [chaos:...] / [order:...] have a gauge, a
+## a [wall:...] has a wall, [chaos:...] / [order:...] / [gauge:...] have a gauge, a
 ## [combo:...] really triggers a combo, and a [bad:...] really shows something
 ## going wrong (a loss, a shatter, density thrown away, a gauge outside its
 ## zone).
@@ -670,7 +734,7 @@ func _caption_mismatches(step: TutorialData.Step, run: TutorialDemo, touch: bool
 			out.append("names [%s] but no such particle appears" % kind)
 		elif kind == &"wall" and mini.walls.is_empty():
 			out.append("names [wall] but the demo has no wall")
-		elif (kind == &"chaos" or kind == &"order") and not run.entropy_enabled:
+		elif (kind == &"chaos" or kind == &"order" or kind == &"gauge") and not run.entropy_enabled:
 			out.append("names [%s] but the demo has no gauge" % kind)
 		elif kind == &"combo" and combos == 0:
 			out.append("names [combo] but no combo is triggered")
@@ -784,6 +848,21 @@ func test_turning_an_operator_in_a_demo_does_not_light_it() -> void:
 ## waiting and served late, so its mark appears and then shrinks. The run
 ## keeps the marks per beat, screen readers hear both changes, and the
 ## stage draws the mark after the wave's replay and takes it away again.
+## The first waiting picture of level 57: passed by on both waves that
+## count, the waiting Observer asks for one more each time.
+func _check_skipped_grows(step: TutorialData.Step) -> void:
+	var index: int = -1
+	for collector: LevelData.CollectorDef in step.demo.level.collectors:
+		if collector.waiting:
+			index = collector.index
+	var run: TutorialDemo = TutorialDemo.run(step.demo, step.cue)
+	assert_true(run.is_ok(), str(run.problems))
+	var marks: Array[int] = []
+	for beat: TutorialDemo.Beat in run.beats:
+		marks.append(int(beat.waiting_after[index]))
+	assert_eq(marks, [1, 2, 2] as Array[int], "skipped twice: one more each time; the last wave changes nothing")
+
+
 func test_waiting_step_shows_a_mark_that_shrinks() -> void:
 	var lowest: int = 0
 	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
@@ -796,10 +875,12 @@ func test_waiting_step_shows_a_mark_that_shrinks() -> void:
 	for step: TutorialData.Step in level.tutorial.steps:
 		if step.demo != null and step.demo.level != null and step.demo.level.has_waiting():
 			found.append(step)
-	assert_eq(found.size(), 1, "level 57 has one waiting step")
-	if found.is_empty():
+	# Two pictures (audit 2026-12-22, H): skipped it asks for more, fed for less.
+	assert_eq(found.size(), 2, "level 57 has two waiting steps")
+	if found.size() != 2:
 		return
-	var step: TutorialData.Step = found[0]
+	_check_skipped_grows(found[0])
+	var step: TutorialData.Step = found[1]
 	var mini: LevelData = step.demo.level
 	assert_eq(mini.collectors.size(), 2, "two Observers")
 	assert_eq(mini.turns, 3, "three turns")

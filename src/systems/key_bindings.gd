@@ -115,12 +115,12 @@ const ACTION_NAMES: Dictionary = {
 	&"ui_right": "Move right",
 	&"ui_accept": "Confirm",
 	&"ui_cancel": "Back",
-	&"select_op_1": "Select operator 1",
-	&"select_op_2": "Select operator 2",
-	&"select_op_3": "Select operator 3",
-	&"select_op_4": "Select operator 4",
-	&"rotate_operator": "Rotate operator",
-	&"remove_operator": "Remove operator",
+	&"select_op_1": "Select piece 1",
+	&"select_op_2": "Select piece 2",
+	&"select_op_3": "Select piece 3",
+	&"select_op_4": "Select piece 4",
+	&"rotate_operator": "Rotate piece",
+	&"remove_operator": "Remove piece",
 	&"start_pulse": "Start pulse",
 	&"show_hint": "Show hint",
 	&"restart_level": "Restart level",
@@ -304,9 +304,9 @@ static func has_action(action: StringName) -> bool:
 	return not _definition(action).is_empty()
 
 
-## "Rotate operator", "Select Kin [+]". "" for an unknown action. The four
+## "Rotate piece", "Select Kin [+]". "" for an unknown action. The four
 ## operator actions take the operator's name from Names (a constant table
-## cannot call it), so ACTIONS holds only a neutral "Select operator 1".
+## cannot call it), so ACTIONS holds only a neutral "Select piece 1".
 static func action_name(action: StringName) -> String:
 	var op_type: int = SELECT_OPS.find(action)
 	if op_type >= 0:

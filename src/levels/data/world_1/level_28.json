@@ -3,8 +3,8 @@
   "number": 28,
   "name": "Swap Sides",
   "world": 1,
-  "intro": "Each Observer stands over the other type's Emitter. Lead each type across to its own.",
-  "hint": "Two Kin carry a type across the row under the Observers; when the other type comes, turn both Kin.",
+  "intro": "Each type starts under the other type's Observer. Lead each across to its own.",
+  "hint": "Put a Kin under each Observer: one sends the stream across, one up. When the other type comes, turn both.",
   "tutorial": [
     {
       "caption": "Lead each type | across to its [collector:Observer]",

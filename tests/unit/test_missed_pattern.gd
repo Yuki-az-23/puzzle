@@ -130,6 +130,9 @@ func _assert_no_spoiler(text: String, context: String) -> void:
 	var lower: String = text.to_lower()
 	for word: String in ["row ", "column ", "facing", " left", " right", " up.", " down", "(", "[", "x=", "y="]:
 		assert_false(lower.contains(word), "%s: no '%s' in '%s'" % [context, word.strip_edges(), text])
+	# Nor a word a newcomer does not know (mobile audit G6).
+	for word: String in ["turn ", "turns", "density", "operator", "best known", "attempt", "arrangement"]:
+		assert_false(lower.contains(word), "%s: no '%s' in '%s'" % [context, word.strip_edges(), text])
 	var cells: RegEx = RegEx.create_from_string("\\b(rows?|columns?|cells?|north|south|east|west)\\b|[\\[(]\\s*\\d")
 	var found: RegExMatch = cells.search(lower)
 	assert_true(found == null, "%s: no '%s' in '%s'" % [context, found.get_string() if found != null else "", text])
@@ -753,7 +756,7 @@ func test_a_chaos_only_failure_gets_the_balance_pattern() -> void:
 		assert_eq(str(pattern.get("kind", "")), MissedPattern.KIND_BALANCE, "%s: balance" % how)
 		assert_eq(int(pattern.get("points", -1)), 0, "%s: no points" % how)
 		assert_eq(pattern.get("sequence", [0]), [], "%s: no operators" % how)
-		assert_true(str(pattern.get("change", "")).begins_with("Finish turn %d with chaos inside the Equilibrium zone of " % level.turns), "%s: %s" % [how, str(pattern.get("change", ""))])
+		assert_true(str(pattern.get("change", "")).begins_with("End wave %d with chaos inside the Equilibrium zone, from " % level.turns), "%s: %s" % [how, str(pattern.get("change", ""))])
 		_assert_no_spoiler(str(pattern["change"]), how)
 		var result: Dictionary = AttemptAnalysis.analyse(level, attempt)
 		var shown: Dictionary = result["pattern"]
@@ -948,8 +951,8 @@ func test_perfect_turn_when_the_chains_match() -> void:
 	assert_true(int(pattern.get("points", 0)) > 0 and int(pattern.get("points", 0)) <= deficit, "%s: capped at the deficit %d" % [context, deficit])
 	assert_true(int(pattern.get("points", 0)) <= _turn_gap_sum(reference, session.get_attempt_record()), "%s: no more than the turn gaps" % context)
 	var change: String = str(pattern.get("change", ""))
-	assert_true(change.begins_with("Make turn 1 perfect: collect at least one particle"), "%s: '%s'" % [context, change])
-	assert_true(change.ends_with("this attempt lost particles."), "%s: says why: '%s'" % [context, change])
+	assert_true(change.begins_with("Make wave 1 perfect: bring every particle to an Observer"), "%s: '%s'" % [context, change])
+	assert_true(change.ends_with("Some particles were lost."), "%s: says why: '%s'" % [context, change])
 	assert_eq(pattern.get("sequence"), [], "%s: no operators" % context)
 
 
@@ -1003,7 +1006,7 @@ func test_a_fallback_does_not_repeat_a_mistake_row() -> void:
 	var value: Dictionary = AttemptAnalysis.analyse(_close_call_board(), _short_value_attempt(_close_call_board()))["pattern"]
 	assert_eq(value.get("kind"), MissedPattern.KIND_VALUE)
 	assert_false(value.has("mistake"), "no row to point to")
-	assert_true(str(value["change"]).begins_with("Same patterns, less density"), str(value["change"]))
+	assert_true(str(value["change"]).begins_with("On waves 3 and 4 the best play brings particles worth "), str(value["change"]))
 
 
 ## The record of the old level 9 board played without its re-plan before turn 3
@@ -1033,8 +1036,8 @@ func test_denser_particles_when_the_patterns_and_perfect_turns_match() -> void:
 	assert_eq(pattern.get("name"), MissedPattern.NAME_VALUE)
 	assert_eq(pattern.get("turns"), [3, 4])
 	var change: String = str(pattern.get("change", ""))
-	assert_true(change.begins_with("Same patterns, less density: on turns 3 and 4 the best known play brings"), change)
-	assert_true(change.ends_with("The best known play changes its arrangement before turn 3; this attempt kept the one it had."), change)
+	assert_true(change.begins_with("On waves 3 and 4 the best play brings particles worth "), change)
+	assert_true(change.ends_with("The best play moves its pieces before wave 3; this try did not."), change)
 	assert_true(int(pattern["reference_count"]) > int(pattern["attempt_count"]), "more density in the best known play")
 
 
@@ -1050,7 +1053,7 @@ func test_fewer_operators_when_only_the_end_bonus_differs() -> void:
 	assert_eq(pattern.get("name"), MissedPattern.NAME_EFFICIENCY)
 	assert_eq(int(pattern.get("points", 0)), GameTypes.UNUSED_OPERATOR_BONUS)
 	assert_eq(pattern.get("turns"), [])
-	assert_true(str(pattern["change"]).begins_with("Finish with fewer operators placed: the best known play ends with one more still in stock"), str(pattern["change"]))
+	assert_eq(str(MissedPattern.fallback_pattern(MissedPattern.reference_patterns(level), session.get_attempt_record())["change"]), MissedPattern.efficiency_text())
 
 
 ## Exact rule (2026-12-17): "Denser particles" says to bring more density, so it
@@ -1127,7 +1130,7 @@ func test_fallback_order_and_points() -> void:
 	assert_eq(MissedPattern.fallback_pattern(reference, attempt).get("kind"), MissedPattern.KIND_NEAR_MISS, "200 for the near miss beats 100 for two operators")
 	reference["operators_unused"] = 6
 	assert_eq(MissedPattern.fallback_pattern(reference, attempt).get("kind"), MissedPattern.KIND_EFFICIENCY, "six operators beat the near miss")
-	for text: String in [MissedPattern.near_miss_text(), MissedPattern.efficiency_text(2)]:
+	for text: String in [MissedPattern.near_miss_text(), MissedPattern.efficiency_text()]:
 		_assert_no_spoiler(text, "end bonus text")
 
 
@@ -1143,14 +1146,19 @@ func test_no_fallback_for_a_failure_that_matched_every_played_turn() -> void:
 
 
 func test_fallback_texts() -> void:
-	var lost: Array[String] = ["lost particles"]
+	# The words of the card (mobile audit G6): whole sentences, "wave", "piece",
+	# and the number on a particle instead of "density".
+	var lost: Array[String] = ["Some particles were lost."]
 	assert_eq(MissedPattern.perfect_text([3], lost, false),
-			"Make turn 3 perfect: collect at least one particle and lose no particle or density, for +%d each. The best known play does; this attempt lost particles." % GameTypes.PERFECT_TURN_BONUS)
-	var both: Array[String] = ["collected nothing", "ended with chaos outside the Equilibrium zone"]
+			"Make wave 3 perfect: bring every particle to an Observer. A perfect wave earns %d points. Some particles were lost." % GameTypes.PERFECT_TURN_BONUS)
+	var both: Array[String] = ["Nothing reached an Observer.", "Chaos ended outside the Equilibrium zone."]
 	var text: String = MissedPattern.perfect_text([1, 2], both, true)
-	assert_true(text.begins_with("Make turns 1 and 2 perfect: collect at least one particle, lose no particle or density and keep chaos in the Equilibrium zone"), text)
-	assert_true(text.ends_with("this attempt collected nothing and ended with chaos outside the Equilibrium zone."), text)
-	assert_eq(MissedPattern.value_text([2], 18, 15, ""), "Same patterns, less density: on turn 2 the best known play brings 18 density into the Observers, this attempt 15.")
+	assert_eq(text, "Make waves 1 and 2 perfect: bring every particle to an Observer and end with chaos in the Equilibrium zone. A perfect wave earns 100 points. Nothing reached an Observer. Chaos ended outside the Equilibrium zone.")
+	assert_eq(MissedPattern.value_text([2], 18, 15, ""), "On wave 2 the best play brings particles worth 18 to the Observers; this try brought 15.")
+	assert_eq(MissedPattern.efficiency_text(), "End with fewer pieces on the board, as the best play does. Each piece you keep in the tray earns 50 points. Look for one that does not change where the particles go.")
+	assert_eq(MissedPattern.near_miss_text(), "End the last wave with chaos inside the Equilibrium zone, at most 5 from an edge. That earns 200 points.")
+	assert_eq(MissedPattern.balance_text(4, true, 30.0, 70.0), "End wave 4 with chaos inside the Equilibrium zone, from 30% to 70%. The best play does; this try ended above it.")
+	assert_eq(MissedPattern.balance_text(4, false, 30.0, 70.0), "End wave 4 with chaos inside the Equilibrium zone, from 30% to 70%. The best play does; this try ended below it.")
 	for sample: String in [text, MissedPattern.value_text([2, 4], 18, 15, "Let more particles of one type meet at a Kin before they are collected.")]:
 		_assert_no_spoiler(sample, "fallback text")
 	# The spoiler check itself catches cell words.
@@ -1167,17 +1175,17 @@ func test_change_text_kinds() -> void:
 	var multiplier: int = GameTypes.OpType.MULTIPLIER
 	var subtractor: int = GameTypes.OpType.SUBTRACTOR
 	var base: Dictionary = {"sequence": [multiplier, subtractor], "wave": 0, "never": true, "short": true, "turns": [2], "reference_count": 2, "attempt_count": 0}
-	assert_true(MissedPattern.change_text(base, [[subtractor, multiplier]]).begins_with("Same operators, new order"), "the same operators, swapped")
-	assert_true(MissedPattern.change_text(base, [[multiplier]]).begins_with("After the Echo, send"), "half done")
-	assert_true(MissedPattern.change_text(base, [[adder]]).contains("through two operators, not one"), "one operator short")
-	assert_true(MissedPattern.change_text(base, []).contains("through two operators before it is collected"), "nothing collected")
+	assert_eq(MissedPattern.change_text(base, [[subtractor, multiplier]]), "Same pieces, new order: send the Amplitude circle particles through an Echo and then a Tide, in that order.", "the same operators, swapped")
+	assert_eq(MissedPattern.change_text(base, [[multiplier]]), "After the Echo, send the Amplitude circle particles on through a Tide.", "half done")
+	assert_eq(MissedPattern.change_text(base, [[adder]]), "Send the Amplitude circle particles through two pieces, not one: an Echo and then a Tide.", "one operator short")
+	assert_eq(MissedPattern.change_text(base, []), "Send the Amplitude circle particles through two pieces on their way to an Observer: an Echo and then a Tide.", "nothing collected")
 	# A combo fires where its last operator acts, not at a collector: level
-	# 23's Full Spectrum ends in a shatter, so its advice never says "collected".
+	# 23's Full Spectrum ends in a shatter, so its advice names no Observer.
 	var combo: Dictionary = base.duplicate(true)
 	combo["kind"] = MissedPattern.KIND_COMBO
-	assert_eq(MissedPattern.change_text(combo, []), "Send %s through two operators: an Echo and then a Tide." % MissedPattern.wave_text(0), "a combo is not about collecting")
+	assert_eq(MissedPattern.change_text(combo, []), "Send %s through two pieces: an Echo and then a Tide." % MissedPattern.particles_text(0), "a combo is not about collecting")
 	combo["sequence"] = [multiplier]
-	assert_false(MissedPattern.change_text(combo, []).contains("collected"), "a one-step combo either")
+	assert_false(MissedPattern.change_text(combo, []).contains("Observer"), "a one-step combo either")
 	var fewer: Dictionary = base.duplicate(true)
 	fewer["never"] = false
 	fewer["attempt_count"] = 1
@@ -1186,10 +1194,10 @@ func test_change_text_kinds() -> void:
 	late["never"] = false
 	late["short"] = false
 	late["turns"] = [3]
-	assert_true(MissedPattern.change_text(late, []).begins_with("Keep it going on turn 3"), "same total, missing on one turn")
+	assert_true(MissedPattern.change_text(late, []).begins_with("Keep it going on wave 3"), "same total, missing on one turn")
 	for text: String in [MissedPattern.change_text(base, [[subtractor, multiplier]]), MissedPattern.change_text(base, [[multiplier]])]:
 		_assert_no_spoiler(text, "change text")
-		assert_true(text.contains(MissedPattern.wave_text(0)), "names the wave by colour and shape: " + text)
+		assert_true(text.contains(MissedPattern.particles_text(0)), "names the particles by type and shape: " + text)
 
 
 func test_names_and_words() -> void:
@@ -1198,11 +1206,11 @@ func test_names_and_words() -> void:
 	assert_eq(MissedPattern.sequence_name([adder]), "Through a Kin")
 	assert_eq(MissedPattern.sequence_name([adder, multiplier]), "Kin then Echo")
 	assert_eq(MissedPattern.sequence_words([adder, multiplier]), "a Kin and then an Echo")
-	assert_eq(MissedPattern.turns_text([3]), "turn 3")
-	assert_eq(MissedPattern.turns_text([1, 2, 4]), "turns 1, 2 and 4")
-	assert_eq(MissedPattern.wave_text(-1), "the wave")
-	var wave: String = MissedPattern.wave_text(1)
-	assert_true(wave.contains(GameTypes.particle_type_name(1)) and wave.contains(GameTypes.PARTICLE_SHAPE_NAMES[1]), "colour and shape: " + wave)
+	assert_eq(MissedPattern.waves_text([3]), "wave 3")
+	assert_eq(MissedPattern.waves_text([1, 2, 4]), "waves 1, 2 and 4")
+	assert_eq(MissedPattern.particles_text(-1), "the particles")
+	var stream: String = MissedPattern.particles_text(1)
+	assert_true(stream.contains(GameTypes.particle_type_name(1)) and stream.contains(GameTypes.PARTICLE_SHAPE_NAMES[1]), "type and shape: " + stream)
 	assert_eq(MissedPattern.spoken({}), "")
 
 

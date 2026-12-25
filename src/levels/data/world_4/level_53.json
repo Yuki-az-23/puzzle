@@ -3,15 +3,15 @@
   "number": 53,
   "name": "Count the Clusters",
   "world": 4,
-  "intro": "The Prism breaks two clusters; the Kin passes one whole.",
-  "hint": "Two clusters at a Kin merge into one 9; the rest never arrives. Count each Emitter's clusters: the Prism takes the stream with two, the Kin turns the stream with one.",
+  "intro": "The Prism breaks two 9s; the Kin passes one whole.",
+  "hint": "Two 9s at a Kin merge into one 9; the rest never arrives. Count the 9s of each stream: the Prism takes the stream with two, the Kin turns the one with one.",
   "tutorial": [
     {
-      "caption": "Two clusters at a [adder:Kin]: | [bad:only 9] arrive",
+      "caption": "Two 9s at a [adder:Kin]: | [bad:only 9] arrive",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 9, "wave": [2]}],
-        "collection_zones": [{"position": [2, 0], "accepts": ["red", "blue"], "required": 9}],
+        "collection_zones": [{"position": [2, 0], "accepts": ["red", "blue"], "required": 18}],
         "operators": [{"type": "adder", "pos": [2, 1], "dir": "up"}]
       }
     },

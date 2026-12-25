@@ -3,8 +3,8 @@
   "number": 64,
   "name": "Hold Equilibrium",
   "world": 5,
-  "intro": "Four types, one of each operator: make the Full Spectrum.",
-  "hint": "The board starts too calm: add some chaos. Amplitude and Frequency cross near four cells. In wave 2, move the Prism where Resonance crosses Frequency, facing down. Decay comes last: move the Prism up to where it crosses Frequency.",
+  "intro": "Four types, one of each piece: make the Full Spectrum.",
+  "hint": "The board starts too cold: heat it. Put the four pieces where Amplitude and Frequency cross. In wave 2, move the Prism where Resonance crosses Frequency, facing down. Decay comes last: move the Prism up to where it crosses Frequency.",
   "_design": {
     "exact_rule": "2026-12-17 exact rule: required set to the stored line's delivery (was 36); redesign in project 2.",
     "notes": "Finale: Full Spectrum (required) with all four colours, every wave a re-plan of the Prism (spec 15.12, 2026-12-02). Zone 42-63, start 32 (below the band). Best play (11550, chaos 41, 50, 55): Prism, Kin, Echo, Tide around [5,6]-[6,7] so Amplitude runs the full chain while Frequency joins at the Kin; wave 2: the Prism moves to [6,4] facing down, where the new Resonance stream (row 4, from the right) crosses Frequency's column, so Resonance and Frequency run the full chain and Amplitude joins at the Kin; wave 3: the Prism moves up to [6,3], where the new Decay stream (row 3, from the left) crosses Frequency. Required is 36 of 63 delivered. Auto-pulse 60 s per wave (spec 15.36), the tightest in World 5 and still a full minute: four operators to place, then one move per wave.",
@@ -19,9 +19,6 @@
   },
   "tutorial": [
     {
-      "caption": "Four types, | four operators"
-    },
-    {
       "caption": "[divider:Prism], [adder:Kin], [multiplier:Echo], [subtractor:Tide]: | [combo:Full Spectrum]",
       "demo": {
         "grid_size": [7, 3],
@@ -31,12 +28,8 @@
       }
     },
     {
-      "caption": "Too calm: add [chaos:chaos] | to reach the [good:zone]",
+      "caption": "Too cold at first: | [chaos:heat] it up",
       "point": "gauge"
-    },
-    {
-      "caption": "Decay comes last, | from a new side",
-      "point": "wave"
     }
   ],
   "grid_size": [12, 12],

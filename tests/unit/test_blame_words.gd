@@ -61,11 +61,20 @@ const PARTICLE_SENSE: Dictionary = {
 	"Wave finished. %d collected, %d lost. Plus %d point, combo multiplier %d.": "a count of particles",
 	"Wave finished. %d collected, %d lost. Plus %d points.": "a count of particles",
 	"Wave finished. %d collected, %d lost. Plus %d point.": "a count of particles",
-	# attempt_analysis.gd: the chaos tip, after notes about lost particles.
-	"Lower chaos: collect more, lose fewer, and merge with %s or resolve with %s.": "fewer particles",
+	# game_board.gd: what a cell that gets more than 9 says (CAP LOSS).
+	"%d at most: %d lost": "the number over 9",
+	"%d lost": "the number over 9",
+	# attempt_analysis.gd: the note of a Kin that was given more than 9.
+	"%s: a %s was given %d. It keeps %d; %d was lost.": "the number over 9",
+	"%s: a %s was given %d. It keeps %d; %d were lost.": "the number over 9",
+	"%s: a %s was given more than %d. It keeps %d; %d was lost.": "the number over 9",
+	"%s: a %s was given more than %d. It keeps %d; %d were lost.": "the number over 9",
 	# Level 29: the density over 9 is lost (the level's new limit).
 	"New: at most 9; the rest is lost.": "the density over 9",
-	"Over 9, the rest is lost: give one stream its own road. Rewind takes back a wave.": "the density over 9",
+	"Over 9, the rest is lost: give one stream its own road.": "what is over 9",
+	"A [adder:Kin] holds 9: | more is [bad:lost]": "what is over 9",
+	# Level 35: the particles that miss heat the gauge most.
+	"Wave 1 needs three Kin in a loop. When the 3s and 4s come, swap one Kin of the loop for a Tide: it cools the gauge. Catch each new stream before it is lost.": "a stream that misses",
 }
 
 ## Debug-only texts (not reached in play).

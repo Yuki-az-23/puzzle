@@ -125,7 +125,13 @@ extends Control
 ## (card_may_scroll(): the terms card everywhere; the choices upright and at
 ## 960x540 above font scale 1.0; the age card never), and
 ## tests/ui/test_shell_smoke.gd checks that the age card and the choices at
-## 1280x720, and at 960x540 up to font scale 1.0, do not scroll. The whole body is in the
+## 1280x720, and at 960x540 up to font scale 1.0, do not scroll. PARAGRAPHS
+## (audit design G9: the run-on text was a wall on a phone): the body shows
+## one paragraph per sentence (paragraphs(): one for each answer, one on
+## turning it off; the words are untouched) where the whole card then still
+## fits; where it would have to scroll for that, the text runs on as one,
+## so nothing is hidden or made smaller for it (grouped(), _fit_body()). The
+## whole body is in the
 ## announcement, so a screen reader never needs to scroll it. Upright
 ## (UiStyle.portrait_form()) the buttons stack, each the panel's full
 ## width, and their text wraps instead of widening the panel. A wrapped
@@ -159,11 +165,17 @@ extends Control
 ## (BUTTON_SMALL_STEP). ONE FULL ROW (owner, 2026-12-04): what the player
 ## agrees to is never a sliver over the buttons. Body shows at least
 ## BODY_LINES (2) whole lines, and only whole lines, so no line is cut
-## through its letters at the fold; when it would get less the TIGHT pass
+## through its letters at the fold; when it would get less, the title takes
+## one line, and when that is not enough the TIGHT pass
 ## runs as upright, `close` included, and there the buttons' text gets
 ## smaller (never under MIN_TEXT_PX) as far as each fits half the row on
 ## one line (_widest_button()). Body may then scroll (screens/shots.gd
-## card_may_scroll()).
+## card_may_scroll()). A card with a text is up to PANEL_WIDTH_SIDEWAYS x
+## font scale wide: longer lines, fewer of them.
+## THINNER GUTTERS (upright and sideways, audit design G9): where the text
+## would scroll although it has its least height, the gutters and the
+## padding shrink to TIGHT when the whole text then shows (_fit()), so at
+## font scale 1.0 the English question is whole on every phone.
 ## A wrapped button reports the height of its new width only later, so the
 ## fit works its height out itself (_button_height()); with the button's
 ## own, late answer the two fits (normal, TIGHT) would each undo the other
@@ -188,7 +200,9 @@ const UiStyle := preload("res://src/ui/ui_style.gd")
 const Names := preload("res://src/systems/names.gd")
 const PlayReport := preload("res://src/systems/play_report.gd")
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
+const GiveWay := preload("res://src/ui/give_way.gd")
 const I18n := preload("res://src/systems/i18n.gd")
+const TapGuard := preload("res://src/ui/tap_guard.gd")
 
 ## The question; %s is the game's title (Names.GAME_TITLE, never translated).
 const TITLE: String = "Help test %s?"
@@ -224,6 +238,13 @@ const NOT_NOW_DESCRIPTIONS: Array[String] = [
 ## After this many "Not now" answers the title no longer asks (see the header).
 const NOT_NOW_MAX: int = Shell.SettingsScript.PLAY_DATA_NOT_NOW_MAX
 const PANEL_WIDTH: float = 560.0
+## Sideways a card with a text takes the width the phone has: every line it
+## saves is a line that need not scroll.
+const PANEL_WIDTH_SIDEWAYS: float = 760.0
+## The gap between two paragraphs of the text, the first of these that lets
+## the whole card fit (PARAGRAPHS in the header); 0 still starts each
+## sentence on a line of its own.
+const PARAGRAPH_GAPS: Array[int] = [UiStyle.SPACE_2, UiStyle.SPACE_1, 0]
 ## The gutters and the panel's padding where the normal ones would make the
 ## body scroll on a compact landscape window (FIT in the header).
 const TIGHT: int = UiStyle.SPACE_2
@@ -278,6 +299,24 @@ var _body_scroll: ScrollContainer = null
 var _row: HFlowContainer = null
 var _done: bool = false
 var _fit_queued: bool = false
+
+
+## `text` cut after each sentence (a full stop and a space): a long text on
+## what is sent is shown as one short paragraph per sentence, so what each
+## answer sends stands on its own (audit design G9; Settings, Progress uses
+## it too). The words, their order and every stop stay as they are: joined
+## with a space the parts are `text` again.
+static func paragraphs(text: String) -> PackedStringArray:
+	var out: PackedStringArray = PackedStringArray()
+	var from: int = 0
+	var at: int = text.find(". ")
+	while at >= 0:
+		out.append(text.substr(from, at + 1 - from))
+		from = at + 2
+		at = text.find(". ", from)
+	if from < text.length():
+		out.append(text.substr(from))
+	return out
 
 
 ## True when a question should be asked now (see the header).
@@ -569,13 +608,19 @@ func _make_text(node_name: String) -> Label:
 func _show_view(which: StringName) -> void:
 	_view = which
 	var age_no: bool = _age() == Shell.SettingsScript.AGE_NO
+	# An answer is one the player has read the question of.
+	TapGuard.changed()
+	# The old buttons stay in the tree until the end of the frame (the finger
+	# that answered is still on one of them), hidden and under other names.
 	for button: Button in buttons:
-		_row.remove_child(button)
+		button.name = "Old" + String(button.name)
+		button.hide()
 		button.queue_free()
 	buttons.clear()
 	_body.text = ""
 	_detail.text = ""
 	_link.text = ""
+	_grouped = false
 	var spoken: String = ""
 	match which:
 		MODE_AGE:
@@ -637,8 +682,28 @@ func _body_spoken() -> String:
 	var parts: PackedStringArray = PackedStringArray()
 	for label: Label in [_body, _detail, _link]:
 		if not label.text.is_empty():
-			parts.append(label.text)
+			parts.append(label.text.replace("\n", " "))
 	return " ".join(parts)
+
+
+## True while the texts stand in paragraphs (PARAGRAPHS in the header).
+func grouped() -> bool:
+	return _grouped
+
+
+func _set_paragraph_gap(between: int) -> void:
+	for label: Label in [_body, _detail]:
+		if label.get_theme_constant(&"paragraph_spacing") != between:
+			label.add_theme_constant_override(&"paragraph_spacing", between)
+
+
+## Shows the body and the detail as paragraphs, or each as one running text.
+func _group_texts(on: bool) -> void:
+	if on == _grouped:
+		return
+	_grouped = on
+	for label: Label in [_body, _detail]:
+		label.text = "\n".join(paragraphs(label.text)) if on else label.text.replace("\n", " ")
 
 
 func _add_button(node_name: String, text: String, description: String, action: Callable) -> Button:
@@ -703,6 +768,8 @@ func _apply_look() -> void:
 
 ## The height _fit_body() last found for Body (may be negative).
 var _body_room_left: float = 0.0
+## The texts stand in paragraphs now (_group_texts()).
+var _grouped: bool = false
 ## The button text size the fit pass under way measures with (see FIT).
 var _measure_px: int = 0
 
@@ -724,6 +791,12 @@ func _fit() -> void:
 		# stacked buttons leave it less than its least height; sideways the
 		# window is short. The gutters and the panel's edge give way (TIGHT).
 		_fit_with(view, float(TIGHT), TIGHT, narrow)
+	elif narrow and body_scrolls():
+		# A line or two is under the fold: thinner gutters, only when the
+		# whole text then shows.
+		_fit_with(view, float(TIGHT), TIGHT)
+		if body_scrolls():
+			_fit_with(view, float(UiStyle.SPACE_4), UiStyle.SPACE_3)
 	_apply_button_px(_measure_px)
 	queue_redraw()
 
@@ -747,7 +820,8 @@ func _fit_with(view: Vector2, gutter: float, pad: int, close: bool = false) -> v
 	# short, and every line they save is a line of the text (BODY_LINES).
 	_measure_px = UiStyle.type_px(BUTTON_SMALL_STEP if close or _sideways() else BUTTON_STEP)
 	var side: float = maxf(gutter, float(UiStyle.SPACE_4)) if UiStyle.portrait_form() else gutter
-	var width: float = minf(float(UiStyle.px(int(PANEL_WIDTH))), view.x - side * 2.0)
+	var most: float = PANEL_WIDTH_SIDEWAYS if _sideways() and _body_scroll.visible else PANEL_WIDTH
+	var width: float = minf(float(UiStyle.px(int(most))), view.x - side * 2.0)
 	_column.add_theme_constant_override(&"separation", UiStyle.SPACE_1 if close else (UiStyle.SPACE_2 if compact else UiStyle.SPACE_3))
 	_row.add_theme_constant_override(&"h_separation", UiStyle.SPACE_2)
 	_row.add_theme_constant_override(&"v_separation", UiStyle.SPACE_1 if close else UiStyle.SPACE_2)
@@ -897,15 +971,33 @@ func _run_queued_fit() -> void:
 ## gives the scroll bar its width.
 func _fit_body(view: Vector2, inner: float, pad: float, gap: float, gutter: float) -> void:
 	_title.size = Vector2(inner, _title.size.y)
-	_set_text_width(inner)
-	var need: float = _texts_height()
 	_title.theme_type_variation = UiStyle.HEADER_LARGE
+	_title.remove_theme_font_size_override(&"font_size")
 	var room: float = _body_room(view, inner, pad, gap, gutter)
+	# In paragraphs where they fit (PARAGRAPHS), else as one running text.
+	_group_texts(true)
+	_set_text_width(inner)
+	var need: float = 0.0
+	for between: int in PARAGRAPH_GAPS:
+		_set_paragraph_gap(between)
+		need = _texts_height()
+		if need <= room:
+			break
+	if need > room:
+		_group_texts(false)
+		_set_text_width(inner)
+		need = _texts_height()
 	if need > room:
 		# Short of room (upright, or a long translation at font scale 2.0
 		# on a 960x540 window): a smaller title gives the body lines.
 		_title.theme_type_variation = UiStyle.HEADER_SMALL
 		room = _body_room(view, inner, pad, gap, gutter)
+		if _sideways() and room < float(BODY_LINES) * _body_line():
+			# Still less than BODY_LINES (a long title at font scale 2.0 on
+			# the smallest phone): the title on one line, or the buttons
+			# would be cut at the bottom.
+			_title.add_theme_font_size_override(&"font_size", GiveWay.fit_px(_title.get_theme_font(&"font"), _title.text, _title.get_theme_font_size(&"font_size"), inner))
+			room = _body_room(view, inner, pad, gap, gutter)
 	_body_room_left = room
 	var scrolls: bool = need > room
 	if scrolls:

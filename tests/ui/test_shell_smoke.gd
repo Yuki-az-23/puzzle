@@ -59,6 +59,7 @@ const HudIcons := preload("res://src/ui/hud_icons.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 const PlayDataConsent := preload("res://src/ui/play_data_consent.gd")
+const TapGuard := preload("res://src/ui/tap_guard.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
@@ -128,6 +129,8 @@ var _screens_seen: Array[StringName] = []
 
 
 func _initialize() -> void:
+	# This test taps faster than a person can.
+	TapGuard.off = true
 	process_frame.connect(_run, CONNECT_ONE_SHOT)
 	create_timer(WATCHDOG_SEC).timeout.connect(_on_watchdog)
 
@@ -794,7 +797,7 @@ func _test_controls() -> void:
 	_check(rows_ok, "one row per action (%d), each with Change, Add, Clear, Reset: focusable, >= 44 px, named and described" % actions.size())
 	_check(_row_keys(&"ui_up") == "Up arrow (always) or W", "Move up shows its fixed key and W (%s)" % _row_keys(&"ui_up"))
 	_check(_row_keys(&"ui_accept") == "Enter or Space (always)", "Confirm shows its fixed keys (%s)" % _row_keys(&"ui_accept"))
-	_check(_row_keys(&"remove_operator") == "X, Delete or Backspace", "Remove operator shows three keys (%s)" % _row_keys(&"remove_operator"))
+	_check(_row_keys(&"remove_operator") == "X, Delete or Backspace", "Remove piece shows three keys (%s)" % _row_keys(&"remove_operator"))
 	var up_caps: Dictionary = _row_caps(&"ui_up")
 	var keys_label: Control = _find("KeyRow_ui_up").find_child("KeysLabel", true, false) as Control
 	_check(up_caps["shown"] == true and up_caps["tokens"] == "{cap:Up arrow} (always) or {cap:W}" and up_caps["text"] == _row_keys(&"ui_up") and not keys_label.visible,
@@ -816,17 +819,17 @@ func _test_controls() -> void:
 	var change: Button = _find("Change_rotate_operator") as Button
 	change.grab_focus()
 	await _frames(2)
-	_check(change.accessibility_name == "Rotate operator: R. Change key", "the Change button reads '%s'" % change.accessibility_name)
+	_check(change.accessibility_name == "Rotate piece: R. Change key", "the Change button reads '%s'" % change.accessibility_name)
 	await _tap(&"ui_accept")
 	_check(screen.call(&"is_capturing_key") == true and screen.call(&"capture_action") == &"rotate_operator", "Enter on Change waits for a key")
-	_check(_last_announcement() == "Press a key for Rotate operator. Escape cancels.", "it is announced (%s)" % _last_announcement())
+	_check(_last_announcement() == "Press a key for Rotate piece. Escape cancels.", "it is announced (%s)" % _last_announcement())
 	_check(_row_keys(&"rotate_operator") == "Press a key now. Escape cancels.", "the row says it is waiting (%s)" % _row_keys(&"rotate_operator"))
 	_check(_row_caps(&"rotate_operator")["text"] == "Press a key now. Escape cancels.", "the keycap line says it is waiting (%s)" % _row_caps(&"rotate_operator")["tokens"])
 	await _key(KEY_Q)
 	_check(screen.call(&"is_capturing_key") == false and _bindings.custom_keys(KeyBindings.ROTATE) == [KEY_Q], "pressing Q binds it")
 	_check(_map_has(&"rotate_operator", KEY_Q) and not _map_has(&"rotate_operator", KEY_R), "the InputMap follows at once")
-	_check(_last_announcement() == "Rotate operator is now Q." and _label_text("StatusLabel") == "Rotate operator is now Q.", "it is announced and shown (%s)" % _last_announcement())
-	_check(_row_keys(&"rotate_operator") == "Q" and change.accessibility_name == "Rotate operator: Q. Change key", "the row shows the new key")
+	_check(_last_announcement() == "Rotate piece is now Q." and _label_text("StatusLabel") == "Rotate piece is now Q.", "it is announced and shown (%s)" % _last_announcement())
+	_check(_row_keys(&"rotate_operator") == "Q" and change.accessibility_name == "Rotate piece: Q. Change key", "the row shows the new key")
 	_check(_row_caps(&"rotate_operator")["tokens"] == "{cap:Q}", "the row's keycap shows the new key (%s)" % _row_caps(&"rotate_operator")["tokens"])
 	_check(_focus_name() == "Change_rotate_operator" and _screen_id() == &"settings", "focus stays where it was (%s)" % _focus_name())
 	_settings.call(&"flush")
@@ -837,7 +840,7 @@ func _test_controls() -> void:
 	# --- refused keys keep the capture open; Escape cancels it ----------------
 	await _tap(&"ui_accept")
 	await _key(KEY_P)
-	_check(screen.call(&"is_capturing_key") == true and _label_text("StatusLabel") == "P is already used by Start pulse. Rotate operator is unchanged. Press another key, or Escape to cancel.", "a key of another action is refused and named (%s)" % _label_text("StatusLabel"))
+	_check(screen.call(&"is_capturing_key") == true and _label_text("StatusLabel") == "P is already used by Start pulse. Rotate piece is unchanged. Press another key, or Escape to cancel.", "a key of another action is refused and named (%s)" % _label_text("StatusLabel"))
 	_check(_last_announcement() == _label_text("StatusLabel"), "the refusal is announced")
 	await _key(KEY_UP)
 	_check(screen.call(&"is_capturing_key") == true and _label_text("StatusLabel").begins_with("Up arrow always works as Move up"), "an arrow key is reserved (%s)" % _label_text("StatusLabel"))
@@ -850,30 +853,30 @@ func _test_controls() -> void:
 	_check(_bindings.custom_keys(KeyBindings.ROTATE) == [KEY_Q] and _bindings.custom_keys(KeyBindings.PULSE) == [KEY_P], "nothing changed meanwhile")
 	await _key(KEY_ESCAPE)
 	_check(screen.call(&"is_capturing_key") == false and _screen_id() == &"settings", "Escape cancels the capture and stays on the settings")
-	_check(_last_announcement() == "Cancelled. Rotate operator is still Q.", "the cancel is announced (%s)" % _last_announcement())
+	_check(_last_announcement() == "Cancelled. Rotate piece is still Q.", "the cancel is announced (%s)" % _last_announcement())
 	_check(_row_keys(&"rotate_operator") == "Q", "the row shows the key again")
 
 	# --- Right reaches Add, Clear and Reset ------------------------------------
 	await _tap(&"ui_right")
 	_check(_focus_name() == "Add_rotate_operator", "Right moves to Add (got %s)" % _focus_name())
 	await _tap(&"ui_accept")
-	_check(screen.call(&"is_capturing_key") == true and _last_announcement() == "Press a key to add for Rotate operator. Escape cancels.", "Add waits for a key (%s)" % _last_announcement())
+	_check(screen.call(&"is_capturing_key") == true and _last_announcement() == "Press a key to add for Rotate piece. Escape cancels.", "Add waits for a key (%s)" % _last_announcement())
 	await _key(KEY_E)
-	_check(_bindings.custom_keys(KeyBindings.ROTATE) == [KEY_Q, KEY_E] and _last_announcement() == "Rotate operator is now Q or E.", "a second key is added (%s)" % _last_announcement())
+	_check(_bindings.custom_keys(KeyBindings.ROTATE) == [KEY_Q, KEY_E] and _last_announcement() == "Rotate piece is now Q or E.", "a second key is added (%s)" % _last_announcement())
 	_check(_map_has(&"rotate_operator", KEY_Q) and _map_has(&"rotate_operator", KEY_E), "both keys are in the InputMap")
 	await _tap(&"ui_accept")
 	await _key(KEY_E)
-	_check(screen.call(&"is_capturing_key") == true and _label_text("StatusLabel").begins_with("E is already a key for Rotate operator."), "the same key twice is refused (%s)" % _label_text("StatusLabel"))
+	_check(screen.call(&"is_capturing_key") == true and _label_text("StatusLabel").begins_with("E is already a key for Rotate piece."), "the same key twice is refused (%s)" % _label_text("StatusLabel"))
 	await _key(KEY_ESCAPE)
 	await _tap(&"ui_right")
 	_check(_focus_name() == "Clear_rotate_operator", "Right moves to Clear (got %s)" % _focus_name())
 	await _tap(&"ui_accept")
-	_check(_bindings.custom_keys(KeyBindings.ROTATE).is_empty() and _last_announcement() == "Rotate operator has no key now.", "Clear removes the keys (%s)" % _last_announcement())
+	_check(_bindings.custom_keys(KeyBindings.ROTATE).is_empty() and _last_announcement() == "Rotate piece has no key now.", "Clear removes the keys (%s)" % _last_announcement())
 	_check(_row_keys(&"rotate_operator") == "No key" and InputMap.has_action(&"rotate_operator") and InputMap.action_get_events(&"rotate_operator").is_empty(), "the row reads 'No key' and the action has no key")
 	await _tap(&"ui_right")
 	_check(_focus_name() == "Reset_rotate_operator", "Right moves to Reset (got %s)" % _focus_name())
 	await _tap(&"ui_accept")
-	_check(_bindings.custom_keys(KeyBindings.ROTATE) == [KEY_R] and _last_announcement() == "Rotate operator is back to R.", "Reset restores the default (%s)" % _last_announcement())
+	_check(_bindings.custom_keys(KeyBindings.ROTATE) == [KEY_R] and _last_announcement() == "Rotate piece is back to R.", "Reset restores the default (%s)" % _last_announcement())
 	await _tap(&"ui_right")
 	_check(_focus_name() == "Reset_rotate_operator", "Right on the last button stays (got %s)" % _focus_name())
 	await _tap(&"ui_down")
@@ -929,7 +932,7 @@ func _test_controls() -> void:
 	_bindings.rebind(KeyBindings.ROTATE, KEY_Q)
 	_bindings.rebind(KeyBindings.HINT, KEY_R)
 	(_find("Reset_rotate_operator") as Button).emit_signal(&"pressed")
-	_check(_bindings.custom_keys(KeyBindings.ROTATE) == [KEY_Q] and _label_text("StatusLabel").begins_with("Cannot reset Rotate operator: R is now used by Show hint."), "resetting onto a key that is in use is refused (%s)" % _label_text("StatusLabel"))
+	_check(_bindings.custom_keys(KeyBindings.ROTATE) == [KEY_Q] and _label_text("StatusLabel").begins_with("Cannot reset Rotate piece: R is now used by Show hint."), "resetting onto a key that is in use is refused (%s)" % _label_text("StatusLabel"))
 
 	# --- Reset all controls: press twice ---------------------------------------
 	var reset_all: Button = _find("ResetControlsButton") as Button
@@ -1027,24 +1030,18 @@ func _test_key_hints() -> void:
 		# first visit): the boards below open with no tutorial over them.
 		_save.call(&"mark_all_tutorials_seen")
 		await _navigate(&"game", {"level_number": 1})
-		var rotate: Button = _find("RotateButton") as Button
-		var remove: Button = _find("RemoveButton") as Button
 		var pulse: Button = _find("PulseButton") as Button
 		var hint: Button = _find("HintButton") as Button
 		var restart: Button = _find("RestartButton") as Button
 		var menu: Button = _find("MenuButton") as Button
 		var adder: Button = _find("AdderButton") as Button
-		# Simpler start (HudReveal): level 1 hides Rotate and Remove; they keep
-		# their keys for when they appear. ICON BUTTONS (hud.gd): an icon
-		# button draws no keycap; its key is in its tooltip and description.
-		_check(rotate != null and remove != null and not rotate.is_visible_in_tree() and not remove.is_visible_in_tree(),
-			"level 1 hides Rotate and Remove")
-		_check(rotate != null and HudIcons.icon_of(rotate) == &"rotate" and Keycap.key_of(rotate).is_empty() and rotate.text.is_empty()
-			and rotate.accessibility_description.ends_with("Shortcut: Q.") and rotate.tooltip_text.contains("Q"), "the Rotate button names Q in its tooltip and description (%s)" % (rotate.tooltip_text if rotate != null else ""))
-		_check(remove != null and Keycap.key_of(remove).is_empty() and remove.accessibility_description.ends_with("Shortcut: X, Delete or Backspace."), "the Remove button names its three keys")
+		# ICON BUTTONS (hud.gd): an icon button draws no keycap; its key is in
+		# its tooltip and description. No button stands on the board (audit
+		# 2026-12-22): Q still turns and X still removes.
+		_check(_find("RotateButton") == null and _find("RemoveButton") == null, "the HUD has no Rotate and no Remove button")
 		_check(pulse != null and HudIcons.icon_of(pulse) == &"play" and HudIcons.word_of(pulse) == "Pulse" and pulse.tooltip_text.contains("P") and pulse.accessibility_description.ends_with("Shortcut: P."), "the Pulse button names P")
-		var tip: Control = rotate.call(&"_make_custom_tooltip", rotate.tooltip_text) as Control if rotate != null else null
-		_check(tip is RichTextLabel and str(tip.accessibility_name).ends_with("Shortcut: Q."), "the Rotate tooltip draws its key as a keycap and reads it as text (%s)" % (tip.accessibility_name if tip != null else "none"))
+		var tip: Control = restart.call(&"_make_custom_tooltip", restart.tooltip_text) as Control if restart != null else null
+		_check(tip is RichTextLabel and str(tip.accessibility_name).ends_with("Shortcut: F5."), "the Restart tooltip draws its key as a keycap and reads it as text (%s)" % (tip.accessibility_name if tip != null else "none"))
 		if tip != null:
 			tip.free()
 		var adder_tip: Control = adder.call(&"_make_custom_tooltip", adder.tooltip_text) as Control if adder != null else null
@@ -1067,22 +1064,29 @@ func _test_key_hints() -> void:
 		level_data.hint = "Press {key:rotate_operator}, or {keys:remove_operator}."
 		# A change while the board is open reaches its texts as well.
 		_bindings.rebind(KeyBindings.ROTATE, KEY_Y)
-		_check(rotate.accessibility_description.ends_with("Shortcut: Y.") and rotate.tooltip_text.contains("Y"), "a change while the board is open reaches the HUD tooltip and description (%s)" % rotate.accessibility_description)
+		var tutorial: Button = _find("TutorialButton") as Button
+		_bindings.rebind(KeyBindings.TUTORIAL, KEY_G)
+		_check(tutorial != null and tutorial.accessibility_description.ends_with("Shortcut: G.") and tutorial.tooltip_text.contains("G"), "a change while the board is open reaches the HUD tooltip and description (%s)" % (tutorial.accessibility_description if tutorial != null else "none"))
 		# The hint is drawn on the board (spec 15.17); the level's hint text
-		# only reaches the screen reader, with its {key:...} tokens filled in.
+		# is on the Hint button with its {key:...} tokens filled in, and the
+		# first press writes it on the status line.
 		board.call(&"close_dialog")
 		board.call(&"show_hint")
 		_check(bool(board.call(&"is_hint_visible")) and not bool(board.call(&"is_dialog_open")), "the hint is drawn on the board, no text panel opens")
 		_check(hint != null and hint.accessibility_description.ends_with("Press Y, or X, Delete or Backspace."), "the Hint button reads the level hint with its keys filled in (%s)" % (hint.accessibility_description if hint != null else ""))
 		var overlay: Control = board.call(&"get_hint_overlay") as Control
 		_check(overlay != null and overlay.accessibility_description == "Press Y, or X, Delete or Backspace.", "the hint overlay describes it the same way (%s)" % (overlay.accessibility_description if overlay != null else "missing"))
+		var help: Label = _find("Status") as Label
+		_check(help != null and help.text == "Press Y, or X, Delete or Backspace.", "and the first press writes it on the status line ('%s')" % (help.text if help != null else "missing"))
 		board.call(&"hide_hint")
-		if bool(_levels.call(&"has_level", 29)):
-			await _navigate(&"game", {"level_number": 29})
+		if bool(_levels.call(&"has_level", 32)):
+			# Level 32: the first with Rewind (from 30) whose board is
+			# stacked at 1280x720 (30 and 31 have the wings, no key line).
+			await _navigate(&"game", {"level_number": 32})
 			var hud_five: Control = _find("HUD") as Control
 			var line_five: String = Keycap.plain_text(str(hud_five.call(&"key_line_text"))) if hud_five != null else ""
 			_check(line_five.contains("Y turn") and line_five.contains("B rewind") and line_five.contains("remove"),
-				"level 29's key line names turn and rewind with the bound keys (%s)" % line_five)
+				"level 32's key line names turn and rewind with the bound keys (%s)" % line_five)
 			var old_size: Vector2i = root.size
 			root.size = Vector2i(1280, 720)
 			await _frames(4)
@@ -1090,7 +1094,7 @@ func _test_key_hints() -> void:
 			_check(kl != null and kl.is_visible_in_tree(), "the key line is visible on a landscape keyboard board")
 			# The key line is the first part to give way (BoardLayout's
 			# key_line step, spec 15.34) and the wings have none (design B.2):
-			# at 960x540 (wings for level 29 in some forms),
+			# at 960x540 (wings),
 			# 390x664 and 390x844 it shows exactly when the plan places it
 			# (a &"key_line" rect), as the last row under the control row and
 			# Pulse.
@@ -1104,7 +1108,7 @@ func _test_key_hints() -> void:
 				_check(kl_small != null and kl_small.is_visible_in_tree() == kept
 					and (not kept or (pulse_small != null and kl_small.get_global_rect().position.y >= pulse_small.get_global_rect().end.y - 0.5
 						and kl_small.get_global_rect().end.y <= hud_small.get_global_rect().end.y + 0.5)),
-					"level 29 at %dx%d: the key line shows as the last row exactly when the plan places it (placed: %s, %s)" % [small.x, small.y, str(kept), str((hud_small.call(&"layout_plan") as Dictionary).get(&"arrangement", &"")) if hud_small != null else ""])
+					"level 32 at %dx%d: the key line shows as the last row exactly when the plan places it (placed: %s, %s)" % [small.x, small.y, str(kept), str((hud_small.call(&"layout_plan") as Dictionary).get(&"arrangement", &"")) if hud_small != null else ""])
 			root.size = old_size
 			await _frames(2)
 	else:
@@ -1162,7 +1166,8 @@ func _test_text_entry() -> void:
 	_check_screen(&"title", "TitleScreen")
 
 
-## Plays level 1 with or without its stored solution and returns the summary.
+## Plays level 1 with or without its stored solution and returns the summary,
+## with the attempt record in it under "record" (_complete_params()).
 func _play_level_one(with_solution: bool) -> Dictionary:
 	var level: LevelData = _levels.call(&"load_level", 1)
 	if level == null:
@@ -1176,7 +1181,9 @@ func _play_level_one(with_solution: bool) -> Dictionary:
 		if with_solution:
 			session.apply_actions(session.solution_actions_for_current_turn())
 		session.resolve_pulse()
-	return session.get_summary()
+	var summary: Dictionary = session.get_summary()
+	summary["record"] = session.get_attempt_record()
+	return summary
 
 
 ## The density the first collector of level 1 asks for (0 when the level
@@ -1217,6 +1224,7 @@ func _complete_params(level_number: int, summary: Dictionary) -> Dictionary:
 		"stars": summary.get("stars", 0),
 		"best_score": summary.get("score", 0),
 		"summary": summary,
+		"attempt_record": summary.get("record", {}),
 	}
 
 
@@ -1231,9 +1239,9 @@ func _test_level_complete() -> void:
 	var real_stars: Control = _find("Stars") as Control
 	_check(real_stars != null and int(real_stars.get(&"earned")) == 3, "level 1: the stored best line earns 3 stars")
 	_check(_find("Score") == null and _find("Best") == null, "level 1: no score and no best score")
-	_check(_label_text("Par") == "You used 1; best is 1.", "level 1: the par line ('%s')" % _label_text("Par"))
+	_check(_label_text("Par") == "1 piece: that is the best.", "level 1: the par line ('%s')" % _label_text("Par"))
 	var real_tabs: Control = _find("Tabs") as Control
-	_check((real_tabs == null or not real_tabs.is_visible_in_tree()) and _find("WhatWentWrong") == null, "level 1: Summary only, no What happened")
+	_check((real_tabs == null or not real_tabs.is_visible_in_tree()) and _find("WhatWentWrong") == null and _find("SummaryBody") == null, "level 1: the outcome stands alone, no page")
 
 	_section("level complete: win")
 	var win: Dictionary = _play_level_one(true)
@@ -1246,7 +1254,7 @@ func _test_level_complete() -> void:
 	# These hand-built params leave "by_pieces" out, so the screen is laid out
 	# as for a score level; level 1's real result is checked above.
 	_check(_label_text("Best").contains(str(win.get("score", 0))), "the best score is shown (%s)" % _label_text("Best"))
-	_check(_find("Breakdown") != null, "the summary breakdown is shown")
+	_check(_find("Points") != null, "the points of the score are shown")
 	_check(_find("RetryButton") != null and _find("LevelSelectButton") != null, "Retry and Level select exist")
 	var next_n: int = 2
 	var has_next: bool = _levels.call(&"has_level", next_n)
@@ -1314,11 +1322,17 @@ func _test_level_complete() -> void:
 	_section("level complete: the last level")
 	await _navigate(&"level_complete", {"level_number": 64, "outcome": &"win", "score": 5000, "stars": 2, "best_score": 5000, "summary": {}})
 	_check_screen(&"level_complete", "LevelComplete")
-	_check(_find("Ending") != null, "the ending message is shown after level 64")
+	# "All 64 levels are complete" only when they are: a save from before the
+	# first stretch has 2-10 open and never played (R9, 2026-12-24).
+	_check(_find("Ending") == null, "with levels never won, no text says that all 64 are complete")
+	for n: int in range(1, 65):
+		_save.call(&"record_result", n, 100, 1)
+	await _navigate(&"level_complete", {"level_number": 64, "outcome": &"win", "score": 5000, "stars": 2, "best_score": 5000, "summary": {}})
+	_check(_find("Ending") != null and (_find("Ending") as Label).text.contains("all 64 levels are complete"), "the ending message is shown after level 64 when every level is won")
 	_check(_find("NextButton") == null, "there is no Next level after level 64")
 	_check(_focus_name() == "RetryButton", "after level 64 Retry has the first focus (got %s)" % _focus_name())
 	_check_main_button("RetryButton", "level 64")
-	_check(_find("Breakdown") == null, "no breakdown without a summary")
+	_check(_find("Points") == null and _find("Breakdown") == null, "no points and no breakdown without a record and a summary")
 
 	_section("level complete: incomplete")
 	var lost: Dictionary = _play_level_one(false)
@@ -1329,7 +1343,7 @@ func _test_level_complete() -> void:
 	# The amount comes from the level file: level 1 has been rebalanced before
 	# (7, then 3), and this check is about the sentence, not about the number.
 	var needed: int = _level_one_required()
-	_check(needed > 0 and _label_text("Reason1").contains("received 0 of %d density" % needed),
+	_check(needed > 0 and _label_text("Reason1") == "The Observer got 0 of %d." % needed,
 		"it says what the collector still needed, 0 of %d (%s)" % [needed, _label_text("Reason1")])
 	_check(_find("Tip1") != null, "it says what to try")
 	_check(_find("NextButton") == null and _find("Stars") == null, "no Next level and no stars on a failure")
@@ -1358,7 +1372,7 @@ func _test_level_complete() -> void:
 	await _navigate(&"level_complete", _complete_params(21, overload))
 	_check_screen(&"level_complete", "LevelComplete")
 	_check(_label_text("Heading") == "Overlord", "the heading reads 'Overlord'")
-	_check(_label_text("Reason1").contains("97%") and _label_text("Reason1").contains("turn 2 of 5"), "it gives the chaos value and the turn (%s)" % _label_text("Reason1"))
+	_check(_label_text("Reason1").contains("97%") and _label_text("Reason1").begins_with("Wave 2: "), "it gives the chaos value and the wave (%s)" % _label_text("Reason1"))
 	_check(_find("Tip1") != null and _find("RetryButton") != null and _find("NextButton") == null, "tips, Retry, no Next level")
 
 	_section("level complete: stasis")
@@ -1524,12 +1538,14 @@ func _test_what_went_wrong() -> void:
 	_check_screen(&"level_complete", "LevelComplete")
 	_check(_label_text("Heading") == "Not yet", "the failure heading is kept")
 	_check(_find("Lead") != null, "the lead is kept")
-	_check(_find("MistakesTitle") != null and _label_text("MistakesTitle") == "What happened", "a 'What happened' section is shown")
+	_check(str(_screen().call(&"current_tab")) == "mistakes" or not (_find("Tabs") as Control).visible, "it opens on What happened")
 	_check(_find("Reason1") == null and _find("Tip1") == null, "the specific mistakes replace the generic reasons and tips")
 	var first: Control = _find("Mistake1") as Control
 	_check(first != null and first.focus_mode == Control.FOCUS_ALL, "each mistake is an entry that takes keyboard focus")
 	var head: Label = first.find_child("Head", true, false) as Label if first != null else null
-	_check(head != null and head.text.contains("Cost the win"), "the first mistake cost the win (%s)" % (head.text if head != null else "?"))
+	_check(head != null and head.text == str((mistakes[0] as Dictionary)["title"]), "its title is the note's sentence (%s)" % (head.text if head != null else "?"))
+	var cost: Label = first.find_child("Cost", true, false) as Label if first != null else null
+	_check(cost != null and cost.text == "This cost the win.", "the first one cost the win (%s)" % (cost.text if cost != null else "?"))
 	_check(first != null and first.find_child("Pictogram", true, false) != null, "it has a pictogram")
 	_check(first != null and str(first.accessibility_name).begins_with("Note 1 of %d." % mistakes.size()), "its accessible name counts it (%s)" % (first.accessibility_name if first != null else ""))
 	_check(_find("Mistake%d" % mistakes.size()) != null and _find("Mistake%d" % (mistakes.size() + 1)) == null, "one entry per listed mistake")
@@ -1607,8 +1623,8 @@ func _test_what_went_wrong() -> void:
 		await _navigate(&"level_complete", win_params)
 		_check_screen(&"level_complete", "LevelComplete")
 		_check(_label_text("Heading") == "Level complete", "the win heading (level %d, %d stars)" % [partial.level.number, partial.stars])
-		_check(_find("MistakesTitle") != null, "a 'What happened' section is shown")
-		_check(_label_text("StarLine").contains("short of %d stars" % (partial.stars + 1)), "it says how far the next star is (%s)" % _label_text("StarLine"))
+		_check(str(_screen().call(&"current_tab")) == "mistakes", "it opens on What happened")
+		_check(_label_text("StarLine").ends_with("%d stars." % (partial.stars + 1)), "it says how far the next star is (%s)" % _label_text("StarLine"))
 		_check(_find("Mistake1") != null, "at least one mistake is listed")
 		_check(_find("NoMistakes") == null, "no 'Nothing to note' line")
 		var win_spoken: String = str(_screen().call(&"_announcement"))

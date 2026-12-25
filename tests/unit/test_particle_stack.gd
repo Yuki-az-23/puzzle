@@ -169,5 +169,10 @@ func test_board_and_tutorial_have_no_fan_of_their_own() -> void:
 		assert_eq(source.find("func _stack_scale("), -1, "%s has no scale table of its own" % path)
 		if not path.ends_with("tutorial_stage.gd"):
 			assert_true(source.find(".line_up(") >= 0, "%s lines its stacks up with the ParticleSpawner" % path)
+	# The still picture's beads stand where TutorialPicture puts them (audit
+	# design 2026-12-22, section C), which asks StackLine.
 	var stage: String = FileAccess.get_file_as_string("res://src/ui/tutorial_stage.gd")
-	assert_true(stage.find("StackLine.slots(") >= 0, "the tutorial's still picture uses StackLine too")
+	assert_true(stage.find("TutorialPicture.plan(") >= 0, "the tutorial's still picture is TutorialPicture's")
+	var picture: String = FileAccess.get_file_as_string("res://src/ui/tutorial_picture.gd")
+	assert_true(picture.find("StackLine.slots(") >= 0, "the tutorial's still picture uses StackLine too")
+	assert_eq(picture.find("_stack_offset("), -1, "and has no ring fan of its own")

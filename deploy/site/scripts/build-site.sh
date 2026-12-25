@@ -89,10 +89,11 @@ else
     fi
   done
   # The engine (~37 MB) is over Cloudflare's 25 MiB limit for one static
-  # file. Keep it gzipped; the Worker serves it as index.wasm with
-  # Content-Encoding: gzip (src/worker.ts).
-  gzip -9 -n -c "$DIST/play/index.wasm" > "$DIST/play/index.wasm.gz"
-  rm "$DIST/play/index.wasm"
+  # file, and Cloudflare packs neither it nor the .pck by itself. Keep both as
+  # .br and .gz; the Worker serves them under their own names with the right
+  # Content-Encoding (src/site.ts, servePacked). About a minute.
+  echo "build-site: packing the engine and the game package (about a minute)..."
+  node "$SITE_DIR/scripts/pack.mjs" "$DIST/play/index.wasm" "$DIST/play/index.pck"
 fi
 
 # ---- the game's service worker ---------------------------------------------------

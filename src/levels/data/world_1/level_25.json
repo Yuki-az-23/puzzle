@@ -4,7 +4,7 @@
   "name": "Either Way",
   "world": 1,
   "intro": "Turn the Kin [+] to face the Observer of the type that comes.",
-  "hint": "Look at which Emitter sends this wave, then turn the Kin to face that type's Observer.",
+  "hint": "The Kin belongs between the Observers, facing the one whose type comes.",
   "tutorial": [
     {
       "caption": "Turn the [adder:Kin] | to its [collector:Observer]",

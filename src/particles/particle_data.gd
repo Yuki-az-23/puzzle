@@ -94,7 +94,7 @@ func snapshot() -> Dictionary:
 	}
 
 
-## Screen-reader / debug description, e.g. "Amplitude circle particle, density 5, drifting".
+## Screen-reader / debug description, e.g. "Amplitude circle particle worth 5, drifting".
 func describe() -> String:
 	return GameTypes.describe_particle(type, density, state)
 

@@ -1,12 +1,7 @@
 extends Node2D
 ## The board's "ParticleLayer": creates and owns the particle visuals of the
 ## cascade replay and draws the short effects around them (collect, lost,
-## floating texts, the perfect turn's crystal, the operators' light) and
-## what a Tide leaves behind.
-##
-## EFFECT_CRYSTAL (a perfect turn, spec 4 "Equilibrium Wave"): a crystal
-## grows where a particle was collected and fades. It is motion: the board
-## does not play it under reduced motion.
+## floating texts, the operators' light) and what a Tide leaves behind.
 ##
 ##     const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
 ##
@@ -38,6 +33,25 @@ extends Node2D
 ## the pill's own colour; without it the sign is drawn lit.
 ## `signs_facing` false draws every sign (also one over a Tide's ghost) with
 ## no facing, for pills that have none (the title's stage).
+##
+## NUMBERS (phone audit 2026-12-22, #174 and #211; the rules are the pure
+## BeadNumbers): a bead big enough carries its own number; for a line of
+## smaller ones the child "Numbers" (above the signs, under the effects)
+## writes it on one small dark plate beside them, in the particles' colour,
+## that goes with them. Once per landing (after line_up(), with the next
+## drawing) it is settled on which side of the line it stands
+## (Particle.number_side): whole inside `number_room` (the grid, in layer
+## pixels), off the other plates and, where the caller gives `place_free` (a Callable: Rect2 -> bool), off what the cells
+## draw. On its way it fades before another line's plate and before the boxes
+## of `number_keep_off` (the board: the Observers' numbers). Every plate is in
+## one triangle list. None in the wireframe, none
+## while `number_plates` is false (a stage that says its numbers itself).
+##
+## FLOATING TEXTS (EFFECT_TEXT: "+20", "9 at most: 3 lost"): words of at
+## least 12 px on a dark plate of their own, so they are read over beads,
+## rings and light. They rise TEXT_RISE cell while they last (not under
+## reduced motion). Where they stand is the caller's to choose (the board:
+## FLOATING TEXTS in game_board.gd).
 ##
 ## THE OPERATORS' LIGHT (spec 15.33, particles plan T8b): four effect kinds,
 ## one per operator, started by the replay's driver (ReplayLooks.light_up())
@@ -171,6 +185,10 @@ const BeadTextures := preload("res://src/ui/look/bead_textures.gd")
 const LightTextures := preload("res://src/ui/light_textures.gd")
 const LookLevel := preload("res://src/ui/look/look_level.gd")
 const ParticleMeetings := preload("res://src/ui/look/particle_meetings.gd")
+const BeadNumbers := preload("res://src/particles/bead_numbers.gd")
+const LineMesh := preload("res://src/ui/look/line_mesh.gd")
+const Plate := preload("res://src/ui/look/plate.gd")
+const ObserverRing := preload("res://src/grid/observer_ring.gd")
 
 ## Effects at which an ambient effect gives way (THE DOZEN).
 const MAX_LIT_EFFECTS: int = 12
@@ -181,7 +199,8 @@ const EFFECT_LOST: StringName = &"lost"
 const EFFECT_SPAWN: StringName = &"spawn"
 const EFFECT_FLASH: StringName = &"flash"
 const EFFECT_TEXT: StringName = &"text"
-const EFFECT_CRYSTAL: StringName = &"crystal"
+## How far a floating text rises while it lasts (cells).
+const TEXT_RISE: float = 0.2
 ## THE OPERATORS' LIGHT: one kind per operator (ids, never shown as text).
 const EFFECT_GATHER: StringName = &"gather"
 const EFFECT_SHED: StringName = &"shed"
@@ -260,6 +279,14 @@ var sign_lit: Callable = Callable()
 var signs_facing: bool = true
 ## SIGNS: the sign's scale (OperatorView.sign_scale of the pills).
 var sign_scale: float = 1.0
+## NUMBERS: false draws no plates.
+var number_plates: bool = true
+## NUMBERS: where the plates may stand (layer pixels; empty: anywhere).
+var number_room: Rect2 = Rect2()
+## NUMBERS: whether a plate may stand in a box (layer pixels); not set: yes.
+var place_free: Callable = Callable()
+## NUMBERS: the numbers of the board no plate may cover (layer pixels).
+var number_keep_off: Array[Rect2] = []
 
 var _particles: Dictionary[int, Particle] = {}
 var _effects: Array[Dictionary] = []
@@ -267,6 +294,9 @@ var _dropped: Dictionary[StringName, int] = {}
 var _effects_node: Node2D = null
 var _signs_node: Node2D = null
 var _signs: Array[Dictionary] = []
+var _numbers_node: Node2D = null
+# NUMBERS: particles were lined up since the sides were settled.
+var _sides_due: bool = false
 var _lights_node: Node2D = null
 var _remains_node: Node2D = null
 var _remains: Array[Dictionary] = []
@@ -291,6 +321,10 @@ func _ready() -> void:
 	_signs_node.name = "Signs"
 	add_child(_signs_node)
 	_signs_node.draw.connect(_draw_signs)
+	_numbers_node = Node2D.new()
+	_numbers_node.name = "Numbers"
+	add_child(_numbers_node)
+	_numbers_node.draw.connect(_draw_numbers)
 	_effects_node = Node2D.new()
 	_effects_node.name = "Effects"
 	add_child(_effects_node)
@@ -327,7 +361,10 @@ func _process(delta: float) -> void:
 			_remains.remove_at(at)
 	_step_meetings(seconds)
 	_redraw_overlays()
-	if _effects.is_empty() and _remains.is_empty() and _meetings.is_empty():
+	# NUMBERS: the plates go with their beads.
+	if _numbers_node != null:
+		_numbers_node.queue_redraw()
+	if _effects.is_empty() and _remains.is_empty() and _meetings.is_empty() and _particles.is_empty():
 		set_process(false)
 
 
@@ -389,6 +426,7 @@ func spawn(snapshot: Dictionary, offset: Vector2 = Vector2.ZERO) -> Particle:
 	# below the HUD and the dialogs that come after this layer in the tree.
 	_raise_overlays()
 	_particles[id] = particle
+	set_process(true)
 	return particle
 
 
@@ -406,6 +444,8 @@ func remove(id: int) -> void:
 	_particles.erase(id)
 	if is_instance_valid(particle):
 		particle.queue_free()
+	if _numbers_node != null:
+		_numbers_node.queue_redraw()
 
 
 ## Removes every particle (and so every sign). Effects, what is left
@@ -468,8 +508,9 @@ static func line_scale(dirs: Array[Vector2i], densities: Array[int], cell: float
 ## Places the particles of ONE cell on their travel lines (STACKS in the
 ## header). `group` is every particle of that cell in the order they arrive;
 ## the cell size is this layer's. It sets each one's stack_offset, scale,
-## ring_lead, show_droplets and show_digit and the draw order inside the
-## group (the group ends up above the other particles, under the effects).
+## ring_lead, show_droplets and show_digit (number_side follows: NUMBERS) and
+## the draw order inside the group (the group ends up above the other particles,
+## under the effects).
 ## It does not move anything: the caller sets position / move_to.
 func line_up(group: Array[Particle]) -> void:
 	var count: int = group.size()
@@ -495,6 +536,7 @@ func line_up(group: Array[Particle]) -> void:
 		particle.show_digit = slot["digit"]
 		particle.queue_redraw()
 		by_order[order] = particle
+	_sides_due = true
 	if count == 1:
 		return
 	for particle: Particle in by_order:
@@ -503,13 +545,120 @@ func line_up(group: Array[Particle]) -> void:
 	_raise_overlays()
 
 
-# The signs, then the effects, are the last children (drawn on top). The
-# remains and the operators' light stay the first two (under the particles).
+## A LOST PARTICLE STOPS AT ITS CROSS. `group`: particles of one cell that
+## are lost in it, lined up (line_up()) and with their move_from and move_to
+## set. `spot_of(particle) -> Rect2`: the box of its cross; one with no area
+## changes nothing. The front of their line then goes no further than the far
+## edge of the cross, so a particle never runs into an Observer that does not
+## take it, nor past its own cross. A cross beside the lane: no further than
+## the edge of the cell either. Never backwards: a cross can stand a cell back
+## on the stream. `ahead`: they are lost with the next step only, but in this one
+## they would already come to stand past the cross.
+func stop_short(group: Array[Particle], spot_of: Callable, ahead: bool = false) -> void:
+	var fronts: Dictionary[Vector2i, float] = {}
+	for particle: Particle in group:
+		var front: float = particle.stack_offset.dot(Vector2(particle.dir)) + particle.drawn_radius()
+		fronts[particle.dir] = maxf(fronts.get(particle.dir, -INF), front)
+	for particle: Particle in group:
+		var spot: Rect2 = spot_of.call(particle)
+		if not spot.has_area():
+			continue
+		var way: Vector2 = Vector2(particle.dir)
+		var off: Vector2 = spot.get_center() - cell_center(particle.cell)
+		var half: float = spot.size.x * 0.5
+		var stop: float = off.dot(way) + half
+		if not ahead:
+			stop = minf(stop, -cell_size * 0.5 + (spot.size.x if absf(off.cross(way)) <= half else 0.0))
+		var at: Vector2 = particle.move_to + way * minf(stop - fronts[particle.dir], 0.0)
+		particle.move_to = at if (at - particle.move_from).dot(way) > 0.0 else particle.move_from
+
+
+# The signs, the numbers, then the effects, are the last children (drawn on
+# top). The remains and the operators' light stay the first two (under the
+# particles).
 func _raise_overlays() -> void:
-	if _signs_node != null:
-		move_child(_signs_node, -1)
-	if _effects_node != null:
-		move_child(_effects_node, -1)
+	for node: Node2D in [_signs_node, _numbers_node, _effects_node]:
+		if node != null:
+			move_child(node, -1)
+
+
+## NUMBERS (header): the text size of the plates: 12 px at the player's font
+## scale, but at least 12 px and on a small cell not larger for the scale's
+## sake (as the board's stream counts).
+func number_px() -> int:
+	return clampi(ThemePalette.font_size(UiStyle.MIN_TEXT_PX), UiStyle.MIN_TEXT_PX, maxi(UiStyle.MIN_TEXT_PX, roundi(look_cell() * 0.4)))
+
+
+## The number plates drawn now (BeadNumbers.plates(), `rect` in layer
+## pixels). Empty while every bead carries its own number. `all`: also those
+## that give way to something else now.
+func numbers_now(all: bool = false) -> Array[Dictionary]:
+	if not number_plates or wireframe:
+		return []
+	_settle_numbers()
+	var beads: Array[Dictionary] = []
+	for id: int in _particles:
+		var particle: Particle = _particles[id]
+		if not is_instance_valid(particle) or particle.carries_digit():
+			continue
+		beads.append(_bead_of(particle, particle.position + particle.nudge, particle.number_side))
+	if beads.is_empty():
+		return []
+	var plates: Array[Dictionary] = BeadNumbers.plates(beads, number_px(), number_room, _number_width, Callable(), number_keep_off)
+	if all:
+		return plates
+	return plates.filter(func(plate: Dictionary) -> bool: return float(plate["alpha"]) > BeadNumbers.ALPHA_LEAST)
+
+
+# One particle as BeadNumbers reads it.
+func _bead_of(particle: Particle, at: Vector2, side: int) -> Dictionary:
+	return {
+		"at": at, "radius": particle.drawn_radius(), "dir": particle.dir, "cell": particle.cell, "text": particle.digit_label(),
+		"alpha": Particle.glass_digit_alpha(particle.immerse), "type": particle.type, "lead": particle.ring_lead, "side": side,
+	}
+
+
+# NUMBERS: after particles were lined up, settles on which side of its line
+# each plate stands from now on, where they all land.
+func _settle_numbers() -> void:
+	if not _sides_due:
+		return
+	_sides_due = false
+	var beads: Array[Dictionary] = []
+	for id: int in _particles:
+		var particle: Particle = _particles[id]
+		if is_instance_valid(particle) and not particle.carries_digit():
+			var bead: Dictionary = _bead_of(particle, cell_center(particle.cell) + particle.stack_offset, -1)
+			bead["alpha"] = 1.0
+			beads.append(bead)
+	var sides: Dictionary[Vector4i, int] = {}
+	for plate: Dictionary in BeadNumbers.plates(beads, number_px(), number_room, _number_width, place_free):
+		var cell: Vector2i = plate["cell"]
+		var dir: Vector2i = plate["dir"]
+		sides[Vector4i(cell.x, cell.y, dir.x, dir.y)] = plate["side"]
+	for id: int in _particles:
+		var particle: Particle = _particles[id]
+		if is_instance_valid(particle):
+			particle.number_side = sides.get(Vector4i(particle.cell.x, particle.cell.y, particle.dir.x, particle.dir.y), 0)
+
+
+func _number_width(text: String) -> float:
+	return ThemePalette.mono_font(UiStyle.WEIGHT_BOLD).get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, number_px()).x
+
+
+func _draw_numbers() -> void:
+	var plates: Array[Dictionary] = numbers_now()
+	if plates.is_empty():
+		return
+	var high_contrast: bool = ThemePalette.high_contrast()
+	var mesh: LineMesh = LineMesh.new(LineMesh.feather_for(_numbers_node))
+	for plate: Dictionary in plates:
+		Plate.add(mesh, plate["rect"], Plate.particle_edge(plate["type"], high_contrast), high_contrast, plate["alpha"])
+	mesh.draw(_numbers_node)
+	var face: Font = ThemePalette.mono_font(UiStyle.WEIGHT_BOLD)
+	var ink: Color = ThemePalette.text()
+	for plate: Dictionary in plates:
+		Plate.write(_numbers_node, face, plate["rect"], plate["text"], number_px(), Color(ink, ink.a * float(plate["alpha"])))
 
 
 ## SIGNS: the operator signs to draw over beads in the glass, one
@@ -599,6 +748,9 @@ func set_cell_size(new_size: float) -> void:
 		return
 	var ratio: float = new_size / cell_size
 	cell_size = new_size
+	number_room = Rect2(number_room.position * ratio, number_room.size * ratio)
+	for index: int in number_keep_off.size():
+		number_keep_off[index] = Rect2(number_keep_off[index].position * ratio, number_keep_off[index].size * ratio)
 	for id: int in _particles:
 		var particle: Particle = _particles[id]
 		particle.cell_size = look_cell()
@@ -623,6 +775,8 @@ func set_cell_size(new_size: float) -> void:
 	_redraw_overlays()
 	if _signs_node != null:
 		_signs_node.queue_redraw()
+	if _numbers_node != null:
+		_numbers_node.queue_redraw()
 
 
 ## Applies the wireframe / reduced-motion flags to existing particles.
@@ -641,11 +795,21 @@ func refresh_style() -> void:
 # ----------------------------------------------------------------------------
 
 ## Plays a short effect of `kind` (EFFECT_*) centred on pixel `at`.
-## `text` is used by EFFECT_TEXT (a label that floats up and fades). It
-## lasts StageLight.effect_seconds(duration) (see LIGHT in the header). One
-## of the same kind still playing at `at` is hit again (ONE PER SPOT).
+## `text` is used by EFFECT_TEXT (FLOATING TEXTS in the header; `text_size`
+## its px, 0: from the cell). It lasts StageLight.effect_seconds(duration)
+## (see LIGHT in the header). One of the same kind still playing at `at` is
+## hit again (ONE PER SPOT).
 func add_effect(kind: StringName, at: Vector2, color: Color, text: String = "", duration: float = 0.45, text_size: int = 0) -> void:
 	_add_effect(kind, at, color, text, duration, text_size)
+
+
+## A lost particle's cross (EFFECT_LOST) that reaches `reach` px from `at`
+## to every side, as the board's plan draws it. `disc`: how far the dark disc
+## under it reaches, for one that stands on an Observer's ring (0: none).
+func add_lost(at: Vector2, reach: float, color: Color, duration: float = 0.6, disc: float = 0.0) -> void:
+	var effect: Dictionary = _add_effect(EFFECT_LOST, at, color, "", duration, 0)
+	effect["reach"] = reach
+	effect["disc"] = disc
 
 
 ## add_effect(); returns the effect that plays (new, or the one hit again),
@@ -1103,6 +1267,68 @@ static func effect_alpha(effect: Dictionary) -> float:
 	return StageLight.envelope(float(effect.get("age", 0.0)), float(effect.get("dur", 0.0)))
 
 
+## The text size (px) of a floating text asked for with `wanted` (0: from
+## the cell), never under 12.
+func text_px(wanted: int = 0) -> int:
+	return maxi(UiStyle.MIN_TEXT_PX, wanted if wanted > 0 else ThemePalette.fitted_font_size(look_cell(), 0.3, 0.45))
+
+
+## The plate of the floating text `effect` (one of effects_of(EFFECT_TEXT))
+## now, in layer pixels: it rises TEXT_RISE cell over its life.
+func text_rect(effect: Dictionary) -> Rect2:
+	var t: float = clampf(float(effect["motion"]) / float(effect["shape"]), 0.0, 1.0)
+	var rise: Vector2 = Vector2.ZERO if static_labels else Vector2(0.0, -look_cell() * TEXT_RISE * t)
+	var size: Vector2 = Plate.size_of(ThemePalette.font(), effect["text"], text_px(effect["size"]))
+	return Rect2((effect["pos"] as Vector2) + rise - size * 0.5, size)
+
+
+## The ground every floating text that shows (or waits to) still covers
+## until it has gone, its rise included, in layer pixels; but not of one at
+## `but_at`.
+func text_sweeps(but_at: Vector2 = Vector2.INF) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	for effect: Dictionary in _effects:
+		if effect["kind"] == EFFECT_TEXT and not (effect["pos"] as Vector2).distance_squared_to(but_at) < 0.25:
+			out.append(_text_sweep(effect))
+	return out
+
+
+## A plate of the screen comes to stand on `area` (layer pixels; the board's
+## wave banner and its end plate): the floating texts that lie there now or
+## on their way up go at once, so none looks out from under it.
+func end_texts(area: Rect2) -> void:
+	for index: int in range(_effects.size() - 1, -1, -1):
+		var effect: Dictionary = _effects[index]
+		if effect["kind"] == EFFECT_TEXT and _text_sweep(effect).intersects(area):
+			_effects.remove_at(index)
+	_redraw_overlays()
+
+
+## The ground the floating text `effect` covers from now until it has gone.
+func _text_sweep(effect: Dictionary) -> Rect2:
+	var last: Dictionary = {"pos": effect["pos"], "text": effect["text"], "size": effect["size"], "motion": effect["shape"], "shape": effect["shape"]}
+	return text_rect(effect).merge(text_rect(last))
+
+
+# FLOATING TEXTS: the plates as one list, then the words.
+func _draw_texts() -> void:
+	var canvas: Node2D = _effects_node
+	var high_contrast: bool = ThemePalette.high_contrast()
+	var mesh: LineMesh = LineMesh.new(LineMesh.feather_for(canvas))
+	var shown: Array[Dictionary] = []
+	for effect: Dictionary in _effects:
+		if effect["kind"] == EFFECT_TEXT and not effect.get("waiting", false):
+			shown.append(effect)
+			var color: Color = effect["color"]
+			Plate.add(mesh, text_rect(effect), color if high_contrast else Color(color, 0.0), high_contrast, effect_alpha(effect))
+	if shown.is_empty():
+		return
+	mesh.draw(canvas)
+	for effect: Dictionary in shown:
+		var color: Color = effect["color"]
+		Plate.write(canvas, ThemePalette.font(), text_rect(effect), effect["text"], text_px(effect["size"]), Color(color, color.a * effect_alpha(effect)))
+
+
 func _draw_effects() -> void:
 	var canvas: Node2D = _effects_node
 	var reach: float = look_cell() * 0.5
@@ -1122,33 +1348,28 @@ func _draw_effects() -> void:
 		match kind:
 			EFFECT_RING:
 				canvas.draw_arc(pos, reach * (0.3 + 1.0 * t), 0.0, TAU, 32, Color(color.r, color.g, color.b, light), maxf(1.5, 4.0 * fade), true)
-			EFFECT_CRYSTAL:
-				var grow: float = minf(1.0, t / 0.35)
-				Particle.draw_crystal(canvas, pos, reach * (0.35 + 0.35 * grow), color, light)
 			EFFECT_COLLECT:
-				canvas.draw_circle(pos, reach * 0.9 * fade, Color(color.r, color.g, color.b, 0.25 * light))
-				canvas.draw_arc(pos, maxf(1.0, reach * (1.1 - 0.9 * t)), 0.0, TAU, 28, Color(color.r, color.g, color.b, light), 3.0, true)
+				# ObserverRing THE FED LIGHT: never over the number.
+				var ring: Dictionary = ObserverRing.shape(look_cell(), ThemePalette.high_contrast())
+				var closing: LineMesh = LineMesh.new(LineMesh.feather_for(canvas))
+				closing.line(Transform2D(0.0, pos) * ObserverRing.closing_path(ring, look_cell(), t), Color(color.r, color.g, color.b, light), ObserverRing.closing_width(ring))
+				closing.draw(canvas)
 			EFFECT_LOST:
-				var arm: float = reach * 0.35
-				var cross: Color = Color(color.r, color.g, color.b, light)
-				canvas.draw_line(pos + Vector2(-arm, -arm), pos + Vector2(arm, arm), cross, 3.0)
-				canvas.draw_line(pos + Vector2(-arm, arm), pos + Vector2(arm, -arm), cross, 3.0)
+				# On a dark cross a little larger, as in the plan.
+				var half: float = effect.get("reach", reach * 0.35 + 1.5)
+				var width: float = clampf(half * 0.36, 2.0, 4.0)
+				var mesh: LineMesh = LineMesh.new(LineMesh.feather_for(canvas))
+				mesh.disc(pos, effect.get("disc", 0.0) as float, Color(UiStyle.color(&"board.bg"), light))
+				mesh.cross(pos, half - width * 0.5 + 0.75, Color(0.0, 0.0, 0.0, 0.7 * light), width + 2.0)
+				mesh.cross(pos, half - width * 0.5, Color(color, color.a * light), width)
+				mesh.draw(canvas)
 			EFFECT_SPAWN:
 				canvas.draw_arc(pos, reach * (0.25 + 0.5 * t), 0.0, TAU, 24, Color(color.r, color.g, color.b, light), 2.0, true)
 			EFFECT_FLASH:
 				var half: Vector2 = Vector2(reach, reach) * 0.94
 				canvas.draw_rect(Rect2(pos - half, half * 2.0), Color(color.r, color.g, color.b, 0.45 * light), true)
 				canvas.draw_rect(Rect2(pos - half, half * 2.0), Color(color.r, color.g, color.b, light), false, 2.0)
-			EFFECT_TEXT:
-				var text: String = effect["text"]
-				var wanted: int = effect["size"]
-				var size: int = wanted if wanted > 0 else ThemePalette.fitted_font_size(look_cell(), 0.3, 0.45)
-				# Reduced motion: the label stays where it is and only fades.
-				var rise: Vector2 = Vector2.ZERO if static_labels else Vector2(0.0, -look_cell() * 0.55 * t)
-				var alpha: float = light
-				ThemePalette.draw_text_centered(
-					canvas, pos + rise, text, size, Color(color.r, color.g, color.b, alpha),
-					maxi(3, size / 4), Color(0.0, 0.0, 0.0, alpha))
+	_draw_texts()
 
 
 # THE OPERATORS' LIGHT, on the additive "Lights" child: every halo, mote and

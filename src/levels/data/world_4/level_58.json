@@ -4,14 +4,11 @@
   "name": "All Four",
   "world": 4,
   "intro": "Prism, Kin, Echo, Tide in order: Full Spectrum, x5.",
-  "hint": "One of each operator. Decay needs the Echo too, and the Frequency Observer waits. Break Amplitude where Frequency meets it; on the wave with no Decay, move the Echo between Kin and Tide.",
+  "hint": "One of each piece. Decay needs the Echo too, and the Frequency Observer waits. Break Amplitude where Frequency meets it; on the wave with no Decay, move the Echo between Kin and Tide.",
+  "cue": "New: all four in a row: Full Spectrum.",
   "tutorial": [
     {
-      "caption": "Three streams, | one of each operator",
-      "point": "tray"
-    },
-    {
-      "caption": "[divider:Prism], [adder:Kin], [multiplier:Echo], [subtractor:Tide]: | [combo:Full Spectrum x5]",
+      "caption": "[divider:Prism], [adder:Kin], [multiplier:Echo], [subtractor:Tide]: | [combo:Full Spectrum]",
       "demo": {
         "grid_size": [7, 3],
         "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "density": 5, "wave": [2]}],
@@ -20,7 +17,7 @@
       }
     },
     {
-      "caption": "Another type? | [divider:Break] it, then [adder:gather]",
+      "caption": "To change a type: | [divider:split] it, then [adder:merge]",
       "cue": "collect",
       "demo": {
         "grid_size": [5, 4],
@@ -30,12 +27,7 @@
       }
     },
     {
-      "caption": "[blue:Frequency] Observer unfed: | asks for one more",
-      "cue": "place",
-      "demo": {"grid_size": [5, 3], "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "wave": [1, 1, 1]}], "collection_zones": [{"position": [4, 1], "accepts": ["blue"], "required": 1}, {"position": [2, 0], "accepts": ["blue"], "required": 2, "waiting": true}], "turns": [{"actions": []}, {"actions": [{"op": "place", "type": "adder", "pos": [2, 1], "dir": "up"}]}, {"actions": []}]}
-    },
-    {
-      "caption": "Each wave: | who needs the [multiplier:Echo]?",
+      "caption": "Each wave, move the [multiplier:Echo] | where it is needed",
       "point": "wave"
     }
   ],

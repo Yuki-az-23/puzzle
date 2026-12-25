@@ -35,7 +35,7 @@ extends SceneTree
 ##     release is a tap (one wave back, as for any player), then the board
 ##     flips;
 ##   - the result screen with "What happened" open, Settings on its fourth
-##     tab (Screen reader), level 29's tutorial at step 3, level 35's cue
+##     tab (Screen reader), level 24's tutorial at step 3, level 35's cue
 ##     (spec 15.30), the title with the
 ##     play data question open: each comes back with that tab, step or
 ##     question, both ways; so do the age card, the choices card waiting at
@@ -75,6 +75,7 @@ const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
 const GameBoardScript := preload("res://src/main/game_board.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
+const TapGuard := preload("res://src/ui/tap_guard.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_rotation_smoke_save.cfg"
@@ -125,6 +126,8 @@ var _main: Control = null
 
 
 func _initialize() -> void:
+	# This test taps faster than a person can.
+	TapGuard.off = true
 	process_frame.connect(_run, CONNECT_ONE_SHOT)
 	create_timer(WATCHDOG_SEC).timeout.connect(_on_watchdog)
 
@@ -455,6 +458,7 @@ func _test_sideways() -> void:
 		settings_screen.call(&"select_tab", &"progress")
 		await _frames(12)
 		var steps: Array = settings_screen.call(&"side_steps")
+		var head: StringName = settings_screen.call(&"head_form")
 		var page: ScrollContainer = settings_screen.find_child("Scroll", true, false) as ScrollContainer
 		var reset: Control = settings_screen.find_child("ResetButton", true, false) as Control
 		if reset != null:
@@ -464,12 +468,13 @@ func _test_sideways() -> void:
 		await _frames(2)
 		var kept: int = page.scroll_vertical
 		var focused: Control = _focus()
-		_check(not steps.is_empty(), "font 2.0 at 750x340 takes give-way steps (%s)" % str(steps))
+		_check(head != &"", "font 2.0 at 750x340 has its head line (%s, steps %s)" % [head, str(steps)])
 		for size: Vector2i in [SIDEWAYS_TALL, SIDEWAYS]:
 			await _turn(size)
 			await _frames(10)
 			_check(_screen() == settings_screen, "%dx%d: the same Settings (no reload)" % [size.x, size.y])
 			_check(settings_screen.call(&"side_steps") == steps, "%dx%d: the steps are kept (%s)" % [size.x, size.y, str(settings_screen.call(&"side_steps"))])
+			_check(settings_screen.call(&"head_form") == head, "%dx%d: the head line is kept (%s)" % [size.x, size.y, settings_screen.call(&"head_form")])
 			_check(absi(page.scroll_vertical - kept) <= 1, "%dx%d: the page's scroll is kept (%d, was %d)" % [size.x, size.y, page.scroll_vertical, kept])
 			_check(_focus() == focused, "%dx%d: the focus is kept (%s)" % [size.x, size.y, _focus()])
 	_settings.set(&"font_scale", 1.0)
@@ -583,7 +588,7 @@ func _mouse(at: Vector2, pressed: bool) -> void:
 
 
 func _test_pointer_held() -> void:
-	_section("a pointer held on an operator: the flip waits for the release")
+	_section("a pointer held on a piece: the flip waits for the release")
 	var board: Control = _screen()
 	if not _check(_screen_id() == &"game" and board != null and UiStyle.portrait_form(), "the board is upright"):
 		return
@@ -596,7 +601,7 @@ func _test_pointer_held() -> void:
 		for x: int in level_size.x:
 			if cell.x < 0 and session.call(&"get_operator", Vector2i(x, y)) != null:
 				cell = Vector2i(x, y)
-	if not _check(cell.x >= 0 and not placed.is_empty(), "an operator is on the board (%s)" % cell):
+	if not _check(cell.x >= 0 and not placed.is_empty(), "a piece is on the board (%s)" % cell):
 		return
 	var cells: Dictionary = board.get(&"_cells")
 	var at: Vector2 = (cells[cell] as Control).get_global_rect().get_center()
@@ -648,6 +653,9 @@ func _test_rewind_held() -> void:
 	var wave: int = int(_session_of(board).get(&"turn_index"))
 	_check(wave == 1, "wave 2 is planned (%d)" % (wave + 1))
 	var control: Object = board.get(&"_hud").get(&"rewind_control")
+	# Only step() counts the hold: on a busy computer a few real frames were
+	# enough to finish it.
+	control.call(&"set_process", false)
 	_rewind_key(true)
 	await _frames(1)
 	_check(bool(control.call(&"is_holding")) and bool(board.call(&"layout_flip_blocked")), "the rewind key is held")
@@ -891,17 +899,17 @@ func _test_guided_flip() -> void:
 
 
 func _test_tutorial_step() -> void:
-	_section("level 29's tutorial at step 3")
+	_section("level 24's tutorial at step 3")
 	# Spec 15.30 (simpler start): no level opens its tutorial by itself; the
-	# Tutorial key opens it. Level 29's has three steps. Every tutorial is
+	# Tutorial key opens it. Level 24's has three steps. Every tutorial is
 	# marked seen, so the first visit (spec 15.40) does not open it first.
 	_save.call(&"reset_tutorials")
 	_save.call(&"mark_all_tutorials_seen")
-	await _navigate(&"game", {"level_number": 29})
+	await _navigate(&"game", {"level_number": 24})
 	var board: Control = _screen()
 	if board != null:
 		board.call(&"request_tutorial", &"key")
-	if not _check(_screen_id() == &"game" and board != null and bool(board.call(&"is_tutorial_open")), "level 29's tutorial opens on request"):
+	if not _check(_screen_id() == &"game" and board != null and bool(board.call(&"is_tutorial_open")), "level 24's tutorial opens on request"):
 		return
 	_hold_time(board)
 	var tutorial: Object = board.call(&"get_tutorial")

@@ -4,7 +4,7 @@
   "name": "Detour",
   "world": 1,
   "intro": "A Barrier stops every particle that hits it.",
-  "hint": "Turn the stream along the row above the Barrier, then down into the Observer.",
+  "hint": "One Kin turns the stream right, just above the Barrier's row; one above the Observer turns it down.",
   "cue": "New: a Barrier stops a stream.",
   "tutorial": [
     {

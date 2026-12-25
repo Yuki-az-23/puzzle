@@ -4,27 +4,31 @@
   "name": "Round Trip",
   "world": 2,
   "intro": "Take the Kin and the Tide to the busy stream.",
-  "hint": "Read the plates: put the Kin where the busy stream's particles meet, and the Tide after it on their way to the Observer. A Tide on a stream of small particles shatters them.",
+  "hint": "See which stream sends most: put the Kin where its particles meet, and the Tide after it on their way to the Observer. A Tide on a stream of 1s shatters them.",
   "tutorial": [
     {
-      "caption": "[adder:Kin], then [subtractor:Tide]: | [combo:Perfect Loop]",
+      "caption": "The busy stream changes: | [adder:Kin] and [subtractor:Tide] follow",
+      "cue": "place",
       "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [3]}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
+        "grid_size": [4, 4],
+        "sources": [
+          {"position": [0, 3], "type": "red", "direction": "right", "wave": [3, 1]},
+          {"position": [3, 0], "type": "red", "direction": "down", "wave": [1, 3]}
+        ],
+        "collection_zones": [{"position": [3, 3], "accepts": ["red"], "required": 8}],
         "operators": [
-          {"type": "adder", "pos": [1, 1], "dir": "right"},
-          {"type": "subtractor", "pos": [3, 1], "dir": "right"}
+          {"type": "adder", "pos": [1, 3], "dir": "right"},
+          {"type": "subtractor", "pos": [2, 3], "dir": "right"}
+        ],
+        "turns": [
+          {"actions": []},
+          {"actions": [
+            {"op": "move", "from": [1, 3], "to": [3, 1]},
+            {"op": "rotate", "pos": [3, 1], "dir": "down"},
+            {"op": "move", "from": [2, 3], "to": [3, 2]},
+            {"op": "rotate", "pos": [3, 2], "dir": "down"}
+          ]}
         ]
-      }
-    },
-    {
-      "caption": "The [subtractor:Tide] | [bad:shatters] small particles",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [3]}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
-        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}]
       }
     }
   ],

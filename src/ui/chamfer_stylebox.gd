@@ -25,6 +25,10 @@ extends StyleBox
 ## set_border_width_all, set_expand_margin_all) keeps working:
 ##   bg_color, draw_center   the fill (transparent or draw_center = false: none)
 ##   border_color, border_width   the outline, drawn INSIDE the rect
+##   sized_border            the outline's width that counts for the minimum
+##                           size (-1: border_width). A box that shows the
+##                           focus by a heavier outline gives the width of the
+##                           plain one, so its control never changes size
 ##   cut                     length of each 45-degree cut along an edge, px
 ##   corners                 which corners are cut (CORNER_* bit mask)
 ##   expand_margin           grows the drawn rect on every side (focus rings
@@ -66,6 +70,10 @@ const CORNERS_DIAGONAL: int = 5
 @export var border_width: int = 1:
 	set(value):
 		border_width = maxi(0, value)
+		emit_changed()
+@export var sized_border: int = -1:
+	set(value):
+		sized_border = value
 		emit_changed()
 @export var cut: float = 8.0:
 	set(value):
@@ -171,7 +179,7 @@ func _get_minimum_size() -> Vector2:
 	var margins: Vector2 = Vector2(
 		get_content_margin(SIDE_LEFT) + get_content_margin(SIDE_RIGHT),
 		get_content_margin(SIDE_TOP) + get_content_margin(SIDE_BOTTOM))
-	var shape: float = 2.0 * float(border_width)
+	var shape: float = 2.0 * float(border_width if sized_border < 0 else sized_border)
 	if corners != 0:
 		shape += cut
 	return Vector2(maxf(margins.x, shape), maxf(margins.y, shape + float(bottom_edge)))

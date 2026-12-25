@@ -5,7 +5,7 @@
   "world": 3,
   "intro": "Resonance arrives: one Tide must serve all three streams.",
   "hint": "Put the Tide where every stream passes. Merge small ones to 3 or 4, split the big one into threes. An Echo can stand in a path without turning it.",
-  "cue": "New: Resonance.",
+  "cue": "New: a third type, Resonance.",
   "tutorial": [
     {
       "caption": "New type: | [green:Resonance]",
@@ -16,35 +16,12 @@
       }
     },
     {
-      "caption": "Only one [subtractor:Tide] | for three streams",
-      "point": "tray"
-    },
-    {
-      "caption": "Put it where | streams cross",
+      "caption": "One [subtractor:Tide] | where streams cross",
       "demo": {
         "grid_size": [5, 5],
         "sources": [{"position": [0, 2], "type": "blue", "direction": "right", "density": 4}, {"position": [2, 0], "type": "red", "direction": "down", "density": 3}],
-        "collection_zones": [{"position": [4, 2], "required": 7}],
+        "collection_zones": [{"position": [4, 2], "accepts": ["red", "blue", "green"], "required": 7}],
         "operators": [{"type": "subtractor", "pos": [2, 2], "dir": "right"}]
-      }
-    },
-    {
-      "caption": "Small: [adder:merge]. Big: [multiplier:split]. | Then [subtractor:refine]",
-      "demo": {
-        "grid_size": [7, 3],
-        "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "density": 2, "wave": [3]}],
-        "collection_zones": [{"position": [6, 1], "accepts": ["blue"], "required": 6}],
-        "operators": [{"type": "adder", "pos": [1, 1], "dir": "right"}, {"type": "multiplier", "pos": [3, 1], "dir": "right"}, {"type": "subtractor", "pos": [5, 1], "dir": "right"}]
-      }
-    },
-    {
-      "caption": "An [multiplier:Echo] can stand | in the path",
-      "cue": "combo",
-      "demo": {
-        "grid_size": [5, 5],
-        "sources": [{"position": [2, 4], "type": "green", "direction": "up", "density": 9}],
-        "collection_zones": [{"position": [4, 1], "required": 9}],
-        "operators": [{"type": "multiplier", "pos": [2, 3], "dir": "up"}, {"type": "subtractor", "pos": [2, 1], "dir": "right"}]
       }
     }
   ],

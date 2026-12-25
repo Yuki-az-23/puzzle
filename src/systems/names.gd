@@ -20,7 +20,8 @@ extends RefCounted
 ##     Names.particle_letter(type)         -> "A"
 ##     Names.particle_phrase(type)         -> "Amplitude circle"
 ##     Names.EMITTER(S) / OBSERVER(S) / BARRIER(S) -> the board pieces
-##     Names.emitter_tag(0) / observer_tag(1) -> "E1" / "O2" (drawn index tags)
+##     Names.emitter_tag(0) / observer_tag(1) -> "E1" / "O2" (index tags; only
+##                                            an Observer's is drawn)
 ##     Names.emitter_initial() / observer_initial() -> "E" / "O"
 ##     Names.WORLDS[i]                     -> "Hum" ... "Stillness" (show with I18n.t())
 ##
@@ -89,9 +90,11 @@ static func observer_initial() -> String:
 	return OBSERVER.substr(0, 1)
 
 
-## The drawn index tag of the Emitter or Observer at 0-based `index`: the
-## piece's initial and index + 1 ("E1", "O2"). Never translated, like the
-## names (the board cells, the HUD delivery rows).
+## The index tag of the Emitter or Observer at 0-based `index`: the piece's
+## initial and index + 1 ("E1", "O2"). Never translated, like the names. An
+## Observer's is written in a line only where the board draws it (WHICH
+## OBSERVER in attempt_analysis.gd); an Emitter's is spoken only
+## (GridCell.tagged_kind()).
 static func emitter_tag(index: int) -> String:
 	return "%s%d" % [emitter_initial(), index + 1]
 

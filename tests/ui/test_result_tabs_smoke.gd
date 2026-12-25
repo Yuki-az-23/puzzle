@@ -109,7 +109,12 @@ const InputMode := preload("res://src/ui/input_mode.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const I18n := preload("res://src/systems/i18n.gd")
+const HeldText := preload("res://src/ui/held_text.gd")
+const Names := preload("res://src/systems/names.gd")
+const Finger := preload("res://tests/ui/finger.gd")
+const FingerScroll := preload("res://src/ui/finger_scroll.gd")
 const SidewaysMenus := preload("res://tests/ui/sideways_menus.gd")
+const TapGuard := preload("res://src/ui/tap_guard.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_result_tabs_save.cfg"
@@ -118,6 +123,26 @@ const WATCHDOG_SEC: float = 600.0
 ## The portrait sizes this test checks (spec 15.25).
 const PORTRAIT_FRAMES: Array[Vector2i] = [Vector2i(390, 664), Vector2i(360, 560)]
 const BUTTONS: Array[String] = ["NextButton", "RetryButton", "LevelSelectButton", "RetryMistakesButton"]
+## What a 2-star win of level 5 with 2 pieces says under its stars.
+const PIECES_TWO_STAR_LINES: PackedStringArray = ["You used 2 pieces. The best is 1.", "Win with 1 piece for the next star."]
+## Phones held upright and sideways on which the pieces result and the first
+## note of What happened are looked at (phone audit 2026-12-22, G5 and G6).
+const PHONES_UP: Array[Vector2i] = [Vector2i(402, 679), Vector2i(360, 640), Vector2i(320, 460)]
+const PHONES_SIDE: Array[Vector2i] = [Vector2i(752, 290), Vector2i(568, 270)]
+## Windows that are no phone on which the whole Summary is looked at.
+const WIDE_FRAMES: Array[Vector2i] = [Vector2i(960, 540), Vector2i(1024, 600), Vector2i(1280, 720), Vector2i(1024, 768), Vector2i(768, 1024)]
+## The phone too small for a whole note under a win's stars, score and four
+## buttons: there the note's title is whole.
+const PHONE_LEAST: Vector2i = Vector2i(320, 460)
+## Levels whose empty board gives the first notes that are looked at on those
+## phones: an Observer that got none (12, 14), two of them (24, 45), chaos at
+## Overlord (35, 57).
+const FAILED_LEVELS: Array[int] = [14, 12, 24, 35, 45, 57]
+## The most frames the fit of a phone screen may take (_check_fit_ends()).
+const FIT_FRAMES_MOST: int = 40
+## Levels won with one idle piece more, so with 2 stars: the first note is
+## the idle piece (14) or the end bonus, two lines (51, 62).
+const TWO_STAR_LEVELS: Array[int] = [14, 51, 62]
 
 
 ## Counts engine errors (not warnings) logged while the test runs.
@@ -159,6 +184,8 @@ var _announcements: PackedStringArray = PackedStringArray()
 
 
 func _initialize() -> void:
+	# This test taps faster than a person can.
+	TapGuard.off = true
 	_catcher = ErrorCatcher.new()
 	OS.add_logger(_catcher)
 	process_frame.connect(_run, CONNECT_ONE_SHOT)
@@ -236,6 +263,21 @@ func _run() -> void:
 		await _test_sideways()
 		_finish()
 		return
+	if OS.get_cmdline_user_args().has("--phones"):
+		# Only the phones of the 2026-12-22 audit (-- --phones).
+		await _test_phones()
+		_finish()
+		return
+	if OS.get_cmdline_user_args().has("--finger"):
+		# Only a finger on the cards (-- --finger).
+		await _test_finger()
+		_finish()
+		return
+	if OS.get_cmdline_user_args().has("--wide"):
+		# Only the whole Summary on wide windows and tablets (-- --wide).
+		await _test_wide_summaries()
+		_finish()
+		return
 	await _test_failure_with_analysis()
 	await _test_cards()
 	await _test_card_click_announcement()
@@ -274,7 +316,111 @@ func _run() -> void:
 	await _test_large_font_and_contrast()
 	await _test_portrait()
 	await _test_sideways()
+	await _test_phones()
+	await _test_finger()
+	await _test_wide_summaries()
 	_finish()
+
+
+## A finger on the cards of What happened: a press that drags the page and
+## comes back opens nothing, a swipe begun right after a tap is not cut off
+## when the card has turned, a touch that stops a gliding page opens nothing,
+## and a tap opens its card, also one of a finger that trembles.
+func _test_finger() -> void:
+	_section("a finger on the cards")
+	_compact = false
+	_settings.call(&"set_font_scale", 1.0)
+	SidewaysMenus.begin_touch()
+	Finger.begin()
+	_settings.call(&"set_reduced_motion", false)
+	await _resize(Vector2i(360, 560))
+	await _navigate(&"level_complete", _params(_failed_session(35), true))
+	await _frames(12)
+	var screen: Control = _screen()
+	screen.call(&"open_tab", &"mistakes")
+	await _frames(6)
+	var page: ScrollContainer = screen.call(&"_open_page")
+	var cards: Array = _cards()
+	var see: Rect2 = page.get_global_rect()
+	var most: int = roundi(page.get_v_scroll_bar().max_value - page.get_v_scroll_bar().page)
+	_check(most >= 60 and not cards.is_empty(), "the page of cards scrolls (%d px, %d cards)" % [most, cards.size()])
+	var card: PanelContainer = cards[0]
+	var from: Vector2 = Vector2(see.position.x + 60.0, minf(card.get_global_rect().get_center().y, see.end.y - 12.0))
+	# (1) pulled up, thought better of, back where it began.
+	Finger.press(root, from, true)
+	var at: Vector2 = from
+	for dy: float in [-10.0, -30.0, -50.0, -30.0, -10.0, 0.0]:
+		await _frames(1)
+		Finger.move(root, at, from + Vector2(0.0, dy))
+		at = from + Vector2(0.0, dy)
+	await _frames(1)
+	Finger.press(root, at, false)
+	await _frames(4)
+	_check(not bool(screen.call(&"is_card_open", card)), "a drag that comes back opens no card")
+	# A finger never lands quite still.
+	for tremble: Vector2 in [Vector2(2.0, 2.0), Vector2(4.0, 3.0), Vector2(0.0, -7.0)]:
+		await Finger.rest(root)
+		var was: bool = bool(screen.call(&"is_card_open", card))
+		Finger.tap(root, from, tremble)
+		await _frames(1)
+		_check(bool(screen.call(&"is_card_open", card)) != was, "a tap that trembles by %s turns its card" % tremble)
+		screen.call(&"finish_flips")
+		await _frames(2)
+	if bool(screen.call(&"is_card_open", card)):
+		screen.call(&"toggle_card", card)
+		screen.call(&"finish_flips")
+		await _frames(4)
+	# (2) a swipe right after a tap, while the card turns.
+	page.scroll_vertical = 0
+	await Finger.rest(root)
+	Finger.tap(root, from)
+	await _frames(1)
+	_check(bool(screen.call(&"is_card_open", card)), "a tap opens its card")
+	var start: Vector2 = Vector2(see.position.x + see.size.x * 0.7, see.end.y - 10.0)
+	Finger.press(root, start, true)
+	at = start
+	for i: int in 24:
+		await _frames(1)
+		var next: Vector2 = start - Vector2(0.0, minf(48.0, 4.0 * float(i + 1)))
+		Finger.move(root, at, next)
+		at = next
+	_check(page.scroll_vertical >= 40, "a swipe begun while the card turns moves the page to its end (%d px of 48)" % page.scroll_vertical)
+	await _frames(8)
+	Finger.press(root, at, false)
+	await _frames(10)
+	# (3) a touch that stops the page.
+	page.scroll_vertical = 0
+	for each: PanelContainer in cards:
+		if bool(screen.call(&"is_card_open", each)):
+			screen.call(&"toggle_card", each)
+	screen.call(&"finish_flips")
+	await _frames(6)
+	await Finger.flick(root, start, start - Vector2(0.0, 60.0))
+	await _frames(1)
+	_check(FingerScroll.gliding(page), "after a flick the page glides on")
+	var under: PanelContainer = null
+	var spot: Vector2 = Vector2.ZERO
+	for each: PanelContainer in _cards():
+		var part: Rect2 = each.get_global_rect().intersection(see)
+		if part.size.y > 20.0 and bool(screen.call(&"card_has_advice", each)):
+			under = each
+			spot = part.get_center()
+	_check(under != null, "a card with advice is on the page")
+	if under != null:
+		Finger.tap(root, spot)
+		await _frames(4)
+		_check(not bool(screen.call(&"is_card_open", under)), "a touch that stops the page opens no card")
+		await Finger.rest(root)
+		Finger.tap(root, under.get_global_rect().intersection(see).get_center())
+		await _frames(2)
+		_check(bool(screen.call(&"is_card_open", under)), "the next tap opens it")
+	screen.call(&"finish_flips")
+	Finger.end()
+	_settings.call(&"set_reduced_motion", true)
+	await _resize(Vector2i(1280, 720))
+	SidewaysMenus.end_touch()
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
+	await _navigate(&"title", {})
 
 
 func _finish() -> void:
@@ -521,11 +667,11 @@ func _test_card_flip() -> void:
 	var screen: Control = _screen()
 	var first: Control = _find("Mistake1") as Control
 	var tip: Label = _advice_label(first) if first != null else null
-	var what: Label = first.find_child("What", true, false) as Label if first != null else null
+	var cost: Label = first.find_child("Cost", true, false) as Label if first != null else null
 	var head: Label = first.find_child("Head", true, false) as Label if first != null else null
 	var icon: Control = first.find_child("Pictogram", true, false) as Control if first != null else null
 	var page: ScrollContainer = _find("Scroll") as ScrollContainer
-	if screen == null or first == null or tip == null or what == null or head == null or icon == null or page == null:
+	if screen == null or first == null or tip == null or cost == null or head == null or icon == null or page == null:
 		_check(false, "the first mistake card is shown")
 		return
 	_settings.call("set_reduced_motion", false)
@@ -537,8 +683,8 @@ func _test_card_flip() -> void:
 	var front: ChamferStyleBox = _card_box(first)
 	var front_corners: int = front.corners
 	var front_width: int = front.border_width
-	_check(what.is_visible_in_tree() and not tip.is_visible_in_tree() and head.is_visible_in_tree() and icon.is_visible_in_tree() and _cue_text(first).begins_with("Show what to try"),
-			"the front face: pictogram, title, what happened, 'Show what to try'%s" % where)
+	_check(cost.is_visible_in_tree() and not tip.is_visible_in_tree() and head.is_visible_in_tree() and icon.is_visible_in_tree() and _cue_text(first).begins_with("Show what to try"),
+			"the front face: pictogram, title, what it cost, 'Show what to try'%s" % where)
 	_check(front.border_color.is_equal_approx(UiStyle.color(&"focus.ring")), "the focused card has the focus ring edge")
 	var scroll_before: int = page.scroll_vertical
 	var closed_rect: Rect2 = first.get_global_rect()
@@ -551,7 +697,7 @@ func _test_card_flip() -> void:
 	var quarter: float = first.scale.y
 	_check(quarter < 1.0 and quarter > edge and first.scale.x == 1.0, "a quarter in, the card is flatter (scale y %.3f, x %.1f)" % [quarter, first.scale.x])
 	_check(first.pivot_offset.is_equal_approx(first.size * 0.5), "it turns around its middle (pivot %s of %s)" % [str(first.pivot_offset), str(first.size)])
-	_check(what.visible and not tip.visible, "the front face still shows before the edge")
+	_check(cost.is_visible_in_tree() and not tip.visible, "the front face still shows before the edge")
 	# A re-sort (Container.fit_child_in_rect() sets the scale to 1) must not undo it.
 	(first.get_parent() as Container).queue_sort()
 	await _frames(3)
@@ -560,8 +706,8 @@ func _test_card_flip() -> void:
 
 	# Past the edge: the back face.
 	_step(flip * 0.3)
-	_check(bool(screen.call(&"card_face_open", first)) and tip.visible and not what.visible and head.visible and icon.visible and first.scale.y < 1.0,
-			"past the edge the back face shows: the same pictogram and title, the advice in place of what happened (scale y %.3f)" % first.scale.y)
+	_check(bool(screen.call(&"card_face_open", first)) and tip.visible and not cost.is_visible_in_tree() and head.visible and icon.visible and first.scale.y < 1.0,
+			"past the edge the back face shows: the same pictogram and title, the advice in place of what it cost (scale y %.3f)" % first.scale.y)
 	var past_edge: float = first.scale.y
 	await _frames(3)
 	_check(is_equal_approx(first.scale.y, past_edge) and first.pivot_offset.is_equal_approx(first.size * 0.5),
@@ -826,16 +972,16 @@ func _test_pointer_mode() -> void:
 	_check(str(first.accessibility_name) == name_before and str(first.accessibility_description) == description_before and _cue_text(first) == cue_before,
 			"the card's screen-reader texts are unchanged")
 	_check(_hint_layout() == layout, "nothing changed size or place when the hints dissolved%s" % where)
-	# The pointer's own feedback stays: the card under it shows what happened.
+	# The pointer's own feedback stays: the card under it is raised.
 	var second: Control = cards[1]
-	var second_what: Label = second.find_child("What", true, false) as Label
-	if second_what != null:
-		_mouse_motion(Vector2(5.0, 5.0), second.get_global_rect().get_center())
-		await _frames(2)
-		_check(second_what.is_visible_in_tree(), "the card under the pointer shows what happened")
-		_mouse_motion(Vector2(-5.0, -5.0), rest)
-		await _frames(2)
-		_check(not second_what.is_visible_in_tree(), "and hides it when the pointer leaves")
+	_mouse_motion(Vector2(5.0, 5.0), second.get_global_rect().get_center())
+	await _frames(2)
+	_check(_card_box(second).bg_color.is_equal_approx(UiStyle.panel_box(&"row_active").bg_color) and _card_box(second).border_color.is_equal_approx(plain.border_color),
+			"the card under the pointer is raised, with no focus ring")
+	_check(_hint_layout() == layout, "and keeps its size and place%s" % where)
+	_mouse_motion(Vector2(-5.0, -5.0), rest)
+	await _frames(2)
+	_check(_card_box(second).bg_color.is_equal_approx(plain.bg_color), "it comes down when the pointer leaves")
 	_check(_hint_layout() == layout, "the layout is the same again%s" % where)
 
 	# A key: everything back at once, and the key still does its job.
@@ -950,7 +1096,7 @@ func _test_flip_details() -> void:
 		_check(false, "the cards are shown")
 		return
 	var second: Control = cards[1]
-	var what: Label = first.find_child("What", true, false) as Label
+	var cost: Label = first.find_child("Cost", true, false) as Label
 	var tip: Label = _advice_label(first)
 	_settings.call("set_reduced_motion", false)
 	screen.set_process(false)
@@ -1015,28 +1161,28 @@ func _test_flip_details() -> void:
 	_step(flip * 0.2)
 	second.grab_focus()
 	await _frames(3)
-	_check(bool(screen.call(&"is_card_flipping", first)) and what.visible and is_equal_approx(first.size.y, tall) and is_equal_approx(second.get_global_rect().position.y, second_top),
+	_check(bool(screen.call(&"is_card_flipping", first)) and cost.is_visible_in_tree() and is_equal_approx(first.size.y, tall) and is_equal_approx(second.get_global_rect().position.y, second_top),
 			"the focus leaving a turning card leaves its height alone (%.0f px, was %.0f; next card at %.0f, was %.0f)%s" % [first.size.y, tall, second.get_global_rect().position.y, second_top, where])
 	_step(flip * 0.4)
 	_check(bool(screen.call(&"card_face_open", first)) and is_equal_approx(first.scale.y, edge), "the height changes with the face, edge-on")
 	_step(flip)
 	await _frames(3)
-	_check(first.scale == Vector2.ONE and tip.visible and not what.visible, "the card ends on its back face")
-	# The same while it closes: the front face comes up with "what happened"
-	# (the card had the focus), the focus leaves, the line goes when the turn ends.
+	_check(first.scale == Vector2.ONE and tip.visible and not cost.is_visible_in_tree(), "the card ends on its back face")
+	# The same while it closes: the front face comes up as high as it was,
+	# and the focus that leaves changes nothing, now or when the turn ends.
 	first.grab_focus()
 	await _frames(3)
 	screen.call(&"set_card_open", first, false, false)
 	_step(flip * 0.6)
 	await _frames(3)
 	var front_tall: float = first.size.y
-	_check(what.visible and not bool(screen.call(&"card_face_open", first)), "closing: the front face shows what happened")
+	_check(cost.is_visible_in_tree() and not bool(screen.call(&"card_face_open", first)) and is_equal_approx(front_tall, tall), "closing: the front face shows what it cost, as high as before (%.0f px, was %.0f)" % [front_tall, tall])
 	second.grab_focus()
 	await _frames(3)
-	_check(what.visible and is_equal_approx(first.size.y, front_tall) and bool(screen.call(&"is_card_flipping", first)), "the focus leaving in the second half changes nothing yet")
+	_check(cost.is_visible_in_tree() and is_equal_approx(first.size.y, tall) and bool(screen.call(&"is_card_flipping", first)), "the focus leaving in the second half changes nothing")
 	_step(flip)
 	await _frames(3)
-	_check(not what.visible and first.size.y < front_tall and first.scale == Vector2.ONE, "the line goes when the turn has ended (%.0f px, was %.0f)" % [first.size.y, front_tall])
+	_check(cost.is_visible_in_tree() and is_equal_approx(first.size.y, tall) and first.scale == Vector2.ONE, "nor does the end of the turn (%.0f px, was %.0f)" % [first.size.y, tall])
 
 	# A page scrolled to its end: closing its last card must not make the
 	# page jump while the card is edge-on.
@@ -1488,7 +1634,7 @@ func _test_cards() -> void:
 		var try_text: String = str((mistake as Dictionary).get("try", ""))
 		if not try_text.is_empty() and announcement.contains(try_text):
 			silent = false
-		if not announcement.contains(str((mistake as Dictionary).get("label", "@"))):
+		if not announcement.contains(str((mistake as Dictionary).get("title", "@"))):
 			silent = false
 	_check(silent, "the opening announcement reads the titles, no advice, and says the cards open%s" % where)
 
@@ -1501,7 +1647,6 @@ func _test_cards() -> void:
 	_check(name_before.begins_with("Note 1 of %d. " % mistakes.size()), "the card's name is its title ('%s')" % name_before)
 	var closed_text: String = str(first.accessibility_description)
 	_check(closed_text == "Closed. Press %s to show what to try." % keys, "the closed card says how to open it ('%s')" % closed_text)
-	# Measured with the focus on it (the focus alone shows what happened).
 	first.grab_focus()
 	await _frames(3)
 	_check(not tip.is_visible_in_tree(), "the focus alone does not show the advice")
@@ -1510,10 +1655,10 @@ func _test_cards() -> void:
 	# A click opens it.
 	_announced = ""
 	await _click(first)
-	_check(bool(screen.call(&"is_card_open", first)) and tip.is_visible_in_tree() and tip.text.begins_with("Try: "), "a click opens the card and shows the advice%s" % where)
-	var what: Label = first.find_child("What", true, false) as Label
-	_check(what != null and not what.is_visible_in_tree() and bool(screen.call(&"card_face_open", first)),
-			"the back face shows the advice in place of what happened%s" % where)
+	_check(bool(screen.call(&"is_card_open", first)) and tip.is_visible_in_tree() and tip.text == str((mistakes[0] as Dictionary)["try"]), "a click opens the card and shows the advice%s" % where)
+	var cost: Label = first.find_child("Cost", true, false) as Label
+	_check(cost != null and not cost.is_visible_in_tree() and bool(screen.call(&"card_face_open", first)),
+			"the back face shows the advice in place of what it cost%s" % where)
 	_check(first.size.y >= 43.5 and first.scale == Vector2.ONE, "the turned card is at full size (%.0f px, scale %s)%s" % [first.size.y, str(first.scale), where])
 	_check(_cue_text(first).begins_with("Hide what to try"), "the open card shows the reverse cue ('%s')" % _cue_text(first))
 	_check(_announced.contains(tip.text), "opening announces the advice ('%s')" % _announced)
@@ -1604,10 +1749,10 @@ func _test_failure_without_analysis() -> void:
 
 ## A try that ended in wave 1 of 3 because the Observer got 4 of 3 (the
 ## exact rule ends it at once): the lead says so and says nothing of "All 3
-## turns", with and without an analysis, and so does the announcement
+## waves", with and without an analysis, and so does the announcement
 ## (final review, sim F5).
 func _test_early_over() -> void:
-	_section("an early end: too many on turn 1 of 3")
+	_section("an early end: too many in wave 1 of 3")
 	var level: LevelData = LevelData.from_dict({
 		"number": 12, "name": "Early Over", "grid_size": [7, 7],
 		"operators_available": {"adder": 2, "subtractor": 0, "multiplier": 0, "divider": 0},
@@ -1620,7 +1765,7 @@ func _test_early_over() -> void:
 	session.resolve_pulse()
 	_check(session.is_finished and session.outcome == &"incomplete" and session.turn_index == 1,
 		"4 of 3 in wave 1 ends the try")
-	var want: String = "The try ended on turn 1 of 3: an Observer got too many."
+	var want: String = "The try ended in wave 1 of 3: an Observer got too many."
 	for with_analysis: bool in [false, true]:
 		_announcements.clear()
 		await _navigate(&"level_complete", _params(session, with_analysis))
@@ -1628,7 +1773,7 @@ func _test_early_over() -> void:
 		_check(lead != null and lead.text == want, "the lead names the early end, analysis %s (%s)" % [
 			str(with_analysis), lead.text if lead != null else "<none>"])
 		var spoken: String = " ".join(_announcements)
-		_check(spoken.contains(want) and not spoken.contains("All 3 turns"), "the announcement says it too ('%s')" % spoken)
+		_check(spoken.contains(want) and not spoken.contains("All 3 waves"), "the announcement says it too ('%s')" % spoken)
 
 
 func _test_three_star_win() -> void:
@@ -1653,15 +1798,17 @@ func _test_three_star_win() -> void:
 	_check_fits("on a 3-star win")
 
 
-## The par line (spec 15.38): level 14 played on the real board with its
+## The par line (spec 15.38; the piece count shows from level 15): it is played on the real board with its
 ## stored solution, a 3-star win, opened with the board's own result params.
-## Summary says "You used 2; best is 2." and nothing of the solution's cells.
+## Summary says "You used 1 piece. The best is 1." and nothing of the
+## solution's cells; its points add up to the score over them, with no word
+## of the old table (phone audit 2026-12-22, G5).
 func _test_par_line() -> void:
-	_section("par line on level 14")
-	await _navigate(&"game", {"level_number": 14})
+	_section("par line on level 15")
+	await _navigate(&"game", {"level_number": 15})
 	var board: Control = _screen()
 	if board == null or not board.has_method(&"play_solution_step"):
-		_check(false, "the board of level 14 is shown")
+		_check(false, "the board of level 15 is shown")
 		return
 	var session: GameSession = _events.get("current_session") as GameSession
 	var guard: int = 0
@@ -1671,22 +1818,48 @@ func _test_par_line() -> void:
 		board.call("skip_replay")
 		session = _events.get("current_session") as GameSession
 		guard += 1
-	_check(session != null and session.is_finished and session.stars == 3, "level 14's stored solution is a 3-star win")
+	_check(session != null and session.is_finished and session.stars == 3, "level 15's stored solution is a 3-star win")
 	var params: Dictionary = board.call("level_complete_params")
-	_check(params.get("par", {}) == {"used": 2, "best": 2}, "the board sends par {used: 2, best: 2} (%s)" % str(params.get("par", {})))
+	_check(params.get("par", {}) == {"used": 1, "best": 1}, "the board sends par {used: 1, best: 1} (%s)" % str(params.get("par", {})))
 	await _navigate(&"level_complete", params)
 	var line: Label = _find("Par") as Label
-	_check(line != null and line.is_visible_in_tree() and line.text == "You used 2; best is 2.",
-		"Summary says 'You used 2; best is 2.' (%s)" % (line.text if line != null else "<none>"))
+	_check(line != null and line.is_visible_in_tree() and line.text == "You used 1 piece. The best is 1.",
+		"Summary says 'You used 1 piece. The best is 1.' (%s)" % (line.text if line != null else "<none>"))
 	var summary: Node = _find("SummaryBody")
 	_check(summary != null and line != null and summary.is_ancestor_of(line), "the par line is on the Summary page")
+	_check_sum("level 15", int(params["score"]))
+	_check(_find("Breakdown") == null, "a clean win has nothing else to tell")
 	_check_fits("with the par line")
 
 
+## The points of the Summary ("Points": [label, value] pairs) add up to the
+## score shown above them, which is also their last row.
+func _check_sum(where: String, shown: int) -> void:
+	var grid: Node = _find("Points")
+	var labels: Array[Node] = []
+	if grid != null:
+		labels = grid.get_children()
+	_check(labels.size() >= 4 and labels.size() % 2 == 0, "%s: the points stand in rows (%d labels)" % [where, labels.size()])
+	if labels.size() < 4:
+		return
+	var sum: int = 0
+	var rows: PackedStringArray = PackedStringArray()
+	for i: int in range(0, labels.size(), 2):
+		var value: int = (labels[i + 1] as Label).text.replace(",", "").to_int()
+		rows.append("%s %d" % [(labels[i] as Label).text, value])
+		if i < labels.size() - 2:
+			sum += value
+	var total: int = (labels[labels.size() - 1] as Label).text.replace(",", "").to_int()
+	_check(sum == shown and total == shown, "%s: the shown parts add up to the shown score %d (%s)" % [where, shown, ", ".join(rows)])
+	for old_word: String in ["turn", "Unused", "operator", "Density", "density"]:
+		_check(not ", ".join(rows).contains(old_word), "%s: no row says '%s'" % [where, old_word])
+
+
 ## Level 1 stars by pieces (Task 5.3, first-world design): its stored
-## solution played on the real board, a 3-star win. The result screen has no
-## "Score" and no "Best" line, the Summary says "You used 1; best is 1.", the
-## fewest pieces are saved, and no breakdown row speaks of points.
+## solution played on the real board, a 3-star win. The result stands alone
+## (phone audit 2026-12-22, G5: no tabs, no score, no table of points or
+## times): the stars and "1 piece: that is the best."; the fewest pieces
+## are saved.
 func _test_pieces_level() -> void:
 	_section("level 1 stars by pieces")
 	_saves.call("reset_progress")
@@ -1707,26 +1880,21 @@ func _test_pieces_level() -> void:
 	_check(int(_saves.call("get_fewest_pieces", 1)) == 1, "the fewest pieces (1) are saved with the win")
 	var params: Dictionary = board.call("level_complete_params")
 	_check(bool(params.get("by_pieces", false)), "the board marks the result as stars by pieces")
+	_announcements.clear()
 	await _navigate(&"level_complete", params)
-	_check(_find("Score") == null, "no Score label on a pieces level")
-	_check(_find("Best") == null, "no Best label on a pieces level")
-	_check(_find("Stars") != null, "the stars are shown")
-	var line: Label = _find("Par") as Label
-	_check(line != null and line.is_visible_in_tree() and line.text == "You used 1; best is 1.",
-		"Summary says 'You used 1; best is 1.' (%s)" % (line.text if line != null else "<none>"))
-	for row: PackedStringArray in LevelComplete.breakdown_rows({"turn_scores": [20], "perfect_turns": 1, "efficiency_bonus": 5, "turns_total": 1, "turns_played": 1}, 0, true):
-		_check(not row[0].contains("Score") and not row[0].contains("Perfect") and not row[0].contains("Unused") and not row[0].contains("Near"),
-			"breakdown row '%s' names no points" % row[0])
+	_check_pieces_result("on a pieces level", PackedStringArray(["1 piece: that is the best."]))
+	_check(_announcements.size() > 0 and _announcements[_announcements.size() - 1].ends_with("3 of 3 stars. 1 piece: that is the best."),
+			"the announcement ends with the pieces line (%s)" % (_announcements[_announcements.size() - 1] if _announcements.size() > 0 else "<none>"))
 	_check_fits("on a pieces level")
 	_saves.call("reset_progress")
 	await _test_pieces_two_star_win()
 
 
 ## Level 5 stars by pieces: its stored Kin plus one idle Kin at [2, 0], a
-## 2-star win played on the real board (final review R2). The result screen
-## opens on Summary with no tab bar and no "What happened" tab, has no
-## "Retry with notes", shows the par line, and neither the screen nor its
-## announcement says "point".
+## 2-star win played on the real board (final review R2). The result stands
+## alone too: "You used 2 pieces. The best is 1." and what brings the next
+## star, no "Retry with notes", and neither the screen nor its announcement
+## says "point".
 func _test_pieces_two_star_win() -> void:
 	_section("level 5, a 2-star win by pieces")
 	_saves.call("reset_progress")
@@ -1751,25 +1919,77 @@ func _test_pieces_two_star_win() -> void:
 	if screen == null:
 		_check(false, "the result screen is shown")
 		return
-	var ids: Array = screen.call(&"tab_ids")
-	_check(ids == [&"summary"], "only the Summary tab (%s)" % str(ids))
-	_check(screen.call(&"current_tab") == &"summary", "it opens on Summary")
-	_check(not (_find("Tabs") as Control).is_visible_in_tree(), "one tab: no tab bar")
 	_check(_find("WhatWentWrong") == null, "no What happened page")
 	var retry_notes: Node = _find("RetryMistakesButton")
 	_check(retry_notes == null or not (retry_notes as Control).is_visible_in_tree(), "no Retry with notes")
-	var line: Label = _find("Par") as Label
-	_check(line != null and line.is_visible_in_tree() and line.text == "You used 2; best is 1.",
-		"Summary says 'You used 2; best is 1.' (%s)" % (line.text if line != null else "<none>"))
-	var texts: Array[String] = []
-	_visible_texts(screen, texts)
-	for text: String in texts:
-		_check(not text.to_lower().contains("point"), "no point text on the screen ('%s')" % text)
+	_check_pieces_result("on a 2-star pieces win", PIECES_TWO_STAR_LINES)
 	for text: String in _announcements:
 		_check(not text.to_lower().contains("point"), "no point text in the announcement ('%s')" % text)
+	_check(_announcements.size() > 0 and _announcements[_announcements.size() - 1].ends_with(" ".join(PIECES_TWO_STAR_LINES)),
+			"the announcement ends with what was used and what brings the next star")
 	_check_fits("on a 2-star pieces win")
 	_saves.call("reset_progress")
 	_saves.call("mark_all_tutorials_seen")
+
+
+## The result of a won level that stars by pieces, whatever the form: the
+## stars and `lines` ("Par", then "StarHint") stand alone in the panel, whole
+## in the window and centred, and nothing else is written but the level, the
+## heading and the buttons: no tab, no page, no score, no table, no time.
+func _check_pieces_result(where: String, lines: PackedStringArray) -> void:
+	if _compact and not where.begins_with("sideways"):
+		where += " at 960x540"
+	var screen: Control = _screen()
+	if screen == null:
+		_check(false, "the result screen is shown %s" % where)
+		return
+	var ids: Array = screen.call(&"tab_ids")
+	_check(ids.is_empty() and screen.call(&"current_tab") == &"", "no tabs %s (%s)" % [where, str(ids)])
+	for gone: String in ["Score", "Best", "SummaryBody", "WhatWentWrong", "Points", "Breakdown", "WaveTimes", "NoMistakes", "NoDetails"]:
+		_check(_find(gone) == null, "no %s %s" % [gone, where])
+	for hidden: String in ["TabArea", "Trace"]:
+		var part: Control = _find(hidden) as Control
+		_check(part == null or not part.is_visible_in_tree(), "no %s on screen %s" % [hidden, where])
+	var view: Rect2 = root.get_visible_rect()
+	var stars: Control = _find("Stars") as Control
+	_check(stars != null and stars.is_visible_in_tree() and _shown_part(stars, view).is_equal_approx(stars.get_global_rect()), "the stars are whole on screen %s" % where)
+	var written: Array[String] = []
+	for index: int in lines.size():
+		var label: Label = _find(["Par", "StarHint"][index]) as Label
+		_check(label != null and label.is_visible_in_tree() and label.text == lines[index],
+				"it says '%s' %s (%s)" % [lines[index], where, label.text if label != null else "<none>"])
+		if label == null:
+			continue
+		written.append(label.text)
+		_check(_shown_part(label, view).is_equal_approx(label.get_global_rect()), "'%s' is whole on screen %s (%s)" % [lines[index], where, str(label.get_global_rect())])
+		# The type may give way to the window, never under what it is at 100 %:
+		# the stars give way with it.
+		var least: int = int(UiStyle.TYPE_SCALE[&"body"][0])
+		_check(label.get_theme_font_size(&"font_size") >= least, "'%s' is no smaller than at font scale 1.0 %s (%d px, least %d)" % [lines[index], where, label.get_theme_font_size(&"font_size"), least])
+		# One line where the panel has the room for it.
+		var room: float = (_find("OutcomeScroll") as Control).size.x if _find("OutcomeScroll") != null else (_find("Outcome") as Control).size.x
+		var wide: float = LevelComplete._text_width(label, lines[index])
+		_check(label.get_line_count() == 1 or wide + 2.0 > room, "'%s' is one line %s (%d lines; %.0f px in %.0f)" % [lines[index], where, label.get_line_count(), wide, room])
+	if lines.size() < 2:
+		_check(_find("StarHint") == null, "nothing about a next star %s" % where)
+	var panel: Control = _find("Panel") as Control
+	_check(stars != null and absf(stars.get_global_rect().get_center().x - panel.get_global_rect().get_center().x) < 1.5, "the outcome stands in the middle %s" % where)
+	var texts: Array[String] = []
+	_visible_texts(screen, texts)
+	for text: String in texts:
+		_check(not text.to_lower().contains("point") and not text.to_lower().contains("score"), "no score on the screen %s ('%s')" % [where, text])
+
+
+## The part of `control` that its window and every scroll region around it
+## let through.
+func _shown_part(control: Control, view: Rect2) -> Rect2:
+	var shown: Rect2 = control.get_global_rect().intersection(view)
+	var node: Node = control.get_parent()
+	while node != null and node != _screen():
+		if node is ScrollContainer:
+			shown = shown.intersection((node as Control).get_global_rect())
+		node = node.get_parent()
+	return shown
 
 
 ## Every visible Label's and Button's text under `node`, and its accessible
@@ -1816,7 +2036,7 @@ func _check_pattern_block(where: String, pattern: Dictionary, with_points: bool 
 			if picture != null and str(picture.get(&"kind")) == icon_kind:
 				shared = true
 			var tip: Label = mistake.find_child("Try", true, false) as Label
-			if tip != null and str(row.accessibility_name).contains(tip.text.trim_prefix("Try: ")):
+			if tip != null and str(row.accessibility_name).contains(tip.text):
 				shared = true
 			index += 1
 		_check(not shared, "no mistake row shares the pattern's pictogram or advice %s" % where)
@@ -2211,6 +2431,400 @@ func _test_sideways() -> void:
 
 static func _where_size(frame: Vector2i) -> String:
 	return "sideways %dx%d" % [frame.x, frame.y]
+
+
+## The phones of the audit of 2026-12-22, upright and sideways, on touch.
+## `-- --phones` runs this pass alone.
+func _test_phones() -> void:
+	_section("phones (audit 2026-12-22)")
+	_compact = false
+	_settings.call(&"set_font_scale", 1.0)
+	_settings.call(&"set_high_contrast", false)
+	SidewaysMenus.begin_touch()
+	var frames: Array[Vector2i] = []
+	frames.append_array(PHONES_UP)
+	frames.append_array(PHONES_SIDE)
+	for frame: Vector2i in frames:
+		await _resize(frame)
+		var side: bool = frame.x > frame.y
+		_check(UiStyle.form() == (UiStyle.FORM_SIDEWAYS if side else UiStyle.FORM_UPRIGHT), "%dx%d is the %s form" % [frame.x, frame.y, "sideways" if side else "upright"])
+		for scale: float in [1.0, 1.5, 2.0]:
+			_settings.call(&"set_font_scale", scale)
+			await _frames(2)
+			var where: String = "%s %dx%d font %.1f" % ["sideways" if side else "upright", frame.x, frame.y, scale]
+			for idle: int in [0, 1]:
+				await _navigate(&"level_complete", _pieces_params(idle))
+				await _frames(8)
+				_check_pieces_result(where, PIECES_TWO_STAR_LINES if idle > 0 else PackedStringArray(["1 piece: that is the best."]))
+				_check_buttons_in(where)
+			if side:
+				await _check_side_score(where, scale)
+			await _check_full_summary(where)
+			await _check_times(where, scale)
+			await _check_combo_row(where)
+			if scale > 1.0:
+				continue
+			for level_number: int in FAILED_LEVELS:
+				var params: Dictionary = _params(_failed_session(level_number), true)
+				await _navigate(&"level_complete", params)
+				await _frames(8)
+				_check_first_note("%s, level %d failed" % [where, level_number], params, true)
+				await _check_held_words("%s, level %d failed" % [where, level_number])
+			for level_number: int in TWO_STAR_LEVELS:
+				var params: Dictionary = _params(_idle_win(level_number), true)
+				await _navigate(&"level_complete", params)
+				await _frames(8)
+				_check_first_note("%s, level %d won with 2 stars" % [where, level_number], params, frame != PHONE_LEAST)
+		_settings.call(&"set_font_scale", 1.0)
+		await _frames(2)
+	# Mirrored: the numbers of the tables stay left to right.
+	_settings.call(&"set_language", &"he")
+	for frame: Vector2i in [PHONES_UP[0], PHONES_SIDE[0]]:
+		await _resize(frame)
+		await _check_combo_row("%dx%d in Hebrew" % [frame.x, frame.y])
+	_settings.call(&"set_language", &"en")
+	I18n.clear_cache()
+	await _frames(4)
+	await _resize(Vector2i(1280, 720))
+	SidewaysMenus.end_touch()
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
+	await _navigate(&"title", {})
+
+
+## Sideways, scores of three to five digits: the outcome column keeps its
+## share, so the panel stands in the middle of the window; a win's score is
+## one line of it, and a try that was not won says each of its sentences on a
+## line of its own. With the counting score of a normal visit: the page is
+## fitted while it still says "Score 0".
+func _check_side_score(where: String, font_scale: float) -> void:
+	_settings.call(&"set_reduced_motion", false)
+	for spec: Array in [[280, 280, true], [1400, 1400, true], [11550, 11550, true], [60, 1400, false], [900, 11550, false]]:
+		var won: bool = spec[2]
+		# A win with every star has no notes, so its page is fitted once.
+		var params: Dictionary = _params(_won_session(14) if won else _failed_session(FAILED_LEVELS[0]), true)
+		params["score"] = spec[0]
+		params["best_score"] = spec[1]
+		await _navigate(&"level_complete", params)
+		await _frames(12)
+		_screen().call(&"_finish_intro")
+		await _frames(4)
+		var at: String = "%s, %s with %d of %d" % [where, "won" if won else "not won", spec[0], spec[1]]
+		var view: Rect2 = root.get_visible_rect()
+		var panel: Rect2 = (_find("Panel") as Control).get_global_rect()
+		_check(absf((panel.position.x - view.position.x) - (view.end.x - panel.end.x)) <= 1.0, "%s: the panel has the same room on both sides (%.0f and %.0f px)" % [at, panel.position.x, view.end.x - panel.end.x])
+		var column: Control = _find("Outcome") as Control
+		# Past its width it may use the gutter of its own scroll bar.
+		var most: float = column.custom_minimum_size.x + (float(UiStyle.SPACE_4) if font_scale > 1.0 else 1.0)
+		_check(column.size.x <= most, "%s: the outcome keeps to its column (%.0f px, at most %.0f)" % [at, column.size.x, most])
+		var score_label: Label = _find("Score") as Label
+		_check(score_label.get_line_count() == score_label.text.split("\n").size() or font_scale > 1.0, "%s: no sentence of '%s' is broken (%d lines)" % [at, score_label.text.replace("\n", " / "), score_label.get_line_count()])
+	_settings.call(&"set_reduced_motion", true)
+
+
+## The Summary with everything the board hands over (the points, the count of
+## pieces, the time of every wave, the last one sent by the clock) keeps to
+## the window and to its page, and the fit comes to an end.
+func _check_full_summary(where: String) -> void:
+	for won: bool in [false, true]:
+		var session: GameSession = _won_session(29) if won else _failed_session(29)
+		var params: Dictionary = _params(session, true)
+		var waves: Array[Dictionary] = []
+		for index: int in 3:
+			waves.append({"wave": index + 1, "plan": 72.0, "replay": 9.0, "auto": index == 2})
+		params["timing"] = {"waves": waves}
+		params["attempt_record"] = session.get_attempt_record()
+		params["par"] = {"used": 2, "best": 2}
+		await _navigate(&"level_complete", params)
+		var at: String = "%s, the whole summary of a %s" % [where, "win" if won else "try not won"]
+		await _check_fit_ends(at)
+		_check(bool(_screen().call(&"open_tab", &"summary")), "%s: there is a Summary" % at)
+		await _check_fit_ends(at)
+		_check_fits(at)
+		var page: Rect2 = (_find("SummaryScroll") as Control).get_global_rect()
+		for grid_name: String in ["Points", "Breakdown", "WaveTimes"]:
+			var grid: Control = _find(grid_name) as Control
+			if grid == null:
+				_check(grid_name == "Points" or (won and grid_name == "Breakdown"), "%s: %s is there" % [at, grid_name])
+				continue
+			for label: Node in grid.get_children():
+				var rect: Rect2 = (label as Control).get_global_rect()
+				if rect.position.x < page.position.x - 0.5 or rect.end.x > page.end.x + 0.5:
+					_check(false, "%s: '%s' keeps to the page (%s in %s)" % [at, (label as Label).text, rect, page])
+
+
+## The whole Summary, with its points, combos and times, on windows that are
+## no phone: a small desktop window, laptops and tablets, at every text size
+## and in both contrast modes. `-- --wide` runs this pass alone.
+func _test_wide_summaries() -> void:
+	_section("the whole Summary on wide windows and tablets")
+	_compact = false
+	for frame: Vector2i in WIDE_FRAMES:
+		await _resize(frame)
+		for contrast: bool in [false, true]:
+			_settings.call(&"set_high_contrast", contrast)
+			for scale: float in [0.8, 1.0, 1.5, 2.0]:
+				_settings.call(&"set_font_scale", scale)
+				await _frames(2)
+				var where: String = "%dx%d font %.1f%s" % [frame.x, frame.y, scale, " high contrast" if contrast else ""]
+				await _check_full_summary(where)
+				await _check_times(where, scale)
+				await _check_combo_row(where)
+				if not contrast:
+					await _check_counted_score(where)
+	_settings.call(&"set_high_contrast", false)
+	_settings.call(&"set_font_scale", 1.0)
+	await _resize(Vector2i(1280, 720))
+
+
+## With motion on the score counts up from 0, and "Score 11,550" is the
+## longest one: it keeps to its column all the way, so neither the column nor
+## the page beside it grows while it counts, and the panel stays in the window.
+func _check_counted_score(where: String) -> void:
+	_settings.call(&"set_reduced_motion", false)
+	var session: GameSession = _won_session(64)
+	var params: Dictionary = _params(session, true)
+	params["attempt_record"] = session.get_attempt_record()
+	params["timing"] = {"waves": [{"wave": 1, "plan": 72.0, "replay": 9.0}, {"wave": 2, "plan": 754.0, "replay": 9.0, "auto": true}]}
+	await _navigate(&"level_complete", params)
+	await _frames(3)
+	var at: String = "%s, a win of level 64 that counts its score" % where
+	var outcome: Control = _find("Outcome") as Control
+	var first: String = str(_find("Score").get("text"))
+	var before: float = outcome.size.x
+	await create_timer(LevelComplete.COUNT_SEC + 0.4).timeout
+	await _check_fit_ends(at)
+	var last: String = str(_find("Score").get("text"))
+	_check(first != last and last.contains(I18n.group_digits(session.score)), "%s: from '%s' to '%s'" % [at, first, last])
+	_check(is_equal_approx(before, outcome.size.x), "%s: the column keeps its width (%.0f, then %.0f)" % [at, before, outcome.size.x])
+	_check_fits(at)
+	_settings.call(&"set_reduced_motion", true)
+
+
+## The fit of the screen takes one step a frame: it ends within
+## FIT_FRAMES_MOST frames, and a fit that has ended does not begin again.
+func _check_fit_ends(at: String) -> void:
+	var frames: int = 0
+	while frames < FIT_FRAMES_MOST and (frames < 3 or bool(_screen().call(&"fit_pending"))):
+		await _frames(1)
+		frames += 1
+	_check(frames < FIT_FRAMES_MOST, "%s: the fit ends (%d frames)" % [at, frames])
+
+
+## The time of each wave is a sum on one line, also with minutes of planning;
+## only "(auto-pulse)" may stand on a line of its own, and at a large font
+## scale the sum may break once, between two numbers. No number breaks,
+## "Wave 1" is one line, and the table stays on its page.
+func _check_times(where: String, font_scale: float) -> void:
+	var params: Dictionary = _params(_won_session(14), true)
+	params["timing"] = {"waves": [{"wave": 1, "plan": 12.0, "replay": 4.0}, {"wave": 2, "plan": 65.0, "replay": 3.0, "auto": true}, {"wave": 3, "plan": 754.0, "replay": 5.0}]}
+	await _navigate(&"level_complete", params)
+	await _frames(8)
+	var grid: GridContainer = _find("WaveTimes") as GridContainer
+	var page: ScrollContainer = _screen().call(&"_open_page") as ScrollContainer
+	if grid == null or page == null:
+		_check(false, "%s: the result has a table of times" % where)
+		return
+	_check(grid.get_combined_minimum_size().x <= grid.size.x + 0.5 and grid.get_global_rect().end.x <= page.get_global_rect().end.x + 0.5,
+			"%s: the times stay on the page (%.0f px wide, they need %.0f)" % [where, grid.size.x, grid.get_combined_minimum_size().x])
+	for i: int in range(1, grid.get_child_count(), 2):
+		var key: Label = grid.get_child(i - 1) as Label
+		var value: Label = grid.get_child(i) as Label
+		var text: String = value.text.replace("\u00a0", " ")
+		var most: int = 1 + (1 if text.contains("(") else 0) + (1 if font_scale > 1.0 else 0)
+		_check(value.get_line_count() <= most, "%s: '%s' stands on %d line(s), at most %d" % [where, text, value.get_line_count(), most])
+		_check(key.get_line_count() == 1, "%s: '%s' is one line" % [where, key.text])
+		for word: String in value.text.split(" ", false):
+			_check(LevelComplete._text_width(value, word) <= value.size.x + 0.5, "%s: '%s' is not broken" % [where, word.replace("\u00a0", " ")])
+
+
+## "Combos: Full Spectrum (5 times)" is the longest row of the points: it
+## wraps on a phone, never inside its bracket, and the table stays on its page.
+func _check_combo_row(where: String) -> void:
+	var session: GameSession = _won_session(64)
+	var params: Dictionary = _params(session, true)
+	params["attempt_record"] = session.get_attempt_record()
+	await _navigate(&"level_complete", params)
+	await _frames(8)
+	var grid: GridContainer = _find("Points") as GridContainer
+	var page: ScrollContainer = _screen().call(&"_open_page") as ScrollContainer
+	if grid == null or page == null:
+		_check(false, "%s: the result has a table of points" % where)
+		return
+	var texts: PackedStringArray = PackedStringArray()
+	for node: Node in grid.get_children():
+		texts.append(HeldText.whole(node as Label))
+	_check("; ".join(texts).contains("(5 "), "%s: level 64's combo came five times (%s)" % [where, "; ".join(texts)])
+	var broken: PackedStringArray = _broken_words(grid)
+	_check(broken.is_empty(), "%s: the points break no bracket %s" % [where, str(broken)])
+	_check(grid.get_combined_minimum_size().x <= grid.size.x + 0.5 and grid.get_global_rect().end.x <= page.get_global_rect().end.x + 0.5,
+			"%s: the points stay on the page (%.0f px wide, they need %.0f)" % [where, grid.size.x, grid.get_combined_minimum_size().x])
+	# Units under units, also in a mirrored table.
+	var ends: PackedFloat32Array = PackedFloat32Array()
+	for i: int in range(1, grid.get_child_count(), 2):
+		var points: Label = grid.get_child(i) as Label
+		ends.append(points.global_position.x + points.get_character_bounds(points.text.length() - 1).end.x)
+	_check(grid.columns == 1 or absf(ends[0] - ends[ends.size() - 1]) < 1.0 and absf(ends[0] - ends[1]) < 1.0, "%s: the points end in one line %s" % [where, str(ends)])
+
+
+## On the cards "Kin [+]" and "0 of 3" stand on one line (HeldText), and a
+## screen reader hears "Kin, plus", never a bracket.
+func _check_held_words(where: String) -> void:
+	var screen: Control = _screen()
+	var broken: PackedStringArray = PackedStringArray()
+	var brackets: PackedStringArray = PackedStringArray()
+	for card: Variant in _cards():
+		var row: Control = card as Control
+		broken.append_array(_broken_words(row))
+		if bool(screen.call(&"card_has_advice", row)):
+			_announced = ""
+			screen.call(&"set_card_open", row, true)
+			await _frames(3)
+			broken.append_array(_broken_words(row))
+			# What the announcer says of it (sr_announcer.gd).
+			if Names.spoken_text(_announced).contains("["):
+				brackets.append(_announced)
+		if str(screen.call(&"card_spoken", row)).contains("["):
+			brackets.append(str(screen.call(&"card_spoken", row)))
+	_check(broken.is_empty(), "%s: no name is parted from its sign, no count is cut %s" % [where, str(broken)])
+	_check(brackets.is_empty(), "%s: a screen reader hears no bracket %s" % [where, str(brackets)])
+
+
+## The held words under `row` that a line break cuts, as they are drawn now.
+func _broken_words(row: Control) -> PackedStringArray:
+	var out: PackedStringArray = PackedStringArray()
+	for node: Node in row.find_children("*", "Label", true, false):
+		var label: Label = node as Label
+		if not label.is_visible_in_tree():
+			continue
+		var at: int = 0
+		for paragraph: String in label.text.split("\n"):
+			for word: String in HeldText.words(paragraph):
+				var gap: int = word.find(" ")
+				while gap >= 0:
+					var before: Rect2 = label.get_character_bounds(at + gap - 1)
+					var after: Rect2 = label.get_character_bounds(at + gap + 1)
+					if absf(before.get_center().y - after.get_center().y) > 2.0:
+						out.append(word)
+					gap = word.find(" ", gap + 1)
+				at += word.length() + 1
+	return out
+
+
+## The params of a won try of level 5 (it stars by pieces) as the board
+## sends them: its stored Kin and `idle` more that no particle meets.
+func _pieces_params(idle: int) -> Dictionary:
+	var session: GameSession = GameSession.create(_levels.call(&"load_level", 5))
+	session.apply_actions(session.level.solution_actions(0))
+	for i: int in idle:
+		session.place_operator(GameTypes.OpType.ADDER, Vector2i(2 + i, 0), Vector2i.RIGHT)
+	session.resolve_pulse()
+	_check(session.outcome == &"win" and session.stars == 3 - idle, "level 5 won with %d idle piece(s) has %d stars" % [idle, 3 - idle])
+	# The board records a win before it opens the result, so the next level
+	# is open.
+	_saves.call(&"record_result", 5, session.score, session.stars)
+	var params: Dictionary = _params(session, true)
+	params["by_pieces"] = true
+	params["par"] = {"used": session.pieces_used(), "best": 1}
+	params["attempt_record"] = session.get_attempt_record()
+	params["timing"] = {"waves": [{"planning": 12.0, "replay": 3.0}]}
+	return params
+
+
+## `level_number` won with its stored solution: every star, no notes.
+func _won_session(level_number: int) -> GameSession:
+	var session: GameSession = GameSession.create(_levels.call(&"load_level", level_number))
+	while not session.is_finished:
+		session.apply_actions(session.level.solution_actions(session.turn_index))
+		session.resolve_pulse()
+		if not session.is_finished:
+			session.begin_plan()
+	_check(session.outcome == GameTypes.OUTCOME_WIN and session.stars == 3, "level %d won by its stored solution has 3 stars" % level_number)
+	_saves.call(&"record_result", level_number, session.score, session.stars)
+	return session
+
+
+## `level_number` won with its stored solution and one idle piece on the
+## first free cell that spoils nothing: 2 stars.
+func _idle_win(level_number: int) -> GameSession:
+	var level: LevelData = _levels.call(&"load_level", level_number)
+	for op_type: int in GameTypes.OP_TYPE_COUNT:
+		for index: int in level.grid_size.x * level.grid_size.y:
+			var session: GameSession = GameSession.create(level)
+			session.apply_actions(level.solution_actions(0))
+			@warning_ignore("integer_division")
+			if not session.place_operator(op_type, Vector2i(index % level.grid_size.x, index / level.grid_size.x), Vector2i.RIGHT):
+				continue
+			while not session.is_finished:
+				if session.turn_index > 0:
+					session.apply_actions(level.solution_actions(session.turn_index))
+				session.resolve_pulse()
+				if not session.is_finished:
+					session.begin_plan()
+			if session.outcome == GameTypes.OUTCOME_WIN and session.stars == 2:
+				_saves.call(&"record_result", level_number, session.score, session.stars)
+				return session
+	_check(false, "level %d can be won with an idle piece" % level_number)
+	return _failed_session(level_number)
+
+
+## G6 (phone audit 2026-12-22): What happened opens with its first note on
+## the page, whole (`whole`; else its title): above it at most one line of
+## text, its title the analysis' sentence, what it cost a line of its own,
+## no row or column written on the page, both tabs one line high, and
+## sideways the footer one button high.
+func _check_first_note(where: String, params: Dictionary, whole: bool) -> void:
+	var screen: Control = _screen()
+	var page: ScrollContainer = _find("Scroll") as ScrollContainer
+	var card: Control = _find("Mistake1") as Control
+	if screen == null or page == null or card == null:
+		_check(false, "%s: What happened has a note" % where)
+		return
+	_check(screen.call(&"current_tab") == &"mistakes" and page.scroll_vertical == 0, "%s: it opens on What happened, at its top" % where)
+	var view: Rect2 = root.get_visible_rect()
+	var shown: Rect2 = page.get_global_rect().intersection(view).grow(0.5)
+	var head: Label = card.find_child("Head", true, false) as Label
+	var need: Rect2 = card.get_global_rect() if whole or head == null else head.get_global_rect()
+	_check(shown.encloses(need), "%s: the first note%s stands on the page (%.0f of %.0f px; page %.0f px)" % [where, "" if whole else "'s title",
+			_shown_part(card, view).size.y, card.size.y, page.size.y])
+	var note: Dictionary = ((params["analysis"] as Dictionary)["mistakes"] as Array)[0]
+	_check(head != null and HeldText.whole(head) == str(note["title"]), "%s: its title is the sentence ('%s')" % [where, head.text if head != null else "<none>"])
+	var cost: Label = card.find_child("Cost", true, false) as Label
+	_check(cost != null and cost.text == str(note["cost_text"]) and cost.is_visible_in_tree(), "%s: what it cost is a line of its own ('%s')" % [where, cost.text if cost != null else "<none>"])
+	var above: PackedStringArray = PackedStringArray()
+	var lines: int = 0
+	for part: Node in card.get_parent().get_children():
+		if part == card:
+			break
+		if part is Control and (part as Control).visible:
+			above.append(str(part.name))
+			lines += (part as Label).get_line_count() if part is Label else 2
+	_check(above.size() <= 1 and lines <= 1, "%s: at most one line stands above it (%s, %d line(s))" % [where, ", ".join(above), lines])
+	# Written, not heard: a card's accessible name keeps the place (G2).
+	var written: PackedStringArray = PackedStringArray()
+	for label: Node in _find("WhatWentWrong").find_children("*", "Label", true, false):
+		if (label as Label).is_visible_in_tree():
+			written.append((label as Label).text)
+	var on_page: String = " | ".join(written)
+	_check(not on_page.contains("row ") and not on_page.contains("column "), "%s: no row or column is written (%s)" % [where, on_page.left(200)])
+	for tab: Node in (_find("Tabs") as Control).get_children():
+		if tab is Button:
+			_check(absf((tab as Button).size.y - UiStyle.SIZE_TAB) <= 1.0, "%s: the tab '%s' is one line high (%.0f px)" % [where, (tab as Button).text, (tab as Button).size.y])
+	if view.size.x > view.size.y:
+		var footer: Control = _find("Buttons") as Control
+		_check(footer.size.y <= UiStyle.SIZE_TARGET + 1.0, "%s: the footer is one button high (%.0f px)" % [where, footer.size.y])
+	_check_buttons_in(where)
+
+
+## Every button of the result screen is whole in the window and big enough
+## for a finger.
+func _check_buttons_in(where: String) -> void:
+	var view: Rect2 = root.get_visible_rect()
+	var bad: PackedStringArray = PackedStringArray()
+	for button_name: String in BUTTONS:
+		var button: Control = _find(button_name) as Control
+		if button != null and (not button.is_visible_in_tree() or not view.grow(0.5).encloses(button.get_global_rect()) or button.size.y < 43.5):
+			bad.append("%s %s" % [button_name, str(button.get_global_rect())])
+	_check(bad.is_empty(), "the buttons are on screen and at least 44 px tall %s (%s)" % [where, ", ".join(bad)])
 
 
 ## Sideways: the outcome beside the tabs and every footer button on one line.

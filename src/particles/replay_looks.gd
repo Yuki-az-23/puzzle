@@ -32,10 +32,14 @@ extends RefCounted
 ## steps since its landing:
 ##   -IN_STEPS .. 0    each INPUT of a part goes into the glass: immerse
 ##                     0 -> 1 (eased), under the operator's sign and colour
-##   0 .. out_steps()  each OUTPUT comes out: immerse 1 -> 0, mark 0 -> 1,
-##                     look_scale from its start size to 1 (all eased over
-##                     the output's own out_steps(): 1.35 steps, or up to
-##                     its next landing when an operator takes it sooner)
+##   0 .. GLASS_OUT_STEPS  each OUTPUT comes out of the glass: immerse
+##                     1 -> 0. Short, so that what the operator made stands
+##                     whole over its sign and glow, with its number, while
+##                     it is still on the cell (phone audit #212)
+##   0 .. out_steps()  it takes its size and its mark: look_scale from its
+##                     start size to 1, mark 0 -> 1 (eased over the output's
+##                     own out_steps(): 1.35 steps, or up to its next landing
+##                     when an operator takes it sooner)
 ##   0 .. COUNT_STEPS  the digit counts (OperatorEffectPlan.shown_density())
 ##   0 .. PLACE_STEPS  the place settles (nudge)
 ## A passing particle gets nothing. Per kind:
@@ -61,8 +65,8 @@ extends RefCounted
 ## frame() writes the values to the particles, puts every particle that
 ## left its window back to neutral, and hands the spawner the signs: one
 ## per operator cell that has a bead in its glass whose centre is on that
-## cell (over_cell()), at the deepest immerse there. A bead that has slid
-## on still eases out of the glass, but it covers no sign. Under
+## cell (over_cell()), at Particle.glass_sign_alpha() of the deepest immerse
+## there: the sign comes only where the bead's digit has gone. Under
 ## reduced motion nothing is shown: every look is neutral and no sign is
 ## drawn (the board lands at once and writes the action word, as before).
 ## That is the reduced motion setting itself, also with high contrast on
@@ -121,6 +125,9 @@ const ParticleMeetings := preload("res://src/ui/look/particle_meetings.gd")
 const PEEL_FROM_SCALE: float = 0.6
 ## A Prism's outer outputs fan this far off the line (cells).
 const FAN_SPREAD: float = 0.22
+## Steps after its landing by which an output is out of the glass (0.1 s at
+## the usual speed).
+const GLASS_OUT_STEPS: float = 0.3
 ## Steps back from the current one whose entries can still be in their window.
 const BACK_STEPS: int = 2
 ## THE LIGHT: most motes a Kin's light shows, how far the Prism's rays lean
@@ -410,9 +417,10 @@ func frame(step: int, fraction: float, landed: bool) -> void:
 		particle.set_look(look["scale"], look["density"], immerse, ThemePalette.operator_color(op), look["mark"], (look["nudge"] as Vector2) * cell_px)
 		touched[id] = true
 		var cell: Vector2i = look["cell"]
-		if immerse > 0.0 and over_cell(particle.position + particle.nudge, cell, _spawner.cell_size):
-			if not signs.has(cell) or float(signs[cell]["alpha"]) < immerse:
-				signs[cell] = {"cell": cell, "op": op, "dir": look["dir"], "alpha": immerse}
+		var shown: float = Particle.glass_sign_alpha(immerse)
+		if shown > 0.0 and over_cell(particle.position + particle.nudge, cell, _spawner.cell_size):
+			if not signs.has(cell) or float(signs[cell]["alpha"]) < shown:
+				signs[cell] = {"cell": cell, "op": op, "dir": look["dir"], "alpha": shown}
 	_touched = touched
 	var list: Array[Dictionary] = []
 	list.assign(signs.values())
@@ -440,7 +448,7 @@ func finish() -> void:
 
 ## True while a bead drawn at layer pixel `at` has its centre on `cell`:
 ## only then is the operator's sign drawn over it (a bead that has left the
-## cell still eases out of the glass, but covers no sign).
+## cell covers no sign).
 static func over_cell(at: Vector2, cell: Vector2i, cell_px: float) -> bool:
 	return Rect2(Vector2(cell) * cell_px, Vector2(cell_px, cell_px)).has_point(at)
 
@@ -493,8 +501,9 @@ func _coming_out(out: Dictionary[int, Dictionary], entry: Dictionary, after: flo
 			if span <= 0.0 or after >= span:
 				continue
 			var done: float = _ease(after / span)
+			var inside: float = 1.0 - _ease(after / minf(GLASS_OUT_STEPS, span))
 			var nudge: Vector2 = _peel.get(id, Vector2.ZERO) * (1.0 - settle) + _fan.get(id, Vector2.ZERO) * swing
-			_put(out, id, entry, lerpf(start_scale(part, index), 1.0, done), shown, 1.0 - done, done, nudge)
+			_put(out, id, entry, lerpf(start_scale(part, index), 1.0, done), shown, inside, done, nudge)
 
 
 ## The share of its own size at which output `index` of `part` starts (see

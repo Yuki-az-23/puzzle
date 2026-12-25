@@ -4,13 +4,13 @@
   "name": "On the Clock",
   "world": 1,
   "intro": "Each wave has a clock on Pulse; at 0:00 it pulses by itself.",
-  "hint": "Put a Kin before the corner and tap it to face down, then a second Kin facing the Observer.",
+  "hint": "Put a Kin before the Barrier, facing down, and a second one below it, facing the Observer.",
   "cue": "New: each wave has a clock.",
   "intro_timer_off": "Your clock is off in Settings; tap Pulse to send each wave.",
   "cue_timer_off": "New: Pulse sends each wave.",
   "tutorial": [
     {
-      "caption": "Each wave has a clock | on [good:Pulse]",
+      "caption": "Each wave has a clock | on [pulse:Pulse]",
       "point": "pulse",
       "timer": "on"
     },
@@ -20,8 +20,7 @@
       "timer": "on"
     },
     {
-      "caption": "Tap [good:Pulse], or {key:start_pulse}, | to go sooner",
-      "caption_touch": "Tap [good:Pulse] | to go sooner",
+      "caption": "Ready? Tap [pulse:Pulse] | or the [collector:Observer]",
       "point": "pulse",
       "timer": "on"
     },
@@ -31,8 +30,7 @@
       "timer": "off"
     },
     {
-      "caption": "[good:Pulse], or {key:start_pulse}, | sends each wave",
-      "caption_touch": "[good:Pulse] | sends each wave",
+      "caption": "[pulse:Pulse] or the [collector:Observer] | sends each wave",
       "point": "pulse",
       "timer": "off"
     }
