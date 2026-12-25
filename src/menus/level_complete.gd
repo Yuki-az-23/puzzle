@@ -2787,20 +2787,16 @@ func _arrange_buttons() -> void:
 	var available: float = _inner_width()
 	var wanted: StringName = choose_button_layout(_primary_button.get_combined_minimum_size().x, widths, available)
 	var focused: Control = get_viewport().gui_get_focus_owner()
-	for button: Button in _side_buttons:
-		var parent: Node = button.get_parent()
-		if parent != null:
-			parent.remove_child(button)
 	var side_width: float = 0.0
 	if wanted == LAYOUT_ROW:
 		side_width = maxf(widths[0], widths[1])
-		_left_slot.add_child(_side_buttons[0])
-		_right_slot.add_child(_side_buttons[1])
+		_place_button(_side_buttons[0], _left_slot)
+		_place_button(_side_buttons[1], _right_slot)
 		for i: int in range(2, _side_buttons.size()):
-			_more_row.add_child(_side_buttons[i])
+			_place_button(_side_buttons[i], _more_row)
 	else:
 		for button: Button in _side_buttons:
-			_more_row.add_child(button)
+			_place_button(button, _more_row)
 	_left_slot.custom_minimum_size = Vector2(side_width, 0.0)
 	_right_slot.custom_minimum_size = Vector2(side_width, 0.0)
 	_left_slot.visible = wanted == LAYOUT_ROW
@@ -2819,30 +2815,50 @@ func _arrange_portrait() -> void:
 	var plan: Array = _portrait_lines()
 	if plan != _line_plan:
 		var focused: Control = get_viewport().gui_get_focus_owner()
-		for button: Button in _side_buttons:
-			var parent: Node = button.get_parent()
-			if parent != null:
-				parent.remove_child(button)
-		for old: Node in _lines_box.get_children():
-			_lines_box.remove_child(old)
-			old.free()
+		# The new lines go in first, so each button moves straight into its
+		# line (_place_button()); the old lines (and, on the first call, the
+		# buttons _build_buttons() put in _lines_box) are left behind.
+		var old_children: Array[Node] = _lines_box.get_children()
+		var lines: Array[HBoxContainer] = []
 		for i: int in plan.size():
 			var line: HBoxContainer = HBoxContainer.new()
-			line.name = "Line%d" % (i + 1)
 			line.add_theme_constant_override(&"separation", BUTTON_GAP)
 			if _sideways:
 				# One footer line (SIDEWAYS): every button as tall as the
 				# main button, or as the tallest wrapped one.
 				line.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			_lines_box.add_child(line)
+			lines.append(line)
 			for index: int in plan[i]:
-				line.add_child(_side_buttons[index])
+				_place_button(_side_buttons[index], line)
+		for old: Node in old_children:
+			if old.get_parent() == _lines_box and not (old is Button and _side_buttons.has(old as Button)):
+				_lines_box.remove_child(old)
+				old.free()
+		# Named once the old lines are gone, so the names stay "Line1", ...
+		for i: int in lines.size():
+			lines[i].name = "Line%d" % (i + 1)
 		_line_plan = plan
 		if focused != null and is_instance_valid(focused) and focused is Button and _side_buttons.has(focused as Button):
 			Shell.focus_silently(focused)
 	_lines_box.visible = not plan.is_empty()
 	_button_layout = LAYOUT_STACK
 	_link_focus()
+
+
+## Puts a side button last under `parent`. A button under another parent
+## moves with AriaSupport.move_subtree() (REPARENT in aria_support.gd: a
+## remove_child() / add_child() pair would leave the web page a second
+## element for it, so a screen reader lists it twice); one already there
+## only moves to the end, without leaving the tree.
+func _place_button(button: Button, parent: Node) -> void:
+	var from: Node = button.get_parent()
+	if from == parent:
+		parent.move_child(button, -1)
+	elif from == null:
+		parent.add_child(button)
+	else:
+		AriaSupport.move_subtree(button, parent, false)
 
 
 ## Upright: the side buttons spread over footer lines, as Arrays of indices

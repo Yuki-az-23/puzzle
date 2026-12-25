@@ -705,6 +705,31 @@ func _test_resume() -> void:
 	_check(_session_of(again).get_operator(empty[0]) != null, "a note of an empty cell that was read is not read a second time")
 	await _close(again)
 
+	# What was said of the frames stays said, whichever line the board comes
+	# back with: here the hint's, or the plan's own after the hint was put away.
+	for hint_open: bool in [true, false]:
+		var how: String = "a hint on screen" if hint_open else "a hint put away"
+		board = await _open(15, PHONES[0], _missed(15))
+		_check(_shown_kind(board) == &"frames", "%s: the frames were said" % how)
+		board.call("show_hint")
+		if not hint_open:
+			board.call("hide_hint")
+		state = board.call("get_resume_state")
+		await _close(board)
+		again = await _open(15, PHONES[0], {"resume": state})
+		_check(bool(again.call("is_hint_visible")) == hint_open, "%s: is as it was" % how)
+		again.call("hide_hint")
+		_check(_shown_kind(again).is_empty() and not _framed(again, GameTypes.CellKind.COLLECTOR).is_empty(), "%s: the frames are there, their line is not (%s)" % [how, _line(again)])
+		again.call("request_tutorial")
+		await _frames(2)
+		_check(bool(again.call("is_tutorial_open")), "%s: the player opens the tutorial" % how)
+		_said.clear()
+		(again.get("_tutorial") as Node).call("skip")
+		await _frames(2)
+		_check(_shown_kind(again).is_empty(), "%s: closing it does not say the frames again (%s)" % [how, _line(again)])
+		_check(not _said.is_empty() and not _said[-1].contains("last try"), "%s: nor in words (%s)" % [how, _said])
+		await _close(again)
+
 	# Another language writes every form again.
 	I18n.apply(&"he")
 	again = await _open(15, PHONES[0], {"resume": state})

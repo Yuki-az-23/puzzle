@@ -188,6 +188,7 @@
 	"Combo: %s, multiplier %d, bonus %d.": "Combo: %s, vermenigvuldiger %d, bonus %d.",
 	"Wave %d: +%s": "Golf %d: +%s",
 	"PERFECT WAVE": "PERFECTE GOLF",
+	"NOTHING LOST": "NIETS VERLOREN",
 	"Wave %d of %d finished. %d collected, %d lost. Plus %d points, combo multiplier %d.": [
 		"Golf %d van %d klaar. %d verzameld, %d verloren. Plus %d punt, combovermenigvuldiger %d.",
 		"Golf %d van %d klaar. %d verzameld, %d verloren. Plus %d punten, combovermenigvuldiger %d."
@@ -309,6 +310,7 @@
 	"Level %d, %s, %s": "Level %d, %s, %s",
 	"Best score %s. Press to play.": "Beste score %s. Druk om te spelen.",
 	"Not played yet. Press to play.": "Nog niet gespeeld. Druk om te spelen.",
+	"Not won yet. Press to play.": "Nog niet gewonnen. Druk om te spelen.",
 	"Level %d, %s, locked": "Level %d, %s, op slot",
 	"Earn at least one star on level %d to unlock it.": "Haal minstens één ster in level %d om het te ontgrendelen.",
 	"Soon": "Binnenkort",
@@ -326,6 +328,7 @@
 	"Level %d: %s. %d of %d stars.": "Level %d: %s. %d van %d sterren.",
 	"Best score %s.": "Beste score %s.",
 	"Not played yet.": "Nog niet gespeeld.",
+	"Not won yet.": "Nog niet gewonnen.",
 	"Level %d: %s is locked. Earn at least one star on level %d to unlock it.": "Level %d: %s is op slot. Haal minstens één ster in level %d om het te ontgrendelen.",
 	"Level %d is coming soon.": "Level %d komt binnenkort.",
 	"%s. %s. Title screen. %s": "%s. %s. Titelscherm. %s",
@@ -385,6 +388,7 @@
 	"Strong": "Sterk",
 	"Hint: nothing to change for this wave. Send the pulse, then ask for the hint again: the next wave needs a change.": "Hint: voor deze golf hoef je niets te veranderen. Stuur de puls en vraag daarna opnieuw om de hint: de volgende golf heeft een verandering nodig.",
 	"Hint: nothing to change for this wave. Send the pulse.": "Hint: voor deze golf hoef je niets te veranderen. Stuur de puls.",
+	"Hint: nothing to change. Send the pulse.": "Hint: je hoeft niets te veranderen. Stuur de puls.",
 	"Hint: no known way to win from here. Restart the level and follow the hints from the first wave.": "Hint: vanaf hier is er geen bekende manier om te winnen. Herstart het level en volg de hints vanaf de eerste golf.",
 	"look along row %d": "kijk langs rij %d",
 	"look along column %d": "kijk langs kolom %d",
@@ -479,6 +483,8 @@
 	"Stamina %s.": "Uithouding %s.",
 	"Rewind works only while you plan a wave.": "Terugspoelen werkt alleen terwijl je een golf plant.",
 	"This is wave 1: there is no earlier wave to rewind to.": "Dit is golf 1: er is geen eerdere golf om naar terug te spoelen.",
+	"There is nothing to rewind on this level.": "In dit level valt er niets terug te spoelen.",
+	"Nothing to rewind.": "Niets om terug te spoelen.",
 	"Not enough stamina: going back to wave 1 costs %d, %s left. Stamina comes back when you get further in a level than before.": "Niet genoeg uithouding: teruggaan naar golf 1 kost %d, je hebt nog %s. Uithouding komt terug als je verder komt in een level dan eerder.",
 	"Not enough stamina: a rewind costs %d, %s left. Stamina comes back when you get further in a level than before.": "Niet genoeg uithouding: terugspoelen kost %d, je hebt nog %s. Uithouding komt terug als je verder komt in een level dan eerder.",
 	"Goes back to the planning of wave 1, with the pieces as they were when wave 1 was fired. Costs %d stamina here, the same as one wave back, %s left.": "Gaat terug naar de planning van golf 1, met de operators zoals ze stonden toen golf 1 werd afgevuurd. Kost hier %d uithouding, net als één golf terug, nog %s over.",
@@ -967,6 +973,10 @@
 		"%s %s, wijst %s, zendt in de volgende golf %d uit",
 		"%s %s, wijst %s, zendt in de volgende golf %d uit"
 	],
+	"%s %s facing %s, emits %d": [
+		"%s %s, wijst %s, zendt %d uit",
+		"%s %s, wijst %s, zendt %d uit"
+	],
 	"%s %s facing %s, emits nothing next wave": "%s %s, wijst %s, zendt niets uit in de volgende golf",
 	"%s for %s, %d of %d delivered": "%s voor %s, %d van %d geleverd",
 	"A %s: a particle that runs into it is lost. No piece can be placed here.": "Een %s: een deeltje dat ertegenaan botst, gaat verloren. Hier kun je geen operator plaatsen.",
@@ -1201,8 +1211,8 @@
 	"Now tap an %s to pulse.": "Tik nu op een %s om de golf te sturen.",
 	"Tap the %s.": "Tik op de %s.",
 	"Tap an %s.": "Tik op een %s.",
-	"Tap it or press %s to pulse.": "Tik erop of druk op %s om de golf te sturen.",
-	"Tap it to pulse.": "Tik erop om de golf te sturen.",
+	"Tap it or press %s to pulse.": "Tik erop of druk op %s om te pulsen.",
+	"Tap it to pulse.": "Tik erop om te pulsen.",
 	"Top Shelf": "Bovenste plank",
 	"The streams rise; the Observer waits at the top.": "De stromen stijgen; de Observer wacht bovenaan.",
 	"Upstream": "Stroomopwaarts",
@@ -1271,7 +1281,7 @@
 	],
 	"Tap an %s to send this wave.": "Tik op een %s om deze golf te sturen.",
 	"Now tap an %s, or press %s on one.": "Tik nu op een %s, of druk er op %s op.",
-	"Wave finished. %d collected, %d lost.": "Golf klaar. %d verzameld, %d verloren.",
+	"Pulse finished. %d collected, %d lost.": "Puls klaar. %d verzameld, %d verloren.",
 	"Wave %d of %d finished. %d collected, %d lost.": "Golf %d van %d klaar. %d verzameld, %d verloren.",
 	"Level complete. %d stars.": [
 		"Level voltooid. %d ster.",
@@ -1385,7 +1395,9 @@
 	"Hint: this board wins already. Send the pulse, or ask for the hint again to use fewer pieces.": "Hint: dit bord wint al. Stuur de puls, of vraag de hint nog eens om met minder operators te winnen.",
 	"Press Pulse.": "Druk op Puls.",
 	"Hint: this wave is ready. Tap the %s.": "Hint: deze golf is klaar. Tik op de %s.",
+	"Hint: the board is ready. Tap the %s.": "Hint: het bord is klaar. Tik op de %s.",
 	"Hint: this wave is ready. Tap an %s.": "Hint: deze golf is klaar. Tik op een %s.",
+	"Hint: the board is ready. Tap an %s.": "Hint: het bord is klaar. Tik op een %s.",
 	"This try can't be won any more. Rewind a wave.": "Deze poging is niet meer te winnen. Spoel een golf terug.",
 	"Can't be won now. Rewind a wave.": "Niet meer te winnen. Spoel een golf terug.",
 	"Rewind a wave.": "Spoel een golf terug.",
@@ -1477,6 +1489,10 @@
 	"%s sends %d %s particles this wave.": [
 		"%s stuurt %d deeltje %s in deze golf.",
 		"%s stuurt %d deeltjes %s in deze golf."
+	],
+	"%s sends %d %s particles.": [
+		"%s stuurt %d deeltje %s.",
+		"%s stuurt %d deeltjes %s."
 	],
 	"%s sends %d this wave.": "%s stuurt er %d in deze golf.",
 	"%s sends %d.": "%s stuurt er %d.",
@@ -1830,7 +1846,13 @@
 		"%s %s, wijst %s, elk deeltje %d waard, zendt in de volgende golf %d uit",
 		"%s %s, wijst %s, elk deeltje %d waard, zendt in de volgende golf %d uit"
 	],
+	"%s %s facing %s, each particle worth %d, emits %d": [
+		"%s %s, wijst %s, elk deeltje %d waard, zendt %d uit",
+		"%s %s, wijst %s, elk deeltje %d waard, zendt %d uit"
+	],
 	"%s %s facing %s, each particle worth %d, emits nothing next wave": "%s %s, wijst %s, elk deeltje %d waard, zendt niets uit in de volgende golf",
+	"%s %s facing %s": "%s %s, wijst %s",
+	"%s %s facing %s, each particle worth %d": "%s %s, wijst %s, elk deeltje %d waard",
 	"Total": "Totaal",
 	"Follow me: drag the framed %s to the dashed one.": "Doe mij na: sleep de omkaderde %s naar het gestippelde kader.",
 	"Drag the framed %s to the dashed one.": "Sleep de omkaderde %s naar het gestippelde kader.",

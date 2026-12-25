@@ -269,7 +269,8 @@ func replay_finished() -> String:
 		return ""
 	clock.mark_replay_done()
 	var data: Dictionary = clock.summary()
-	var spoken: String = WaveClock.spoken_wave(data)
+	# A level with one wave tells no time (spec 15.41).
+	var spoken: String = "" if clock.turns_total == 1 else WaveClock.spoken_wave(data)
 	if _session.is_finished:
 		clock.finish()
 	else:

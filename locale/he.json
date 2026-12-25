@@ -181,6 +181,7 @@
 	"Combo: %s, multiplier %d, bonus %d.": "קומבו: %s, מכפיל %d, בונוס %d.",
 	"Wave %d: +%s": "גל %d: ‎+%s",
 	"PERFECT WAVE": "גל מושלם",
+	"NOTHING LOST": "כלום לא אבד",
 	"Wave %d of %d finished. %d collected, %d lost. Plus %d points, combo multiplier %d.": [
 		"גל %d מתוך %d הסתיים. נקלטו: %d, אבדו: %d. ועוד %d נקודה, מכפיל קומבו %d.",
 		"גל %d מתוך %d הסתיים. נקלטו: %d, אבדו: %d. ועוד %d נקודות, מכפיל קומבו %d."
@@ -302,6 +303,7 @@
 	"Level %d, %s, %s": "שלב %d, %s, %s",
 	"Best score %s. Press to play.": "שיא %s. ללחוץ כדי לשחק.",
 	"Not played yet. Press to play.": "עוד לא שוחק. ללחוץ כדי לשחק.",
+	"Not won yet. Press to play.": "עוד אין ניצחון. ללחוץ כדי לשחק.",
 	"Level %d, %s, locked": "שלב %d, %s, נעול",
 	"Earn at least one star on level %d to unlock it.": "צריך לפחות כוכב אחד בשלב %d כדי לפתוח אותו.",
 	"Soon": "בקרוב",
@@ -319,6 +321,7 @@
 	"Level %d: %s. %d of %d stars.": "שלב %d: %s. %d מתוך %d כוכבים.",
 	"Best score %s.": "שיא %s.",
 	"Not played yet.": "עוד לא שוחק.",
+	"Not won yet.": "עוד אין ניצחון.",
 	"Level %d: %s is locked. Earn at least one star on level %d to unlock it.": "שלב %d: %s נעול. צריך לפחות כוכב אחד בשלב %d כדי לפתוח אותו.",
 	"Level %d is coming soon.": "שלב %d יגיע בקרוב.",
 	"%s. %s. Title screen. %s": "%s. %s. מסך הפתיחה. %s",
@@ -378,6 +381,7 @@
 	"Strong": "חזק",
 	"Hint: nothing to change for this wave. Send the pulse, then ask for the hint again: the next wave needs a change.": "רמז: אין מה לשנות בגל הזה. לשלוח את הפולס, ואז לבקש שוב רמז: הגל הבא צריך שינוי.",
 	"Hint: nothing to change for this wave. Send the pulse.": "רמז: אין מה לשנות בגל הזה. לשלוח את הפולס.",
+	"Hint: nothing to change. Send the pulse.": "רמז: אין מה לשנות. לשלוח את הפולס.",
 	"Hint: no known way to win from here. Restart the level and follow the hints from the first wave.": "רמז: אין דרך ידועה לנצח מכאן. כדאי להתחיל את השלב מחדש ולעקוב אחרי הרמזים מהגל הראשון.",
 	"look along row %d": "להסתכל לאורך שורה %d",
 	"look along column %d": "להסתכל לאורך עמודה %d",
@@ -472,6 +476,8 @@
 	"Stamina %s.": "סיבולת %s.",
 	"Rewind works only while you plan a wave.": "חזרה לאחור עובדת רק בזמן תכנון גל.",
 	"This is wave 1: there is no earlier wave to rewind to.": "זה גל 1: אין גל קודם לחזור אליו.",
+	"There is nothing to rewind on this level.": "בשלב הזה אין לאן לחזור אחורה.",
+	"Nothing to rewind.": "אין לאן לחזור.",
 	"Not enough stamina: going back to wave 1 costs %d, %s left. Stamina comes back when you get further in a level than before.": "אין מספיק סיבולת: חזרה לגל 1 עולה %d, נשארו: %s. הסיבולת חוזרת כשמגיעים בשלב רחוק יותר מבעבר.",
 	"Not enough stamina: a rewind costs %d, %s left. Stamina comes back when you get further in a level than before.": "אין מספיק סיבולת: חזרה לאחור עולה %d, נשארו: %s. הסיבולת חוזרת כשמגיעים בשלב רחוק יותר מבעבר.",
 	"Goes back to the planning of wave 1, with the pieces as they were when wave 1 was fired. Costs %d stamina here, the same as one wave back, %s left.": "חוזר לתכנון של גל 1, עם האופרטורים כפי שהיו כשגל 1 נשלח. עולה כאן %d סיבולת, כמו גל אחד אחורה. נשארו: %s.",
@@ -960,6 +966,10 @@
 		"%s %s פונה %s, פולט %d בגל הבא",
 		"%s %s פונה %s, פולט %d בגל הבא"
 	],
+	"%s %s facing %s, emits %d": [
+		"%s %s פונה %s, פולט %d",
+		"%s %s פונה %s, פולט %d"
+	],
 	"%s %s facing %s, emits nothing next wave": "%s %s פונה %s, לא פולט כלום בגל הבא",
 	"%s for %s, %d of %d delivered": "%s עבור %s, נמסרו: %d מתוך %d",
 	"A %s: a particle that runs into it is lost. No piece can be placed here.": "%s: חלקיק שפוגע בו הולך לאיבוד. אי אפשר להציב כאן אופרטור.",
@@ -1041,7 +1051,7 @@
 	],
 	"Combo multiplier %d.": "מכפיל קומבו %d.",
 	"Now Pulse.": "עכשיו לחצו על פולס.",
-	"Watch the pulse.": "צפו בגל.",
+	"Watch the pulse.": "צפו בפולס.",
 	"New: a Kin turns a stream.": "חדש: Kin מסובב זרם.",
 	"Together": "יחד",
 	"One Kin [+] for two streams.": "Kin [+] אחד לשני זרמים.",
@@ -1194,8 +1204,8 @@
 	"Now tap an %s to pulse.": "עכשיו להקיש על %s כדי לשלוח את הגל.",
 	"Tap the %s.": "להקיש על %s.",
 	"Tap an %s.": "להקיש על %s.",
-	"Tap it or press %s to pulse.": "להקיש עליו או ללחוץ %s כדי לשלוח את הגל.",
-	"Tap it to pulse.": "להקיש עליו כדי לשלוח את הגל.",
+	"Tap it or press %s to pulse.": "להקיש עליו או ללחוץ %s כדי לשלוח פולס.",
+	"Tap it to pulse.": "להקיש עליו כדי לשלוח פולס.",
 	"Top Shelf": "המדף העליון",
 	"The streams rise; the Observer waits at the top.": "הזרמים עולים; ה־Observer מחכה למעלה.",
 	"Upstream": "במעלה הזרם",
@@ -1264,7 +1274,7 @@
 	],
 	"Tap an %s to send this wave.": "להקיש על %s כדי לשלוח את הגל הזה.",
 	"Now tap an %s, or press %s on one.": "עכשיו להקיש על %s, או ללחוץ %s על אחד מהם.",
-	"Wave finished. %d collected, %d lost.": "הגל הסתיים. נקלטו: %d, אבדו: %d.",
+	"Pulse finished. %d collected, %d lost.": "הפולס הסתיים. נקלטו: %d, אבדו: %d.",
 	"Wave %d of %d finished. %d collected, %d lost.": "גל %d מתוך %d הסתיים. נקלטו: %d, אבדו: %d.",
 	"Level complete. %d stars.": [
 		"השלב הושלם. %d כוכב.",
@@ -1378,7 +1388,9 @@
 	"Hint: this board wins already. Send the pulse, or ask for the hint again to use fewer pieces.": "רמז: הלוח הזה כבר מנצח. לשלוח את הפולס, או לבקש שוב רמז כדי להשתמש בפחות אופרטורים.",
 	"Press Pulse.": "ללחוץ על פולס.",
 	"Hint: this wave is ready. Tap the %s.": "רמז: הגל הזה מוכן. להקיש על %s.",
+	"Hint: the board is ready. Tap the %s.": "רמז: הלוח מוכן. להקיש על %s.",
 	"Hint: this wave is ready. Tap an %s.": "רמז: הגל הזה מוכן. להקיש על %s אחד.",
+	"Hint: the board is ready. Tap an %s.": "רמז: הלוח מוכן. להקיש על %s אחד.",
 	"This try can't be won any more. Rewind a wave.": "כבר אי אפשר לנצח בניסיון הזה. לחזור גל אחד אחורה.",
 	"Can't be won now. Rewind a wave.": "אי אפשר לנצח עכשיו. גל אחד אחורה.",
 	"Rewind a wave.": "גל אחד אחורה.",
@@ -1470,6 +1482,10 @@
 	"%s sends %d %s particles this wave.": [
 		"%s שולח %d חלקיק %s בגל הזה.",
 		"%s שולח %d חלקיקי %s בגל הזה."
+	],
+	"%s sends %d %s particles.": [
+		"%s שולח %d חלקיק %s.",
+		"%s שולח %d חלקיקי %s."
 	],
 	"%s sends %d this wave.": "%s שולח %d בגל הזה.",
 	"%s sends %d.": "%s שולח %d.",
@@ -1823,7 +1839,13 @@
 		"%s %s פונה %s, כל חלקיק בשווי %d, פולט %d בגל הבא",
 		"%s %s פונה %s, כל חלקיק בשווי %d, פולט %d בגל הבא"
 	],
+	"%s %s facing %s, each particle worth %d, emits %d": [
+		"%s %s פונה %s, כל חלקיק בשווי %d, פולט %d",
+		"%s %s פונה %s, כל חלקיק בשווי %d, פולט %d"
+	],
 	"%s %s facing %s, each particle worth %d, emits nothing next wave": "%s %s פונה %s, כל חלקיק בשווי %d, לא פולט כלום בגל הבא",
+	"%s %s facing %s": "%s %s פונה %s",
+	"%s %s facing %s, each particle worth %d": "%s %s פונה %s, כל חלקיק בשווי %d",
 	"Total": "סך הכול",
 	"Follow me: drag the framed %s to the dashed one.": "לעקוב אחריי: לגרור את %s שבמסגרת אל התא המקווקו.",
 	"Drag the framed %s to the dashed one.": "לגרור את %s שבמסגרת אל התא המקווקו.",

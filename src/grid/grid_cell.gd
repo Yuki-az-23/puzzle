@@ -469,6 +469,9 @@ var source_dir: Vector2i = GameTypes.DIR_RIGHT
 var source_density: int = 1
 var source_index: int = -1
 var source_next_count: int = 0
+## Source cells: the level has one wave, so the cell's spoken texts name none
+## (waves are taught on level 11, spec 15.41).
+var only_wave: bool = false
 ## The board draws this Emitter's count on its stream (THE STREAM in the
 ## board's header); a cell under SMALL_UNDER px then leaves its own out.
 var stream_plate: bool = false
@@ -1227,6 +1230,8 @@ func describe_kind() -> String:
 		GameTypes.CellKind.SOURCE:
 			var type_name: String = GameTypes.particle_type_name(source_type)
 			var facing: String = GameTypes.dir_word(source_dir)
+			if only_wave:
+				return _only_wave_kind(type_name, facing)
 			if source_density > 1:
 				if source_next_count > 0:
 					return I18n.tn("%s %s facing %s, each particle worth %d, emits %d next wave", "%s %s facing %s, each particle worth %d, emits %d next wave", source_next_count) % [
@@ -1239,6 +1244,20 @@ func describe_kind() -> String:
 		GameTypes.CellKind.COLLECTOR:
 			return I18n.t("%s for %s, %d of %d delivered") % [Names.OBSERVER, accepts_text(), delivered, need]
 	return I18n.t("Empty cell")
+
+
+## An Emitter where `only_wave`: what it emits; once that is sent, only what
+## it is.
+func _only_wave_kind(type_name: String, facing: String) -> String:
+	if source_density > 1:
+		if source_next_count > 0:
+			return I18n.tn("%s %s facing %s, each particle worth %d, emits %d", "%s %s facing %s, each particle worth %d, emits %d", source_next_count) % [
+				type_name, Names.EMITTER, facing, source_density, source_next_count]
+		return I18n.t("%s %s facing %s, each particle worth %d") % [type_name, Names.EMITTER, facing, source_density]
+	if source_next_count > 0:
+		return I18n.tn("%s %s facing %s, emits %d", "%s %s facing %s, emits %d", source_next_count) % [
+			type_name, Names.EMITTER, facing, source_next_count]
+	return I18n.t("%s %s facing %s") % [type_name, Names.EMITTER, facing]
 
 
 ## describe_kind() with the cell's tag in front where the level has several
@@ -1397,10 +1416,12 @@ func describe_role() -> String:
 			var sentences: PackedStringArray = PackedStringArray()
 			sentences.append(I18n.t("Emits %s particles worth %d each, travelling %s, when you pulse.") % [
 				GameTypes.particle_phrase(source_type), source_density, GameTypes.dir_word(source_dir)])
-			if source_next_count > 0:
-				sentences.append(I18n.tn("Next wave: %d particle.", "Next wave: %d particles.", source_next_count) % source_next_count)
-			else:
-				sentences.append(I18n.t("Emits nothing on the next wave."))
+			# With one wave the cell's name says how many.
+			if not only_wave:
+				if source_next_count > 0:
+					sentences.append(I18n.tn("Next wave: %d particle.", "Next wave: %d particles.", source_next_count) % source_next_count)
+				else:
+					sentences.append(I18n.t("Emits nothing on the next wave."))
 			sentences.append(I18n.t("Particles pass over it. No piece can be placed here."))
 			return " ".join(sentences)
 		GameTypes.CellKind.COLLECTOR:

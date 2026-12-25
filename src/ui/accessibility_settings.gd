@@ -2327,8 +2327,7 @@ func _place_key_hint() -> void:
 	var target: VBoxContainer = _pages_stack if _portrait or Shell.font_scale() > BINDING_WRAP_SCALE else _footer
 	for node: Control in [_key_hint, _key_hint_caps]:
 		if node.get_parent() != target:
-			node.get_parent().remove_child(node)
-			target.add_child(node)
+			AriaSupport.move_subtree(node, target, false)
 
 
 ## The page panel: a chamfered panel whose top-left corner stays square, so

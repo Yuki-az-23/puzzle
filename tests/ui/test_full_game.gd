@@ -35,9 +35,10 @@ extends SceneTree
 ##      screen shows "What happened", and "Retry with notes on the board"
 ##      opens the board with the markers.
 ##   2b. Two fails (spec 15.30): level 11 (its tutorial already seen on its
-##      first visit in pass 1) played from the title twice with nothing
-##      placed; the third fresh start opens its tutorial again, once, and its
-##      Skip button closes it.
+##      first visit in pass 1, and won there) played from the title twice with
+##      nothing placed; the third fresh start opens nothing, because the level
+##      has been won; with its stars taken out of the scratch save the next
+##      one opens its tutorial again, once, and its Skip button closes it.
 ##   3. Settings round trip from the board: a key is rebound in the Controls
 ##      section, Back returns to the same playthrough, and the new key works
 ##      on the board while the old one does not.
@@ -296,7 +297,7 @@ func _layout_of(session: GameSession) -> Array:
 func _policy_for(n: int) -> StringName:
 	var level: LevelData = LevelData.load_from_file("res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(n), n])
 	var has_tutorial: bool = level.tutorial.has_steps() or not level.intro.strip_edges().is_empty()
-	return TutorialPolicy.at_start(n, bool(_save.call(&"tutorial_seen", n)), int(_save.call(&"get_fails", n)), bool(_save.call(&"tutorial_popped", n)), has_tutorial, level.has_cue())
+	return TutorialPolicy.at_start(n, bool(_save.call(&"tutorial_seen", n)), int(_save.call(&"get_fails", n)), bool(_save.call(&"tutorial_popped", n)), has_tutorial, level.has_cue(), int(_save.call(&"get_stars", n)))
 
 
 ## Closes whatever the board shows at level start (tutorial or intro panel).
@@ -789,18 +790,31 @@ func _test_two_fails() -> void:
 		_check(session.is_finished and session.outcome != GameTypes.OUTCOME_WIN, "level %d, try %d: an empty board does not win (%s)" % [n, attempt + 1, session.outcome])
 		await _back_to_title()
 	_check(int(_save.call(&"get_fails", n)) == fails_before + 2, "level %d: two fails are saved (%d)" % [n, int(_save.call(&"get_fails", n))])
-	var third: Control = await _open_level_from_title(n)
-	if third == null:
+	var stars: int = int(_save.call(&"get_stars", n))
+	var won: Control = await _open_level_from_title(n)
+	if won == null:
 		return
-	_check(_expect_start == TutorialPolicy.SHOW_TUTORIAL, "level %d: the third fresh start is due to open the tutorial (%s)" % [n, _expect_start])
-	await _close_start_panel(third, n, true)
+	_check(stars > 0 and _expect_start != TutorialPolicy.SHOW_TUTORIAL, "level %d: won before (%d stars), so the third fresh start owes no lesson (%s)" % [n, stars, _expect_start])
+	await _close_start_panel(won, n, true)
+	_check(not bool(_save.call(&"tutorial_popped", n)), "level %d: and none is noted" % n)
+	await _back_to_title()
+
+	# The same save, had the level never been won.
+	var stored: ConfigFile = _save.get(&"_config") as ConfigFile
+	stored.erase_section_key("progress", "stars_%d" % n)
+	var stuck: Control = await _open_level_from_title(n)
+	if stuck == null:
+		return
+	_check(_expect_start == TutorialPolicy.SHOW_TUTORIAL, "level %d: not won yet, the next fresh start is due to open the tutorial (%s)" % [n, _expect_start])
+	await _close_start_panel(stuck, n, true)
 	_check(bool(_save.call(&"tutorial_popped", n)), "level %d: the opening is saved, once per level" % n)
 	await _back_to_title()
-	var fourth: Control = await _open_level_from_title(n)
-	if fourth == null:
+	var after: Control = await _open_level_from_title(n)
+	if after == null:
 		return
 	_check(_expect_start != TutorialPolicy.SHOW_TUTORIAL, "level %d: once per level: the next start opens nothing (%s)" % [n, _expect_start])
-	await _close_start_panel(fourth, n, true)
+	await _close_start_panel(after, n, true)
+	stored.set_value("progress", "stars_%d" % n, stars)
 	await _back_to_title()
 
 

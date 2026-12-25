@@ -93,6 +93,12 @@ extends SceneTree
 ## window); the outcome stands beside the tabs and the footer is one line;
 ## at 844x390 font 1.0 Right from the main button reaches the next button
 ## of the line; a flip to 390x664 and back keeps What happened open.
+## godot-aria (REPARENT in src/ui/aria_support.gd): with a stand-in for the
+## addon that gives every Button, Range and Label one node as it enters the
+## tree, each of them on a failure and on a win has exactly one, at 1280x720,
+## 960x540, 390x664 and 360x560, also after a resize that arranges the
+## footer again; so has each on the title, the level list and Settings
+## (`-- --aria` runs this pass alone).
 ## A check also fails when the engine logs an error. Exit code = number of
 ## failed checks (max 100). Progress and settings go to scratch files; the
 ## player's files are never written.
@@ -161,6 +167,16 @@ class ErrorCatcher:
 		messages.append("%s (%s:%d in %s)" % [text, file, line, function])
 
 	func _log_message(_message: String, _error: bool) -> void:
+		pass
+
+
+## Stands in for godot-aria's AccessibleNode on the web: the addon adds one
+## to every Button, Range and Label as it enters the tree (aria_support.gd).
+class FakeAriaModule:
+	extends Node
+	var label: String = ""
+
+	func update_property(_prop_name: String, _prop_value: Variant) -> void:
 		pass
 
 
@@ -278,6 +294,11 @@ func _run() -> void:
 		await _test_wide_summaries()
 		_finish()
 		return
+	if OS.get_cmdline_user_args().has("--aria"):
+		# Only the godot-aria pass (-- --aria).
+		await _test_aria_one_node_each()
+		_finish()
+		return
 	await _test_failure_with_analysis()
 	await _test_cards()
 	await _test_card_click_announcement()
@@ -319,6 +340,7 @@ func _run() -> void:
 	await _test_phones()
 	await _test_finger()
 	await _test_wide_summaries()
+	await _test_aria_one_node_each()
 	_finish()
 
 
@@ -2233,6 +2255,88 @@ func _test_large_font_and_contrast() -> void:
 func _resize(frame: Vector2i) -> void:
 	root.size = frame
 	await _frames(5)
+
+
+## godot-aria (header): each Button, Range and Label of a menu screen
+## has one addon node, never two (a control moved with remove_child() /
+## add_child() gets a second one as it enters the tree again).
+func _test_aria_one_node_each() -> void:
+	_section("godot-aria: one node per control")
+	_compact = false
+	_settings.call(&"set_font_scale", 1.0)
+	_settings.call(&"set_high_contrast", false)
+	node_added.connect(_attach_fake_module)
+	var failure: Dictionary = _params(_failed_session(1), true)
+	var win: Dictionary = {"level_number": 1, "outcome": &"win", "score": 900, "stars": 3, "best_score": 900,
+		"analysis": {"full_score": true, "mistakes": [], "markers": []}}
+	for frame: Vector2i in [Vector2i(1280, 720), Vector2i(960, 540), PORTRAIT_FRAMES[0], PORTRAIT_FRAMES[1]]:
+		await _resize(frame)
+		for params: Dictionary in [failure, win]:
+			var what: String = "%dx%d, %s" % [frame.x, frame.y, "a win" if params == win else "a failure"]
+			await _navigate(&"level_complete", params)
+			_check(_controls_with_extra_nodes().is_empty(), "%s: every control has one addon node (twice: %s)" % [what, str(_controls_with_extra_nodes())])
+			# A resize within the form arranges the footer again.
+			await _resize(frame + Vector2i(40, 0))
+			_check(_controls_with_extra_nodes().is_empty(), "%s, resized: every control has one addon node (twice: %s)" % [what, str(_controls_with_extra_nodes())])
+			await _resize(frame)
+			var retry: Button = _find("RetryButton") as Button
+			var levels: Button = _find("LevelSelectButton") as Button
+			_check(retry != null and _modules_of(retry) == 1 and levels != null and _modules_of(levels) == 1,
+				"%s: Retry and Level select have one node each (%d, %d)" % [what, _modules_of(retry), _modules_of(levels)])
+	# The other menus move controls too: the language flags into lines and
+	# the key hint of Settings, the lines of the title and of the level list.
+	for screen: StringName in [&"title", &"level_select", &"settings"]:
+		for frame: Vector2i in [Vector2i(1280, 720), Vector2i(960, 540), PORTRAIT_FRAMES[0], PORTRAIT_FRAMES[1]]:
+			await _resize(frame)
+			await _navigate(screen)
+			_check(_controls_with_extra_nodes().is_empty(), "%s at %dx%d: every control has one addon node (twice: %s)" % [screen, frame.x, frame.y, str(_controls_with_extra_nodes())])
+			await _resize(frame - Vector2i(40, 0))
+			_check(_controls_with_extra_nodes().is_empty(), "%s at %dx%d, 40 px narrower: every control has one addon node (twice: %s)" % [screen, frame.x, frame.y, str(_controls_with_extra_nodes())])
+	# The flags of an open Settings page: two lines, one row, and again.
+	await _resize(PORTRAIT_FRAMES[0])
+	await _navigate(&"settings")
+	var lines: Array[int] = []
+	for width: int in [390, 430, 390, 430]:
+		await _resize(Vector2i(width, 664))
+		var picker: Control = _screen().get(&"_language_picker") as Control
+		lines.append((picker.get(&"_lines") as Array).size() if picker != null else -1)
+		_check(_controls_with_extra_nodes().is_empty(), "settings, flags in %d lines: every control has one addon node (twice: %s)" % [lines[-1], str(_controls_with_extra_nodes())])
+	_check(lines == ([2, 0, 2, 0] as Array[int]), "the flags stood in two lines, then in one row, twice (%s)" % [lines])
+	node_added.disconnect(_attach_fake_module)
+	await _resize(Vector2i(1280, 720))
+
+
+func _attach_fake_module(node: Node) -> void:
+	if node is FakeAriaModule:
+		return
+	if node is BaseButton or node is Range or node is Label:
+		var module: FakeAriaModule = FakeAriaModule.new()
+		module.name = "AccessibleNode"
+		node.add_child(module)
+
+
+## The addon nodes directly under `control` (0 for null).
+func _modules_of(control: Node) -> int:
+	if control == null:
+		return 0
+	var count: int = 0
+	for child: Node in control.get_children(true):
+		if child is FakeAriaModule:
+			count += 1
+	return count
+
+
+## The names of the current screen's Buttons, Ranges and Labels with more
+## than one addon node.
+func _controls_with_extra_nodes() -> PackedStringArray:
+	var extra: PackedStringArray = PackedStringArray()
+	var screen: Control = _screen()
+	if screen == null:
+		return extra
+	for node: Node in screen.find_children("*", "Control", true, false):
+		if (node is BaseButton or node is Range or node is Label) and _modules_of(node) > 1:
+			extra.append("%s x%d" % [node.name, _modules_of(node)])
+	return extra
 
 
 ## The result screen upright (see the header). `-- --portrait` runs this

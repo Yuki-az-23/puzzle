@@ -203,6 +203,7 @@
 	"Combo: %s, multiplier %d, bonus %d.": "Combo: %s, multiplicatur %d, bonus %d.",
 	"Wave %d: +%s": "Unda %d: +%s",
 	"PERFECT WAVE": "UNDA PERFETGA",
+	"NOTHING LOST": "NAGUT PERS",
 	"Wave %d of %d finished. %d collected, %d lost. Plus %d points, combo multiplier %d.": [
 		"Unda %d da %d terminada. %d rimnadas, %d persas. Plus %d punct, multiplicatur da combo %d.",
 		"Unda %d da %d terminada. %d rimnadas, %d persas. Plus %d puncts, multiplicatur da combo %d."
@@ -324,6 +325,7 @@
 	"Level %d, %s, %s": "Nivel %d, %s, %s",
 	"Best score %s. Press to play.": "Record %s. Smatga per giugar.",
 	"Not played yet. Press to play.": "Anc betg giugà. Smatga per giugar.",
+	"Not won yet. Press to play.": "Anc betg gudagnà. Smatga per giugar.",
 	"Level %d, %s, locked": "Nivel %d, %s, bloccà",
 	"Earn at least one star on level %d to unlock it.": "Gudogna almain ina staila en il nivel %d per al deblocar.",
 	"Soon": "Prest",
@@ -341,6 +343,7 @@
 	"Level %d: %s. %d of %d stars.": "Nivel %d: %s. %d da %d stailas.",
 	"Best score %s.": "Record %s.",
 	"Not played yet.": "Anc betg giugà.",
+	"Not won yet.": "Anc betg gudagnà.",
 	"Level %d: %s is locked. Earn at least one star on level %d to unlock it.": "Nivel %d: %s è bloccà. Gudogna almain ina staila en il nivel %d per al deblocar.",
 	"Level %d is coming soon.": "Il nivel %d vegn prest.",
 	"%s. %s. Title screen. %s": "%s. %s. Maletg da titel. %s",
@@ -400,6 +403,7 @@
 	"Strong": "Ferm",
 	"Hint: nothing to change for this wave. Send the pulse, then ask for the hint again: the next wave needs a change.": "Cussegl: nagut da midar per questa unda. Trametta il puls e dumonda lura puspè il cussegl: la proxima unda basegna ina midada.",
 	"Hint: nothing to change for this wave. Send the pulse.": "Cussegl: nagut da midar per questa unda. Trametta il puls.",
+	"Hint: nothing to change. Send the pulse.": "Cussegl: nagut da midar. Trametta il puls.",
 	"Hint: no known way to win from here. Restart the level and follow the hints from the first wave.": "Cussegl: nagina via enconuschenta per gudagnar da qua. Cumenza il nivel da nov e suonda ils cussegls dapi l'emprima unda.",
 	"look along row %d": "guarda en la lingia %d",
 	"look along column %d": "guarda en la colonna %d",
@@ -494,6 +498,8 @@
 	"Stamina %s.": "Energia %s.",
 	"Rewind works only while you plan a wave.": "Turnar enavos funcziuna mo durant che ti planiseschas ina unda.",
 	"This is wave 1: there is no earlier wave to rewind to.": "Quai è l'unda 1: i n'exista nagina unda pli baud.",
+	"There is nothing to rewind on this level.": "En quest nivel na datti nagut da turnar enavos.",
+	"Nothing to rewind.": "Nagut da turnar enavos.",
 	"Not enough stamina: going back to wave 1 costs %d, %s left. Stamina comes back when you get further in a level than before.": "Betg avunda energia: turnar a l'unda 1 custa %d, anc %s. L'energia turna, cura che ti vegns pli lunsch en in nivel che avant.",
 	"Not enough stamina: a rewind costs %d, %s left. Stamina comes back when you get further in a level than before.": "Betg avunda energia: turnar enavos custa %d, anc %s. L'energia turna, cura che ti vegns pli lunsch en in nivel che avant.",
 	"Goes back to the planning of wave 1, with the pieces as they were when wave 1 was fired. Costs %d stamina here, the same as one wave back, %s left.": "Turna a la planisaziun da l'unda 1, cun ils operaturs sco ch'els eran cura che l'unda 1 è vegnida tramessa. Custa qua %d energia, tuttina sco ina unda enavos, anc %s.",
@@ -982,6 +988,10 @@
 		"%s %s orientà %s, emetta %d en la proxima unda",
 		"%s %s orientà %s, emetta %d en la proxima unda"
 	],
+	"%s %s facing %s, emits %d": [
+		"%s %s orientà %s, emetta %d",
+		"%s %s orientà %s, emetta %d"
+	],
 	"%s %s facing %s, emits nothing next wave": "%s %s orientà %s, emetta nagut en la proxima unda",
 	"%s for %s, %d of %d delivered": "%s per %s, %d da %d furnì",
 	"A %s: a particle that runs into it is lost. No piece can be placed here.": "In %s: ina particla che dat cunter el va a perder. Qua na po nagin operatur vegnir plazzà.",
@@ -1216,8 +1226,8 @@
 	"Now tap an %s to pulse.": "Ussa tutga in %s per trametter l'unda.",
 	"Tap the %s.": "Tutga l'%s.",
 	"Tap an %s.": "Tutga in %s.",
-	"Tap it or press %s to pulse.": "Tutga u smatga %s per trametter l'unda.",
-	"Tap it to pulse.": "Tutga per trametter l'unda.",
+	"Tap it or press %s to pulse.": "Tutga u smatga %s per trametter il puls.",
+	"Tap it to pulse.": "Tutga per trametter il puls.",
 	"Top Shelf": "Curuna sura",
 	"The streams rise; the Observer waits at the top.": "Ils fluxs muntan; l'Observer spetga sisum.",
 	"Upstream": "Encunter il flux",
@@ -1251,7 +1261,7 @@
 	],
 	"Hint: %s, where %s particles reach an %s that would get too many.": "Cussegl: %s, nua che particlas %s arrivan tar in %s che survegniss memia bler.",
 	"%s: %d of %d after the pulse.": "%s: %d da %d suenter il puls.",
-	"%s, ready: tap or press %s to pulse.": "%s, pront: tutga u smatga %s per trametter l'unda.",
+	"%s, ready: tap or press %s to pulse.": "%s, pront: tutga u smatga %s per trametter il puls.",
 	"%s facing %s.": "%s orientà %s.",
 	"Cell cleared.": "Cella svidada.",
 	"Press %s on a placed %s to take it back.": "Smatga %s sin in %s plazzà per al prender davent.",
@@ -1286,7 +1296,7 @@
 	],
 	"Tap an %s to send this wave.": "Tutga in %s per trametter questa unda.",
 	"Now tap an %s, or press %s on one.": "Ussa tutga in %s u smatga %s sin in da quels.",
-	"Wave finished. %d collected, %d lost.": "Unda terminada. %d rimnadas, %d persas.",
+	"Pulse finished. %d collected, %d lost.": "Puls terminà. %d rimnadas, %d persas.",
 	"Wave %d of %d finished. %d collected, %d lost.": "Unda %d da %d terminada. %d rimnadas, %d persas.",
 	"Level complete. %d stars.": [
 		"Nivel reussì. %d staila.",
@@ -1400,7 +1410,9 @@
 	"Hint: this board wins already. Send the pulse, or ask for the hint again to use fewer pieces.": "Cussegl: quest champ gudogna gia. Trametta il puls u, per duvrar pli paucs operaturs, dumonda anc ina giada il cussegl.",
 	"Press Pulse.": "Smatga Puls.",
 	"Hint: this wave is ready. Tap the %s.": "Cussegl: questa unda è pronta. Tutga l'%s.",
+	"Hint: the board is ready. Tap the %s.": "Cussegl: il champ è pront. Tutga l'%s.",
 	"Hint: this wave is ready. Tap an %s.": "Cussegl: questa unda è pronta. Tutga in %s.",
+	"Hint: the board is ready. Tap an %s.": "Cussegl: il champ è pront. Tutga in %s.",
 	"This try can't be won any more. Rewind a wave.": "Quest emprov n'è betg pli da gudagnar. Turna ina unda enavos.",
 	"Can't be won now. Rewind a wave.": "Betg pli da gudagnar. Ina unda enavos.",
 	"Rewind a wave.": "Ina unda enavos.",
@@ -1492,6 +1504,10 @@
 	"%s sends %d %s particles this wave.": [
 		"%s trametta %d particla %s en questa unda.",
 		"%s trametta %d particlas %s en questa unda."
+	],
+	"%s sends %d %s particles.": [
+		"%s trametta %d particla %s.",
+		"%s trametta %d particlas %s."
 	],
 	"%s sends %d this wave.": "%s trametta %d en questa unda.",
 	"%s sends %d.": "%s trametta %d.",
@@ -1845,7 +1861,13 @@
 		"%s %s orientà %s, mintga particla vala %d, emetta %d en la proxima unda",
 		"%s %s orientà %s, mintga particla vala %d, emetta %d en la proxima unda"
 	],
+	"%s %s facing %s, each particle worth %d, emits %d": [
+		"%s %s orientà %s, mintga particla vala %d, emetta %d",
+		"%s %s orientà %s, mintga particla vala %d, emetta %d"
+	],
 	"%s %s facing %s, each particle worth %d, emits nothing next wave": "%s %s orientà %s, mintga particla vala %d, emetta nagut en la proxima unda",
+	"%s %s facing %s": "%s %s orientà %s",
+	"%s %s facing %s, each particle worth %d": "%s %s orientà %s, mintga particla vala %d",
 	"Total": "Total",
 	"Follow me: drag the framed %s to the dashed one.": "Suonda mai: tira il %s encadrà en la rama interrutta.",
 	"Drag the framed %s to the dashed one.": "Tira il %s encadrà en la rama interrutta.",

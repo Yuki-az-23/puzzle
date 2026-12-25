@@ -47,7 +47,8 @@ const PARTICLE_SENSE: Dictionary = {
 	# (reduced motion, in place of the lost-particle effect).
 	"lost": "floated over the particle itself",
 	# game_board.gd: the spoken wave summary counts particles collected and lost.
-	"Wave finished. %d collected, %d lost.": "a count of particles",
+	"Pulse finished. %d collected, %d lost.": "a count of particles",
+	"NOTHING LOST": "what a won pulse says of its particles",
 	"Wave %d of %d finished. %d collected, %d lost.": "a count of particles",
 	"Wave %d of %d finished. %d collected, %d lost. Minus %d points.": "a count of particles",
 	"Wave %d of %d finished. %d collected, %d lost. Minus %d point.": "a count of particles",

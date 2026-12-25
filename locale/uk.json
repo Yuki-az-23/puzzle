@@ -92,6 +92,11 @@
 		"%s %s, дивиться %s, у наступній хвилі випустить %d частинки",
 		"%s %s, дивиться %s, у наступній хвилі випустить %d частинок"
 	],
+	"%s %s facing %s, emits %d": [
+		"%s %s, дивиться %s, випустить %d частинку",
+		"%s %s, дивиться %s, випустить %d частинки",
+		"%s %s, дивиться %s, випустить %d частинок"
+	],
 	"%s %s facing %s, emits nothing next wave": "%s %s, дивиться %s, у наступній хвилі нічого не випустить",
 	"%s for %s, %d of %d delivered": "%s (%s), доставлено %d з %d",
 	"Empty cell": "Порожня клітинка",
@@ -194,6 +199,7 @@
 	"Combo: %s, multiplier %d, bonus %d.": "Комбо: %s, множник %d, бонус %d.",
 	"Wave %d: +%s": "Хвиля %d: +%s",
 	"PERFECT WAVE": "ІДЕАЛЬНА ХВИЛЯ",
+	"NOTHING LOST": "НІЧОГО НЕ ВТРАЧЕНО",
 	"Wave %d of %d finished. %d collected, %d lost. Plus %d points, combo multiplier %d.": [
 		"Хвилю %d з %d завершено. Зібрано: %d, загублено: %d. Плюс %d очко, множник комбо %d.",
 		"Хвилю %d з %d завершено. Зібрано: %d, загублено: %d. Плюс %d очки, множник комбо %d.",
@@ -320,6 +326,7 @@
 	"Level %d, %s, %s": "Рівень %d, %s, %s",
 	"Best score %s. Press to play.": "Рекорд: %s. Натисніть, щоб грати.",
 	"Not played yet. Press to play.": "Ще не зіграно. Натисніть, щоб грати.",
+	"Not won yet. Press to play.": "Ще не пройдено. Натисніть, щоб грати.",
 	"Level %d, %s, locked": "Рівень %d, %s, закритий",
 	"Earn at least one star on level %d to unlock it.": "Здобудьте принаймні одну зірку на рівні %d, щоб відкрити його.",
 	"Soon": "Незабаром",
@@ -339,6 +346,7 @@
 	"Level %d: %s. %d of %d stars.": "Рівень %d: %s. Зірок: %d з %d.",
 	"Best score %s.": "Рекорд: %s.",
 	"Not played yet.": "Ще не зіграно.",
+	"Not won yet.": "Ще не пройдено.",
 	"Level %d: %s is locked. Earn at least one star on level %d to unlock it.": "Рівень %d: %s — закритий. Здобудьте принаймні одну зірку на рівні %d, щоб відкрити його.",
 	"Level %d is coming soon.": "Рівень %d незабаром з'явиться.",
 	"%s. %s. Title screen. %s": "%s. %s. Головний екран. %s",
@@ -399,6 +407,7 @@
 	"Strong": "Сильна",
 	"Hint: nothing to change for this wave. Send the pulse, then ask for the hint again: the next wave needs a change.": "Підказка: у цій хвилі нічого змінювати не треба. Відправте її і знову відкрийте підказку: наступній хвилі знадобляться зміни.",
 	"Hint: nothing to change for this wave. Send the pulse.": "Підказка: у цій хвилі нічого змінювати не треба. Відправте її.",
+	"Hint: nothing to change. Send the pulse.": "Підказка: нічого змінювати не треба. Відправте хвилю.",
 	"Hint: no known way to win from here. Restart the level and follow the hints from the first wave.": "Підказка не знає, як звідси виграти. Почніть рівень заново й дотримуйтеся підказок з першої хвилі.",
 	"look along row %d": "погляньте на рядок %d",
 	"look along column %d": "погляньте на стовпець %d",
@@ -575,6 +584,8 @@
 	"Stamina %s.": "Витривалість: %s.",
 	"Rewind works only while you plan a wave.": "Перемотка працює лише під час планування хвилі.",
 	"This is wave 1: there is no earlier wave to rewind to.": "Це хвиля 1: перемотувати нікуди.",
+	"There is nothing to rewind on this level.": "На цьому рівні перемотувати нічого.",
+	"Nothing to rewind.": "Перемотувати нічого.",
 	"Not enough stamina: going back to wave 1 costs %d, %s left. Stamina comes back when you get further in a level than before.": "Бракує витривалості: повернення до хвилі 1 коштує %d, залишилося %s. Витривалість відновлюється, коли ви проходите в рівні далі, ніж раніше.",
 	"Not enough stamina: a rewind costs %d, %s left. Stamina comes back when you get further in a level than before.": "Бракує витривалості: перемотка коштує %d, залишилося %s. Витривалість відновлюється, коли ви проходите в рівні далі, ніж раніше.",
 	"Goes back to the planning of wave 1, with the pieces as they were when wave 1 was fired. Costs %d stamina here, the same as one wave back, %s left.": "Повертає до планування хвилі 1: оператори стоятимуть так, як під час її пуску. Тут коштує %d витривалості, як і крок на одну хвилю назад; залишилося %s.",
@@ -1307,7 +1318,7 @@
 	],
 	"Tap an %s to send this wave.": "Торкніться %s, щоб відправити хвилю.",
 	"Now tap an %s, or press %s on one.": "Тепер торкніться %s або натисніть на одному з них %s.",
-	"Wave finished. %d collected, %d lost.": "Хвилю завершено. Зібрано: %d, загублено: %d.",
+	"Pulse finished. %d collected, %d lost.": "Політ завершено. Зібрано: %d, загублено: %d.",
 	"Wave %d of %d finished. %d collected, %d lost.": "Хвилю %d з %d завершено. Зібрано: %d, загублено: %d.",
 	"Level complete. %d stars.": [
 		"Рівень пройдено. %d зірка.",
@@ -1425,7 +1436,9 @@
 	"Hint: this board wins already. Send the pulse, or ask for the hint again to use fewer pieces.": "Підказка: це поле вже виграшне. Відправте хвилю або, щоб обійтися меншою кількістю операторів, попросіть підказку ще раз.",
 	"Press Pulse.": "Натисніть Пуск.",
 	"Hint: this wave is ready. Tap the %s.": "Підказка: ця хвиля готова. Торкніться %s.",
+	"Hint: the board is ready. Tap the %s.": "Підказка: поле готове. Торкніться %s.",
 	"Hint: this wave is ready. Tap an %s.": "Підказка: ця хвиля готова. Торкніться будь-якого %s.",
+	"Hint: the board is ready. Tap an %s.": "Підказка: поле готове. Торкніться будь-якого %s.",
 	"This try can't be won any more. Rewind a wave.": "Цю спробу вже не виграти. Перемотайте на хвилю назад.",
 	"Can't be won now. Rewind a wave.": "Уже не виграти. На хвилю назад.",
 	"Rewind a wave.": "На хвилю назад.",
@@ -1520,6 +1533,11 @@
 		"%s випускає %d частинку %s у цій хвилі.",
 		"%s випускає %d частинки %s у цій хвилі.",
 		"%s випускає %d частинок %s у цій хвилі."
+	],
+	"%s sends %d %s particles.": [
+		"%s випускає %d частинку %s.",
+		"%s випускає %d частинки %s.",
+		"%s випускає %d частинок %s."
 	],
 	"%s sends %d this wave.": "%s випускає %d у цій хвилі.",
 	"%s sends %d.": "%s випускає %d.",
@@ -1900,7 +1918,14 @@
 		"%s %s, дивиться %s, кожна частинка на %d, у наступній хвилі випустить %d частинки",
 		"%s %s, дивиться %s, кожна частинка на %d, у наступній хвилі випустить %d частинок"
 	],
+	"%s %s facing %s, each particle worth %d, emits %d": [
+		"%s %s, дивиться %s, кожна частинка на %d, випустить %d частинку",
+		"%s %s, дивиться %s, кожна частинка на %d, випустить %d частинки",
+		"%s %s, дивиться %s, кожна частинка на %d, випустить %d частинок"
+	],
 	"%s %s facing %s, each particle worth %d, emits nothing next wave": "%s %s, дивиться %s, кожна частинка на %d, у наступній хвилі нічого не випустить",
+	"%s %s facing %s": "%s %s, дивиться %s",
+	"%s %s facing %s, each particle worth %d": "%s %s, дивиться %s, кожна частинка на %d",
 	"Total": "Разом",
 	"Follow me: drag the framed %s to the dashed one.": "Повторюйте за мною: перетягніть %s з рамки в пунктирну рамку.",
 	"Drag the framed %s to the dashed one.": "Перетягніть %s з рамки в пунктирну рамку.",

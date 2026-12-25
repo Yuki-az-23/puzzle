@@ -286,6 +286,20 @@ func test_ready_says_how_to_send_the_wave() -> void:
 	assert_eq(_forms(_words(solved, SOLVED, {"pulse": false, "collectors": 2})), ["Hint: this wave is ready. Tap an Observer.", "Tap an Observer.", "Ready."])
 
 
+## A board with a single wave (levels 1 to 10) names none: waves are taught on
+## level 11. The plan knows how many its level has.
+func test_a_board_with_one_wave_names_none() -> void:
+	var solved: Dictionary = _plan(_top(HintPlanner.KIND_PLACE))
+	solved["solved"] = true
+	solved["waves"] = 1
+	assert_eq(_forms(_words(solved, SOLVED)), ["Hint: the board is ready. Tap the Observer.", "Tap the Observer.", "Ready."])
+	assert_eq(_forms(_words(solved, SOLVED, {"collectors": 2})), ["Hint: the board is ready. Tap an Observer.", "Tap an Observer.", "Ready."])
+	assert_eq(HintPlanner.describe(solved, SOLVED), "Hint: nothing to change. Send the pulse.")
+	for n: int in [1, 10, 11, 14] as Array[int]:
+		var level: LevelData = LevelData.load_from_file("res://src/levels/data/world_1/level_%02d.json" % n)
+		assert_eq(int(HintPlanner.plan(GameSession.create(level))["waves"]), level.turns, "level %d: the plan says how many waves there are" % n)
+
+
 ## A board that wins as it stands, though another play earns more: the first
 ## press says so and how to send it, the next ones go on to that play (fourth
 ## phone round: over a ready board on level 34 the hint only said to move a

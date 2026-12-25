@@ -15,6 +15,14 @@ extends SceneTree
 ## W A S D, the default game keys, and keys rebound by the player, spec 15.9),
 ## rejected placements, the debug API, resume after Settings, a level that
 ## does not exist, and forced overload / stasis.
+## CURSOR SPEECH (src/ui/cursor_speech.gd), on the first level, with the
+## board's processing stopped and its _process() driven by hand: with the
+## web forced (CursorSpeech.web_override = 1) an arrow move after a quiet
+## speaks the new cell's accessibility_name at once; three quick moves say
+## nothing until the cursor settles, then the last cell once; a line the
+## game announces meanwhile takes the waiting line's place; off the web
+## (web_override = 0) an arrow move says no cell name (Godot reads it).
+## `-- --cursor` runs this pass alone.
 ## Part 3, the animated tutorial (spec 15.10): every level's tutorial opens
 ## at the start, steps to the end and closes, with normal and with reduced
 ## motion; then on the first level that has one: the animation settling,
@@ -254,6 +262,7 @@ const ParticleMeetings := preload("res://src/ui/look/particle_meetings.gd")
 const HintPlanner := preload("res://src/systems/hint_planner.gd")
 const PlanLines := preload("res://src/systems/plan_lines.gd")
 const GameBoardScript := preload("res://src/main/game_board.gd")
+const CursorSpeech := preload("res://src/ui/cursor_speech.gd")
 const TutorialPolicyScript := preload("res://src/systems/tutorial_policy.gd")
 const FollowPlan := preload("res://src/systems/follow_plan.gd")
 const FollowMarks := preload("res://src/ui/follow_marks.gd")
@@ -439,6 +448,16 @@ func _run() -> void:
 	_events.connect("navigate", func(screen: StringName, params: Dictionary) -> void:
 		_navigations.append({"screen": screen, "params": params}))
 
+	# -- --cursor: the cursor speech pass alone, on level 1 with its
+	# tutorial seen and a star (no follow-me demo), as in the full run.
+	if OS.get_cmdline_user_args().has("--cursor"):
+		_saves.call("mark_all_tutorials_seen")
+		_saves.call("record_result", 1, 0, 3)
+		_detail = 1
+		await _test_cursor_speech()
+		_finish()
+		return
+
 	# -- --tap: the tap-cycle passes alone.
 	if OS.get_cmdline_user_args().has("--tap"):
 		await _test_tap_cycle_passes()
@@ -510,8 +529,17 @@ func _test_played(played: int, count: int) -> void:
 		await _test_reduced_motion()
 		await _test_pointer_input()
 		await _test_keyboard_input()
+		await _test_cursor_speech()
 		await _test_rebound_keys()
 		await _test_debug_api()
+		# Level 1 ends with its one wave: what these three say of a board
+		# that goes on is asked on a level with two.
+		var first: int = _detail
+		_detail = RESUME_LEVEL
+		await _test_animated_replay()
+		await _test_keyboard_input()
+		await _test_debug_api()
+		_detail = first
 		await _test_resume()
 		await _test_mistake_markers()
 		await _test_cursor_ring()
@@ -1233,6 +1261,7 @@ func _test_retry_passes() -> void:
 	await _test_miss_keeps_pieces()
 	await test_empty_board_observer_tap_does_not_fire()
 	await _test_two_misses_show_me()
+	await _test_two_misses_then_a_win()
 	await _test_miss_survives_reload()
 	await _test_miss_to_settings()
 	await _test_first_visit_miss_line()
@@ -1511,6 +1540,42 @@ func _test_two_misses_show_me() -> void:
 	_check(board.call("follow_hold"), "and it plays")
 	_check_no_errors("in the two-misses pass")
 	await _free_board(board)
+
+
+## Level 1: two misses and a win in one visit, then Retry (a fresh start).
+## The lesson that two misses owe is for a player who is stuck: after the win
+## it stays closed (0.43.1); while the level is not won it still opens, once.
+func _test_two_misses_then_a_win() -> void:
+	print("")
+	print("--- level 1: two misses, a win, then Retry ---")
+	var kept: Dictionary = _forget_level_one()
+	var config: ConfigFile = _saves.get("_config") as ConfigFile
+	var popped_before: bool = _saves.call("tutorial_popped", 1)
+	config.set_value("tutorial", "popped_1", false)
+	var board: Control = await _retry_board()
+	await _miss_once(board)
+	await _miss_once(board)
+	board.call("remove_operator_at", MISS_CELL)
+	board.call("play_solution_step")
+	board.call("start_pulse")
+	board.call("skip_replay")
+	_check(_session_of(board).outcome == GameTypes.OUTCOME_WIN and int(_saves.call("get_stars", 1)) > 0, "the third try wins")
+	_check(int(_saves.call("get_fails", 1)) == 2 and not _saves.call("tutorial_popped", 1), "two misses are counted, no lesson was opened for them")
+	await _free_board(board)
+	board = _make_board({"level_number": 1})
+	await _frames(3)
+	_check(not board.call("is_dialog_open"), "Retry after the win opens no lesson")
+	_check(board.call("is_cue_shown") == (board.get("level") as LevelData).has_cue(), "it opens on the board, with the level's cue")
+	await _free_board(board)
+	config.set_value("progress", "stars_1", 0)
+	board = _make_board({"level_number": 1})
+	await _frames(3)
+	_check(board.call("is_tutorial_open") and _saves.call("tutorial_popped", 1), "the same two misses with no win: the lesson opens")
+	board.call("close_dialog")
+	_check_no_errors("in the pass of two misses and a win")
+	await _free_board(board)
+	config.set_value("tutorial", "popped_1", popped_before)
+	_restore_level_one(kept)
 
 
 ## A miss, then a language change to Dutch and back (Main reopens the board
@@ -2003,11 +2068,11 @@ func _test_keyboard_input() -> void:
 		_key(KEY_TAB, true)
 		focus = root.gui_get_focus_owner()
 		# TAB ORDER (spec 15.34): the last stop before the board is
-		# the gauge, else the combo goals, else the par chip (which a level
-		# that stars by pieces shows once it has been won, level 1 here),
-		# else the Observers readout.
+		# the gauge, else the combo goals, else the score, else the par chip
+		# (which a level that stars by pieces shows once it has been won,
+		# level 1 here), else the Observers readout.
 		var before_board: Control = null
-		for id: String in ["observers_readout", "par_chip", "combo_goals", "entropy_gauge"]:
+		for id: String in ["observers_readout", "par_chip", "score_display", "combo_goals", "entropy_gauge"]:
 			var stop: Control = hud.get(id) as Control
 			if stop != null and stop.is_visible_in_tree():
 				before_board = stop
@@ -2049,6 +2114,79 @@ func _test_keyboard_input() -> void:
 
 ## Keys the player rebound (spec 15.9): the board acts on the new keys, not
 ## on the old ones, and every hint names them.
+## CURSOR SPEECH (header): what an arrow move says on the web and off it.
+func _test_cursor_speech() -> void:
+	print("")
+	print("--- level %d: cursor speech ---" % _detail)
+	var board: Control = _make_board({"level_number": _detail})
+	await _frames(3)
+	if board.call("is_dialog_open"):
+		board.call("close_dialog")
+	await _frames(1)
+	var session: GameSession = _session_of(board)
+	var grid: Node = _layer(board, "GridContainer")
+	board.set_process(false)
+	var settle: float = CursorSpeech.SETTLE_SEC
+	# Off the web first: whatever the board does at its start is done
+	# before the cursor goes to (0, 0).
+	CursorSpeech.web_override = 0
+	board.call("_process", settle)
+	_grid_cell(board, Vector2i.ZERO).grab_focus()
+	CursorSpeech.web_override = 1
+	board.call("_process", settle)
+	var said: int = _announced.size()
+	_key(KEY_RIGHT)
+	var focus: Control = root.gui_get_focus_owner()
+	var on_cell: bool = focus != null and focus.get_parent() == grid
+	_check(on_cell and focus.get("grid_pos") == Vector2i(1, 0), "web: Right moves the cursor to (1, 0)")
+	_check(on_cell and _announced.size() == said + 1 and _last_announcement == focus.accessibility_name.strip_edges(),
+		"web: a move after a quiet says the cell's name at once ('%s')" % _last_announcement)
+	board.call("_process", settle)
+	said = _announced.size()
+	var last: Vector2i = Vector2i(mini(2, session.grid.size.x - 1), mini(1, session.grid.size.y - 1))
+	_key(KEY_DOWN)
+	_key(KEY_RIGHT)
+	_key(KEY_DOWN)
+	focus = root.gui_get_focus_owner()
+	_check(_announced.size() == said + 1, "web: of three quick moves only the first is said at once (%d)" % (_announced.size() - said))
+	board.call("_process", settle * 0.5)
+	_check(_announced.size() == said + 1, "web: nothing more before the cursor settles")
+	board.call("_process", settle * 0.6)
+	var settled: Control = _grid_cell(board, focus.get("grid_pos") if focus != null and focus.get_parent() == grid else last)
+	_check(_announced.size() == said + 2 and _last_announcement == settled.accessibility_name.strip_edges(),
+		"web: the cell the cursor settles on is said once ('%s')" % _last_announcement)
+	board.call("_process", settle)
+	_check(_announced.size() == said + 2, "web: and only once")
+	said = _announced.size()
+	_key(KEY_UP)
+	_key(KEY_LEFT)
+	_events.emit_signal(&"announce", "Another line.")
+	board.call("_process", settle * 2.0)
+	_check(_announced.size() == said + 2 and _last_announcement == "Another line.",
+		"web: a line announced while a cell waits takes its place (%s)" % str(_announced.slice(said)))
+	_grid_cell(board, Vector2i.ZERO).grab_focus()
+	board.call("_process", settle)
+	_key(KEY_RIGHT)
+	_key(KEY_DOWN)
+	said = _announced.size()
+	(board.get_node("HUD").get("restart_button") as Button).grab_focus()
+	board.call("_process", settle * 2.0)
+	_check(_announced.size() == said, "web: a cell that waits is not said once the focus has left the board (%s)" % str(_announced.slice(said)))
+	_grid_cell(board, Vector2i.ZERO).grab_focus()
+	CursorSpeech.web_override = 0
+	board.call("_process", settle * 2.0)
+	said = _announced.size()
+	_key(KEY_DOWN)
+	board.call("_process", settle * 2.0)
+	focus = root.gui_get_focus_owner()
+	var name_now: String = focus.accessibility_name.strip_edges() if focus != null else ""
+	_check(not _announced.slice(said).has(name_now), "desktop: an arrow move says no cell name (Godot reads it) (%s)" % str(_announced.slice(said)))
+	CursorSpeech.web_override = -1
+	board.set_process(true)
+	_free_board(board)
+	await _frames(1)
+
+
 func _test_rebound_keys() -> void:
 	# Level 1 is guided: with its one Kin placed the status is the ready line
 	# instead of naming the rotate key, so this pass uses level 13 there (4 of
@@ -2228,17 +2366,21 @@ func _test_debug_api() -> void:
 	await _free_board(board)
 
 
+## The level of the resume pass: it goes on in a second wave (the first levels
+## have one).
+const RESUME_LEVEL: int = 14
+
 func _test_resume() -> void:
 	print("")
-	print("--- level %d: resume after Settings ---" % _detail)
-	var board: Control = _make_board({"level_number": _detail})
+	print("--- level %d: resume after Settings ---" % RESUME_LEVEL)
+	var board: Control = _make_board({"level_number": RESUME_LEVEL})
 	await _frames(3)
 	var session: GameSession = _session_of(board)
 	board.call("play_solution_step")
 	board.call("start_pulse")
 	board.call("skip_replay")
+	_check(not session.is_finished, "level %d goes on after its first wave" % RESUME_LEVEL)
 	if session.is_finished:
-		print("  skip  level %d has a single turn" % _detail)
 		await _free_board(board)
 		return
 	var placed: Array[OperatorBase] = session.operators_placed()
@@ -2264,7 +2406,7 @@ func _test_resume() -> void:
 			params = entry["params"]
 	_check(params.get("return_to") == &"game" and params.get("return_params") is Dictionary, "Settings navigates with return_to = game")
 	var return_params: Dictionary = params.get("return_params", {})
-	_check(return_params.get("level_number") == _detail, "return_params carry the level number")
+	_check(return_params.get("level_number") == RESUME_LEVEL, "return_params carry the level number")
 	var score: int = session.score
 	# The action log goes with it (spec 15.28): the old board's events, then
 	# "leave" for Settings, and the clock where it was.
@@ -2294,27 +2436,42 @@ func _test_resume() -> void:
 				state.erase("action_log")
 			_:
 				state["action_log"] = {"v": 1, "clock": "x", "events": [{"k": "place", "t": "soon"}, 7, {"k": "nothing", "t": 0.0, "w": 1}]}
-		var mended: Control = _make_board({"level_number": _detail, "resume": state})
+		var mended: Control = _make_board({"level_number": RESUME_LEVEL, "resume": state})
 		await _frames(3)
 		var mended_session: GameSession = _session_of(mended)
 		_check(mended_session != null and mended_session.turn_index == 1 and mended_session.score == score, "a resume with a %s action log still continues the playthrough" % broken)
 		_check(_kinds(_log_events(mended)) == ["plan"], "and starts a new log with one plan (%s)" % [_kinds(_log_events(mended))])
 		await _free_board(mended)
+	# A hint that cannot be read, or that this board has no press for: the
+	# playthrough goes on, with no hint on screen.
+	for broken: Variant in ["nonsense", {}, {"tier": "2", "opened": 1}, {"tier": 2}, {"tier": 99, "opened": 1},
+			{"tier": HintPlanner.TIER_SOLVED, "opened": HintPlanner.TIER_SOLVED}]:
+		var state: Dictionary = resume_state.duplicate(true)
+		state["hint"] = broken
+		var mended: Control = _make_board({"level_number": RESUME_LEVEL, "resume": state})
+		await _frames(3)
+		var mended_session: GameSession = _session_of(mended)
+		_check(mended_session != null and mended_session.turn_index == 1 and not bool(mended.call("is_hint_visible")),
+			"a resume with the hint %s goes on with none" % [broken])
+		await _free_board(mended)
+	_check_no_errors("resuming with hints that do not fit")
 	_check(resumed != null and resumed.turn_index == 1 and resumed.score == score, "the playthrough continues on turn 2 with the same score (%d)" % score)
 	_check(resumed != null and _layout_of(resumed) == layout, "the operators are back, as they were left (%d)" % layout.size())
 	_check(not again.call("is_dialog_open"), "no intro panel on a resumed level")
+	_check(not bool(again.call("is_hint_visible")), "and no hint: Settings put it away")
 	await _frames(1)
 	# A language change or a flip reopens the board (reload_params()): a hint
-	# on screen goes away with the old board, and the log says so.
+	# on screen goes on there (test_rotation_smoke, test_language_smoke), so
+	# the log does not say that it went away.
 	again.call("show_hint")
 	_check(bool(again.call("is_hint_visible")), "a hint is shown on the resumed board")
 	if bool(again.call("is_hint_visible")):
 		var before_reload: int = _log_size(again)
 		var reload: Dictionary = again.call("reload_params")
-		_check_added(again, before_reload, [["hint_close", {"by": "auto"}]], "reload_params() over a shown hint: hint_close {by: auto}")
+		_check_added(again, before_reload, [], "reload_params() over a shown hint: nothing is closed")
 		var carried: Variant = ((reload.get("resume", {}) as Dictionary).get("action_log", {}) as Dictionary).get("events", [])
-		_check(carried is Array and not (carried as Array).is_empty() and ((carried as Array)[-1] as Dictionary).get("k") == "hint_close",
-			"and the log that is handed on ends with it")
+		_check(carried is Array and not (carried as Array).is_empty() and ((carried as Array)[-1] as Dictionary).get("k") == "hint",
+			"and the log that is handed on ends with the hint")
 	await _frames(1)
 	await _test_resume_after_agreement(again, score)
 	_check_no_errors("while resuming")
@@ -2336,7 +2493,7 @@ func _test_resume_after_agreement(board: Control, score: int) -> void:
 	_settings.set("share_play_data", &"detailed")
 	_settings.set("play_data_terms", PlayReport.TERMS_VERSION)
 	_settings.set("play_data_age_ok", 1)
-	var agreed: Control = _make_board({"level_number": _detail, "resume": state})
+	var agreed: Control = _make_board({"level_number": RESUME_LEVEL, "resume": state})
 	await _frames(3)
 	var agreed_session: GameSession = _session_of(agreed)
 	_check(agreed_session != null and agreed_session.turn_index == 1 and agreed_session.score == score,
@@ -2349,7 +2506,7 @@ func _test_resume_after_agreement(board: Control, score: int) -> void:
 	var kept: Dictionary = after.get("resume", {})
 	_check(kept.get("action_log_agreed") == true, "a log begun after the yes says so in the resume state")
 	await _free_board(agreed)
-	var continued: Control = _make_board({"level_number": _detail, "resume": kept})
+	var continued: Control = _make_board({"level_number": RESUME_LEVEL, "resume": kept})
 	await _frames(3)
 	var kept_events: Array = (kept.get("action_log", {}) as Dictionary).get("events", [])
 	_check(_log_events(continued).size() >= 2 and _log_events(continued).size() == kept_events.size(),
@@ -2398,6 +2555,15 @@ func _test_mistake_markers() -> void:
 	_grid_cell(board, pos).grab_focus()
 	await _frames(1)
 	_check(_last_announcement.contains(note), "the cursor announces the mistake (%s)" % _last_announcement.left(60))
+	# CURSOR SPEECH: in a browser the cell's name and its note are one line.
+	CursorSpeech.web_override = 1
+	_grid_cell(board, other).grab_focus()
+	board.call("_process", CursorSpeech.SETTLE_SEC * 2.0)
+	_grid_cell(board, pos).grab_focus()
+	board.call("_process", CursorSpeech.SETTLE_SEC * 2.0)
+	_check(_last_announcement.begins_with(cell.accessibility_name.strip_edges() + ": ") and _last_announcement.contains(note),
+		"web: the cell's name, then the mistake (%s)" % _last_announcement.left(90))
+	CursorSpeech.web_override = -1
 
 	# The toggle hides them, everywhere.
 	toggle.button_pressed = false
@@ -6608,7 +6774,7 @@ func _test_words_after_an_act() -> void:
 	_click(_cell_center(board, TAP_CELL))
 	_check(session.stock_remaining(GameTypes.OpType.ADDER) == 0, "level 1: the one Kin stands")
 	_click(_cell_center(board, session.grid.sources[0].pos))
-	_check(_status_label_of(board).text == "The Emitter sends 2 Amplitude particles this wave.", "a tap on the Emitter says what it is ('%s')" % _status_label_of(board).text)
+	_check(_status_label_of(board).text == "The Emitter sends 2 Amplitude particles.", "a tap on the Emitter says what it is ('%s')" % _status_label_of(board).text)
 	await _free_board(board)
 	board = await _won_board(35)
 	session = _session_of(board)
@@ -8463,7 +8629,7 @@ func _test_tutorials() -> void:
 	if first == 0:
 		return
 	await _test_tutorial_controls(first)
-	await _test_tutorial_reopen(first)
+	await _test_tutorial_reopen(RESUME_LEVEL)
 	await _test_tutorial_large_text(first)
 	await _test_tutorial_looks()
 	_check(with_gauge > 0, "a tutorial demo shows the chaos gauge")
@@ -8881,8 +9047,8 @@ func _test_tutorial_reopen(n: int) -> void:
 	board.call("start_pulse")
 	_check(not board.call("open_tutorial"), "the tutorial does not open during a replay")
 	board.call("skip_replay")
+	_check(not session.is_finished, "level %d goes on after its first wave" % n)
 	if session.is_finished:
-		print("  skip  level %d has a single turn" % n)
 		await _free_board(board)
 		return
 	var resume: Dictionary = board.call("get_resume_state")

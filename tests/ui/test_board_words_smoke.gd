@@ -8,6 +8,7 @@ extends SceneTree
 ##
 ##   godot --headless --path . --script res://tests/ui/test_board_words_smoke.gd
 ##   ... -- --words                    the words alone
+##   ... -- --one-wave                 the words of the one-wave levels alone
 ##   ... -- --banner                   the banner and the end plate alone
 ##   ... -- --banner --sizes 402x679   only these sizes of the banner part
 ##
@@ -35,6 +36,13 @@ extends SceneTree
 ##   - a tap with nothing in hand says what stands there in plain words; the
 ##     sideways tip about turning the phone never takes the place of a line
 ##     that answers the player; the won level's last line is whole
+##   - ONE WAVE: a board that has a single wave (levels 1 to 10) names no wave,
+##     written or spoken, in any of the seven languages (waves are taught on
+##     level 11): the lesson, the hints, what a tap on each cell says, a miss, a
+##     win, what the pulse and its end say, each cell's name under the keyboard
+##     cursor, Rewind's key. Only "Show all controls" brings them the button
+##     "To wave 1", which keeps its name. PULSE_WORDS: what Russian and
+##     Ukrainian call the pulse
 ##   - every form of every line fits its place in all seven languages; with
 ##     the web build's line breaks (JoinedWords.parts_override = 1) no two
 ##     joined words are parted and no line is left with one lone word
@@ -91,6 +99,23 @@ const LANGUAGES: Array[StringName] = [&"en", &"nl", &"he", &"ru", &"pl", &"uk", 
 ## Words that no written line may have (G2).
 const NEVER: Array[String] = ["armed", "facing", "row ", "column", "cell is a"]
 const HANG_MSEC: int = 1500000
+## ONE WAVE: each language's word for a wave, in all its forms (small letters:
+## the engine's patterns know no case outside Latin).
+const WAVE_WORDS: Dictionary[StringName, String] = {
+	&"en": "(?<!\\p{L})waves?(?!\\p{L})",
+	&"nl": "(?<!\\p{L})gol(f|ven)(?!\\p{L})",
+	&"he": "(?<!\\p{L})[הבלמשכו]{0,2}גל(ים|י)?(?!\\p{L})",
+	&"ru": "(?<!\\p{L})волн(а|ы|е|у|ой|ою|ам|ами|ах)?(?!\\p{L})",
+	&"pl": "(?<!\\p{L})fal(a|i|e|ę|ą|o|ach|ami|om)?(?!\\p{L})",
+	&"uk": "(?<!\\p{L})хвил(я|і|ю|ею|е|ь|ям|ями|ях)(?!\\p{L})",
+	&"rm": "(?<!\\p{L})undas?(?!\\p{L})",
+}
+## ONE WAVE: in Russian and Ukrainian the pulse itself is «волна» / «хвиля»
+## (test_ru_glossary): what the player sends and watches, not a round.
+const PULSE_WORDS: Dictionary[StringName, PackedStringArray] = {
+	&"ru": ["смотрите на волну", "запустить волну", "запускает волну", "отправьте волну", "полёт волны"],
+	&"uk": ["дивіться на хвилю", "запустити хвилю", "запускає хвилю", "відправте хвилю", "політ хвилі", "кінця хвилі"],
+}
 
 
 ## Counts engine errors (not warnings) logged while the test runs.
@@ -167,6 +192,10 @@ func _run() -> void:
 	var at: int = args.find("--sizes")
 	if at >= 0 and at + 1 < args.size():
 		_only_sizes = args[at + 1].split(",", false)
+	if args.has("--one-wave"):
+		await _test_one_wave_names_no_wave()
+		await _finish()
+		return
 	if not args.has("--banner"):
 		await _words()
 	if not args.has("--words"):
@@ -350,6 +379,7 @@ func _words() -> void:
 	await _test_a_held_observer()
 	await _test_the_upright_tip()
 	await _test_the_end_line_fits()
+	await _test_one_wave_names_no_wave()
 	await _test_lines_fit()
 
 
@@ -1177,6 +1207,155 @@ func _test_lines_fit() -> void:
 	JoinedWords.parts_override = -1
 	_settings.call("set_language", I18n.ENGLISH)
 	_check_no_errors("while fitting the lines")
+
+
+## ONE WAVE (header).
+func _test_one_wave_names_no_wave() -> void:
+	_section("a board with one wave names no wave, in seven languages")
+	_played_save()
+	var levels: Array[int] = []
+	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
+		if LevelData.load_from_file("res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(n), n]).turns == 1:
+			levels.append(n)
+	_check(levels == range(1, GameTypes.FIRST_STRETCH_LAST + 1), "the levels with one wave are 1 to %d (%s)" % [GameTypes.FIRST_STRETCH_LAST, str(levels)])
+	for code: StringName in LANGUAGES:
+		_settings.call("set_language", code)
+		var word: RegEx = RegEx.create_from_string(WAVE_WORDS[code])
+		_check(word.search(I18n.t("Wave %d of %d").to_lower()) != null, "%s: the pattern knows the word ('%s')" % [code, I18n.t("Wave %d of %d")])
+		var found: Dictionary[String, String] = {}
+		for n: int in levels:
+			await _look_through_one_wave(n, word, found)
+		var lines: PackedStringArray = PackedStringArray()
+		for text: String in found:
+			lines.append("'%s' (%s)" % [text, found[text]])
+		_check(lines.is_empty(), "%s: no text of these levels names a wave%s" % [code, _some(lines, 20)])
+	_settings.call("set_language", I18n.ENGLISH)
+	_check_no_errors("on the boards with one wave")
+
+
+## Plays level `n` as a player would, once each: the lesson, every cell, the
+## hints, a miss, a board that wins with a piece too many, the best board, its
+## pulse and its end. `found`: text -> where, for each that has `word`.
+func _look_through_one_wave(n: int, word: RegEx, found: Dictionary[String, String]) -> void:
+	_said.clear()
+	var board: Control = await _make(n, PHONE)
+	var look: Callable = func(state: String) -> void: _read_all(board, word, "level %d, %s" % [n, state], found)
+	look.call("at the start")
+	for to_first: bool in [false, true]:
+		board.call("rewind", to_first)
+		look.call("Rewind by its key")
+	board.call("request_tutorial", &"button")
+	for step: int in 9:
+		await _frames(1)
+		look.call("the lesson")
+		var next: Button = board.find_child("NextButton", true, false) as Button
+		if next == null or not bool(board.call("is_tutorial_open")):
+			break
+		next.pressed.emit()
+	board.call("close_dialog")
+	_tap_what_stands(board)
+	look.call("a tap on each cell that is taken")
+	for press: int in 4:
+		board.call("show_hint")
+		look.call("a hint on the empty board")
+	board.call("hide_hint")
+	# A miss: one piece where it changes nothing. The board plans again.
+	board.call("place_operator_at", _idle_cell(board, KIN), KIN, GameTypes.DIR_UP)
+	look.call("a piece that helps nothing")
+	board.call("start_pulse")
+	look.call("the pulse of a miss")
+	_walk_the_cells(board)
+	look.call("the cells while the pulse runs")
+	_tap(board, _idle_cell_of_pulse(board))
+	look.call("a tap while the pulse runs")
+	board.call("rewind", false)
+	look.call("Rewind by its key while the pulse runs")
+	board.call("request_tutorial", &"button")
+	look.call("the lesson asked for while the pulse runs")
+	board.call("skip_replay")
+	look.call("the end of a miss")
+	_walk_the_cells(board)
+	look.call("the cells at the end of a miss")
+	_run_time(board, 6.0)
+	look.call("after a miss")
+	board.call("restart_level")
+	board.call("play_solution_step")
+	look.call("the best board")
+	_tap_what_stands(board)
+	board.call("arm_operator", -1)
+	_tap_what_stands(board)
+	look.call("a tap on each cell that is taken, nothing in hand")
+	board.call("show_hint")
+	look.call("a hint on the best board")
+	board.call("hide_hint")
+	if _session(board).stock_remaining(KIN) > 0:
+		board.call("place_operator_at", _idle_cell(board, KIN), KIN, GameTypes.DIR_UP)
+		board.call("show_hint")
+		look.call("a hint on a board with a piece too many")
+		board.call("hide_hint")
+	board.call("start_pulse")
+	look.call("the pulse of a win")
+	board.call("skip_replay")
+	if _session(board).outcome != GameTypes.OUTCOME_WIN:
+		_check(false, "level %d is won" % n)
+	if n == 1 and I18n.language() == I18n.ENGLISH:
+		_check(_line(board).replace(JoinedWords.NBSP, " ") == "NOTHING LOST", "level 1, a win with nothing lost: '%s'" % _line(board))
+		_check(_said.has("Pulse finished. 1 collected, 0 lost."), "and spoken, with no time: %s" % str(_said))
+	look.call("the end of a win")
+	_walk_the_cells(board)
+	look.call("the cells at the end of a win")
+	board.call("request_tutorial", &"button")
+	look.call("the lesson asked for at the end")
+	await _free(board)
+
+
+## The keyboard cursor on every cell once: a cell writes its texts again when
+## the cursor comes to it.
+func _walk_the_cells(board: Control) -> void:
+	for pos: Vector2i in board.get("_cells"):
+		(board.get("_cells")[pos] as Control).grab_focus()
+
+
+## A cell with nothing on it, for a tap that a running pulse refuses.
+func _idle_cell_of_pulse(board: Control) -> Vector2i:
+	for pos: Vector2i in board.get("_cells"):
+		if _session(board).grid.cell_kind(pos) == GameTypes.CellKind.EMPTY and _session(board).get_operator(pos) == null:
+			return pos
+	return NOWHERE
+
+
+## A tap on every Emitter and Barrier, and on the Observers while no piece
+## stands (then a tap sends nothing and says what comes first).
+func _tap_what_stands(board: Control) -> void:
+	for pos: Vector2i in board.get("_cells"):
+		var kind: int = _session(board).grid.cell_kind(pos)
+		if kind == GameTypes.CellKind.SOURCE or kind == GameTypes.CellKind.WALL or (kind == GameTypes.CellKind.COLLECTOR and _session(board).grid.operator_count() == 0):
+			_tap(board, pos)
+
+
+## Every text of `board` that is on show or spoken now, all three forms of the
+## help sentence, and what was announced since the last look.
+func _read_all(board: Control, word: RegEx, where: String, found: Dictionary[String, String]) -> void:
+	var texts: PackedStringArray = _said.duplicate()
+	_said.clear()
+	texts.append_array([_line(board), str(board.get("_status_bare")), str(board.get("_status_tiny"))])
+	for node: Node in board.find_children("*", "Control", true, false):
+		var control: Control = node
+		if not control.is_visible_in_tree():
+			continue
+		texts.append_array([control.tooltip_text, control.accessibility_name, control.accessibility_description])
+		if control is Label:
+			texts.append((control as Label).text)
+		elif control is Button:
+			texts.append((control as Button).text)
+		elif control is RichTextLabel:
+			texts.append((control as RichTextLabel).get_parsed_text())
+	for text: String in texts:
+		var plain: String = text.to_lower()
+		for pulse: String in PULSE_WORDS.get(I18n.language(), PackedStringArray()):
+			plain = plain.replace(pulse, "")
+		if word.search(plain) != null and not found.has(text):
+			found[text] = where
 
 
 ## True where one of `label`'s `lines` is a single short word (under half as

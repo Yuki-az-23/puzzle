@@ -385,6 +385,27 @@ func test_index_tags_name_the_pieces() -> void:
 # GridCell: role descriptions (spec 14.1)
 # ----------------------------------------------------------------------------
 
+## A board with a single wave (levels 1 to 10): the Emitter says how many it
+## emits and names no wave (waves are taught on level 11).
+func test_an_emitter_names_no_wave_on_a_board_that_has_one() -> void:
+	var cell: GridCell = GridCell.new()
+	cell.configure(Vector2i(0, 0))
+	cell.only_wave = true
+	cell.set_source(0, GameTypes.ParticleType.RED, GameTypes.DIR_DOWN, 1)
+	cell.set_next_count(2)
+	assert_eq(cell.describe_kind(), "Amplitude Emitter facing down, emits 2")
+	assert_eq(cell.describe_role(), "Emits Amplitude circle particles worth 1 each, travelling down, when you pulse. Particles pass over it. No piece can be placed here.")
+	cell.set_source(0, GameTypes.ParticleType.RED, GameTypes.DIR_DOWN, 3)
+	assert_eq(cell.describe_kind(), "Amplitude Emitter facing down, each particle worth 3, emits 2")
+	# Once the pulse has played (0.43.1): what it is, not "nothing next wave".
+	cell.set_next_count(-1)
+	assert_eq(cell.describe_kind(), "Amplitude Emitter facing down, each particle worth 3")
+	cell.set_source(0, GameTypes.ParticleType.RED, GameTypes.DIR_DOWN, 1)
+	cell.set_next_count(-1)
+	assert_eq(cell.describe_kind(), "Amplitude Emitter facing down")
+	cell.free()
+
+
 func test_cell_roles() -> void:
 	var cell: GridCell = GridCell.new()
 	cell.configure(Vector2i(2, 3))

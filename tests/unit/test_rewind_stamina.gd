@@ -402,3 +402,12 @@ func test_debug_stamina_command() -> void:
 	assert_eq(holder.held.stamina, 0, "an out-of-range number changes nothing")
 	holder.free()
 	assert_true(DebugCommands.run("stamina 2", DebugCommands.make_context(null)).contains("no rewind stamina"))
+
+
+## Waves are taught on level 11: on a level with one wave a refused rewind
+## says so without the word, in every form.
+func test_a_level_with_one_wave_names_none() -> void:
+	var forms: PackedStringArray = RewindStamina.one_wave_forms()
+	assert_eq(forms, PackedStringArray(["There is nothing to rewind on this level.", "Nothing to rewind.", "Nothing to rewind."]))
+	for form: String in forms:
+		assert_false(form.to_lower().contains("wave"), form)

@@ -81,6 +81,7 @@ const LanguagePicker := preload("res://src/ui/language_picker.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const BoardLayout := preload("res://src/ui/board_layout.gd")
 const GameBoardScript := preload("res://src/main/game_board.gd")
+const HintPlanner := preload("res://src/systems/hint_planner.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_language_smoke_save.cfg"
@@ -250,6 +251,7 @@ func _run() -> void:
 	await _test_back_to_english()
 	await _test_reveal_after_reload()
 	await _test_follow_notes_follow_language()
+	await _test_hint_follows_language()
 
 	_section("teardown")
 	_main.queue_free()
@@ -1265,6 +1267,33 @@ func _test_follow_notes_follow_language() -> void:
 	_settings.call(&"set_language", I18n.ENGLISH)
 	await _await_reload()
 	_save.call(&"reset_tutorials")
+
+
+## A hint on screen goes on through a language change: the same press, in the
+## new language, and no press more in the count.
+func _test_hint_follows_language() -> void:
+	_section("an open hint follows the language (level %d)" % LEVEL)
+	await _navigate(&"game", {"level_number": LEVEL})
+	var board: Control = _screen() as Control
+	if not _check(_screen_id() == &"game" and board != null, "level %d is open" % LEVEL):
+		return
+	board.call(&"close_dialog")
+	board.call(&"show_hint")
+	var tier: int = int(board.call(&"show_hint"))
+	var english: String = str(board.get_node(^"HUD").call(&"status_text"))
+	_check(tier == HintPlanner.TIER_CELL and english.begins_with("Hint: "), "the second press of a hint is on screen ('%s')" % english)
+	for to: StringName in [&"he", I18n.ENGLISH]:
+		_settings.call(&"set_language", to)
+		await _await_reload()
+		var now: Control = _screen() as Control
+		if not _check(I18n.language() == to and _screen_id() == &"game" and now != null and now != board, "-> %s: the board was reopened" % to):
+			break
+		var line: String = str(now.get_node(^"HUD").call(&"status_text"))
+		var wanted: String = str((now.call(&"_hint_words") as Dictionary)["long"])
+		_check(bool(now.call(&"is_hint_visible")) and int((now.call(&"get_hint") as Dictionary)["tier"]) == tier, "-> %s: the same press is on screen" % to)
+		_check(line == wanted and not line.is_empty() and (line == english) == (to == I18n.ENGLISH), "-> %s: in that language ('%s')" % [to, line])
+		_check(int((now.get(&"session") as Object).get(&"hints_used")) == 2, "-> %s: two presses, as before" % to)
+		board = now
 
 
 ## The board's action log (spec 15.28): its events, and their kinds.

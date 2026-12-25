@@ -146,7 +146,8 @@ extends RefCounted
 ##    route: StringName (&"solution", &"current", &"recovery", &"none"),
 ##    next_changes: bool (on a solved plan: the next turn's plan will ask for
 ##                  a change; otherwise the route re-arranges the board then),
-##    turn: int, current_score: int, target_score: int, distance: int,
+##    turn: int, waves: int (how many the level has: with one, the words name
+##    none), current_score: int, target_score: int, distance: int,
 ##    corrections: Array[Dictionary],
 ##    top: Dictionary (the first correction, {} when none),
 ##    region: {kind: &"row" | &"column" | &"area", rect: Rect2i, cell: Vector2i},
@@ -252,6 +253,7 @@ static func plan(session: GameSession, look_ahead: bool = true) -> Dictionary:
 		return result
 	var turn: int = session.turn_index
 	result["turn"] = turn
+	result["waves"] = session.turns_total
 	var last_turn: int = maxi(turn, session.turns_total - 1)
 	var stored: Array = target_arrangements(level, 0, last_turn)
 	if stored.size() != last_turn + 1:
@@ -366,7 +368,7 @@ static func plan(session: GameSession, look_ahead: bool = true) -> Dictionary:
 static func empty_plan() -> Dictionary:
 	return {
 		"ok": false, "solved": false, "wins": false, "lost": false, "winnable": false, "route": ROUTE_NONE,
-		"next_changes": false, "turn": 0, "current_score": 0, "target_score": 0,
+		"next_changes": false, "turn": 0, "waves": 0, "current_score": 0, "target_score": 0,
 		"distance": 0, "corrections": [], "top": {},
 		"region": {"kind": REGION_AREA, "rect": Rect2i(), "cell": Vector2i.ZERO},
 		"path": _no_path(),
@@ -417,6 +419,19 @@ static func next_tier(p_plan: Dictionary, tier: int) -> int:
 	if tier == TIER_BROAD or tier == TIER_CELL:
 		return tier + 1
 	return TIER_NONE
+
+
+## True when a press on Hint can bring `tier` for `p_plan`: a hint remembered
+## from elsewhere (a board reopened after a turn of the phone) fits it.
+static func has_tier(p_plan: Dictionary, tier: int) -> bool:
+	var first: int = first_tier(p_plan)
+	if tier == TIER_NONE or first == TIER_NONE:
+		return false
+	if tier == TIER_SOLVED:
+		return first == TIER_SOLVED or bool(p_plan.get("wins", false))
+	if tier == TIER_LOST or first == TIER_LOST or first == TIER_SOLVED:
+		return tier == first
+	return tier >= TIER_BROAD and tier <= TIER_EXACT
 
 
 ## The Hint button's pips: x how many presses there are for a hint that was
@@ -500,9 +515,14 @@ static func words(p_plan: Dictionary, tier: int, about: Dictionary = {}) -> Dict
 	if tier == TIER_SOLVED:
 		if bool(about.get("pulse", false)):
 			return _forms(I18n.t("Hint: this wave is ready. Press Pulse."), I18n.t("Press Pulse."), I18n.t("Ready."))
+		# A level with one wave names none (waves are taught on level 11).
+		var one_wave: bool = int(p_plan.get("waves", 0)) == 1
+		var ready: String = I18n.t("Hint: the board is ready. Tap the %s.") if one_wave else I18n.t("Hint: this wave is ready. Tap the %s.")
+		var short: String = I18n.t("Tap the %s.")
 		if int(about.get("collectors", 1)) > 1:
-			return _forms(I18n.t("Hint: this wave is ready. Tap an %s.") % Names.OBSERVER, I18n.t("Tap an %s.") % Names.OBSERVER, I18n.t("Ready."))
-		return _forms(I18n.t("Hint: this wave is ready. Tap the %s.") % Names.OBSERVER, I18n.t("Tap the %s.") % Names.OBSERVER, I18n.t("Ready."))
+			ready = I18n.t("Hint: the board is ready. Tap an %s.") if one_wave else I18n.t("Hint: this wave is ready. Tap an %s.")
+			short = I18n.t("Tap an %s.")
+		return _forms(ready % Names.OBSERVER, short % Names.OBSERVER, I18n.t("Ready."))
 	if tier == TIER_LOST:
 		var sure: bool = about.get("lost", false)
 		var rewind: bool = about.get("rewind", false)
@@ -684,6 +704,8 @@ static func describe(p_plan: Dictionary, tier: int, rewind: bool = false) -> Str
 				return I18n.t("Hint: this board wins already. Send the pulse, or ask for the hint again for more points.")
 			if bool(p_plan.get("next_changes", false)):
 				return I18n.t("Hint: nothing to change for this wave. Send the pulse, then ask for the hint again: the next wave needs a change.")
+			if int(p_plan.get("waves", 0)) == 1:
+				return I18n.t("Hint: nothing to change. Send the pulse.")
 			return I18n.t("Hint: nothing to change for this wave. Send the pulse.")
 		TIER_LOST:
 			if rewind:

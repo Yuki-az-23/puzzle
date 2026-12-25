@@ -40,6 +40,19 @@ func test_after_fails_opens_level_one_once() -> void:
 	assert_eq(TutorialPolicy.open_reason(1, true, 2, true, true), TutorialPolicy.REASON_NONE)
 
 
+## 0.43.1: the lesson after two misses is for a player who is stuck. On the
+## first stretch both misses and the win come in one visit, so without this
+## Retry after the win opened it.
+func test_a_won_level_owes_no_lesson_for_its_misses() -> void:
+	for n: int in [1, 2, 5, 10, 14, 31, 57]:
+		for stars: int in [1, 2, 3]:
+			assert_eq(TutorialPolicy.open_reason(n, true, 2, false, true, stars), TutorialPolicy.REASON_NONE, "level %d, 2 fails, %d stars" % [n, stars])
+			assert_eq(TutorialPolicy.at_start(n, true, 4, false, true, true, stars), TutorialPolicy.SHOW_CUE, "level %d, 4 fails, %d stars: its cue" % [n, stars])
+			assert_eq(TutorialPolicy.at_start(n, true, 4, false, true, false, stars), TutorialPolicy.SHOW_NONE, "level %d, 4 fails, %d stars, no cue: the board" % [n, stars])
+		assert_eq(TutorialPolicy.open_reason(n, true, 2, false, true, 0), TutorialPolicy.REASON_AFTER_FAILS, "level %d, 2 fails, no star: it is owed" % n)
+	assert_eq(TutorialPolicy.open_reason(31, false, 2, false, true, 1), TutorialPolicy.REASON_FIRST_VISIT, "a lesson never opened still opens on a first visit")
+
+
 func test_a_level_without_a_tutorial_never_opens_one() -> void:
 	for fails: int in [0, 9]:
 		assert_eq(TutorialPolicy.at_start(1, false, fails, false, false, false), TutorialPolicy.SHOW_NONE)

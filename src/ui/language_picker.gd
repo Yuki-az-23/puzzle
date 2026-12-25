@@ -130,6 +130,7 @@ const LanguageFlags := preload("res://src/ui/language_flags.gd")
 const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
 const TapGuard := preload("res://src/ui/tap_guard.gd")
 const FingerScroll := preload("res://src/ui/finger_scroll.gd")
+const AriaSupport := preload("res://src/ui/aria_support.gd")
 
 ## Flag picture size before the font scale (3:2).
 const FLAG_BASE: Vector2 = Vector2(30.0, 20.0)
@@ -1093,26 +1094,29 @@ func _arrange_lines(per_line: int) -> void:
 	for button: FlagButton in _buttons:
 		if button.has_focus():
 			focused = button
-		button.get_parent().remove_child(button)
-	for line: HBoxContainer in _lines:
+	# The old lines go with their flags still in them; each flag then moves
+	# to its new place (aria_support.gd, REPARENT: one element per flag).
+	var old_lines: Array[HBoxContainer] = _lines.duplicate()
+	for line: HBoxContainer in old_lines:
 		remove_child(line)
-		line.queue_free()
 	_lines.clear()
 	_per_line = per_line
 	_wrapped = per_line > 0
 	vertical = _wrapped
 	for i: int in _buttons.size():
-		if not _wrapped:
-			add_child(_buttons[i])
-			continue
-		if i % per_line == 0:
-			var line: HBoxContainer = HBoxContainer.new()
-			line.name = "Line_%d" % _lines.size()
-			line.alignment = alignment
-			line.add_theme_constant_override(&"separation", get_theme_constant(&"separation"))
-			add_child(line)
-			_lines.append(line)
-		_lines[_lines.size() - 1].add_child(_buttons[i])
+		var home: BoxContainer = self
+		if _wrapped:
+			if i % per_line == 0:
+				var line: HBoxContainer = HBoxContainer.new()
+				line.name = "Line_%d" % _lines.size()
+				line.alignment = alignment
+				line.add_theme_constant_override(&"separation", get_theme_constant(&"separation"))
+				add_child(line)
+				_lines.append(line)
+			home = _lines[_lines.size() - 1]
+		AriaSupport.move_subtree(_buttons[i], home, false)
+	for line: HBoxContainer in old_lines:
+		line.queue_free()
 	_link_buttons(false, is_layout_rtl())
 	if focused != null and focused.focus_mode != Control.FOCUS_NONE:
 		focused.grab_focus()

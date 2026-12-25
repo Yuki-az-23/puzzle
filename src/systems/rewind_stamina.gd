@@ -222,6 +222,14 @@ static func refusal_forms(reason: StringName) -> PackedStringArray:
 	return PackedStringArray(["", "", ""])
 
 
+## What a refused rewind says on a level with one wave, whatever the reason,
+## as [whole, short, tiny]: there is never one to go back to, and no wave is
+## named (waves are taught on level 11).
+static func one_wave_forms() -> PackedStringArray:
+	var short: String = I18n.t("Nothing to rewind.")
+	return PackedStringArray([I18n.t("There is nothing to rewind on this level."), short, short])
+
+
 ## The accessible description of the Rewind button (`to_first` false) or of
 ## the To wave 1 button (true): what it does, what it costs now, what is
 ## left, and, when it is refused, why.

@@ -173,7 +173,7 @@ Event codes. They name the action, never the look, so they survive a redesign.
 | `pulse` | a pulse starts | `auto`: true when the countdown fired it |
 | `skip` | the player skips the replay (never the game's own calls, never the end banner) | `step`, `steps`: how far the replay had got |
 | `hint` | a hint is shown | `tier` |
-| `hint_close` | the hint goes away | `by`: `player` (Hide, Escape) or `auto` (pulse, rewind, tutorial, restart, end, and before `leave` to Settings, `lang` and `flip`, whose new board shows no hint) |
+| `hint_close` | the hint goes away | `by`: `player` (Hide, Escape) or `auto` (pulse, rewind, tutorial, restart, end, and before `leave` to Settings; up to build 0.43.0 also before `lang` and `flip`: since 0.43.1 the new board shows the same hint, so nothing closes and nothing is logged) |
 | `rewind` | a rewind happens | `to`: the wave gone back to |
 | `rewind_refuse` | a rewind is refused | `why` (these already have codes) |
 | `restart` | the level is restarted | |

@@ -30,6 +30,13 @@ extends Control
 ## word wider than its card, takes a smaller type first, never under
 ## MIN_TEXT_PX (name_px(), _fit_name()). A row of cards is as high as its
 ## tallest card (_fit_card()), so a long name makes only its own row higher.
+## PROGRESS (0.43.1): an open level's card description, its tooltip and the
+## readout say how far the player is by one rule, progress_of(): the best
+## score of a score level; only the stars of a won level that has none to
+## tell (its stars count pieces); "Not won yet." where a try was finished and
+## none was won; "Not played yet." on a level never finished. A try counts
+## when the save has an attempt or a fail of it: a restart out of a try that is
+## lost notes the fail alone (GameBoard._restart_by_player()).
 ## The words ("locked", "coming soon", the stars) are always in the card's
 ## accessibility_name, so nothing rests on the pictures or on colour.
 ##
@@ -157,6 +164,8 @@ const HeldText := preload("res://src/ui/held_text.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
 
 enum CardState { OPEN, LOCKED, COMING_SOON }
+## What the save knows of an open level (PROGRESS in the header).
+enum Progress { NEW, TRIED, WON, SCORED }
 
 const MAX_STARS: int = 3
 ## Lines a name takes before its type gets smaller (NAMES in the header).
@@ -912,10 +921,7 @@ func _refresh() -> void:
 				pip.mode = StatusPip.Mode.LED_ON if stars > 0 else StatusPip.Mode.LED_OFF
 				card.theme_type_variation = UiStyle.BUTTON_CARD
 				card.accessibility_name = I18n.t("Level %d, %s, %s") % [n, level_name, _stars_text(stars)]
-				if by_pieces:
-					card.accessibility_description = I18n.t("Press to play.") if stars > 0 else I18n.t("Not played yet. Press to play.")
-				else:
-					card.accessibility_description = (I18n.t("Best score %s. Press to play.") % Shell.format_score(best)) if best > 0 else I18n.t("Not played yet. Press to play.")
+				card.accessibility_description = _press_text(n)
 			CardState.LOCKED:
 				# The lock pictogram replaces the word on the card; the
 				# accessible name still says "locked".
@@ -1294,6 +1300,35 @@ func _by_pieces(n: int) -> bool:
 	return level_node != null and bool(level_node.get_level_meta(n).get("by_pieces", false))
 
 
+## PROGRESS (header). `tries`: the finished tries the save knows of.
+static func progress_of(stars: int, best: int, tries: int, by_pieces: bool) -> Progress:
+	if best > 0 and not by_pieces:
+		return Progress.SCORED
+	if stars > 0:
+		return Progress.WON
+	return Progress.TRIED if tries > 0 else Progress.NEW
+
+
+func _progress(n: int) -> Progress:
+	var save_node: Shell.SaveScript = Shell.saves()
+	if save_node == null:
+		return Progress.NEW
+	var tries: int = maxi(save_node.get_attempts(n), save_node.get_fails(n))
+	return progress_of(save_node.get_stars(n), save_node.get_best_score(n), tries, _by_pieces(n))
+
+
+## An open card's description: PROGRESS, then what a press does.
+func _press_text(n: int) -> String:
+	match _progress(n):
+		Progress.SCORED:
+			return I18n.t("Best score %s. Press to play.") % Shell.format_score(Shell.saves().get_best_score(n))
+		Progress.WON:
+			return I18n.t("Press to play.")
+		Progress.TRIED:
+			return I18n.t("Not won yet. Press to play.")
+	return I18n.t("Not played yet. Press to play.")
+
+
 static func _stars_text(stars: int) -> String:
 	return I18n.tn("%d star", "%d stars", stars) % stars
 
@@ -1302,16 +1337,14 @@ func _detail_text(n: int) -> String:
 	var save_node: Shell.SaveScript = Shell.saves()
 	match state_of(n):
 		CardState.OPEN:
-			var stars: int = save_node.get_stars(n)
-			var best: int = save_node.get_best_score(n)
-			var text: String = I18n.t("Level %d: %s. %d of %d stars.") % [n, _level_name(n), stars, MAX_STARS]
-			if _by_pieces(n):
-				if stars <= 0:
+			var text: String = I18n.t("Level %d: %s. %d of %d stars.") % [n, _level_name(n), save_node.get_stars(n), MAX_STARS]
+			match _progress(n):
+				Progress.SCORED:
+					text += " " + I18n.t("Best score %s.") % Shell.format_score(save_node.get_best_score(n))
+				Progress.TRIED:
+					text += " " + I18n.t("Not won yet.")
+				Progress.NEW:
 					text += " " + I18n.t("Not played yet.")
-			elif best > 0:
-				text += " " + I18n.t("Best score %s.") % Shell.format_score(best)
-			else:
-				text += " " + I18n.t("Not played yet.")
 			return text
 		CardState.LOCKED:
 			return I18n.t("Level %d: %s is locked. Earn at least one star on level %d to unlock it.") % [n, _level_name(n), n - 1]

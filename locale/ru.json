@@ -177,6 +177,7 @@
 	"Combo: %s, multiplier %d, bonus %d.": "Комбо: %s, множитель %d, бонус %d.",
 	"Wave %d: +%s": "Волна %d: +%s",
 	"PERFECT WAVE": "ИДЕАЛЬНАЯ ВОЛНА",
+	"NOTHING LOST": "НИЧЕГО НЕ ПОТЕРЯНО",
 	"Wave %d of %d finished. %d collected, %d lost. Plus %d points, combo multiplier %d.": [
 		"Волна %d из %d завершена. Собрано: %d, потеряно: %d. Плюс %d очко, множитель комбо %d.",
 		"Волна %d из %d завершена. Собрано: %d, потеряно: %d. Плюс %d очка, множитель комбо %d.",
@@ -304,6 +305,7 @@
 	"Level %d, %s, %s": "Уровень %d, %s, %s",
 	"Best score %s. Press to play.": "Рекорд: %s. Нажмите, чтобы играть.",
 	"Not played yet. Press to play.": "Ещё не сыгран. Нажмите, чтобы играть.",
+	"Not won yet. Press to play.": "Ещё не пройден. Нажмите, чтобы играть.",
 	"Level %d, %s, locked": "Уровень %d, %s, закрыт",
 	"Earn at least one star on level %d to unlock it.": "Получите хотя бы одну звезду на уровне %d, чтобы открыть его.",
 	"Soon": "Скоро",
@@ -323,6 +325,7 @@
 	"Level %d: %s. %d of %d stars.": "Уровень %d: %s. Звёзд: %d из %d.",
 	"Best score %s.": "Рекорд: %s.",
 	"Not played yet.": "Ещё не сыгран.",
+	"Not won yet.": "Ещё не пройден.",
 	"Level %d: %s is locked. Earn at least one star on level %d to unlock it.": "Уровень %d: %s — закрыт. Получите хотя бы одну звезду на уровне %d, чтобы открыть его.",
 	"Level %d is coming soon.": "Уровень %d скоро появится.",
 	"%s. %s. Title screen. %s": "%s. %s. Главный экран. %s",
@@ -383,6 +386,7 @@
 	"Strong": "Сильная",
 	"Hint: nothing to change for this wave. Send the pulse, then ask for the hint again: the next wave needs a change.": "Подсказка: в этой волне менять ничего не нужно. Отправьте её и снова откройте подсказку: следующей волне понадобятся изменения.",
 	"Hint: nothing to change for this wave. Send the pulse.": "Подсказка: в этой волне менять ничего не нужно. Отправьте её.",
+	"Hint: nothing to change. Send the pulse.": "Подсказка: менять ничего не нужно. Отправьте волну.",
 	"Hint: no known way to win from here. Restart the level and follow the hints from the first wave.": "Подсказка не знает, как отсюда победить. Начните уровень заново и следуйте подсказкам с первой волны.",
 	"look along row %d": "посмотрите на ряд %d",
 	"look along column %d": "посмотрите на столбец %d",
@@ -479,6 +483,8 @@
 	"Stamina %s.": "Выносливость: %s.",
 	"Rewind works only while you plan a wave.": "Перемотка работает только во время планирования волны.",
 	"This is wave 1: there is no earlier wave to rewind to.": "Это волна 1: перематывать некуда.",
+	"There is nothing to rewind on this level.": "На этом уровне перематывать нечего.",
+	"Nothing to rewind.": "Перематывать нечего.",
 	"Not enough stamina: going back to wave 1 costs %d, %s left. Stamina comes back when you get further in a level than before.": "Не хватает выносливости: возврат к волне 1 стоит %d, осталось %s. Выносливость восстанавливается, когда вы проходите в уровне дальше, чем раньше.",
 	"Not enough stamina: a rewind costs %d, %s left. Stamina comes back when you get further in a level than before.": "Не хватает выносливости: перемотка стоит %d, осталось %s. Выносливость восстанавливается, когда вы проходите в уровне дальше, чем раньше.",
 	"Goes back to the planning of wave 1, with the pieces as they were when wave 1 was fired. Costs %d stamina here, the same as one wave back, %s left.": "Возвращает к планированию волны 1: операторы стоят так, как при её пуске. Здесь это стоит %d выносливости, как и перемотка на одну волну; осталось %s.",
@@ -990,6 +996,11 @@
 		"%s %s, смотрит %s, в следующей волне выпустит %d частицы",
 		"%s %s, смотрит %s, в следующей волне выпустит %d частиц"
 	],
+	"%s %s facing %s, emits %d": [
+		"%s %s, смотрит %s, выпустит %d частицу",
+		"%s %s, смотрит %s, выпустит %d частицы",
+		"%s %s, смотрит %s, выпустит %d частиц"
+	],
 	"%s %s facing %s, emits nothing next wave": "%s %s, смотрит %s, в следующей волне ничего не выпустит",
 	"%s for %s, %d of %d delivered": "%s (%s), доставлено %d из %d",
 	"A %s: a particle that runs into it is lost. No piece can be placed here.": "%s: частица, которая в него врезается, теряется. Оператор сюда поставить нельзя.",
@@ -1305,7 +1316,7 @@
 	],
 	"Tap an %s to send this wave.": "Коснитесь %s, чтобы отправить волну.",
 	"Now tap an %s, or press %s on one.": "Теперь коснитесь %s или нажмите на одном из них %s.",
-	"Wave finished. %d collected, %d lost.": "Волна завершена. Собрано: %d, потеряно: %d.",
+	"Pulse finished. %d collected, %d lost.": "Полёт завершён. Собрано: %d, потеряно: %d.",
 	"Wave %d of %d finished. %d collected, %d lost.": "Волна %d из %d завершена. Собрано: %d, потеряно: %d.",
 	"Level complete. %d stars.": [
 		"Уровень пройден. %d звезда.",
@@ -1423,7 +1434,9 @@
 	"Hint: this board wins already. Send the pulse, or ask for the hint again to use fewer pieces.": "Подсказка: это поле уже выигрышное. Отправьте волну или, чтобы обойтись меньшим числом операторов, запросите подсказку ещё раз.",
 	"Press Pulse.": "Нажмите Пуск.",
 	"Hint: this wave is ready. Tap the %s.": "Подсказка: эта волна готова. Коснитесь %s.",
+	"Hint: the board is ready. Tap the %s.": "Подсказка: поле готово. Коснитесь %s.",
 	"Hint: this wave is ready. Tap an %s.": "Подсказка: эта волна готова. Коснитесь любого %s.",
+	"Hint: the board is ready. Tap an %s.": "Подсказка: поле готово. Коснитесь любого %s.",
 	"This try can't be won any more. Rewind a wave.": "Эту попытку уже не выиграть. Перемотайте на волну назад.",
 	"Can't be won now. Rewind a wave.": "Уже не выиграть. На волну назад.",
 	"Rewind a wave.": "На волну назад.",
@@ -1518,6 +1531,11 @@
 		"%s выпускает %d частицу %s в этой волне.",
 		"%s выпускает %d частицы %s в этой волне.",
 		"%s выпускает %d частиц %s в этой волне."
+	],
+	"%s sends %d %s particles.": [
+		"%s выпускает %d частицу %s.",
+		"%s выпускает %d частицы %s.",
+		"%s выпускает %d частиц %s."
 	],
 	"%s sends %d this wave.": "%s выпускает %d в этой волне.",
 	"%s sends %d.": "%s выпускает %d.",
@@ -1898,7 +1916,14 @@
 		"%s %s, смотрит %s, каждая частица на %d, в следующей волне выпустит %d частицы",
 		"%s %s, смотрит %s, каждая частица на %d, в следующей волне выпустит %d частиц"
 	],
+	"%s %s facing %s, each particle worth %d, emits %d": [
+		"%s %s, смотрит %s, каждая частица на %d, выпустит %d частицу",
+		"%s %s, смотрит %s, каждая частица на %d, выпустит %d частицы",
+		"%s %s, смотрит %s, каждая частица на %d, выпустит %d частиц"
+	],
 	"%s %s facing %s, each particle worth %d, emits nothing next wave": "%s %s, смотрит %s, каждая частица на %d, в следующей волне ничего не выпустит",
+	"%s %s facing %s": "%s %s, смотрит %s",
+	"%s %s facing %s, each particle worth %d": "%s %s, смотрит %s, каждая частица на %d",
 	"Total": "Итого",
 	"Follow me: drag the framed %s to the dashed one.": "Повторяйте за мной: перетащите %s из рамки в пунктирную рамку.",
 	"Drag the framed %s to the dashed one.": "Перетащите %s из рамки в пунктирную рамку.",

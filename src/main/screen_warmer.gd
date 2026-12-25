@@ -116,6 +116,7 @@ const BOARD: Array[String] = [
 	"res://src/ui/crystal_field.gd",
 	"res://src/ui/rewind_effect.gd",
 	"res://src/systems/tutorial_policy.gd",
+	"res://src/ui/cursor_speech.gd",
 	"res://src/main/game_board.gd",
 ]
 ## What the title needs besides, leaves first.

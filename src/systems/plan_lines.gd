@@ -414,12 +414,16 @@ static func no_piece(key: String) -> PackedStringArray:
 
 ## An Emitter: what it sends in the wave being planned. It has no tag to
 ## name it by: none is drawn (GridCell, SMALL CELLS), and the player has just
-## touched it.
-static func emitter(type_name: String, count: int) -> PackedStringArray:
+## touched it. `one_wave`: the level has this wave alone and names none (waves
+## are taught on level 11, spec 15.41).
+static func emitter(type_name: String, count: int, one_wave: bool = false) -> PackedStringArray:
 	var who: String = _who("", Names.EMITTER)
 	if count <= 0:
 		var nothing: String = I18n.t("%s sends nothing.") % who
-		return PackedStringArray([I18n.t("%s sends nothing this wave.") % who, nothing, nothing])
+		return PackedStringArray([nothing if one_wave else I18n.t("%s sends nothing this wave.") % who, nothing, nothing])
+	if one_wave:
+		var short: String = I18n.t("%s sends %d.") % [who, count]
+		return PackedStringArray([I18n.tn("%s sends %d %s particle.", "%s sends %d %s particles.", count) % [who, count, type_name], short, short])
 	return PackedStringArray([
 		I18n.tn("%s sends %d %s particle this wave.", "%s sends %d %s particles this wave.", count) % [who, count, type_name],
 		I18n.t("%s sends %d this wave.") % [who, count],

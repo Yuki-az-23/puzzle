@@ -1,8 +1,9 @@
 extends "res://tests/test_base.gd"
-## The pure rules of level select's cards (src/menus/level_select.gd, NAMES
-## and LOCKED in its header; phone audit 2026-12-22, #193): a name is always
-## whole (the lines it takes, the type at which two lines hold it) and a
-## locked card says what opens it in the longest words that fit its card.
+## The pure rules of level select's cards (src/menus/level_select.gd, NAMES,
+## LOCKED and PROGRESS in its header; phone audit 2026-12-22, #193): a name is
+## always whole (the lines it takes, the type at which two lines hold it), a
+## locked card says what opens it in the longest words that fit its card, and
+## an open level that was tried is never called "not played" (0.43.1).
 
 const LevelSelect := preload("res://src/menus/level_select.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
@@ -48,6 +49,29 @@ func test_a_word_wider_than_the_card_gets_smaller_instead_of_breaking() -> void:
 	var room: float = _width(_face(), 28, "Equilibrium") + 1.0
 	var px: int = LevelSelect.name_px(_face(), 32, "Hold Equilibrium", room)
 	assert_eq(px, 28, "the word fits its line")
+
+
+func test_an_open_level_never_finished_is_new() -> void:
+	assert_eq(LevelSelect.progress_of(0, 0, 0, true), LevelSelect.Progress.NEW)
+	assert_eq(LevelSelect.progress_of(0, 0, 0, false), LevelSelect.Progress.NEW)
+
+
+func test_a_level_missed_is_tried_not_new() -> void:
+	assert_eq(LevelSelect.progress_of(0, 0, 1, true), LevelSelect.Progress.TRIED, "stars by pieces: one miss")
+	assert_eq(LevelSelect.progress_of(0, 120, 3, true), LevelSelect.Progress.TRIED, "a pieces level never tells its score")
+	assert_eq(LevelSelect.progress_of(0, 0, 1, false), LevelSelect.Progress.TRIED, "a miss that scored nothing")
+
+
+func test_a_score_level_tells_its_best_score() -> void:
+	assert_eq(LevelSelect.progress_of(0, 120, 1, false), LevelSelect.Progress.SCORED, "also before its first star")
+	assert_eq(LevelSelect.progress_of(2, 410, 5, false), LevelSelect.Progress.SCORED)
+	assert_eq(LevelSelect.progress_of(2, 410, 0, false), LevelSelect.Progress.SCORED, "a save older than the count of tries")
+
+
+func test_a_star_always_means_won() -> void:
+	assert_eq(LevelSelect.progress_of(1, 390, 0, true), LevelSelect.Progress.WON, "stars by pieces: no score told")
+	assert_eq(LevelSelect.progress_of(3, 0, 1, true), LevelSelect.Progress.WON)
+	assert_eq(LevelSelect.progress_of(1, 0, 2, false), LevelSelect.Progress.WON, "a win whose score is 0")
 
 
 func test_a_locked_card_says_its_rule() -> void:

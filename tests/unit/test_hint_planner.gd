@@ -130,6 +130,32 @@ func test_first_tier_follows_the_distance() -> void:
 	assert_eq(HintPlanner.next_tier(solved, HintPlanner.TIER_SOLVED), HintPlanner.TIER_NONE, "SOLVED has one thing to say: the next press hides it")
 
 
+## A hint remembered from a board that was given up (a turn of the phone) is
+## shown again only at a press that its plan has.
+func test_the_presses_a_plan_has() -> void:
+	const NONE: int = HintPlanner.TIER_NONE
+	const SOLVED: int = HintPlanner.TIER_SOLVED
+	const LOST: int = HintPlanner.TIER_LOST
+	var steps: Array[int] = [HintPlanner.TIER_BROAD, HintPlanner.TIER_CELL, HintPlanner.TIER_EXACT]
+	var to_do: Dictionary = HintPlanner.empty_plan()
+	to_do["ok"] = true
+	to_do["target_score"] = 100
+	to_do["distance"] = 90
+	to_do["corrections"] = [{}]
+	var wins: Dictionary = to_do.duplicate(true)
+	wins["wins"] = true
+	var solved: Dictionary = HintPlanner.empty_plan()
+	solved["ok"] = true
+	solved["solved"] = true
+	var lost: Dictionary = HintPlanner.empty_plan()
+	lost["ok"] = true
+	lost["lost"] = true
+	for entry: Array in [["moves left", to_do, steps], ["wins already", wins, steps + [SOLVED]], ["solved", solved, [SOLVED]],
+			["lost", lost, [LOST]], ["no plan", HintPlanner.empty_plan(), []]]:
+		for tier: int in [NONE, HintPlanner.TIER_BROAD, HintPlanner.TIER_CELL, HintPlanner.TIER_EXACT, SOLVED, LOST, 9, -1]:
+			assert_eq(HintPlanner.has_tier(entry[1], tier), (entry[2] as Array).has(tier), "%s, press %d" % [entry[0], tier])
+
+
 func test_the_solution_arrangement_is_solved() -> void:
 	for level: LevelData in _levels():
 		var session: GameSession = GameSession.create(level)
@@ -139,7 +165,7 @@ func test_the_solution_arrangement_is_solved() -> void:
 		assert_true(plan["solved"], "level %d: the stored solution is solved" % level.number)
 		assert_eq(HintPlanner.first_tier(plan), HintPlanner.TIER_SOLVED, "level %d" % level.number)
 		assert_eq(int(plan["distance"]), 0, "level %d: no distance" % level.number)
-		assert_true(HintPlanner.describe(plan, HintPlanner.TIER_SOLVED).begins_with("Hint: nothing to change for this wave. Send the pulse"), "level %d: says so" % level.number)
+		assert_true(HintPlanner.describe(plan, HintPlanner.TIER_SOLVED).begins_with("Hint: nothing to change. Send the pulse" if level.turns == 1 else "Hint: nothing to change for this wave. Send the pulse"), "level %d: says so" % level.number)
 		assert_eq(plan["route"], HintPlanner.ROUTE_SOLUTION, "level %d: the stored line is the route" % level.number)
 		assert_true(plan["winnable"], "level %d: winnable" % level.number)
 

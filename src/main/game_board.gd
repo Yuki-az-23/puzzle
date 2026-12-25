@@ -128,6 +128,7 @@ extends Control
 ##       _begin_ending(); a win or leaving for the menu does not count) the
 ##       next fresh start opens it once per level (mark_tutorial_popped()),
 ##       with "Here is how this level works." on the status line behind it;
+##       not once the level has a star: it is help for who is stuck (0.43.1);
 ##     - otherwise a level with a "cue" shows it on the status line
 ##       (_show_cue(): the cue plus "Press T for the tutorial.", key-free
 ##       while key hints are hidden; the HUD's help sentence shows it in
@@ -507,8 +508,11 @@ extends Control
 ##   Rewind where the level shows it and a wave back is possible, else
 ##   Restart (_way_back()). A turn that starts after the player used a hint,
 ##   and that needs a change, says so on the status line (_hint_nudge()).
-##   Editing recomputes the hint; a pulse, a rewind, the tutorial or the end
-##   of the level hide it. Hints are free: they only add to
+##   Editing recomputes the hint; a pulse, a rewind, the tutorial, Settings
+##   or the end of the level hide it. A board reopened because the phone was
+##   turned or the language changed shows it again as it was, at the same
+##   press ("hint" in the resume state, _resume_hint()): nothing is counted,
+##   logged or announced for that. Hints are free: they only add to
 ##   GameSession.hints_used. `hint_visible` (and hint_visibility_changed)
 ##   tells the WavePacer to hold the auto-pulse countdown.
 ##
@@ -1021,6 +1025,13 @@ extends Control
 ##   what a collector still needs). The keyboard cursor ring is
 ##   cursor_ring_width() wide: UiStyle.BORDER_FOCUS, or
 ##   BORDER_FOCUS_HIGH_CONTRAST (wider) in high contrast (style spec 5.2).
+##   CURSOR SPEECH (src/ui/cursor_speech.gd): on the web, where godot-aria
+##   mirrors no grid cell, a cursor move the player makes (not
+##   _silent_focus) announces the cell's accessibility_name (and its
+##   mistake notes after it, one line); on the desktop Godot reads the
+##   focused cell itself, so only the notes are announced there. A move
+##   soon after the last waits until the cursor settles, and a line the
+##   game announces meanwhile takes its place (_on_announced()).
 ##
 ## WAVES AND TIME (spec 15.14)
 ##   The WavePacer child (src/main/wave_pacer.gd) measures each wave's
@@ -1060,10 +1071,11 @@ extends Control
 ##   the board that comes back drops what came before and starts a new log
 ##   with one "plan", as for a log that cannot be read: an attempt never
 ##   carries actions made before the player said yes to them.
-##   WHAT GOES AWAY WITH THE OLD BOARD. The new board shows no hint and has
-##   nothing armed or selected. A hint on screen is hidden first, so the log
-##   has its "hint_close" {by: auto} before "leave" (Settings) and before
-##   the new board's "lang" / "flip". An armed operator or a selection gets
+##   WHAT GOES AWAY WITH THE OLD BOARD. The new board has nothing armed or
+##   selected, and after Settings it shows no hint: one on screen is hidden
+##   first, so the log has its "hint_close" {by: auto} before "leave". A hint
+##   goes on through "lang" and "flip", with no event of its own. An armed
+##   operator or a selection gets
 ##   no event of its own: "clear" is the player's own doing (tray, back,
 ##   secondary), and the game's own drops are never logged, here as on a
 ##   restart (or when a rewind or a pulse takes the selected operator or the
@@ -1163,6 +1175,7 @@ const SettingsScript := preload("res://src/autoload/settings_manager.gd")
 const TutorialPolicy := preload("res://src/systems/tutorial_policy.gd")
 const HudReveal := preload("res://src/systems/hud_reveal.gd")
 const ParCount := preload("res://src/systems/par_count.gd")
+const CursorSpeech := preload("res://src/ui/cursor_speech.gd")
 const GRID_CELL_SCENE: PackedScene = preload("res://src/grid/grid_cell.tscn")
 const HUD_SCENE: PackedScene = preload("res://src/ui/hud.tscn")
 
@@ -1521,6 +1534,11 @@ var _ring_drawn: bool = false
 var _cursor: Vector2i = Vector2i.ZERO
 var _hover: Vector2i = NO_CELL
 var _silent_focus: bool = false
+## CURSOR SPEECH (header): when the cursor cell's line is said on the web,
+## and whether the board is saying it now (so _on_announced() does not take
+## the line as another one).
+var _cursor_speech: CursorSpeech = CursorSpeech.new()
+var _cursor_speaking: bool = false
 ## A FINGER'S OWN CELL: whether a pointer press on a cell of the board
 ## chose the cursor's cell in this visit of the level (_pointer_press()).
 ## Until then, on a touch phone with no key pressed yet, the cursor ring,
@@ -1803,6 +1821,8 @@ func _ready() -> void:
 		# FOLLOW ME: a due demo waits until the game has said nothing for
 		# FOLLOW_QUIET_SEC, so its announcement replaces no other.
 		events.announce.connect(_on_follow_announced)
+		# CURSOR SPEECH: a line said while the cursor's line waits replaces it.
+		events.announce.connect(_on_announced)
 	# The one automatic switch to Light graphics (look port design section
 	# 5): the guard announces it, the board also writes it on its status line.
 	var guard: Node = get_tree().get_first_node_in_group(GRAPHICS_GUARD_GROUP)
@@ -1968,6 +1988,7 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	_wave_fresh = true
 	_cursor = _default_cursor()
 	_cursor_tapped = false
+	_cursor_speech.cancel()
 
 	var events: GameEventsScript = _events()
 	if events != null:
@@ -2013,7 +2034,11 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	elif (tutorial_step is int or tutorial_step is float) and int(tutorial_step) >= 0 and open_tutorial(int(tutorial_step)):
 		pass
 	else:
-		if resumed and resume.get("cue", false) == true:
+		if resumed:
+			_resume_notes_said(resume)
+		if resumed and _resume_hint(resume.get("hint")):
+			pass
+		elif resumed and resume.get("cue", false) == true:
 			_show_cue(false)
 		elif resumed and resume.get("upright", false) == true and UiStyle.form() == UiStyle.FORM_SIDEWAYS:
 			_show_upright_line(false)
@@ -2026,7 +2051,8 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 
 
 ## A fresh start (spec 15.30, 15.40, TutorialPolicy): the tutorial on the
-## level's first visit and once after two tries that were not won, else what
+## level's first visit and, until the level is won, once after two tries that
+## were not won, else what
 ## the last try's notes are (NOTES ON THE BOARD), else the level's cue on the
 ## status line, else straight onto the board.
 func _start_by_policy() -> void:
@@ -2034,11 +2060,12 @@ func _start_by_policy() -> void:
 	var seen: bool = saves != null and saves.tutorial_seen(level_number)
 	var fails: int = saves.get_fails(level_number) if saves != null else 0
 	var popped: bool = saves != null and saves.tutorial_popped(level_number)
+	var stars: int = saves.get_stars(level_number) if saves != null else 0
 	var has_steps: bool = _tutorial_has_steps()
 	var has_tutorial: bool = has_tutorial_content()
-	match TutorialPolicy.at_start(level_number, seen, fails, popped, has_tutorial, level.has_cue()):
+	match TutorialPolicy.at_start(level_number, seen, fails, popped, has_tutorial, level.has_cue(), stars):
 		TutorialPolicy.SHOW_TUTORIAL:
-			if TutorialPolicy.open_reason(level_number, seen, fails, popped, has_tutorial) == TutorialPolicy.REASON_AFTER_FAILS:
+			if TutorialPolicy.open_reason(level_number, seen, fails, popped, has_tutorial, stars) == TutorialPolicy.REASON_AFTER_FAILS:
 				if saves != null:
 					saves.mark_tutorial_popped(level_number)
 				var line: String = I18n.t("Here is how this level works.")
@@ -3734,6 +3761,9 @@ func close_dialog() -> void:
 ## cue is on the status line (spec 15.30: a resumed board writes it again).
 ## "follow_shown" is the wave whose follow-me demo has started, -1 for none
 ## (FOLLOW ME: a resumed board shows its marks and does not play it again).
+## "hint" (VISUAL HINT, only while one is on screen): {tier, opened}, the
+## press it is at and the one it began with; how often the player asked is in
+## "hint_mark".
 ## "miss" (RETRY, only after a miss in this visit): {text, count, zones,
 ## line, follow_on, idle}: the last miss's text and Observers, the visit's
 ## misses, whether the miss line is on the status line, the visit's demo
@@ -3751,6 +3781,8 @@ func get_resume_state() -> Dictionary:
 	# rewind after Settings still puts it back (spec 15.19).
 	state["rewind_marks"] = _rewind_marks.duplicate(true)
 	state["hint_mark"] = _hint_mark()
+	if hint_visible:
+		state["hint"] = {"tier": _hint_tier, "opened": _hint_opened}
 	state["tutorial_step"] = _tutorial.step_index() if is_tutorial_open() and _tutorial != null else -1
 	state["cue"] = _cue_shown
 	state["upright_said"] = _upright_said
@@ -4256,6 +4288,7 @@ func _build_grid() -> void:
 					var source: LevelData.SourceDef = session.grid.source_at(pos)
 					cell.set_source(source.index, source.type, source.dir, source.density)
 					cell.show_index = many_sources
+					cell.only_wave = session.turns_total == 1
 				GameTypes.CellKind.COLLECTOR:
 					var collector: LevelData.CollectorDef = session.grid.collector_at(pos)
 					cell.set_collector(collector.index, collector.accepts, collector.required)
@@ -5097,12 +5130,16 @@ func _find_stamina() -> RewindStamina:
 
 
 func _say_rewind_refused(reason: StringName, to_first: bool) -> void:
+	var forms: PackedStringArray = RewindStamina.refusal_forms(reason)
 	var text: String = ""
-	if _stamina != null:
+	if session != null and session.turns_total == 1:
+		forms = RewindStamina.one_wave_forms()
+		text = forms[PlanLines.WHOLE]
+	elif _stamina != null:
 		text = _stamina.refusal_text(reason, to_first, session.turn_index if session != null else -1)
 	if text.is_empty():
 		return
-	_write_line(RewindStamina.refusal_forms(reason), text, true)
+	_write_line(forms, text, true)
 	_announce(text)
 
 
@@ -6029,7 +6066,7 @@ func _write_cell(pos: Vector2i) -> String:
 	var spoken: String = "%s, %s." % [cell.tagged_kind(), cell.where()]
 	match session.grid.cell_kind(pos):
 		GameTypes.CellKind.SOURCE:
-			_write_line(PlanLines.emitter(GameTypes.particle_type_name(cell.source_type), cell.source_next_count), spoken)
+			_write_line(PlanLines.emitter(GameTypes.particle_type_name(cell.source_type), cell.source_next_count, session.turns_total == 1), spoken)
 			return spoken
 		GameTypes.CellKind.COLLECTOR:
 			# WHICH OBSERVER: this very one was tapped.
@@ -6181,14 +6218,42 @@ func _on_cell_focus_entered(pos: Vector2i) -> void:
 		var events: GameEventsScript = _events()
 		if events != null:
 			events.ui_focus_moved.emit()
-		var notes: String = _mistake_notes(pos)
-		if not notes.is_empty():
-			_announce("%s: %s" % [_where(pos), notes])
+		if CursorSpeech.on_web():
+			# CURSOR SPEECH (header): the page has no element for a cell.
+			if _cursor_speech.moved():
+				_speak_cursor()
+		else:
+			var notes: String = _mistake_notes(pos)
+			if not notes.is_empty():
+				_announce("%s: %s" % [_where(pos), notes])
 		if moved:
 			_note_follows_cursor(pos)
+	else:
+		_cursor_speech.cancel()
+
+
+## CURSOR SPEECH (header): says the cursor cell's line (its name now, its
+## notes after it).
+func _speak_cursor() -> void:
+	var cell: GridCell = _cells.get(_cursor)
+	if cell == null:
+		return
+	_cursor_speaking = true
+	_announce(CursorSpeech.line_for(cell.accessibility_name, _mistake_notes(_cursor)))
+	_cursor_speaking = false
+
+
+## CURSOR SPEECH (header): another line the game said takes the place of
+## a cursor line that waits.
+func _on_announced(_text: String) -> void:
+	if not _cursor_speaking:
+		_cursor_speech.heard()
 
 
 func _on_cell_focus_exited() -> void:
+	# CURSOR SPEECH: a line that waits belongs to the cell left; a move to
+	# another cell asks again (focus_entered comes after this).
+	_cursor_speech.cancel()
 	_overlay.queue_redraw()
 
 
@@ -6284,8 +6349,6 @@ func reload_params() -> Dictionary:
 	if not _mistakes.is_empty():
 		_add_mistakes_data(params)
 	if session != null:
-		# The new board shows no hint: it goes away here, and the log says so.
-		hide_hint()
 		_log_hand_over()
 		params["resume"] = get_resume_state()
 	return params
@@ -9114,7 +9177,8 @@ static func celebrates(result: TurnResult) -> bool:
 ## wave and its points, the care points of waiting Observers, what the cap of
 ## 9 took (both explain the points), and "PERFECT WAVE". A board whose stars
 ## count pieces has no points, and a one-wave board (the first stretch) names
-## no wave: waves are taught on level 11 (final review J5).
+## no wave: waves are taught on level 11 (final review J5). It says "NOTHING
+## LOST": "PERFECT" alone, beside one star, would read as the best play.
 func _wave_parts(result: TurnResult, care_change: Vector2i, celebrate: bool) -> PackedStringArray:
 	var parts: PackedStringArray = PackedStringArray()
 	if _by_pieces():
@@ -9129,7 +9193,7 @@ func _wave_parts(result: TurnResult, care_change: Vector2i, celebrate: bool) -> 
 	if result.capped_density > 0:
 		parts.append(cap_word(result.capped_density))
 	if celebrate:
-		parts.append(I18n.t("PERFECT WAVE"))
+		parts.append(I18n.t("NOTHING LOST") if session.turns_total == 1 else I18n.t("PERFECT WAVE"))
 	return parts
 
 
@@ -9176,7 +9240,7 @@ func _finish_replay() -> void:
 	if _by_pieces():
 		# Stars count pieces: no points, no score, in the spoken wave either.
 		if one_wave:
-			spoken = I18n.t("Wave finished. %d collected, %d lost.") % [result.collected_count, result.lost_count]
+			spoken = I18n.t("Pulse finished. %d collected, %d lost.") % [result.collected_count, result.lost_count]
 		else:
 			spoken = I18n.t("Wave %d of %d finished. %d collected, %d lost.") % [
 				result.turn + 1, session.turns_total, result.collected_count, result.lost_count]
@@ -9212,7 +9276,7 @@ func _finish_replay() -> void:
 		spoken += " " + waiting_line
 	if result.capped_density > 0:
 		spoken += " " + I18n.t("A particle holds at most %d, so %d is destroyed.") % [GameTypes.MAX_DENSITY, result.capped_density]
-	if celebrate:
+	if celebrate and not one_wave:
 		spoken += " " + I18n.t("Perfect wave.")
 	if session.entropy_enabled:
 		spoken += " " + I18n.t("Chaos %d percent.") % roundi(session.chaos)
@@ -10110,6 +10174,8 @@ func _process(delta: float) -> void:
 	if _ring_drawn or hold_ring_progress() >= 0.0:
 		_overlay.queue_redraw()
 	_step_cursor_halo(delta)
+	if _cursor_speech.step(delta):
+		_speak_cursor()
 	_step_guide_glow(delta)
 	_step_follow(delta)
 	_step_upright_line(delta)
@@ -10309,15 +10375,19 @@ func _notes_spoken(turn: int) -> String:
 	return I18n.tn("A note from your last try is on %d cell. Move there to hear it.", "Notes from your last try are on %d cells. Move there to hear them.", cells.size()) % cells.size()
 
 
-## A resumed board (Settings, another language, a flip): what was said stays
-## said, and the line that was on the screen is written again.
+## A resumed board (Settings, another language, a flip): what was said of the
+## notes stays said, whichever line the board comes back with.
+func _resume_notes_said(resume: Dictionary) -> void:
+	var state: Variant = resume.get("mistakes_line")
+	if state is Dictionary:
+		_notes_said = (state as Dictionary).get("said", false) == true
+		_notes_ahead_said = (state as Dictionary).get("ahead", false) == true
+
+
+## The notes' line that was on the screen is written again on a resumed board.
 func _resume_notes_line(resume: Dictionary) -> void:
-	var state: Variant = resume.get("mistakes_line", {})
-	if not state is Dictionary:
-		return
-	_notes_said = (state as Dictionary).get("said", false) == true
-	_notes_ahead_said = (state as Dictionary).get("ahead", false) == true
-	if (state as Dictionary).get("shown", false) != true:
+	var state: Variant = resume.get("mistakes_line")
+	if not state is Dictionary or (state as Dictionary).get("shown", false) != true:
 		return
 	if _notes_on_wave():
 		_show_notes_line(false)
@@ -10770,6 +10840,28 @@ func _cursor_to_hint() -> void:
 	if _focused_cell() != NO_CELL:
 		_focus_cursor()
 	_overlay.queue_redraw()
+
+
+## The hint that was on screen when the board was reopened (`given`: "hint" of
+## the resume state): the same press of the same hint, since the arrangement
+## is the same. Not a use of the hint: not counted, logged or announced.
+## False, and no hint, when `given` holds none that this board has.
+func _resume_hint(given: Variant) -> bool:
+	if not given is Dictionary or not _can_edit():
+		return false
+	var tier: Variant = (given as Dictionary).get("tier")
+	var opened: Variant = (given as Dictionary).get("opened")
+	if not tier is int or not opened is int:
+		return false
+	var plan: Dictionary = HintPlanner.plan(session)
+	if not HintPlanner.has_tier(plan, tier):
+		return false
+	_hint_plan = plan
+	_hint_opened = opened
+	_set_hint_tier(tier)
+	if tier == HintPlanner.TIER_EXACT and Keycap.hints_shown():
+		_cursor_to_hint()
+	return true
 
 
 ## The arrangement changed while a hint is shown: plan again and keep the

@@ -364,3 +364,16 @@ For the redesign of the waves (project 2), because it needs new boards:
 - 35 has six starts and four waves; 36 has three and three. The gauge should be met on the smaller board.
 - From 45 the boards are 8x8 to 12x12. On a phone held sideways their cells stay under 30 points. A first board for Echo, Prism and the waiting Observer fits 5x5 or 6x6.
 - 32, 38, 46, 47, 51 and 57 each bring two halves of one piece. With new boards each half gets a level of its own.
+
+## 9. After the release: build 0.43.1
+
+Prepared on 25 December 2026. Testers had gone through the published 0.43.0; these are the repairs of what they found, and one repair for screen readers that waited for the next build. No level, rule, score or saved progress changes, and the server stays as it is.
+
+- **"Not played yet." after a miss.** The list of levels said it on a level you had tried and not won. Now it says "Not won yet."
+- **The lesson after a win.** Two misses and then a win, and Retry opened the lesson again. It is help for someone who is stuck, so a level that has a star no longer opens it by itself. The Tutorial button always does.
+- **The word "wave" on levels 1 to 10.** The hint said "this wave is ready" there, but the game explains waves on level 11. The word stood in more places on these levels: in what an Emitter says when you tap it, in "PERFECT WAVE" after a win (now "NOTHING LOST"), and in what a screen reader hears. In Dutch, Polish, Hebrew and Romansh some sentences also said "wave" where the English one says "pulse". All of these are changed. In Russian and Ukrainian the pulse itself is called «волна» and «хвиля»; that is the glossary, and it stays.
+- **The hint when the phone turns.** It closed, and the next press on the bulb began at the first press again. Now it stands as it was, also when you change the language.
+- **Screen readers in the browser.** With the arrow keys nothing was heard on the board. Now each cell is read. On the result screen Retry and Level select were listed twice; now once.
+- **Error messages in the browser.** For the same reason the result screen and Settings on a phone held upright wrote error messages into the browser's console, more with every turn of the phone (742 in Settings after four changes of the window). A player did not see them, but the phone had to work for them. Now no screen writes any; only the six at the start of the game are left, from two tools of the editor that the web version does not contain.
+
+While repairing this, a few of the tests turned out to have checked nothing since level 1 got a single pulse (build 0.42.0), among them the one for coming back from Settings. They run again, and they pass.

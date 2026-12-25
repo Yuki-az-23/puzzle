@@ -32,6 +32,9 @@ extends SceneTree
 ## cut or broken inside a word (SidewaysMenus.card_problems()): in every pass
 ## above and below, and in every language at 752x290, 568x270, 402x679,
 ## 320x460, 960x540 and 1280x720 at font 1.0 and 2.0 (_test_card_words()).
+## A level that was finished and not won says "Not won yet." on its card, in
+## its tooltip and on the line at the bottom, never "Not played yet."
+## (_test_progress_words()).
 ## A finger on a card (src/ui/finger_scroll.gd) at 390x664 and 752x290: a
 ## swipe moves the list and opens no level, a tap that trembles opens it.
 ## The play data question on phones, in every language (audit design G9): one
@@ -284,6 +287,7 @@ func _run() -> void:
 		await _test_select_row_upright()
 	elif OS.get_cmdline_user_args().has("--select"):
 		await _test_level_select()
+		await _test_progress_words()
 		await _test_compact()
 		await _test_card_fit()
 		await _test_level_select_portrait()
@@ -299,6 +303,7 @@ func _run() -> void:
 		await _test_consent_not_now()
 		await _test_note()
 		await _test_level_select()
+		await _test_progress_words()
 		await _test_high_contrast()
 		await _test_compact()
 		await _test_card_fit()
@@ -1953,6 +1958,40 @@ func _check_body_keys(where: String, dialog: Control, body: ScrollContainer) -> 
 
 
 ## Level select upright (see the header).
+func _test_progress_words() -> void:
+	_section("level select: a level that was tried")
+	# 2 is a level whose stars count pieces, 39 a score level; both are open
+	# with no star here. A miss counts an attempt; a restart out of a try that
+	# is lost counts a fail alone (GameBoard._restart_by_player()).
+	for case: Array in [[2, "attempts_2", &"note_attempt"], [39, "fails_39", &"note_fail"]]:
+		var n: int = case[0]
+		_save.call(&"set_value", "progress", case[1], 0)
+		await _navigate(&"level_select", {"level_number": n})
+		_check_progress_words(n, "Not played yet.", "never finished")
+		_save.call(case[2], n)
+		await _navigate(&"level_select", {"level_number": n})
+		_check_progress_words(n, "Not won yet.", "finished once, not won")
+		_save.call(&"set_value", "progress", case[1], 0)
+	# A won level says neither. 1 counts pieces, so it has no best score to
+	# say; 11 is a score level (both won in _test_level_select()).
+	for case: Array in [[1, "Press to play.", "2 of 3 stars."], [11, "Best score 410. Press to play.", "1 of 3 stars. Best score 410."]]:
+		var n: int = case[0]
+		await _navigate(&"level_select", {"level_number": n})
+		var card: Button = _find("Level_%02d" % n) as Button
+		var line: Label = _find("DetailLabel") as Label
+		_check(card != null and card.accessibility_description == case[1], "level %d, won: its card says '%s'" % [n, card.accessibility_description if card != null else "missing"])
+		_check(line != null and line.text.ends_with(case[2]), "level %d, won: and the line at the bottom ('%s')" % [n, line.text if line != null else "missing"])
+
+
+func _check_progress_words(n: int, words: String, what: String) -> void:
+	var card: Button = _find("Level_%02d" % n) as Button
+	var line: Label = _find("DetailLabel") as Label
+	var said: String = card.accessibility_description if card != null else "missing"
+	_check(said == words + " Press to play.", "level %d, %s: its card says '%s'" % [n, what, said])
+	_check(card != null and card.tooltip_text.contains(words), "level %d, %s: so does its tooltip" % [n, what])
+	_check(line != null and line.text.ends_with(words), "level %d, %s: and the line at the bottom ('%s')" % [n, what, line.text if line != null else "missing"])
+
+
 func _test_level_select_portrait() -> void:
 	_section("level select portrait")
 	_settings.set(&"high_contrast_mode", false)

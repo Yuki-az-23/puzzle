@@ -421,6 +421,10 @@ func test_a_look_at_what_stands_on_a_cell() -> void:
 	assert_eq(PlanLines.emitter("Amplitude", 3), PackedStringArray(["The Emitter sends 3 Amplitude particles this wave.", "The Emitter sends 3 this wave.", "The Emitter sends 3."]))
 	assert_eq(PlanLines.emitter("Decay", 1)[WHOLE], "The Emitter sends 1 Decay particle this wave.")
 	assert_eq(PlanLines.emitter("Decay", 0), PackedStringArray(["The Emitter sends nothing this wave.", "The Emitter sends nothing.", "The Emitter sends nothing."]))
+	# A board with a single wave names none (waves are taught on level 11).
+	assert_eq(PlanLines.emitter("Amplitude", 3, true), PackedStringArray(["The Emitter sends 3 Amplitude particles.", "The Emitter sends 3.", "The Emitter sends 3."]))
+	assert_eq(PlanLines.emitter("Decay", 1, true)[WHOLE], "The Emitter sends 1 Decay particle.")
+	assert_eq(PlanLines.emitter("Decay", 0, true)[WHOLE], "The Emitter sends nothing.")
 	assert_eq(PlanLines.observer("O2", "Decay", 1, 3), PackedStringArray(["O2 takes Decay: 1 of 3.", "O2: 1 of 3.", "O2: 1 of 3."]))
 	assert_eq(PlanLines.observer("", "any type", 0, 2)[WHOLE], "The Observer takes any type: 0 of 2.")
 	assert_eq(PlanLines.barrier(), PackedStringArray(["A Barrier stops particles.", "A Barrier stops particles.", "A Barrier stops particles."]))

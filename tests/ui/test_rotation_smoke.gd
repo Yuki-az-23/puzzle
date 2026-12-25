@@ -49,6 +49,12 @@ extends SceneTree
 ##     with one Kin placed: the reopened board has the still marks and the
 ##     cells' notes at once, plays no animation again, holds no clock for
 ##     it and says "Follow me." no second time;
+##   - a hint on screen (level 44, each of its presses, "ready" after the
+##     player's own moves under it, and "ready" as its first press): the
+##     reopened board shows the same press of the same hint, with its pips
+##     and its frame, counts none, says it to no screen reader a second time
+##     and holds the wave's time; the log has no "hint_close" for the flip,
+##     and the next press goes on from there;
 ##   - 390x664 -> 390x750 -> 390x664 (Safari's toolbar) mid-wave: the base
 ##     re-fits, the screen is the same node and the focus owner is the same;
 ##   - the sideways phone form (spec 15.35; KeyHints forced to a touch phone,
@@ -70,6 +76,7 @@ extends SceneTree
 
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
+const HintPlanner := preload("res://src/systems/hint_planner.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
@@ -302,6 +309,7 @@ func _run() -> void:
 	await _test_consent()
 	await _test_sideways()
 	await _test_follow_flip()
+	await _test_hint_flip()
 
 	_section("teardown")
 	await _turn(LANDSCAPE)
@@ -1042,6 +1050,71 @@ func _test_follow_flip() -> void:
 	_events.disconnect(&"announce", listen)
 	_save.call(&"reset_tutorials")
 	_save.call(&"mark_all_tutorials_seen")
+
+
+# ----------------------------------------------------------------------------
+# A hint on screen
+# ----------------------------------------------------------------------------
+
+## What a hint on screen is: its press and pips, the count of presses, the
+## framed cell, the first sentence of the help line (what follows it names
+## Pulse or the Observer, whichever the form shows) and why time stands still.
+func _hint_state(board: Control) -> Dictionary:
+	var hud: Object = board.get_node(^"HUD")
+	return {
+		"visible": bool(board.call(&"is_hint_visible")),
+		"tier": int((board.call(&"get_hint") as Dictionary)["tier"]),
+		"pips": (hud.get(&"hint_button") as Control).get_node(^"HintPips").get(&"pips"),
+		"used": int(_session_of(board).get(&"hints_used")),
+		"framed": board.call(&"follow_frame_cell"),
+		"says": str(hud.call(&"status_text")).get_slice(".", 0),
+		"hold": StringName(_pacer_of(board).call(&"hold_reason")),
+	}
+
+
+## A player who turns the phone to see the board better keeps the hint they
+## asked for (owner's go-ahead 2026-12-25; before it went away unsaid).
+func _test_hint_flip() -> void:
+	_section("an open hint on level %d across a flip" % LEVEL)
+	await _turn(LANDSCAPE)
+	var board: Control = await _open_level()
+	if not _check(board != null, "level %d opens" % LEVEL):
+		return
+	var said: Array[String] = []
+	var listen: Callable = func(text: String) -> void: said.append(text)
+	_events.connect(&"announce", listen)
+	# [what is done, the press then on screen, how often Hint was used]
+	for step: Array in [["press 1", HintPlanner.TIER_BROAD, 1], ["press 2", HintPlanner.TIER_CELL, 2], ["press 3", HintPlanner.TIER_EXACT, 3],
+			["the moves made under it", HintPlanner.TIER_SOLVED, 3], ["put away, and asked again", HintPlanner.TIER_SOLVED, 4]]:
+		if step[0] == "the moves made under it":
+			board.call(&"play_solution_step")
+		else:
+			if step[2] == 4:
+				board.call(&"hide_hint", "player")
+			board.call(&"show_hint")
+		var before: Dictionary = _hint_state(board)
+		_check(before["visible"] and before["tier"] == step[1] and before["used"] == step[2] and before["hold"] == &"hint",
+			"%s: a hint is on screen (%s)" % [step[0], before])
+		# What the moves changed in the hint is said at the end of the frame.
+		await _frames(1)
+		said.clear()
+		var went: String = await _flip()
+		var now: Control = _screen()
+		if not _check(_screen_id() == &"game" and now != null and now != board, "-> %s: the board was reopened" % went):
+			break
+		_hold_time(now)
+		var after: Dictionary = _hint_state(now)
+		_check(after == before, "-> %s: the same hint is on screen (%s, was %s)" % [went, after, before])
+		if step[1] == HintPlanner.TIER_EXACT:
+			_check(now.get(&"_cursor") == after["framed"], "-> %s: Enter works on the framed cell, as before (%s)" % [went, now.get(&"_cursor")])
+		_check(said.filter(func(text: String) -> bool: return text.contains("Hint")).is_empty(), "-> %s: it is not said a second time (%s)" % [went, said])
+		_check_board_focus(now, "-> %s" % went)
+		board = now
+	_events.disconnect(&"announce", listen)
+	var kinds: Array = _log_kinds(_log_events(board))
+	_check(kinds.count("hint") == 4 and kinds.count("flip") == 5 and kinds.count("hint_close") == 1,
+		"the log: four presses, five flips, and the one the player put away (%s)" % [kinds])
+	_check(int(board.call(&"show_hint")) == HintPlanner.TIER_NONE and not bool(board.call(&"is_hint_visible")), "the next press goes on from there: it puts the hint away")
 
 
 ## The board's action log (spec 15.28): its events, and their kinds.

@@ -8,7 +8,7 @@ extends RefCounted
 ## level file.
 ##
 ##     const TutorialPolicy := preload("res://src/systems/tutorial_policy.gd")
-##     match TutorialPolicy.at_start(n, seen, fails, popped, has_tutorial, has_cue):
+##     match TutorialPolicy.at_start(n, seen, fails, popped, has_tutorial, has_cue, stars):
 ##         TutorialPolicy.SHOW_TUTORIAL: ...   # open the tutorial
 ##         TutorialPolicy.SHOW_CUE: ...        # the one-line cue on the status line
 ##         _: ...                              # straight onto the board
@@ -31,7 +31,10 @@ extends RefCounted
 ##   stasis, goal not met; SaveManager.get_fails(n)), the next fresh start
 ##   opens the tutorial, once per level: `popped`
 ##   (SaveManager.tutorial_popped(n)) is set by the board when it does.
-##   The first stretch keeps this after-fails opening. Otherwise (the
+##   The first stretch keeps this after-fails opening. It is help for a
+##   player who is stuck, so a level that has been won (`stars` > 0) owes it
+##   no more (0.43.1): on the first stretch the misses and the win come in
+##   one visit, and Retry after the win opened it. Otherwise (the
 ##   tutorial seen, or a first stretch level, and no after-fails opening
 ##   due) a level with a cue shows its cue, and every other level opens
 ##   straight onto the board. On demand the Tutorial key and pill open it at
@@ -129,9 +132,9 @@ const REASON_NONE: StringName = &""
 ## intro text (the board opens whichever it has). `seen`: the tutorial was
 ## opened on this level before (any route). `fails`: finished tries that were
 ## not won. `popped`: the after-fails opening already happened on this level.
-## `has_cue`: the level file has a cue.
-static func at_start(level: int, seen: bool, fails: int, popped: bool, has_tutorial: bool, has_cue: bool) -> StringName:
-	if open_reason(level, seen, fails, popped, has_tutorial) != REASON_NONE:
+## `has_cue`: the level file has a cue. `stars`: the level's stars so far.
+static func at_start(level: int, seen: bool, fails: int, popped: bool, has_tutorial: bool, has_cue: bool, stars: int = 0) -> StringName:
+	if open_reason(level, seen, fails, popped, has_tutorial, stars) != REASON_NONE:
 		return SHOW_TUTORIAL
 	if has_cue:
 		return SHOW_CUE
@@ -139,12 +142,13 @@ static func at_start(level: int, seen: bool, fails: int, popped: bool, has_tutor
 
 
 ## Why at_start() gives SHOW_TUTORIAL; REASON_NONE when it does not. Two
-## fails win over a first visit, so the board marks the opening popped. The
-## first stretch has no first-visit opening (is_first_stretch()).
-static func open_reason(level: int, seen: bool, fails: int, popped: bool, has_tutorial: bool) -> StringName:
+## fails win over a first visit, so the board marks the opening popped; not
+## on a level that has been won (`stars`). The first stretch has no
+## first-visit opening (is_first_stretch()).
+static func open_reason(level: int, seen: bool, fails: int, popped: bool, has_tutorial: bool, stars: int = 0) -> StringName:
 	if not has_tutorial:
 		return REASON_NONE
-	if maxi(fails, 0) >= FAILS_TO_OPEN and not popped:
+	if maxi(fails, 0) >= FAILS_TO_OPEN and not popped and stars <= 0:
 		return REASON_AFTER_FAILS
 	if not seen and not is_first_stretch(level):
 		return REASON_FIRST_VISIT
