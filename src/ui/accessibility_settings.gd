@@ -1134,7 +1134,7 @@ func _reveal_ring(control: Control) -> void:
 		_scroll.scroll_vertical -= ceili(view.position.y - target.position.y)
 
 
-func _on_tab_pressed(index: int) -> void:
+func _on_tab_toggled(_on: bool, index: int) -> void:
 	select_tab(index)
 	_tab_buttons[index].set_pressed_no_signal(true)
 
@@ -1265,7 +1265,8 @@ func _build() -> void:
 			button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		button.toggle_mode = true
 		button.button_group = group
-		button.pressed.connect(_on_tab_pressed.bind(i))
+		# `toggled`: a click on the page's element sends no `pressed`.
+		button.toggled.connect(_on_tab_toggled.bind(i))
 		tabs.add_child(button)
 		_tab_buttons.append(button)
 
@@ -1533,7 +1534,7 @@ func _build_screen_reader(page: VBoxContainer) -> void:
 	_toast_toggle = _make_toggle("AnnouncementTextToggle", I18n.t("Show announcements as text"))
 	_toast_toggle.toggled.connect(_on_toast_toggled)
 	_toast_row = _add_row(page, "AnnouncementTextRow", I18n.t("Show announcements as text"),
-		I18n.t("Shows every announcement at the bottom of the screen for a few seconds."), _toast_toggle, _toast_toggle)
+		I18n.t("Shows announcements as text, two lines at a time. Tap the screen or press a key to take it away."), _toast_toggle, _toast_toggle)
 
 
 func _build_audio(page: VBoxContainer) -> void:

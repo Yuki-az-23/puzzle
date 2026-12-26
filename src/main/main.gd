@@ -104,7 +104,10 @@ extends Control
 ## looks (Main's own _input() feeds it too, harmless: a second key changes
 ## nothing), and TapGuard, which stops the second tap of a double tap when the
 ## first one has just put something new under the finger. show_screen() tells
-## TapGuard of every new screen.
+## TapGuard of every new screen. Every press that goes on takes the caption of
+## what was said before it away, and one on that caption goes no further
+## (CAPTIONS in sr_announcer.gd); its lift does, but nothing here acts on a lift
+## without its press.
 ##
 ## The second half of this file is the shared look of the shell screens
 ## (colours, styled buttons, the star row), built from UiStyle tokens. The menus use it through
@@ -298,6 +301,10 @@ class KeyFeed:
 		(KeyHints.shared() as KeyHints).feed(event)
 		if (TapGuard.shared() as TapGuard).feed(event, _now()):
 			get_viewport().set_input_as_handled()
+			return
+		var announcer: SrAnnouncer = get_tree().get_first_node_in_group(SrAnnouncer.GROUP) as SrAnnouncer
+		if announcer != null and announcer.player_acts(event):
+			get_viewport().set_input_as_handled()
 
 	func _process(_delta: float) -> void:
 		(TapGuard.shared() as TapGuard).tick(_now())
@@ -337,6 +344,7 @@ func show_screen(screen: StringName, params: Dictionary = {}) -> void:
 			return
 
 	_retire_current()
+	announcer.drop_captions()
 	if instance.has_method(&"setup"):
 		instance.call(&"setup", shown_params)
 	current_screen = instance
@@ -987,6 +995,9 @@ static func wire_feedback(control: Control) -> void:
 	control.focus_entered.connect(func() -> void: notify_focus())
 	if control is OptionButton:
 		(control as OptionButton).item_selected.connect(func(_index: int) -> void: notify_pressed())
+		# Its open list is a window of its own, which KeyFeed does not see.
+		(control as OptionButton).get_popup().window_input.connect(func(event: InputEvent) -> void:
+			control.get_tree().call_group(SrAnnouncer.GROUP, &"player_acts", event))
 	elif control is BaseButton:
 		(control as BaseButton).pressed.connect(func() -> void: notify_pressed())
 	elif control is Slider:

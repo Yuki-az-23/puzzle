@@ -7,15 +7,31 @@ extends Node
 ##
 ## godot-aria (addons/godot-aria, autoload "GodotARIA", read-only here) mirrors
 ## every Button, Range and Label of the web build as a hidden HTML element, so
-## a browser screen reader can reach it. For a button it takes the visible
-## text as the element's name. Many of our buttons show a symbol, a key cap or
-## a number, and keep their real name in Godot's own accessibility_name /
-## accessibility_description (which also change with the game state). This
-## node copies those two texts onto the addon's element:
-##   - one frame after a Button or Range enters the tree (the code that built
-##     it has set its texts by then), and
-##   - every time a control receives keyboard focus (texts are current then).
-## Labels are left to the addon (it reads their text as a paragraph).
+## a browser screen reader can reach it.
+##
+## KEPT FRESH: the addon copies a control's text, state and value ONCE, as the
+## control enters the tree, and later hears `toggled` and `value_changed` only.
+## Our screens fill their controls after that, name them for screen readers in
+## Godot's own accessibility_name / accessibility_description, change those
+## with the game and turn toggles without a signal. The page then had a level
+## called "Level", an empty help sentence, no tab pressed and a slider rounded
+## to another value (it was never told the step). page_state() is what a
+## control's element should say; this node writes the difference to what it
+## wrote last:
+##   - at the end of the frame a Button or Slider enters the tree in,
+##   - at once when a control receives the keyboard focus, and
+##   - in turn for every other control in sight, CHECKS_PER_FRAME a frame
+##     (Godot has no signal for a changed name): the fullest screen, 260
+##     controls, is gone round in about a second.
+## What has not changed is not written again: a screen reader repeats a name
+## that is set anew, and a page nobody touches must be still.
+## THE ADDON'S OWN HAND: on `toggled` and `value_changed` the addon writes the
+## new state itself, and the game may put a toggle back without a signal (Enter
+## on the tile of the piece in hand). So a signal forgets what this node wrote
+## of that state, and the element is written again at the end of the frame.
+## THE FOCUS is written twice for the same reason: at once, and at the end of
+## the frame, when the control or its screen has answered it (a tab selects
+## itself as it takes the focus).
 ##
 ## GROUPS: the addon does not mirror containers, so a group name set on one
 ## (the HUD's operator tray, an HBoxContainer named "Pieces") would never
@@ -41,16 +57,28 @@ extends Node
 ## update_property() and a "label" property), so nothing here names the
 ## addon's classes and this file compiles without it.
 
+const Names := preload("res://src/systems/names.gd")
+
 const ADDON_AUTOLOAD: NodePath = ^"/root/GodotARIA"
 
+## KEPT FRESH: the controls compared in one frame, and the most looked at to
+## find that many in sight (a Settings page has five hidden ones beside it).
+const CHECKS_PER_FRAME: int = 4
+const LOOKS_PER_FRAME: int = 40
 ## How many parents up the name of a control's group is looked for.
 const GROUP_DEPTH: int = 3
 ## Meta key a container sets to true to name its first control (GROUPS).
 ## Opt-in, so a dialog or panel that only names itself is not repeated.
 const GROUP_META: StringName = &"aria_group"
 
-## Controls synced since this node started (for tests and the debug overlay).
+## Controls written to since this node started (for tests).
 var synced_count: int = 0
+
+## KEPT FRESH: the controls that have an element (instance ids, for a screen is
+## freed without a word), what was last written to each, and whose turn it is.
+var _mirrored: Array[int] = []
+var _written: Dictionary[int, Dictionary] = {}
+var _turn: int = 0
 
 
 ## True when this node is useful: a web build with the addon's autoload.
@@ -66,6 +94,7 @@ static func is_wanted() -> bool:
 
 func _ready() -> void:
 	name = "AriaSupport"
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	get_tree().node_added.connect(_on_node_added)
 	get_viewport().gui_focus_changed.connect(_on_focus_changed)
 
@@ -117,22 +146,70 @@ static func find_module(control: Control) -> Node:
 	return null
 
 
-## Copies accessibility_name / accessibility_description of a Button or
-## Range onto the addon's element. Returns true when there was an element.
-static func sync_control(control: Control) -> bool:
-	if not (control is BaseButton or control is Range):
-		return false
+## KEPT FRESH: writes to the element of `control` what differs from what was
+## last written there.
+func sync(control: Control) -> void:
+	var state: Dictionary = page_state(control)
+	if state.is_empty():
+		return
+	var id: int = control.get_instance_id()
+	var had: Dictionary = _written.get(id, {})
+	if state == had:
+		return
 	var module: Node = find_module(control)
 	if module == null:
-		return false
-	var label_text: String = control.accessibility_name.strip_edges()
-	if not label_text.is_empty():
-		module.set(&"label", label_text)
-		module.call(&"update_property", "ariaLabel", label_text)
-	var description: String = described(control)
-	if not description.is_empty():
-		module.call(&"update_property", "ariaDescription", description)
-	return true
+		return
+	if state.has("ariaLabel"):
+		module.set(&"label", state["ariaLabel"])
+	# A slider's numbers hang together: the page rounds and clamps the value
+	# to the others as they are when it is set.
+	var whole: bool = control is Slider
+	for key: String in state:
+		if whole or not had.has(key) or had[key] != state[key]:
+			module.call(&"update_property", key, state[key])
+	_written[id] = state
+	synced_count += 1
+
+
+## What the element of `control` should say (KEPT FRESH): page property ->
+## value, in the order to write them in. {} for a control the addon gives no
+## element. Pure.
+static func page_state(control: Control) -> Dictionary:
+	if control is Label or control is RichTextLabel:
+		var words: String = _spoken(control.accessibility_name)
+		if words.is_empty():
+			words = _spoken((control as RichTextLabel).get_parsed_text() if control is RichTextLabel else control.atr((control as Label).text))
+		# The addon gives a text both, so that one that takes the focus is read.
+		return {"textContent": words, "ariaDescription": words}
+	if not (control is BaseButton or control is Slider):
+		return {}
+	var label_text: String = _spoken(control.accessibility_name)
+	if label_text.is_empty() and control is Button:
+		label_text = _spoken(control.atr((control as Button).text))
+	var state: Dictionary = {"ariaLabel": label_text, "ariaDescription": _spoken(described(control))}
+	if control is CheckBox or control is CheckButton:
+		state["ariaChecked"] = str((control as BaseButton).button_pressed)
+	elif control is BaseButton and (control as BaseButton).toggle_mode:
+		state["ariaPressed"] = str((control as BaseButton).button_pressed)
+	elif control is Slider:
+		var slider: Slider = control
+		state["min"] = _decimal(slider.min_value)
+		state["max"] = _decimal(slider.max_value)
+		# Before the value: the page rounds a value to the step it knows.
+		state["step"] = _decimal(slider.step) if slider.step > 0.0 else "any"
+		state["value"] = _decimal(slider.value)
+		state["ariaValueNow"] = _decimal(slider.value)
+	return state
+
+
+## A slider's number as the page needs it, "0.8": as a number it arrives as a
+## 32-bit one, and from a least of 0.800000011920929 the steps miss the most.
+static func _decimal(number: float) -> String:
+	return String.num(number, 4).trim_suffix(".0")
+
+
+static func _spoken(text: String) -> String:
+	return Names.spoken_text(text.strip_edges())
 
 
 ## The accessible description of `control` as the addon's element gets it:
@@ -180,19 +257,54 @@ static func _first_mirrored(root: Node) -> Control:
 	return null
 
 
+func _process(_delta: float) -> void:
+	var checked: int = 0
+	for look: int in mini(LOOKS_PER_FRAME, _mirrored.size()):
+		if checked >= CHECKS_PER_FRAME or _mirrored.is_empty():
+			return
+		_turn %= _mirrored.size()
+		var id: int = _mirrored[_turn]
+		if not is_instance_id_valid(id):
+			_mirrored.remove_at(_turn)
+			_written.erase(id)
+			continue
+		_turn += 1
+		var control: Control = instance_from_id(id) as Control
+		if control.is_visible_in_tree():
+			checked += 1
+			sync(control)
+
+
 func _on_node_added(node: Node) -> void:
-	if node is BaseButton or node is Range:
-		_sync_later.call_deferred(node)
+	if not (node is BaseButton or node is Slider or node is Label or node is RichTextLabel):
+		return
+	# One that comes back into the tree has a new element (REPARENT).
+	var id: int = node.get_instance_id()
+	if _written.has(id):
+		_written.erase(id)
+	if not _mirrored.has(id):
+		_mirrored.append(id)
+		if node is BaseButton:
+			(node as BaseButton).toggled.connect(_on_state_signal.bind(id))
+		elif node is Slider:
+			(node as Slider).value_changed.connect(_on_state_signal.bind(id))
+	if node is BaseButton or node is Slider:
+		_sync_later.call_deferred(id)
 
 
-func _sync_later(node: Variant) -> void:
-	# is_instance_valid() first: `is` on a freed object is an error.
-	if is_instance_valid(node) and node is Control:
-		var control: Control = node
-		if sync_control(control):
-			synced_count += 1
+## THE ADDON'S OWN HAND.
+func _on_state_signal(_state: Variant, id: int) -> void:
+	var had: Dictionary = _written.get(id, {})
+	for key: String in ["ariaPressed", "ariaChecked", "value", "ariaValueNow"]:
+		had.erase(key)
+	_sync_later.call_deferred(id)
+
+
+func _sync_later(id: int) -> void:
+	if is_instance_id_valid(id):
+		sync(instance_from_id(id) as Control)
 
 
 func _on_focus_changed(control: Control) -> void:
-	if sync_control(control):
-		synced_count += 1
+	sync(control)
+	_sync_later.call_deferred(control.get_instance_id())

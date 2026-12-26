@@ -352,8 +352,9 @@ extends Control
 ## last line of the screen, writes the keys of the controls shown now as
 ## "1-4 pick · R turn · X remove · B rewind · H hint · T tutorial · P pulse"
 ## (KEY_LINE_TEMPLATES, one catalog key each, joined through one more;
-## HudReveal says which are shown; an action with no key is left out;
-## Restart is not on it). It follows refresh_key_hints() (bindings, key
+## HudReveal says which are shown; the pick keys are those of the level's
+## pieces, "1 pick", "1-2 pick", KeyBindings.select_key_tokens(); an action
+## with no key is left out; Restart is not on it). It follows refresh_key_hints() (bindings, key
 ## hints coming or going), apply_reveal(), the language and the theme. It
 ## is hidden while key hints are (a touch phone), and it is the first part
 ## to give way (BoardLayout's key_line step).
@@ -453,7 +454,8 @@ const LitMark := preload("res://src/ui/lit_mark.gd")
 ## KEY LINE: the text size (before the font scale) and the items, in order:
 ## the control's reveal id (&"TurnKey" and &"RemoveKey" have no control, only
 ## these words: HudReveal KEY WORDS), its action and its template with the key
-## token (catalog keys, each a whole phrase of its own).
+## token (catalog keys, each a whole phrase of its own; "%s": the keys of the
+## pieces the tray shows).
 const KEY_LINE_PX: int = 12
 const KEY_LINE_IDS: Array[StringName] = [
 	&"OperatorTray", &"TurnKey", &"RemoveKey", &"RewindControl", &"HintButton",
@@ -464,7 +466,7 @@ const KEY_LINE_ACTIONS: Array[StringName] = [
 	KeyBindings.TUTORIAL, KeyBindings.PULSE,
 ]
 const KEY_LINE_TEMPLATES: Array[String] = [
-	"{key:select_op_1}-{key:select_op_4} pick", "{key:rotate_operator} turn", "{key:remove_operator} remove",
+	"%s pick", "{key:rotate_operator} turn", "{key:remove_operator} remove",
 	"{key:rewind_wave} rewind", "{key:show_hint} hint", "{key:open_tutorial} tutorial", "{key:start_pulse} pulse",
 ]
 const HudIcons := preload("res://src/ui/hud_icons.gd")
@@ -1468,22 +1470,23 @@ func apply_reveal(shown: Array[StringName]) -> void:
 ## joined with " · ".
 func key_line_text() -> String:
 	var text: String = ""
+	var picks: String = "" if operator_tray == null else KeyBindings.active().select_key_tokens(operator_tray.shown_types())
 	for index: int in KEY_LINE_IDS.size():
 		var id: StringName = KEY_LINE_IDS[index]
-		var shown: bool = revealed(id)
+		var shown: bool = revealed(id) and not KeyBindings.label(KEY_LINE_ACTIONS[index]).is_empty()
 		if id == &"TutorialButton":
-			shown = _tutorial_shown()
+			shown = shown and _tutorial_shown()
 		elif id == &"OperatorTray":
-			shown = operator_tray != null and operator_tray.first_shown() != null
+			shown = not picks.is_empty()
 		elif id == &"PulseButton":
 			# The P key stays an untaught shortcut with no Pulse button: the
 			# Observer is the on-screen control for that action.
-			shown = true
-		if not shown or KeyBindings.label(KEY_LINE_ACTIONS[index]).is_empty():
-			continue
-		if id == &"OperatorTray" and KeyBindings.label(KeyBindings.SELECT_OPS[KeyBindings.SELECT_OPS.size() - 1]).is_empty():
+			shown = not KeyBindings.label(KEY_LINE_ACTIONS[index]).is_empty()
+		if not shown:
 			continue
 		var words: String = I18n.t(KEY_LINE_TEMPLATES[index])
+		if id == &"OperatorTray":
+			words = words % picks
 		text = words if text.is_empty() else I18n.t_noted("%s · %s (key hint list)") % [text, words]
 	return text
 

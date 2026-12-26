@@ -30,7 +30,9 @@ extends RefCounted
 ## A line the game announces while a cell waits takes its place (heard()):
 ## the web's live region has no queue, and that line (a placement, a
 ## refusal) is newer than where the cursor went. heard() does not restart
-## the settle. cancel() drops a waiting line.
+## the settle. cancel() drops a waiting line. A line that would be nothing
+## without the cell ("Move to a piece first, then press X.") asks waits() and
+## has the cell said before it.
 ##
 ## THE LINE (line_for()): the cell's accessibility_name, the same text the
 ## desktop reads, and its Retry-with-notes notes after it ("<name>: <notes>"),
@@ -59,14 +61,26 @@ static func on_web() -> bool:
 	return OS.has_feature("web")
 
 
-## What a cursor move onto a cell says: its name, its notes after it; ""
-## for a cell with no name.
+## What a cursor move onto a cell says: its name, its notes after it (a name
+## that ends in a full stop, a ready Observer's, has them as the next
+## sentence); "" for a cell with no name.
 static func line_for(cell_name: String, notes: String) -> String:
 	var name_text: String = cell_name.strip_edges()
 	if name_text.is_empty():
 		return ""
 	var note_text: String = notes.strip_edges()
-	return name_text if note_text.is_empty() else "%s: %s" % [name_text, note_text]
+	if note_text.is_empty():
+		return name_text
+	return ("%s %s" if name_text.ends_with(".") else "%s: %s") % [name_text, note_text]
+
+
+## What a look at a cell says (Confirm on one it cannot act on, a hold): its
+## name and then its description, as sentences; "" for a cell with no name.
+static func look_for(cell_name: String, description: String) -> String:
+	var name_text: String = cell_name.strip_edges()
+	if name_text.is_empty():
+		return ""
+	return ("%s. %s" % [name_text.trim_suffix("."), description.strip_edges()]).strip_edges()
 
 
 ## The cursor moved onto a cell. True: say its line now; false: it waits
@@ -86,6 +100,11 @@ func step(delta: float) -> bool:
 		_pending = false
 		return true
 	return false
+
+
+## True while a cell the cursor went to has not been said yet.
+func waits() -> bool:
+	return _pending
 
 
 ## The game announced another line: it takes a waiting line's place.

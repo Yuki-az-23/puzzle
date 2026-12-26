@@ -762,11 +762,7 @@ func _result_sentences(beat: Beat) -> PackedStringArray:
 			parts.append(I18n.t("Combo %s: the wave scores times %d.") % [combo_name, multiplier])
 
 	if result.collected_count > 0:
-		var density_total: int = 0
-		for event: Dictionary in result.events_of(&"collect"):
-			var density: int = event["density"]
-			density_total += density
-		parts.append(I18n.tn("%d particle collected, worth %d in all.", "%d particles collected, worth %d in all.", result.collected_count) % [result.collected_count, density_total])
+		parts.append(I18n.tn("%d particle collected, worth %d in all.", "%d particles collected, worth %d in all.", result.collected_count) % [result.collected_count, result.collected_worth()])
 	var reasons: Dictionary[StringName, int] = {}
 	for event: Dictionary in result.events_of(&"lost"):
 		var reason: StringName = event["reason"]

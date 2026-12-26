@@ -203,6 +203,10 @@ static func spoken(op_type: int) -> String:
 ## every announcement, and a description built from a written text applies it
 ## itself, so brackets and bare signs are never read out.
 static func spoken_text(text: String) -> String:
+	# Most texts have none, and the web's are asked for all the time
+	# (aria_support.gd, KEPT FRESH).
+	if not text.contains("["):
+		return text
 	var out: String = text
 	for op_type: int in OPERATORS.size():
 		for form: String in [OPERATORS[op_type], OPERATOR_PLURALS[op_type]]:

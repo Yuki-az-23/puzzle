@@ -478,8 +478,13 @@ func _on_rewind_pressed() -> void:
 		return
 	var fired: bool = _down and _fired
 	_drop_press()
-	if not fired and can_rewind(false):
+	if fired:
+		return
+	# The page's own element of the button is pressed also while it is off.
+	if can_rewind(false):
 		rewind_requested.emit(false)
+	else:
+		refused.emit(false)
 
 
 ## `button_up` comes after `pressed`, and also for a release outside the

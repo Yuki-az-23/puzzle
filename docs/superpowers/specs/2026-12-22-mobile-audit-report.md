@@ -367,7 +367,7 @@ For the redesign of the waves (project 2), because it needs new boards:
 
 ## 9. After the release: build 0.43.1
 
-Prepared on 25 December 2026. Testers had gone through the published 0.43.0; these are the repairs of what they found, and one repair for screen readers that waited for the next build. No level, rule, score or saved progress changes, and the server stays as it is.
+Prepared on 25 December 2026. AI testers had gone through the published 0.43.0 (programs that play the game and look at its pictures, not people); these are the repairs of what they found, and one repair for screen readers that waited for the next build. No level, rule, score or saved progress changes, and the server stays as it is.
 
 - **"Not played yet." after a miss.** The list of levels said it on a level you had tried and not won. Now it says "Not won yet."
 - **The lesson after a win.** Two misses and then a win, and Retry opened the lesson again. It is help for someone who is stuck, so a level that has a star no longer opens it by itself. The Tutorial button always does.
@@ -377,3 +377,44 @@ Prepared on 25 December 2026. Testers had gone through the published 0.43.0; the
 - **Error messages in the browser.** For the same reason the result screen and Settings on a phone held upright wrote error messages into the browser's console, more with every turn of the phone (742 in Settings after four changes of the window). A player did not see them, but the phone had to work for them. Now no screen writes any; only the six at the start of the game are left, from two tools of the editor that the web version does not contain.
 
 While repairing this, a few of the tests turned out to have checked nothing since level 1 got a single pulse (build 0.42.0), among them the one for coming back from Settings. They run again, and they pass.
+
+## 10. Then build 0.43.2, for players who listen
+
+Prepared on 25 and 26 December 2026, after your "Yes" to fixing the seven gaps, and published on 26 December, after your word. AI testers had played the published 0.43.1 with nothing but the words that a browser hands to a screen reader. Seven things were missing or wrong there. For a player who looks at the screen four small things change: where the keys for picking a piece are named (above the board and in the key line under it), only those of the pieces the player has are; the keyboard's cursor is still where you left it after Settings, a turn of the phone or another language; "This try can't be won any more." is not hidden any more by the line about your last try's notes, and that line is right again after a lesson; and the setting "Show announcements as text", which is off unless a player turns it on, works like subtitles. No level, rule, score or saved progress changes, and the server stays as it is.
+
+| What was wrong | What is heard now |
+|---|---|
+| A piece on the board was read without the way it faces | "Kin, plus, piece facing down, row 2, column 2" |
+| The game moved the cursor and did not say where (third press of the hint, after Settings, when the phone turned) | "You are here: Empty cell, row 2, column 2." After Settings or a turn the cursor is where you left it |
+| Some keys did nothing and said nothing | They say why: no piece is there, or no piece is left |
+| The names of buttons grew old: a wrong count on a piece, no tab marked as chosen, an empty help sentence | They follow the game within about a second, and at once on the control you go to |
+| A level opened without its goal | "Goal: Observer for Amplitude, row 3, column 3, needs 3 in total." From level 35 also "Chaos must end in the Equilibrium zone, 30 to 80 percent." The countdown is said before it, while its number is still true |
+| An Observer that was ready said "0 of 2 delivered" and not where it is | "Observer for Amplitude, 2 of 2 after the pulse, row 2, column 3. Ready: tap or press Enter to pulse." |
+| The numbers of a pulse did not add up: 3 enter, 1 collected, 0 lost | "1 particle collected, worth 3 in all. Nothing was lost." What a full Kin destroys, an Echo adds and a Tide takes away is said too, and how many particles an Observer turned away |
+
+Independent AI reviewers then went through the repaired build six times, with several hundred keyboard sessions and more than 30,000 single steps (keys, taps, turns of the phone), most of them random. They found further faults, which are repaired as well:
+
+| What they found | What happens now |
+|---|---|
+| A wave that made the level impossible to win was not called so, unless a hint was open | "This try can't be won any more. Tap Restart." Also after a rewind that does not help, and when the board opens again |
+| After a change of the language on the board, a cell was named although the cursor was on the flag | No cell is named then |
+| A click on the page's own element of a piece or a Settings tab did nothing | It does what a tap does |
+| A tab or a tile could be announced as not chosen right after it was | It is right in the same moment |
+| The setting "Show announcements as text" showed only the last of several sentences | It works like subtitles: at most two lines at a time, one part after the other. It stands where it covers less of the buttons (on a phone held upright at the top, over Levels, the flag and Settings), and any tap or key takes it away |
+| A tap on that text pressed the button under it, which could leave the level or erase the saved progress | A tap on it only takes it away, also a double tap, or one that comes just as the text goes by itself |
+| On small phones and on every phone held sideways that text lay over the help sentence | It is a little smaller and stands higher. With text at its normal size the help sentence stays free |
+| Turning the phone took that text away before the level's goal could be read | The goal comes again after the turn, unless it had already been shown to its end |
+| That text fell behind: old sentences lay over the result, and "Its countdown of 50 seconds starts in 2 seconds." came when the clock had long been running | What is over is not shown any more, and the sentence is "Its countdown is 50 seconds long." |
+| "Press 1 to 4" on a level that has only two kinds of piece, or with no piece left at all; "1-4 pick" in the key line | Only the keys of the pieces you have; with none left, that and how to take one back |
+| The countdown was not said after going back a wave, nor when a later wave opened again | "Auto-pulse in 50 seconds." With a hint on screen, for which the clock waits, it is said when the hint has gone |
+| With reduced motion on, a lesson step could not be heard a second time | The Up key says it again, and the lesson names that key |
+| Where an Observer had been waiting, the points of a wave did not add up to the score | They do |
+| On a wave that can't be won any more, the line about your last try's notes stood where that should be said | The line says that the try is lost and how to go back; the notes are named on the next wave that can be won |
+| After a lesson the line about your last try's notes spoke of frames that were not there yet, and after a restart out of a lesson it was missing | "Your notes start at wave 2." comes back after the lesson, and the line comes after the restart too |
+| Where the phone was turned while a lesson was open, that line came back although it had gone, and it could stand where "Now Pulse" belongs | It comes back only where it stood before the lesson, and never hides that the board is ready |
+| On a phone held sideways "Turn your phone upright for a bigger board." stood for four seconds on a wave that can't be won any more | The line says at once that the try is lost |
+| The page's own Notes button, pressed behind an open lesson, made the game ask for a pulse on an empty board | The moves are shown first, as after a press on the drawn button |
+| A click on the page's "Rewind" while it is off said nothing | It says why |
+| Wrong or unclear wordings in Russian, Ukrainian, Dutch and Romansh | Corrected; a native speaker has not read them yet |
+
+Still open: the drawn readouts above the board (score, waves, Observers, gauge, best count) are heard when they change, but a listener cannot go to them and read them again. And nobody has listened with a real screen reader yet: VoiceOver on a Mac or an iPhone, or NVDA on Windows, would be the next proof.

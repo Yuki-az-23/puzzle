@@ -186,7 +186,9 @@ func _ready() -> void:
 		button.focus_mode = Control.FOCUS_ALL
 		button.toggle_mode = true
 		button.size_flags_horizontal = Control.SIZE_FILL
-		button.pressed.connect(_on_button_pressed.bind(op_type))
+		# `toggled`, not `pressed`: a click on the page's element turns the
+		# toggle and sends nothing else (AriaSupport), and must take the piece.
+		button.toggled.connect(_on_button_toggled.bind(op_type))
 		button.gui_input.connect(_on_tile_input.bind(op_type))
 		button.draw.connect(_draw_button.bind(button, op_type))
 		add_child(button)
@@ -213,13 +215,18 @@ func tile_shown(op_type: int) -> bool:
 	return not _stock_known or _totals[op_type] > 0
 
 
-## The shown tiles' count.
-func shown_count() -> int:
-	var count: int = 0
+## The shown tiles' types, in the tray's order.
+func shown_types() -> Array[int]:
+	var types: Array[int] = []
 	for op_type: int in GameTypes.OP_TYPE_COUNT:
 		if tile_shown(op_type):
-			count += 1
-	return count
+			types.append(op_type)
+	return types
+
+
+## The shown tiles' count.
+func shown_count() -> int:
+	return shown_types().size()
 
 
 ## The first shown tile's button (the Tab order's first HUD stop), or null
@@ -459,7 +466,7 @@ func _on_tile_input(event: InputEvent, op_type: int) -> void:
 	drag_moved.emit(op_type, now)
 
 
-func _on_button_pressed(op_type: int) -> void:
+func _on_button_toggled(_on: bool, op_type: int) -> void:
 	# The board decides whether the type really gets armed.
 	_buttons[op_type].set_pressed_no_signal(op_type == _armed)
 	operator_chosen.emit(op_type)

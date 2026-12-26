@@ -541,15 +541,38 @@ func pair_text(first: StringName, second: StringName) -> String:
 	return I18n.t("%s (or %s)") % [text, join_labels(custom, "and")]
 
 
-## The keys that arm the four operators: "1 to 4" for the defaults, otherwise
-## a list such as "Q, W, E and T". "" when none of them has a key.
-func select_keys_text() -> String:
+## The keys that arm the operators of `types` (all four by default): "1 to 4"
+## for the default keys of all, otherwise a list such as "Q, W, E and T" or,
+## with `last_word` "or", "2, 3 or 4". "" when none of them has a key, and when
+## only one of several has: "a piece (key 1)" reads as if 1 took any of them.
+func select_keys_text(types: Array[int] = [0, 1, 2, 3], last_word: String = "and") -> String:
 	var labels: PackedStringArray = PackedStringArray()
-	for action: StringName in SELECT_OPS:
-		labels.append(label_for(action))
+	for type: int in types:
+		if not label_for(SELECT_OPS[type]).is_empty():
+			labels.append(label_for(SELECT_OPS[type]))
+	if labels.size() == 1 and types.size() > 1:
+		return ""
 	if labels == PackedStringArray(["1", "2", "3", "4"]):
 		return I18n.t("1 to 4")
-	return join_labels(labels, "and")
+	return join_labels(labels, last_word)
+
+
+## The same keys as "{key:ACTION}" tokens for the key line, which draws them as
+## keycaps: "1-3" where they are digits in a row, else one after the other.
+func select_key_tokens(types: Array[int]) -> String:
+	var tokens: PackedStringArray = PackedStringArray()
+	var in_a_row: bool = true
+	var before: int = 0
+	for type: int in types:
+		var key: String = label_for(SELECT_OPS[type])
+		if key.is_empty():
+			continue
+		in_a_row = in_a_row and key.is_valid_int() and (tokens.is_empty() or key.to_int() == before + 1)
+		before = key.to_int()
+		tokens.append("{key:%s}" % SELECT_OPS[type])
+	if tokens.size() == 1:
+		return tokens[0] if types.size() == 1 else ""
+	return "%s-%s" % [tokens[0], tokens[-1]] if in_a_row and not tokens.is_empty() else " ".join(tokens)
 
 
 ## `text` with every "{key:ACTION}" replaced by label_for(ACTION) and every

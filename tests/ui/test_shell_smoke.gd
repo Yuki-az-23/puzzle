@@ -60,13 +60,14 @@ const UiStyle := preload("res://src/ui/ui_style.gd")
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 const PlayDataConsent := preload("res://src/ui/play_data_consent.gd")
 const TapGuard := preload("res://src/ui/tap_guard.gd")
+const KeyHints := preload("res://src/ui/key_hints.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const BOARD_SCRIPT: String = "res://src/main/game_board.gd"
 const SCRATCH_SAVE: String = "user://test_shell_smoke_save.cfg"
 const SCRATCH_SETTINGS: String = "user://test_shell_smoke_settings.cfg"
-const WATCHDOG_SEC: float = 90.0
+const WATCHDOG_SEC: float = 180.0
 
 
 ## Counts engine errors (not warnings) logged during the run.
@@ -360,6 +361,10 @@ func _run() -> void:
 	await _test_what_went_wrong()
 	await _test_fallbacks()
 	await _test_announcer()
+	await _test_caption_place()
+	await _test_caption_press()
+	await _test_caption_overtaken()
+	await _test_caption_turned()
 	await _test_consent()
 	await _test_game_board()
 
@@ -708,6 +713,7 @@ func _test_settings() -> void:
 	var announcer: Node = _main.get_node_or_null("SRAnnouncer")
 	var toast: CheckButton = _find("AnnouncementTextToggle") as CheckButton
 	toast.button_pressed = true
+	await _frames(3)
 	_check(announcer.get(&"toast_enabled") == true and announcer.call(&"is_toast_visible") == true, "the toast toggle shows announcements on screen")
 	toast.button_pressed = false
 	_check(announcer.get(&"toast_enabled") == false and announcer.call(&"is_toast_visible") == false, "and hides them again")
@@ -1052,7 +1058,7 @@ func _test_key_hints() -> void:
 		# KEY LINE (hud.gd): only the shown controls, with the bound keys.
 		var hud_one: Control = _find("HUD") as Control
 		var line_one: String = Keycap.plain_text(str(hud_one.call(&"key_line_text"))) if hud_one != null else ""
-		_check(line_one.contains("U-4 pick") and line_one.contains("T tutorial") and line_one.contains("P pulse") and not line_one.contains("rewind") and not line_one.contains("Q turn") and not line_one.contains("remove"),
+		_check(line_one.begins_with("U pick ") and line_one.contains("T tutorial") and line_one.contains("P pulse") and not line_one.contains("rewind") and not line_one.contains("Q turn") and not line_one.contains("remove"),
 			"level 1's key line names only the shown controls (%s)" % line_one)
 		_check(restart != null and restart.accessibility_description.ends_with("Shortcut: F5."), "Restart names F5")
 		_check(menu != null and menu.accessibility_description.ends_with("Shortcut: Escape."), "Menu names Escape")
@@ -1085,8 +1091,8 @@ func _test_key_hints() -> void:
 			await _navigate(&"game", {"level_number": 32})
 			var hud_five: Control = _find("HUD") as Control
 			var line_five: String = Keycap.plain_text(str(hud_five.call(&"key_line_text"))) if hud_five != null else ""
-			_check(line_five.contains("Y turn") and line_five.contains("B rewind") and line_five.contains("remove"),
-				"level 32's key line names turn and rewind with the bound keys (%s)" % line_five)
+			_check(line_five.begins_with("U 2 pick ") and line_five.contains("Y turn") and line_five.contains("B rewind") and line_five.contains("remove"),
+				"level 32's key line names its two pieces, turn and rewind with the bound keys (%s)" % line_five)
 			var old_size: Vector2i = root.size
 			root.size = Vector2i(1280, 720)
 			await _frames(4)
@@ -1689,12 +1695,485 @@ func _test_announcer() -> void:
 	_events.emit_signal(&"announce", "Should be dropped.")
 	_check(announcer.get(&"last_announcement") == "Test announcement one.", "announcements are dropped while the setting is off")
 	_set_setting(&"sr_announcements", &"sr_announcements", true)
+	await _frames(3)
 	announcer.set(&"toast_enabled", true)
 	_events.emit_signal(&"announce", "Test announcement two.")
+	await _frames(3)
 	var toast_label: Label = announcer.find_child("ToastLabel", true, false) as Label
+	var timer: Timer = announcer.find_child("ToastTimer", true, false) as Timer
 	_check(announcer.call(&"is_toast_visible") == true and toast_label != null and toast_label.text == "Test announcement two.", "the toast shows the last announcement")
+	# CAPTIONS: a press drops what was said before it; what a moment says stands
+	# together; and the next moment waits until this one could be read.
+	_press_nothing()
+	_check(announcer.call(&"is_toast_visible") == false, "a press takes the caption away")
+	for line: String in ["Level 2: Downstream.", "New: tap a Kin to turn it.", "You are here: Empty cell, row 2, column 2."]:
+		_events.emit_signal(&"announce", line)
+	await _frames(3)
+	_check(toast_label.text == "Level 2: Downstream. New: tap a Kin to turn it. You are here: Empty cell, row 2, column 2.", "a caption keeps every line of its moment ('%s')" % toast_label.text)
+	_events.emit_signal(&"announce", "After this pulse chaos would be 75 percent.")
+	await _frames(3)
+	_check(toast_label.text.begins_with("Level 2: "), "what is said next waits ('%s')" % toast_label.text)
+	timer.timeout.emit()
+	_check(toast_label.text == "After this pulse chaos would be 75 percent." and announcer.call(&"is_toast_visible") == true, "and has its turn ('%s')" % toast_label.text)
+	_press_nothing()
+	_events.emit_signal(&"announce", "Kin placed.")
+	await _frames(3)
+	_check(toast_label.text == "Kin placed.", "the answer to a press is there at once ('%s')" % toast_label.text)
+	var alone: float = timer.time_left
+	_events.emit_signal(&"announce", "Kin facing down.")
+	await _frames(3)
+	_check(toast_label.text == "Kin placed." and alone > 3.0 and timer.time_left <= 2.0, "it goes sooner when something else is said (%.1f s, then %.1f s)" % [alone, timer.time_left])
+	timer.timeout.emit()
+	timer.timeout.emit()
+	_check(announcer.call(&"is_toast_visible") == false, "and goes with its time")
+	# The longest there is, on small windows and in large type: part by part, a
+	# few lines at a time, nothing left out.
+	var plate: Control = announcer.find_child("Toast", true, false) as Control
+	var long_text: String = "Goals: O1: Observer for Amplitude and Frequency, row 4, column 7, needs 18 in total. ".repeat(5).strip_edges()
+	var was: Vector2i = root.size
+	for size: Vector2i in [Vector2i(390, 664), Vector2i(320, 460), Vector2i(1280, 720)]:
+		for font_scale: float in [1.0, 2.0]:
+			_set_setting(&"font_scale", &"font_scale", font_scale)
+			root.size = size
+			await _frames(4)
+			_press_nothing()
+			_events.emit_signal(&"announce", long_text)
+			await _frames(4)
+			var view: Rect2 = Rect2(Vector2.ZERO, plate.get_viewport().get_visible_rect().size)
+			var parts: PackedStringArray = PackedStringArray()
+			var wrong: PackedStringArray = PackedStringArray()
+			while announcer.call(&"is_toast_visible") and parts.size() < 60:
+				await _frames(1)
+				var box: Rect2 = plate.get_global_rect()
+				parts.append(toast_label.text)
+				if not view.encloses(box) or toast_label.get_line_count() > 2 or toast_label.get_visible_line_count() < toast_label.get_line_count():
+					wrong.append("'%s' %s, %d lines" % [toast_label.text, str(box), toast_label.get_line_count()])
+				timer.timeout.emit()
+			_check(wrong.is_empty() and " ".join(parts) == long_text, "a long caption in a window of %d x %d at font scale %.1f: %d parts of two lines at most, inside it (%s)" % [size.x, size.y, font_scale, parts.size(), str(wrong)])
+	# The window gets narrower while one shows and more of it waits.
+	_set_setting(&"font_scale", &"font_scale", 1.0)
+	root.size = Vector2i(600, 900)
+	await _frames(4)
+	_press_nothing()
+	_events.emit_signal(&"announce", long_text)
+	await _frames(3)
+	var first: String = toast_label.text
+	root.size = Vector2i(320, 460)
+	await _frames(4)
+	var turned: Rect2 = plate.get_global_rect()
+	_check(Rect2(Vector2.ZERO, plate.get_viewport().get_visible_rect().size).encloses(turned) and toast_label.get_line_count() <= 2 and first.begins_with(toast_label.text) and toast_label.text != first,
+		"a caption fits the window again when that gets narrower ('%s' at %s)" % [toast_label.text, str(turned)])
+	var rest: PackedStringArray = PackedStringArray()
+	while announcer.call(&"is_toast_visible") and rest.size() < 60:
+		rest.append(toast_label.text)
+		timer.timeout.emit()
+	_check(" ".join(rest).begins_with(long_text), "and the rest of it comes (%s)" % str(rest))
+	# A word wider than the box is not cut in two: the type gets smaller.
+	_set_setting(&"font_scale", &"font_scale", 2.0)
+	await _frames(4)
+	_press_nothing()
+	_events.emit_signal(&"announce", "toegankelijkheidsinstellingen.")
+	await _frames(3)
+	var wide: float = toast_label.get_theme_font(&"font").get_string_size(toast_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, toast_label.get_theme_font_size(&"font_size")).x
+	_check(toast_label.get_line_count() == 1 and wide <= toast_label.size.x and toast_label.get_theme_font_size(&"font_size") >= 12, "the longest word stays whole on the smallest window (%.0f px of %.0f)" % [wide, toast_label.size.x])
+	_set_setting(&"font_scale", &"font_scale", 1.0)
+	root.size = was
+	await _frames(4)
 	announcer.set(&"toast_enabled", false)
 	_check(announcer.call(&"is_toast_visible") == false, "turning the toast off hides it")
+
+
+## CAPTIONS: the box stands where it covers least of what can be pressed, so
+## never on the button a screen is about, and not on a finger's row of the board.
+func _test_caption_place() -> void:
+	_section("where captions stand")
+	var announcer: Node = _main.get_node_or_null("SRAnnouncer")
+	var plate: Control = announcer.find_child("Toast", true, false) as Control
+	var long_text: String = "Observer for Amplitude, row 4, column 7, needs 18 in total. ".repeat(4).strip_edges()
+	var was: Vector2i = root.size
+	announcer.set(&"toast_enabled", true)
+	for size: Vector2i in [Vector2i(390, 664), Vector2i(360, 560), Vector2i(1280, 720)]:
+		root.size = size
+		await _frames(4)
+		for place: Array in [
+				[&"splash", ["ContinueButton"]],
+				[&"title", ["PlayButton"]],
+				[&"settings", ["BackButton", "Tabs"]],
+				[&"game", ["HintButton", "TutorialButton", "RestartButton", "PulseButton", "OperatorTray"]],
+				[&"lesson", ["SkipButton", "BackButton", "ReplayButton", "NextButton"]]]:
+			var lesson: bool = place[0] == &"lesson"
+			await _navigate(&"game" if lesson else place[0], {"level_number": 1} if lesson else {"level_number": 14} if place[0] == &"game" else {})
+			if lesson:
+				_screen().call(&"request_tutorial", &"key")
+			elif place[0] == &"game":
+				_screen().call(&"close_dialog")
+			await _frames(6)
+			_press_nothing()
+			_events.emit_signal(&"announce", long_text)
+			await _frames(4)
+			var box: Rect2 = plate.get_global_rect()
+			var covered: PackedStringArray = PackedStringArray()
+			var within: Node = _screen().call(&"get_tutorial") if lesson else _screen()
+			for node_name: String in place[1]:
+				var control: Control = within.find_child(node_name, true, false) as Control
+				if control == null or not control.is_visible_in_tree():
+					covered.append("no %s" % node_name)
+				elif control.get_global_rect().intersects(box):
+					covered.append("%s %s" % [node_name, str(control.get_global_rect())])
+			_check(plate.visible and Rect2(Vector2.ZERO, plate.get_viewport().get_visible_rect().size).encloses(box) and covered.is_empty(),
+				"%d x %d, %s: the caption at %s covers none of its buttons (%s)" % [size.x, size.y, place[0], str(box), ", ".join(covered)])
+	# The board's own sentence says the same moment in fewer words: it stays free.
+	for window: Array in [[320, 460, 0], [360, 560, 0], [375, 553, 0], [390, 664, 0], [960, 540, 0], [1280, 720, 0], [568, 270, 1], [667, 325, 1], [752, 290, 1], [844, 390, 1]]:
+		KeyHints.touch_override = window[2]
+		(KeyHints.shared() as KeyHints).reset()
+		root.size = Vector2i(window[0], window[1])
+		await _frames(4)
+		var hidden: PackedStringArray = PackedStringArray()
+		for level: int in [1, 5, 14, 64]:
+			await _navigate(&"game", {"level_number": level})
+			_screen().call(&"close_dialog")
+			await _frames(4)
+			_press_nothing()
+			_events.emit_signal(&"announce", long_text)
+			await _frames(4)
+			var help: Label = (_screen().get(&"_hud") as Node).call(&"help_label") as Label
+			var drawn: Rect2 = help.get_global_rect()
+			var high: float = 0.0
+			for line: int in help.get_line_count():
+				high += help.get_line_height(line)
+			drawn.position.y += (drawn.size.y - high) * (0.5 if help.vertical_alignment == VERTICAL_ALIGNMENT_CENTER else 0.0)
+			drawn.size.y = high
+			if not plate.visible or help.text.is_empty() or drawn.intersects(plate.get_global_rect()):
+				hidden.append("%d (%s under %s)" % [level, str(drawn), str(plate.get_global_rect())])
+		_check(hidden.is_empty(), "%d x %d: the caption leaves the help sentence free (%s)" % [window[0], window[1], ", ".join(hidden)])
+	KeyHints.touch_override = -1
+	(KeyHints.shared() as KeyHints).reset()
+	_press_nothing()
+	announcer.set(&"toast_enabled", false)
+	root.size = was
+	await _frames(4)
+	await _navigate(&"title", {})
+
+
+## CAPTIONS: the box hides what lies under it, so a press on it only takes it
+## away. One as quick as the next tap of a row was meant for what stood there
+## before the box did.
+func _test_caption_press() -> void:
+	_section("a press on a caption")
+	var announcer: Node = _main.get_node_or_null("SRAnnouncer")
+	var plate: Control = announcer.find_child("Toast", true, false) as Control
+	var was: Vector2i = root.size
+	root.size = Vector2i(390, 664)
+	await _navigate(&"game", {"level_number": 14})
+	_screen().call(&"close_dialog")
+	await _frames(4)
+	announcer.set(&"toast_enabled", true)
+	var button: BaseButton = _screen().find_child("SettingsButton", true, false) as BaseButton
+	for by_finger: bool in [true, false]:
+		_press_nothing()
+		_events.emit_signal(&"announce", "Observer for Amplitude, row 4, column 7, needs 18 in total. ".repeat(4))
+		await create_timer(0.7).timeout
+		var under: Rect2 = button.get_global_rect().intersection(plate.get_global_rect())
+		await _press_at(under.get_center(), by_finger)
+		_check(under.has_area() and not plate.visible and _screen_id() == &"game",
+			"a press (%s) on a caption over Settings only takes it away (the box %s, screen '%s')" % ["finger" if by_finger else "mouse", "shows" if plate.visible else "is gone", _screen_id()])
+		if _screen_id() != &"game":
+			break
+	if _screen_id() == &"game":
+		_press_nothing()
+		_events.emit_signal(&"announce", "Kin placed on row 2, column 2, facing right. 0 left. Observer: 2 of 2 after the pulse.")
+		await _frames(3)
+		var there: bool = plate.visible and plate.get_global_rect().intersects(button.get_global_rect())
+		await _press_at(button.get_global_rect().intersection(plate.get_global_rect()).get_center(), true)
+		_check(there and _screen_id() == &"settings", "the next tap of a row goes to what stood there before the caption (screen '%s')" % _screen_id())
+	# A cell takes the finger's own press, not the mouse's that the engine makes.
+	KeyHints.touch_override = 1
+	(KeyHints.shared() as KeyHints).reset()
+	root.size = Vector2i(752, 290)
+	await _frames(4)
+	await _navigate(&"game", {"level_number": 5})
+	await _frames(4)
+	var board: Control = _screen()
+	var grid: RefCounted = (board.get(&"session") as RefCounted).get(&"grid") as RefCounted
+	var cell: Vector2i = Vector2i(-1, -1)
+	for later: bool in [false, true]:
+		_press_nothing()
+		_events.emit_signal(&"announce", "Observer for Amplitude, row 4, column 7, needs 18 in total. ".repeat(4))
+		await create_timer(0.7).timeout
+		if cell.x < 0:
+			for x: int in (board.get(&"level") as RefCounted).get(&"grid_size").x:
+				if bool(grid.call(&"is_free", Vector2i(x, 0))) and plate.get_global_rect().has_point((board.call(&"get_cell_rect", Vector2i(x, 0)) as Rect2).get_center()):
+					cell = Vector2i(x, 0)
+		if later:
+			_press_nothing()
+			await create_timer(0.4).timeout
+		await _press_at((board.call(&"get_cell_rect", cell) as Rect2).get_center(), true)
+		_check(cell.x >= 0 and int(grid.call(&"operator_count")) == (1 if later else 0),
+			"a finger on %s places %s (cell %s)" % ["the cell itself" if later else "a caption over a cell", "a piece" if later else "nothing", str(cell)])
+	# A finger that rests on the box takes nothing from another one.
+	var two_lines: String = "Observer for Amplitude, row 4, column 7, needs 18 in total. ".repeat(4)
+	var at: Vector2 = (board.call("get_cell_rect", cell) as Rect2).get_center()
+	var facing: Callable = func() -> Vector2i: return (grid.call(&"get_operator", cell) as RefCounted).get(&"dir")
+	var turned: Vector2i = facing.call()
+	_press_nothing()
+	_events.emit_signal(&"announce", two_lines)
+	await create_timer(0.7).timeout
+	await _finger(at + Vector2(30.0, 0.0), true, 0)
+	await create_timer(0.4).timeout
+	await _finger(at, true, 1)
+	await _finger(at, false, 1)
+	await _finger(at + Vector2(30.0, 0.0), false, 0)
+	_check(facing.call() != turned, "a finger that rests where the caption was leaves the cell to another one")
+	# The box went by itself, and a tap beside it brought another one: the next
+	# tap of the row goes to what stood there before.
+	turned = facing.call()
+	_events.emit_signal(&"announce", two_lines)
+	await create_timer(0.7).timeout
+	while plate.visible:
+		(announcer.find_child("ToastTimer", true, false) as Timer).timeout.emit()
+	_press_nothing()
+	_events.emit_signal(&"announce", two_lines)
+	await _frames(3)
+	var over: bool = plate.visible and plate.get_global_rect().has_point(at)
+	await _press_at(at, true)
+	_check(over and facing.call() != turned, "the next tap of a row acts under a caption that came after another one went")
+	# The right button takes a piece away; twice on the box it takes nothing.
+	_press_nothing()
+	_events.emit_signal(&"announce", two_lines)
+	await create_timer(0.7).timeout
+	over = plate.get_global_rect().has_point(at)
+	for click: int in 2:
+		await _press_at(at, false, MOUSE_BUTTON_RIGHT)
+	_check(over and not plate.visible and grid.call(&"get_operator", cell) != null, "a double right click on a caption over a piece leaves the piece there")
+	# The wheel moves what is under the box: no press on it.
+	_events.emit_signal(&"announce", "Observer for Amplitude, row 4, column 7, needs 18 in total.")
+	await create_timer(0.7).timeout
+	var wheel: InputEventMouseButton = InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel.pressed = true
+	wheel.position = plate.get_global_rect().get_center()
+	var taken: bool = bool(announcer.call(&"player_acts", wheel))
+	await _frames(1)
+	_check(not taken and not plate.visible, "the wheel over a caption takes it away and still turns the page")
+	KeyHints.touch_override = -1
+	(KeyHints.shared() as KeyHints).reset()
+	_press_nothing()
+	announcer.set(&"toast_enabled", false)
+	root.size = was
+	await _frames(4)
+	await _navigate(&"title", {})
+
+
+## CAPTIONS: what the game has left behind is not shown any more: another
+## screen's words, those of a wave that is over, and a time that has passed.
+## And a list that is open is a window of its own: a press in it counts too.
+func _test_caption_overtaken() -> void:
+	_section("captions the game has overtaken")
+	var announcer: Node = _main.get_node_or_null("SRAnnouncer")
+	var plate: Control = announcer.find_child("Toast", true, false) as Control
+	var words: Label = announcer.find_child("ToastLabel", true, false) as Label
+	var timer: Timer = announcer.find_child("ToastTimer", true, false) as Timer
+	var old: String = "Observer for Amplitude, row 4, column 7, needs 18 in total. ".repeat(6).strip_edges()
+	var was: Vector2i = root.size
+	announcer.set(&"toast_enabled", true)
+	_events.emit_signal(&"announce", old)
+	await _frames(3)
+	await _navigate(&"level_select")
+	await _frames(3)
+	_check(plate.visible and String(announcer.get(&"last_announcement")).begins_with(words.text), "a new screen's own words come at once ('%s')" % words.text)
+	for at_once: bool in [false, true]:
+		_press_nothing()
+		_events.emit_signal(&"announce", old)
+		if not at_once:
+			await _frames(3)
+		_events.emit_signal(&"pulse_started", 0)
+		_events.emit_signal(&"announce", "Pulse started.")
+		await _frames(3)
+		var now: String = words.text
+		timer.timeout.emit()
+		_check(now == "Pulse started." and not plate.visible, "a pulse leaves what was said %s it behind ('%s', then '%s')" % ["in the frame of" if at_once else "before", now, words.text if plate.visible else ""])
+	# The countdown's last seconds: at once or not at all.
+	for other: String in ["on the screen", "of the same moment", ""]:
+		await _navigate(&"game", {"level_number": 15})
+		_screen().call(&"close_dialog")
+		await _frames(3)
+		var pacer: Node = _screen().get_node(^"WavePacer")
+		pacer.set_process(false)
+		_press_nothing()
+		if not other.is_empty():
+			_events.emit_signal(&"announce", "Kin placed.")
+		if other == "on the screen":
+			await _frames(3)
+		pacer.call(&"step", 0.1)
+		pacer.call(&"step", float((pacer.get(&"clock") as RefCounted).call(&"seconds_left")) - 10.0)
+		await _frames(3)
+		var said: String = String(pacer.get(&"last_spoken"))
+		var shown: String = words.text if plate.visible else ""
+		timer.timeout.emit()
+		var later: String = words.text if plate.visible else ""
+		_check(said.contains("left before") and shown == (said if other.is_empty() else "Kin placed.") and later.is_empty(),
+			"'%s' %s ('%s', then '%s')" % [said, "shows at once when nothing else does" if other.is_empty() else "does not wait for another line %s" % other, shown, later])
+	# A held key's repeats leave its answer there.
+	_events.emit_signal(&"announce", "Kin facing down.")
+	await _frames(3)
+	var held: InputEventKey = InputEventKey.new()
+	held.keycode = KEY_F13
+	held.physical_keycode = KEY_F13
+	held.pressed = true
+	held.echo = true
+	root.push_input(held)
+	_check(plate.visible, "the repeats of a held key leave the answer to it there")
+	# A press in an open list, on the board and in Settings.
+	held.echo = false
+	held.keycode = KEY_DOWN
+	held.physical_keycode = KEY_DOWN
+	for list: String in ["LanguagePicker", "ColorBlindOption"]:
+		if list == "ColorBlindOption":
+			await _navigate(&"settings", {"return_to": &"title", "return_params": {}})
+		_press_nothing()
+		var holder: Control = _find(list) as Control
+		holder.call(&"show_popup" if holder is OptionButton else &"open_popup")
+		await _frames(2)
+		_events.emit_signal(&"announce", "The list is open.")
+		await _frames(3)
+		var there: bool = plate.visible and not root.get_embedded_subwindows().is_empty()
+		root.push_input(held)
+		_check(there and not plate.visible, "a key in an open list (%s) takes the caption away" % list)
+		for window: Window in root.get_embedded_subwindows():
+			window.hide()
+	# In Hebrew a caption runs right to left whatever its first letter is.
+	_settings.call(&"set_language", &"he")
+	await _frames(4)
+	_press_nothing()
+	_events.emit_signal(&"announce", "Kin \u05d1\u05e9\u05d5\u05e8\u05d4 3.")
+	await _frames(3)
+	_check(words.text_direction == Control.TEXT_DIRECTION_RTL, "a Hebrew caption that begins with a Latin name runs right to left")
+	_settings.call(&"set_language", &"en")
+	await _frames(4)
+	_press_nothing()
+	_events.emit_signal(&"announce", "Kin placed.")
+	await _frames(3)
+	_check(words.text_direction == Control.TEXT_DIRECTION_LTR, "an English one left to right")
+	# The result screen fits itself for a few frames; the box then stands where
+	# the way on is free.
+	KeyHints.touch_override = 1
+	(KeyHints.shared() as KeyHints).reset()
+	_set_setting(&"font_scale", &"font_scale", 2.0)
+	root.size = Vector2i(752, 290)
+	await _frames(4)
+	await _navigate(&"game", {"level_number": 14})
+	_screen().call(&"close_dialog")
+	var tries: int = 0
+	while _screen_id() == &"game" and tries < 20:
+		tries += 1
+		if not bool(_screen().call(&"is_replaying")) and not bool(_screen().call(&"is_ending")):
+			_screen().call(&"start_pulse")
+		else:
+			_screen().call(&"skip_replay")
+		await _frames(1)
+	await _frames(14)
+	var retry: Control = _find("RetryButton") as Control
+	_check(_screen_id() == &"level_complete" and plate.visible and retry != null and not plate.get_global_rect().intersects(retry.get_global_rect()),
+		"752 x 290, large type: the first caption of a lost level (%s) leaves Retry free (%s)" % [str(plate.get_global_rect()), str(retry.get_global_rect()) if retry != null else "no Retry"])
+	KeyHints.touch_override = -1
+	(KeyHints.shared() as KeyHints).reset()
+	_set_setting(&"font_scale", &"font_scale", 1.0)
+	_press_nothing()
+	announcer.set(&"toast_enabled", false)
+	root.size = was
+	await _frames(4)
+	await _navigate(&"title", {})
+
+
+## CAPTIONS: a window that turns opens its screen again, and that says itself
+## anew. What was said before it is over; but a goal nobody could read to its
+## end comes again.
+func _test_caption_turned() -> void:
+	_section("captions when the phone turns")
+	var announcer: Node = _main.get_node_or_null("SRAnnouncer")
+	var plate: Control = announcer.find_child("Toast", true, false) as Control
+	var words: Label = announcer.find_child("ToastLabel", true, false) as Label
+	var timer: Timer = announcer.find_child("ToastTimer", true, false) as Timer
+	var was: Vector2i = root.size
+	_save.call(&"mark_tutorial_seen", 64)
+	KeyHints.touch_override = 1
+	(KeyHints.shared() as KeyHints).reset()
+	announcer.set(&"toast_enabled", true)
+	for goal: String in ["waits", "is on the screen", "was read"]:
+		root.size = Vector2i(752, 290)
+		await _frames(4)
+		_press_nothing()
+		await _navigate(&"game", {"level_number": 64})
+		await _frames(6)
+		var sideways: Node = _screen()
+		var advised: bool = bool(sideways.call(&"is_upright_line_shown"))
+		while plate.visible and (goal == "was read" or goal == "is on the screen" and not words.text.contains("percent")):
+			timer.timeout.emit()
+		var there: bool = words.text.contains("percent") if goal == "is on the screen" else plate.visible == (goal == "waits")
+		_events.emit_signal(&"announce", "One more tap sends the wave.")
+		await _frames(3)
+		root.size = Vector2i(390, 664)
+		await _frames(6)
+		_events.emit_signal(&"announce", "Follow me.")
+		await _frames(3)
+		var after: PackedStringArray = PackedStringArray()
+		while plate.visible and after.size() < 40:
+			after.append(words.text)
+			timer.timeout.emit()
+		var all: String = " ".join(after)
+		var where: String = "the goal %s" % goal
+		_check(there and advised and _screen() != sideways and all.begins_with("Level 64: ") and all.count("Level 64: ") == 1, "%s: the board that opens again says itself (%s)" % [where, " | ".join(after)])
+		var times: int = 0 if goal == "was read" else 1
+		_check(all.count("Goal: Observer") == times and all.count("Chaos must end in the Equilibrium zone") == times, "%s: it comes %s" % [where, "again" if times == 1 else "no second time"])
+		_check(not all.contains("Turn your phone") and not all.contains("One more tap"), "%s: nothing that was said before the turn" % where)
+		_check(all.contains("Follow me."), "%s: and what the board says right after it" % where)
+	KeyHints.touch_override = -1
+	(KeyHints.shared() as KeyHints).reset()
+	_press_nothing()
+	announcer.set(&"toast_enabled", false)
+	root.size = was
+	await _frames(4)
+	await _navigate(&"title", {})
+
+
+## A press at `at` of the view and its lift, by a finger or by a button of the
+## mouse.
+func _press_at(at: Vector2, by_finger: bool, button: MouseButton = MOUSE_BUTTON_LEFT) -> void:
+	for down: bool in [true, false]:
+		if by_finger:
+			await _finger(at, down, 0)
+			continue
+		var mouse: InputEventMouseButton = InputEventMouseButton.new()
+		mouse.button_index = button
+		mouse.pressed = down
+		mouse.position = at
+		mouse.global_position = at
+		mouse.button_mask = (1 << (button - 1)) if down else 0
+		root.push_input(mouse, true)
+		await _frames(2)
+	await _frames(4)
+
+
+## The finger `index` goes down or up at `at` of the view. The engine makes the
+## mouse's events from the first one, as on a phone.
+func _finger(at: Vector2, down: bool, index: int) -> void:
+	var touch: InputEventScreenTouch = InputEventScreenTouch.new()
+	touch.index = index
+	touch.pressed = down
+	touch.position = root.get_final_transform() * at
+	Input.parse_input_event(touch)
+	Input.flush_buffered_events()
+	await _frames(2)
+
+
+## A key no screen has a use for.
+func _press_nothing() -> void:
+	for down: bool in [true, false]:
+		var key: InputEventKey = InputEventKey.new()
+		key.physical_keycode = KEY_F13
+		key.keycode = KEY_F13
+		key.pressed = down
+		root.push_input(key)
 
 
 ## The consent dialog fits `view`: the panel and every button are on screen,

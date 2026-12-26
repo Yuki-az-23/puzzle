@@ -69,7 +69,7 @@ const PULSE_NOT_BUTTON: PackedStringArray = [
 	# A beat of a tutorial demo ("Pulse 2: ..."): one wave, «Волна 2» / «Хвиля 2».
 	"Pulse %d: %s",
 	# The end of what flies, as in "Watch the pulse." («полёт» / «політ»).
-	"Pulse finished. %d collected, %d lost.",
+	"Pulse finished.",
 ]
 
 ## The state abbreviations drawn on a bead under reduced motion.

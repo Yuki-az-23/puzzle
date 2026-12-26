@@ -220,6 +220,41 @@ func test_hint_helpers() -> void:
 	assert_eq(bindings.select_keys_text(), "")
 
 
+## Only the pieces the player has: "Press 1 to 4" where the level offers two
+## sent the other two keys into a refusal.
+func test_the_keys_of_some_pieces() -> void:
+	var bindings: KeyBindings = KeyBindings.new()
+	var all: Array[int] = [0, 1, 2, 3]
+	assert_eq(bindings.select_keys_text(all), "1 to 4")
+	assert_eq(bindings.select_keys_text(all, "or"), "1 to 4")
+	assert_eq(bindings.select_keys_text([0, 1] as Array[int], "or"), "1 or 2")
+	assert_eq(bindings.select_keys_text([1, 2, 3] as Array[int], "or"), "2, 3 or 4")
+	assert_eq(bindings.select_keys_text([1, 3] as Array[int]), "2 and 4")
+	assert_eq(bindings.select_keys_text([2] as Array[int], "or"), "3")
+	assert_eq(bindings.select_keys_text([] as Array[int], "or"), "")
+	bindings.rebind(KeyBindings.SELECT_OP_1, KEY_Q)
+	assert_eq(bindings.select_keys_text([0, 3] as Array[int], "or"), "Q or 4")
+	bindings.clear(KeyBindings.SELECT_OPS[3])
+	assert_eq(bindings.select_keys_text([0, 1, 3] as Array[int], "or"), "Q or 2", "a piece with no key has none to name")
+	assert_eq(bindings.select_keys_text([0, 3] as Array[int], "or"), "", "'Tap a piece (keys Q)' reads as if Q took either")
+
+
+## The key line draws them as keycaps: "1-3" only for digits in a row.
+func test_the_keys_of_some_pieces_as_keycaps() -> void:
+	var bindings: KeyBindings = KeyBindings.new()
+	assert_eq(bindings.select_key_tokens([0] as Array[int]), "{key:select_op_1}")
+	assert_eq(bindings.select_key_tokens([0, 1] as Array[int]), "{key:select_op_1}-{key:select_op_2}")
+	assert_eq(bindings.select_key_tokens([1, 2, 3] as Array[int]), "{key:select_op_2}-{key:select_op_4}")
+	assert_eq(bindings.select_key_tokens([0, 3] as Array[int]), "{key:select_op_1} {key:select_op_4}")
+	assert_eq(bindings.select_key_tokens([0, 1, 3] as Array[int]), "{key:select_op_1} {key:select_op_2} {key:select_op_4}")
+	assert_eq(bindings.select_key_tokens([] as Array[int]), "")
+	bindings.rebind(KeyBindings.SELECT_OP_1, KEY_Q)
+	assert_eq(bindings.select_key_tokens([0, 1, 2] as Array[int]), "{key:select_op_1} {key:select_op_2} {key:select_op_3}", "Q-3 is no row of keys")
+	bindings.clear(KeyBindings.SELECT_OPS[3])
+	assert_eq(bindings.select_key_tokens([0, 1, 3] as Array[int]), "{key:select_op_1} {key:select_op_2}", "a piece with no key has none to draw")
+	assert_eq(bindings.select_key_tokens([0, 3] as Array[int]), "", "nor is one key drawn for two pieces")
+
+
 func test_expand_fills_in_key_tokens() -> void:
 	var bindings: KeyBindings = KeyBindings.new()
 	assert_eq(bindings.expand("Press {key:rotate_operator} to turn it."), "Press R to turn it.")

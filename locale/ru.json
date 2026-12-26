@@ -86,15 +86,7 @@
 	},
 	"row %d, column %d": "ряд %d, столбец %d",
 	"Empty cell": "Пустая клетка",
-	"Next wave: %d particles.": [
-		"В следующей волне: %d частица.",
-		"В следующей волне: %d частицы.",
-		"В следующей волне: %d частиц."
-	],
-	"Emits nothing on the next wave.": "В следующей волне ничего не выпускает.",
 	"Particles pass over it. No piece can be placed here.": "Частицы проходят над ним. Оператор сюда поставить нельзя.",
-	"Collects %s particles.": "Принимает частицы: %s.",
-	"Collects particles of any type.": "Принимает частицы любого типа.",
 	"A particle of another type is lost here.": "Частица другого типа здесь теряется.",
 	"No piece can be placed here.": "Оператор сюда поставить нельзя.",
 	"any type": "любой тип",
@@ -111,11 +103,6 @@
 	"Level %d: %s": "Уровень %d: %s",
 	"Start": "Старт",
 	"Stamina back: %s.": "Выносливость восстановлена: %s.",
-	"Pulse started. Wave %d of %d. %d particles enter the grid.": [
-		"Пуск. Волна %d из %d. На поле выходит %d частица.",
-		"Пуск. Волна %d из %d. На поле выходят %d частицы.",
-		"Пуск. Волна %d из %d. На поле выходят %d частиц."
-	],
 	"Solution step failed: %s": "Шаг решения не удался: %s",
 	"Nothing armed.": "В руке ничего нет.",
 	"%s armed, facing %s. %d left.": "%s в руке, смотрит %s. Осталось: %d.",
@@ -150,7 +137,6 @@
 		"На этой клетке %d частиц; также %s."
 	],
 	"%s, piece facing %s.": "%s, оператор, смотрит %s.",
-	"%s, piece, %s": "%s, оператор, %s",
 	"Facing %s.": "Смотрит %s.",
 	"Selected.": "Выбран.",
 	"Press %s to place the %s facing %s.": "Нажмите %s, чтобы поставить %s (будет смотреть %s).",
@@ -178,16 +164,6 @@
 	"Wave %d: +%s": "Волна %d: +%s",
 	"PERFECT WAVE": "ИДЕАЛЬНАЯ ВОЛНА",
 	"NOTHING LOST": "НИЧЕГО НЕ ПОТЕРЯНО",
-	"Wave %d of %d finished. %d collected, %d lost. Plus %d points, combo multiplier %d.": [
-		"Волна %d из %d завершена. Собрано: %d, потеряно: %d. Плюс %d очко, множитель комбо %d.",
-		"Волна %d из %d завершена. Собрано: %d, потеряно: %d. Плюс %d очка, множитель комбо %d.",
-		"Волна %d из %d завершена. Собрано: %d, потеряно: %d. Плюс %d очков, множитель комбо %d."
-	],
-	"Wave %d of %d finished. %d collected, %d lost. Plus %d points.": [
-		"Волна %d из %d завершена. Собрано: %d, потеряно: %d. Плюс %d очко.",
-		"Волна %d из %d завершена. Собрано: %d, потеряно: %d. Плюс %d очка.",
-		"Волна %d из %d завершена. Собрано: %d, потеряно: %d. Плюс %d очков."
-	],
 	"Perfect wave.": "Идеальная волна.",
 	"Chaos %d percent.": "Хаос: %d из 100.",
 	"Score %d.": "Счёт: %d.",
@@ -207,14 +183,14 @@
 	"Press %s for the hint.": "Нажмите %s, чтобы открыть подсказку.",
 	"Language: %s": "Язык: %s",
 	"Next: wave %d of %d, %s.": "Следующая: волна %d из %d, %s.",
-	"Its countdown of %s starts in %s.": "Её отсчёт (%s) начнётся через %s.",
-	"Auto-pulse in %s. Pulse earlier when you are ready.": "Автопуск через %s. Нажмите «Пуск» раньше, когда будете готовы.",
+	"Its countdown is %s long.": "Её отсчёт: %s.",
+	"Auto-pulse in %s. Pulse earlier when you are ready.": "До автопуска: %s. Нажмите «Пуск» раньше, когда будете готовы.",
 	"%s left before the auto-pulse.": "До автопуска: %s.",
 	"Total time %s.": "Общее время: %s.",
 	"Replay running.": "Идёт полёт волны.",
 	"Planning time %s.": "Время на план: %s.",
 	"The countdown starts in %s.": "Отсчёт начнётся через %s.",
-	"Auto-pulse in %s.": "Автопуск через %s.",
+	"Auto-pulse in %s.": "До автопуска: %s.",
 	"Paused.": "Пауза.",
 	"A note from the game's creator": "Записка от создателя игры",
 	"Activate Continue to go on.": "Нажмите «Продолжить», чтобы идти дальше.",
@@ -588,8 +564,8 @@
 	],
 	"%s planning + %s replay = %s": "%s на план + %s на полёт = %s",
 	"%s (auto-pulse)": "%s (автопуск)",
-	"Wave %d took %s: %s planning, %s replay. Total so far %s.": "Волна %d заняла %s: %s на план, %s на полёт. Всего пока %s.",
-	"Wave %d took %s: %s planning, %s replay, fired by the auto-pulse. Total so far %s.": "Волна %d заняла %s: %s на план, %s на полёт, запущена автопуском. Всего пока %s.",
+	"Wave %d took %s: %s planning, %s replay. Total so far %s.": "Волна %d, время: %s. План: %s, полёт: %s. Всего пока: %s.",
+	"Wave %d took %s: %s planning, %s replay, fired by the auto-pulse. Total so far %s.": "Волна %d запущена автопуском, время: %s. План: %s, полёт: %s. Всего пока: %s.",
 	"Wave %d": "Волна %d",
 	"Total time": "Общее время",
 	"%s (planning %s, replay %s)": "%s (план %s, полёт %s)",
@@ -628,7 +604,7 @@
 	"Screen-reader announcements": "Объявления для скринридера",
 	"Describes what happens in the game to screen readers.": "Описывает происходящее в игре для программ чтения с экрана.",
 	"Show announcements as text": "Показывать объявления текстом",
-	"Shows every announcement at the bottom of the screen for a few seconds.": "Показывает каждое объявление внизу экрана на несколько секунд.",
+	"Shows announcements as text, two lines at a time. Tap the screen or press a key to take it away.": "Показывает объявления текстом, по две строки за раз. Коснитесь экрана или нажмите клавишу, чтобы убрать текст.",
 	"Mute": "Без звука",
 	"Silences all sound and music.": "Отключает все звуки и музыку.",
 	"Sound effects volume": "Громкость эффектов",
@@ -856,7 +832,7 @@
 	"The chaos gauge is highlighted.": "Подсвечена шкала хаоса.",
 	"The score is highlighted.": "Подсвечен счёт.",
 	"The hint button is highlighted.": "Подсвечена кнопка подсказки.",
-	"Press %s for the next step, %s to go back, %s to skip the tutorial.": "Нажмите %s для следующего шага, %s — чтобы вернуться, %s — чтобы пропустить обучение.",
+	"Press %s for the next step, %s to go back, %s to hear a step again, %s to skip the tutorial.": "Нажмите %s для следующего шага, %s — чтобы вернуться, %s — чтобы услышать шаг ещё раз, %s — чтобы пропустить обучение.",
 	"Piece tray": "Панель операторов",
 	"Next wave": "Следующая волна",
 	"Score": "Счёт",
@@ -1003,6 +979,20 @@
 	],
 	"%s %s facing %s, emits nothing next wave": "%s %s, смотрит %s, в следующей волне ничего не выпустит",
 	"%s for %s, %d of %d delivered": "%s (%s), доставлено %d из %d",
+	"%s for %s, %d of %d after the pulse": "%s (%s), %d из %d после пуска",
+	"%s for %s, %d of %d after the pulse: %d too many": [
+		"%s (%s), %d из %d после пуска: на %d больше нужного",
+		"%s (%s), %d из %d после пуска: на %d больше нужного",
+		"%s (%s), %d из %d после пуска: на %d больше нужного"
+	],
+	"%s for %s, %s, needs %d in total": "%s (%s), %s, всего нужно %d",
+	"Goals: %s.": [
+		"Цель: %s.",
+		"Цели: %s.",
+		"Цели: %s."
+	],
+	"%s, %s. Ready: tap or press %s to pulse.": "%s, %s. Готово: коснитесь или нажмите %s, чтобы запустить волну.",
+	"You are here: %s.": "Вы здесь: %s.",
 	"A %s: a particle that runs into it is lost. No piece can be placed here.": "%s: частица, которая в него врезается, теряется. Оператор сюда поставить нельзя.",
 	"cell is a %s": "на клетке %s",
 	"cell is an %s": "на клетке %s",
@@ -1054,11 +1044,6 @@
 	"Waiting: -%d": "Ожидание: -%d",
 	"Care: +%d": "Забота: +%d",
 	"Wave %d: -%s": "Волна %d: -%s",
-	"Wave %d of %d finished. %d collected, %d lost. Minus %d points.": [
-		"Волна %d из %d завершена. Собрано: %d, потеряно: %d. Минус %d очко.",
-		"Волна %d из %d завершена. Собрано: %d, потеряно: %d. Минус %d очка.",
-		"Волна %d из %d завершена. Собрано: %d, потеряно: %d. Минус %d очков."
-	],
 	"Here is how this level works.": "Вот как устроен этот уровень.",
 	"The tutorial opens while you plan a wave.": "Обучение открывается, пока вы планируете волну.",
 	"You can open the tutorial on your next try.": "Обучение можно открыть при следующей попытке.",
@@ -1124,7 +1109,7 @@
 	"{key:rewind_wave} rewind": "{key:rewind_wave} перемотка",
 	"{key:show_hint} hint": "{key:show_hint} подсказка",
 	"{key:open_tutorial} tutorial": "{key:open_tutorial} обучение",
-	"{key:select_op_1}-{key:select_op_4} pick": "{key:select_op_1}-{key:select_op_4} выбрать",
+	"%s pick": "%s выбрать",
 	"{key:start_pulse} pulse": "{key:start_pulse} пуск",
 	"%s · %s (key hint list)": "%s · %s",
 	"This cell is taken. Pick an empty cell, or move the piece first.": "Эта клетка занята. Выберите пустую клетку или сначала перенесите оператор.",
@@ -1277,10 +1262,10 @@
 	],
 	"Hint: %s, where %s particles reach an %s that would get too many.": "Подсказка: %s — там частицы «%s» попадают в %s, у которого станет больше нужного.",
 	"%s: %d of %d after the pulse.": "%s: %d из %d после пуска.",
-	"%s, ready: tap or press %s to pulse.": "%s, готово: коснитесь или нажмите %s, чтобы запустить волну.",
 	"%s facing %s.": "%s смотрит %s.",
 	"Cell cleared.": "Клетка очищена.",
 	"Press %s on a placed %s to take it back.": "Нажмите %s на поставленном операторе %s, чтобы убрать его.",
+	"Press %s on a placed piece to take it back.": "Нажмите %s на поставленном операторе, чтобы убрать его.",
 	"Tap to turn. After up, a tap takes it away. Drag to move.": "Коснитесь, чтобы повернуть. Когда он смотрит вверх, касание убирает его. Перетащите, чтобы перенести.",
 	"Tap or press %s to turn. After up, a tap takes it away. Drag to move.": "Коснитесь или нажмите %s, чтобы повернуть. Когда он смотрит вверх, касание убирает его. Перетащите, чтобы перенести.",
 	"Tap to turn. After up, a tap takes it away. Drag to move, %s to remove.": "Коснитесь, чтобы повернуть. Когда он смотрит вверх, касание убирает его. Перетащите, чтобы перенести; %s — убрать.",
@@ -1291,33 +1276,11 @@
 	"%s turns it, and takes it away after up. %s rotates it, %s removes it.": "%s — повернуть, а когда он смотрит вверх — убрать. %s — повернуть, %s — убрать.",
 	"Level %d: %s. Start on %s.": "Уровень %d: %s. Начните с клетки: %s.",
 	"Level %d: %s.": "Уровень %d: %s.",
-	"Pulse started. %d particles enter the grid.": [
-		"Пуск. На поле выходит %d частица.",
-		"Пуск. На поле выходят %d частицы.",
-		"Пуск. На поле выходят %d частиц."
-	],
 	"Tap the %s to send this wave.": "Коснитесь %s, чтобы отправить волну.",
 	"Now tap the %s, or press %s on it.": "Теперь коснитесь %s или нажмите на нём %s.",
 	"Press %s to skip.": "Нажмите %s, чтобы пропустить.",
-	"Wave finished. %d collected, %d lost. Minus %d points.": [
-		"Волна завершена. Собрано: %d, потеряно: %d. Минус %d очко.",
-		"Волна завершена. Собрано: %d, потеряно: %d. Минус %d очка.",
-		"Волна завершена. Собрано: %d, потеряно: %d. Минус %d очков."
-	],
-	"Wave finished. %d collected, %d lost. Plus %d points, combo multiplier %d.": [
-		"Волна завершена. Собрано: %d, потеряно: %d. Плюс %d очко, множитель комбо %d.",
-		"Волна завершена. Собрано: %d, потеряно: %d. Плюс %d очка, множитель комбо %d.",
-		"Волна завершена. Собрано: %d, потеряно: %d. Плюс %d очков, множитель комбо %d."
-	],
-	"Wave finished. %d collected, %d lost. Plus %d points.": [
-		"Волна завершена. Собрано: %d, потеряно: %d. Плюс %d очко.",
-		"Волна завершена. Собрано: %d, потеряно: %d. Плюс %d очка.",
-		"Волна завершена. Собрано: %d, потеряно: %d. Плюс %d очков."
-	],
 	"Tap an %s to send this wave.": "Коснитесь %s, чтобы отправить волну.",
 	"Now tap an %s, or press %s on one.": "Теперь коснитесь %s или нажмите на одном из них %s.",
-	"Pulse finished. %d collected, %d lost.": "Полёт завершён. Собрано: %d, потеряно: %d.",
-	"Wave %d of %d finished. %d collected, %d lost.": "Волна %d из %d завершена. Собрано: %d, потеряно: %d.",
 	"Level complete. %d stars.": [
 		"Уровень пройден. %d звезда.",
 		"Уровень пройден. %d звезды.",
@@ -1462,6 +1425,7 @@
 	"Tap a piece first.": "Выберите оператор.",
 	"Tap a piece (keys %s), then an empty cell.": "Коснитесь оператора (клавиши %s), затем пустой клетки.",
 	"Tap %s, then an empty cell.": "Коснитесь %s, затем пустой клетки.",
+	"Tap %s (key %s), then an empty cell.": "Коснитесь %s (клавиша %s), затем пустой клетки.",
 	"Tap an empty cell, or press Pulse.": "Коснитесь пустой клетки или нажмите Пуск.",
 	"Tap an empty cell, or an %s.": "Коснитесь пустой клетки или %s.",
 	"Tap an empty cell, or the %s.": "Коснитесь пустой клетки или %s.",
@@ -1495,6 +1459,7 @@
 	"Keep holding to take it back.": "Не отпускайте, чтобы убрать его.",
 	"Drop it on an empty cell.": "Тяните на пустую клетку.",
 	"No %s left. Tap a placed %s until it is gone.": "Больше нет %s. Касайтесь стоящего %s, пока он не исчезнет.",
+	"No piece left. Tap a placed piece until it is gone.": "Операторов больше нет. Касайтесь стоящего оператора, пока он не исчезнет.",
 	"Tap a placed %s until it is gone.": "Касайтесь стоящего %s, пока он не исчезнет.",
 	"No %s left.": "Больше нет %s.",
 	"Pick an empty cell.": "Выберите пустую клетку.",
@@ -1804,9 +1769,11 @@
 	"End wave %d with chaos inside the %s zone, from %d%% to %d%%. The best play does; this try ended below it.": "Закончите волну %d в зоне %s: хаос от %d%% до %d%%. Так делает лучшее решение; в этой попытке хаос был ниже зоны.",
 	"The level ended too early. Later the best play sends %s through %s. Keep the level going to get there.": "Уровень закончился слишком рано. Дальше лучшее решение пропускает %s через %s. Продержитесь дольше, чтобы туда дойти.",
 	"Nothing reached an %s.": "Ничего не дошло до %s.",
+	"Nothing was collected.": "Ничего не собрано.",
 	"Some particles were lost.": "По пути потерялись частицы.",
 	"A %s was given more than %d.": "%s получил больше %d.",
 	"Chaos ended outside the %s zone.": "Хаос закончился вне зоны %s.",
+	"Chaos must end in the %s zone, %d to %d percent.": "Хаос должен закончиться в зоне %s, от %d до %d процентов.",
 	"Perfect wave": "Идеальная волна",
 	"Bigger numbers": "Числа побольше",
 	"Fewer pieces": "Меньше операторов",
@@ -1894,18 +1861,56 @@
 	"Shatters 1s and 2s, refines 3s and 4s, halves 5 and up.": "Раскалывает единицы и двойки, очищает тройки и четвёрки, а 5 и больше сжимает вдвое.",
 	"Breaks a particle into 2s; every second part changes type.": "Расщепляет частицу на двойки; каждая вторая часть меняет тип.",
 	"%d particles collected, worth %d in all.": [
-		"Собрана %d частица, всего %d.",
-		"Собраны %d частицы, всего %d.",
-		"Собрано %d частиц, всего %d."
+		"Собрана %d частица, в сумме на %d.",
+		"Собраны %d частицы, в сумме на %d.",
+		"Собрано %d частиц, в сумме на %d."
+	],
+	"Pulse started.": "Пуск.",
+	"Wave %d of %d.": "Волна %d из %d.",
+	"%d particles enter the grid.": [
+		"На поле выходит %d частица.",
+		"На поле выходят %d частицы.",
+		"На поле выходят %d частиц."
+	],
+	"%d particles enter the grid, worth %d in all.": [
+		"На поле выходит %d частица, в сумме на %d.",
+		"На поле выходят %d частицы, в сумме на %d.",
+		"На поле выходят %d частиц, в сумме на %d."
+	],
+	"Wave %d of %d finished.": "Волна %d из %d завершена.",
+	"Pulse finished.": "Полёт завершён.",
+	"%d particles lost, worth %d in all.": [
+		"Потеряна %d частица, в сумме на %d.",
+		"Потеряны %d частицы, в сумме на %d.",
+		"Потеряно %d частиц, в сумме на %d."
+	],
+	"It ran into an %s that does not take its type.": "Она попала в %s, который не берёт её тип.",
+	"They ran into an %s that does not take their type.": "Они попали в %s, который не берёт их тип.",
+	"%d of them ran into an %s that does not take their type.": [
+		"%d из них попала в %s, который не берёт её тип.",
+		"%d из них попали в %s, который не берёт их тип.",
+		"%d из них попали в %s, который не берёт их тип."
+	],
+	"Nothing was lost.": "Ничего не потеряно.",
+	"Plus %d points.": [
+		"Плюс %d очко.",
+		"Плюс %d очка.",
+		"Плюс %d очков."
+	],
+	"Minus %d points.": [
+		"Минус %d очко.",
+		"Минус %d очка.",
+		"Минус %d очков."
 	],
 	"A particle holds at most %d, so %d is destroyed.": "Частица вмещает не больше %d, поэтому %d пропадает.",
+	"%s added %d.": "%s добавил %d.",
+	"%s took away %d.": "%s убрал %d.",
 	"This pulse would destroy %d here: a particle holds at most %d.": "Этот пуск уничтожит здесь %d: частица вмещает не больше %d.",
 	"Time: planning + pulse": "Время: план + полёт",
 	"%s particle worth %d, %s": "Частица «%s» на %d, %s",
-	"Emits %s particles worth %d each, travelling %s, when you pulse.": "При пуске выпускает частицы «%s» на %d каждая, они летят %s.",
 	"Nothing required: %d delivered.": "Ничего не требуется: доставлено %d.",
 	"Done: %d of %d delivered.": "Готово: доставлено %d из %d.",
-	"Needs %d in total: %d delivered, %d to go.": "Нужно всего %d: доставлено %d, осталось %d.",
+	"Needs %d in total: %d delivered, %d to go.": "Всего нужно %d: доставлено %d, осталось %d.",
 	"%s worth %d each": [
 		"%s на %d",
 		"%s на %d каждая",

@@ -32,7 +32,8 @@ extends RefCounted
 ## WHO CALLS answered(): what a second tap would undo at once. A tray tile
 ##   (it picks its piece and puts it down), a card of the results (it turns
 ##   over and back), the Notes button, and a framed cell whose note a tap
-##   reads (the next tap acts there: on an Observer it sends the wave).
+##   reads (the next tap acts there: on an Observer it sends the wave). And a
+##   caption a tap takes away (sr_announcer.gd): what lay under it is bare.
 ##
 ## RULES (a press: the left mouse button or a finger going down)
 ##   NEW    for NEW_SEC after the change a press does nothing, wherever it

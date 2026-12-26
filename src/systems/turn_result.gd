@@ -159,6 +159,71 @@ func events_of(kind: StringName) -> Array[Dictionary]:
 	return matching
 
 
+## What the particles that entered the grid were worth together.
+func emitted_worth() -> int:
+	return _worth_of(&"spawn")
+
+
+## What the collected particles were worth together. Particles that met in a
+## Kin are one particle by then and carry all they took in, so this and
+## lost_worth() add up where collected_count and lost_count do not.
+func collected_worth() -> int:
+	return _worth_of(&"collect")
+
+
+## What the lost particles were worth together, each as it was when it was lost
+## (a "lost" event has no density: it is the last one its id was given).
+func lost_worth() -> int:
+	return _followed_worth(-1).x
+
+
+## How many of the lost particles an Observer turned away: it does not take
+## their type.
+func turned_away() -> int:
+	var count: int = 0
+	for event: Dictionary in events_of(&"lost"):
+		count += 1 if event["reason"] == &"rejected" else 0
+	return count
+
+
+## What the pieces of `op_type` changed in all: above 0 what an Echo's copies
+## added, below 0 what a Tide took away. (A Kin's is -capped_density, a Prism's
+## 0.) With these a pulse's worths balance: entered + added = collected + lost
+## + destroyed by the cap + taken away.
+func changed_worth(op_type: int) -> int:
+	return _followed_worth(op_type).y
+
+
+## Follows every particle's worth through the log: x what was lost, y what the
+## pieces of `op_type` changed.
+func _followed_worth(op_type: int) -> Vector2i:
+	var worth: Dictionary[int, int] = {}
+	var lost: int = 0
+	var changed: int = 0
+	for event: Dictionary in all_events():
+		match event["t"] as StringName:
+			&"spawn":
+				worth[event["id"] as int] = event["density"]
+			&"operate":
+				var counts: bool = (event["op"] as int) == op_type
+				for id: int in event["inputs"]:
+					changed -= worth.get(id, 0) if counts else 0
+				for snapshot: Dictionary in event["outputs"]:
+					var density: int = snapshot["density"]
+					worth[snapshot["id"] as int] = density
+					changed += density if counts else 0
+			&"lost":
+				lost += worth.get(event["id"] as int, 0)
+	return Vector2i(lost, changed)
+
+
+func _worth_of(kind: StringName) -> int:
+	var total: int = 0
+	for event: Dictionary in events_of(kind):
+		total += event["density"] as int
+	return total
+
+
 ## Cells each particle id travelled through this turn, for predicted-path
 ## lines: {particle id: Array[Vector2i]} starting with the cell it appeared on.
 ## Cells outside the grid (exits) are included as the last entry.

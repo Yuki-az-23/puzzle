@@ -117,14 +117,7 @@
 	},
 	"row %d, column %d": "lingia %d, colonna %d",
 	"Empty cell": "Cella vida",
-	"Next wave: %d particles.": [
-		"Proxima unda: %d particla.",
-		"Proxima unda: %d particlas."
-	],
-	"Emits nothing on the next wave.": "N'emetta nagut en la proxima unda.",
 	"Particles pass over it. No piece can be placed here.": "Las particlas passan sur el. Qua na po nagin operatur vegnir plazzà.",
-	"Collects %s particles.": "Rimna particlas: %s.",
-	"Collects particles of any type.": "Rimna particlas da mintga tip.",
 	"A particle of another type is lost here.": "Ina particla d'in auter tip va qua a perder.",
 	"No piece can be placed here.": "Qua na po nagin operatur vegnir plazzà.",
 	"any type": "tut ils tips",
@@ -141,10 +134,6 @@
 	"Level %d: %s": "Nivel %d: %s",
 	"Start": "Cumenzar",
 	"Stamina back: %s.": "Energia turnada: %s.",
-	"Pulse started. Wave %d of %d. %d particles enter the grid.": [
-		"Puls cumenzà. Unda %d da %d. %d particla entra en la grilla.",
-		"Puls cumenzà. Unda %d da %d. %d particlas entran en la grilla."
-	],
 	"Solution step failed: %s": "Pass da la soluziun betg reussì: %s",
 	"Nothing armed.": "Nagut tschernì.",
 	"%s armed, facing %s. %d left.": "%s tschernì, orientà %s. Anc %d.",
@@ -176,7 +165,6 @@
 		"%d particlas sin questa cella; ultra da quai %s."
 	],
 	"%s, piece facing %s.": "%s, operatur orientà %s.",
-	"%s, piece, %s": "%s, operatur, %s",
 	"Facing %s.": "Orientà %s.",
 	"Selected.": "Selecziunà.",
 	"Press %s to place the %s facing %s.": "Smatga %s per plazzar il %s orientà %s.",
@@ -204,14 +192,6 @@
 	"Wave %d: +%s": "Unda %d: +%s",
 	"PERFECT WAVE": "UNDA PERFETGA",
 	"NOTHING LOST": "NAGUT PERS",
-	"Wave %d of %d finished. %d collected, %d lost. Plus %d points, combo multiplier %d.": [
-		"Unda %d da %d terminada. %d rimnadas, %d persas. Plus %d punct, multiplicatur da combo %d.",
-		"Unda %d da %d terminada. %d rimnadas, %d persas. Plus %d puncts, multiplicatur da combo %d."
-	],
-	"Wave %d of %d finished. %d collected, %d lost. Plus %d points.": [
-		"Unda %d da %d terminada. %d rimnadas, %d persas. Plus %d punct.",
-		"Unda %d da %d terminada. %d rimnadas, %d persas. Plus %d puncts."
-	],
 	"Perfect wave.": "Unda perfetga.",
 	"Chaos %d percent.": "Caos %d pertschient.",
 	"Score %d.": "Puncts %d.",
@@ -230,7 +210,7 @@
 	"Press %s for the hint.": "Smatga %s per il cussegl.",
 	"Language: %s": "Lingua: %s",
 	"Next: wave %d of %d, %s.": "Proxima: unda %d da %d, %s.",
-	"Its countdown of %s starts in %s.": "Sia dumbrada a revers da %s cumenza en %s.",
+	"Its countdown is %s long.": "Sia dumbrada a revers dura %s.",
 	"Auto-pulse in %s. Pulse earlier when you are ready.": "Auto-puls en %s. Trametta il puls pli baud, sche ti es pront.",
 	"%s left before the auto-pulse.": "Anc %s fin a l'auto-puls.",
 	"Total time %s.": "Temp total %s.",
@@ -628,7 +608,7 @@
 	"Screen-reader announcements": "Annunzias per il lectur da visur",
 	"Describes what happens in the game to screen readers.": "Descriva al lectur da visur tge che capita en il gieu.",
 	"Show announcements as text": "Mussar las annunzias sco text",
-	"Shows every announcement at the bottom of the screen for a few seconds.": "Mussa mintga annunzia per in pèr secundas giusut sin il visur.",
+	"Shows announcements as text, two lines at a time. Tap the screen or press a key to take it away.": "Mussa annunzias sco text, duas lingias a la giada. Tutga il visur u smatga ina tasta per al prender davent.",
 	"Mute": "Mut",
 	"Silences all sound and music.": "Fa taschair tut ils tuns e la musica.",
 	"Sound effects volume": "Volumen dals effects",
@@ -850,7 +830,7 @@
 	"The chaos gauge is highlighted.": "L'indicatur dal caos è marcà.",
 	"The score is highlighted.": "Ils puncts èn marcads.",
 	"The hint button is highlighted.": "Il buttun da cussegl è marcà.",
-	"Press %s for the next step, %s to go back, %s to skip the tutorial.": "Smatga %s per il proxim pass, %s per turnar enavos, %s per siglir il tutorial.",
+	"Press %s for the next step, %s to go back, %s to hear a step again, %s to skip the tutorial.": "Smatga %s per il proxim pass, %s per turnar enavos, %s per udir in pass anc ina giada, %s per siglir il tutorial.",
 	"Piece tray": "Chascha d'operaturs",
 	"Next wave": "Proxima unda",
 	"Score": "Puncts",
@@ -994,6 +974,18 @@
 	],
 	"%s %s facing %s, emits nothing next wave": "%s %s orientà %s, emetta nagut en la proxima unda",
 	"%s for %s, %d of %d delivered": "%s per %s, %d da %d furnì",
+	"%s for %s, %d of %d after the pulse": "%s per %s, %d da %d suenter il puls",
+	"%s for %s, %d of %d after the pulse: %d too many": [
+		"%s per %s, %d da %d suenter il puls: %d dapli che dumandà",
+		"%s per %s, %d da %d suenter il puls: %d dapli che dumandà"
+	],
+	"%s for %s, %s, needs %d in total": "%s per %s, %s, basegna %d en total",
+	"Goals: %s.": [
+		"Finamira: %s.",
+		"Finamiras: %s."
+	],
+	"%s, %s. Ready: tap or press %s to pulse.": "%s, %s. Pront: tutga u smatga %s per trametter il puls.",
+	"You are here: %s.": "Ti es qua: %s.",
 	"A %s: a particle that runs into it is lost. No piece can be placed here.": "In %s: ina particla che dat cunter el va a perder. Qua na po nagin operatur vegnir plazzà.",
 	"cell is a %s": "la cella è in %s",
 	"cell is an %s": "la cella è in %s",
@@ -1044,10 +1036,6 @@
 	"Waiting: -%d": "Spetgar: -%d",
 	"Care: +%d": "Tgira: +%d",
 	"Wave %d: -%s": "Unda %d: -%s",
-	"Wave %d of %d finished. %d collected, %d lost. Minus %d points.": [
-		"Unda %d da %d terminada. %d rimnadas, %d persas. Minus %d punct.",
-		"Unda %d da %d terminada. %d rimnadas, %d persas. Minus %d puncts."
-	],
 	"Here is how this level works.": "Uschia funcziuna quest nivel.",
 	"The tutorial opens while you plan a wave.": "Il tutorial s'avra durant che ti planiseschas ina unda.",
 	"You can open the tutorial on your next try.": "Ti pos avrir il tutorial en tes proxim emprov.",
@@ -1111,7 +1099,7 @@
 	"{key:rewind_wave} rewind": "{key:rewind_wave} enavos",
 	"{key:show_hint} hint": "{key:show_hint} cussegl",
 	"{key:open_tutorial} tutorial": "{key:open_tutorial} tutorial",
-	"{key:select_op_1}-{key:select_op_4} pick": "{key:select_op_1}-{key:select_op_4} tscherner",
+	"%s pick": "%s tscherner",
 	"{key:start_pulse} pulse": "{key:start_pulse} puls",
 	"%s · %s (key hint list)": "%s · %s",
 	"This cell is taken. Pick an empty cell, or move the piece first.": "Questa cella è occupada. Tscherna ina cella vida, u sposta l'emprim l'operatur.",
@@ -1261,10 +1249,10 @@
 	],
 	"Hint: %s, where %s particles reach an %s that would get too many.": "Cussegl: %s, nua che particlas %s arrivan tar in %s che survegniss memia bler.",
 	"%s: %d of %d after the pulse.": "%s: %d da %d suenter il puls.",
-	"%s, ready: tap or press %s to pulse.": "%s, pront: tutga u smatga %s per trametter il puls.",
 	"%s facing %s.": "%s orientà %s.",
 	"Cell cleared.": "Cella svidada.",
 	"Press %s on a placed %s to take it back.": "Smatga %s sin in %s plazzà per al prender davent.",
+	"Press %s on a placed piece to take it back.": "Smatga %s sin in operatur plazzà per al prender davent.",
 	"Tap to turn. After up, a tap takes it away. Drag to move.": "Tutga per al girar. Sch'el è orientà ensi, al prenda ina tutgada davent. Tira per al spustar.",
 	"Tap or press %s to turn. After up, a tap takes it away. Drag to move.": "Tutga u smatga %s per al girar. Sch'el è orientà ensi, al prenda ina tutgada davent. Tira per al spustar.",
 	"Tap to turn. After up, a tap takes it away. Drag to move, %s to remove.": "Tutga per al girar. Sch'el è orientà ensi, al prenda ina tutgada davent. Tira per al spustar, %s per l'allontanar.",
@@ -1275,29 +1263,11 @@
 	"%s turns it, and takes it away after up. %s rotates it, %s removes it.": "%s al gira, e sch'el è orientà ensi al prenda davent. %s al gira, %s l'allontanescha.",
 	"Level %d: %s. Start on %s.": "Nivel %d: %s. Cumenza sin %s.",
 	"Level %d: %s.": "Nivel %d: %s.",
-	"Pulse started. %d particles enter the grid.": [
-		"Puls cumenzà. %d particla entra en la grilla.",
-		"Puls cumenzà. %d particlas entran en la grilla."
-	],
 	"Tap the %s to send this wave.": "Tutga l'%s per trametter questa unda.",
 	"Now tap the %s, or press %s on it.": "Ussa tutga l'%s u smatga %s sin el.",
 	"Press %s to skip.": "Smatga %s per siglir.",
-	"Wave finished. %d collected, %d lost. Minus %d points.": [
-		"Unda terminada. %d rimnadas, %d persas. Minus %d punct.",
-		"Unda terminada. %d rimnadas, %d persas. Minus %d puncts."
-	],
-	"Wave finished. %d collected, %d lost. Plus %d points, combo multiplier %d.": [
-		"Unda terminada. %d rimnadas, %d persas. Plus %d punct, multiplicatur da combo %d.",
-		"Unda terminada. %d rimnadas, %d persas. Plus %d puncts, multiplicatur da combo %d."
-	],
-	"Wave finished. %d collected, %d lost. Plus %d points.": [
-		"Unda terminada. %d rimnadas, %d persas. Plus %d punct.",
-		"Unda terminada. %d rimnadas, %d persas. Plus %d puncts."
-	],
 	"Tap an %s to send this wave.": "Tutga in %s per trametter questa unda.",
 	"Now tap an %s, or press %s on one.": "Ussa tutga in %s u smatga %s sin in da quels.",
-	"Pulse finished. %d collected, %d lost.": "Puls terminà. %d rimnadas, %d persas.",
-	"Wave %d of %d finished. %d collected, %d lost.": "Unda %d da %d terminada. %d rimnadas, %d persas.",
 	"Level complete. %d stars.": [
 		"Nivel reussì. %d staila.",
 		"Nivel reussì. %d stailas."
@@ -1438,6 +1408,7 @@
 	"Tap a piece first.": "Tutga l'emprim in operatur.",
 	"Tap a piece (keys %s), then an empty cell.": "Tutga in operatur (tastas %s) e lura ina cella vida.",
 	"Tap %s, then an empty cell.": "Tutga %s e lura ina cella vida.",
+	"Tap %s (key %s), then an empty cell.": "Tutga %s (tasta %s) e lura ina cella vida.",
 	"Tap an empty cell, or press Pulse.": "Tutga ina cella vida, u smatga Puls.",
 	"Tap an empty cell, or an %s.": "Tutga ina cella vida, u in %s.",
 	"Tap an empty cell, or the %s.": "Tutga ina cella vida, u l'%s.",
@@ -1471,6 +1442,7 @@
 	"Keep holding to take it back.": "Tegna vinavant per al prender davent.",
 	"Drop it on an empty cell.": "Metta el sin ina cella vida.",
 	"No %s left. Tap a placed %s until it is gone.": "Nagin %s pli. Tutga in %s plazzà fin ch'el è svanì.",
+	"No piece left. Tap a placed piece until it is gone.": "Nagins operaturs pli. Tutga in operatur plazzà fin ch'el è svanì.",
 	"Tap a placed %s until it is gone.": "Tutga in %s plazzà fin ch'el è svanì.",
 	"No %s left.": "Nagin %s pli.",
 	"Pick an empty cell.": "Tscherna ina cella vida.",
@@ -1761,9 +1733,11 @@
 	"End wave %d with chaos inside the %s zone, from %d%% to %d%%. The best play does; this try ended below it.": "Finescha l'unda %d cun caos entaifer la zona %s, da %d%% fin %d%%. La meglra soluziun fa quai; quest emprov è finì sut la zona.",
 	"The level ended too early. Later the best play sends %s through %s. Keep the level going to get there.": "Il nivel è finì memia baud. Pli tard trametta la meglra soluziun %s tras %s. Lascha durar il nivel pli ditg per arrivar là.",
 	"Nothing reached an %s.": "Nagut n'ha cuntanschì in %s.",
+	"Nothing was collected.": "Nagut n'è vegnì rimnà.",
 	"Some particles were lost.": "Intginas particlas èn idas a perder.",
 	"A %s was given more than %d.": "In %s ha survegnì dapli che %d.",
 	"Chaos ended outside the %s zone.": "Il caos è finì ordaifer la zona %s.",
+	"Chaos must end in the %s zone, %d to %d percent.": "Il caos sto finir en la zona %s, %d fin %d pertschient.",
 	"Perfect wave": "Unda perfetga",
 	"Bigger numbers": "Dumbers pli gronds",
 	"Fewer pieces": "Pli paucs operaturs",
@@ -1845,11 +1819,43 @@
 		"%d particla rimnada, che vala %d en total.",
 		"%d particlas rimnadas, che valan %d en total."
 	],
+	"Pulse started.": "Puls cumenzà.",
+	"Wave %d of %d.": "Unda %d da %d.",
+	"%d particles enter the grid.": [
+		"%d particla entra en la grilla.",
+		"%d particlas entran en la grilla."
+	],
+	"%d particles enter the grid, worth %d in all.": [
+		"%d particla che vala %d entra en la grilla.",
+		"%d particlas che valan ensemen %d entran en la grilla."
+	],
+	"Wave %d of %d finished.": "Unda %d da %d terminada.",
+	"Pulse finished.": "Puls terminà.",
+	"%d particles lost, worth %d in all.": [
+		"%d particla persa, che vala %d en total.",
+		"%d particlas persas, che valan %d en total."
+	],
+	"It ran into an %s that does not take its type.": "Ella è arrivada tar in %s che na prenda betg ses tip.",
+	"They ran into an %s that does not take their type.": "Ellas èn arrivadas tar in %s che na prenda betg lur tip.",
+	"%d of them ran into an %s that does not take their type.": [
+		"%d dad ellas è arrivada tar in %s che na prenda betg ses tip.",
+		"%d dad ellas èn arrivadas tar in %s che na prenda betg lur tip."
+	],
+	"Nothing was lost.": "Nagut pers.",
+	"Plus %d points.": [
+		"Plus %d punct.",
+		"Plus %d puncts."
+	],
+	"Minus %d points.": [
+		"Minus %d punct.",
+		"Minus %d puncts."
+	],
 	"A particle holds at most %d, so %d is destroyed.": "Ina particla tegna maximalmain %d, perquai vegn %d destruì.",
+	"%s added %d.": "%s ha agiuntà %d.",
+	"%s took away %d.": "%s ha prendì davent %d.",
 	"This pulse would destroy %d here: a particle holds at most %d.": "Quest puls destruiss qua %d: ina particla tegna maximalmain %d.",
 	"Time: planning + pulse": "Temp: planisaziun + puls",
 	"%s particle worth %d, %s": "Particla %s che vala %d, %s",
-	"Emits %s particles worth %d each, travelling %s, when you pulse.": "Emetta particlas %s che valan mintgamai %d e van %s, cura che ti tramettas il puls.",
 	"Nothing required: %d delivered.": "Nagut necessari: %d furnì.",
 	"Done: %d of %d delivered.": "Fatg: %d da %d furnì.",
 	"Needs %d in total: %d delivered, %d to go.": "Basegna %d en total: %d furnì, anc %d.",

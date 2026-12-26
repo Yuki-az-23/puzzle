@@ -373,8 +373,8 @@ extends Control
 ## same click, so only its name is announced then, not the "Closed. Press
 ## ..." of a state that is already changing; the toggle announces the rest.
 ## On the web the cards are PanelContainers, which godot-aria does not
-## mirror (AriaSupport.sync_control() returns early for anything but a
-## BaseButton or a Range): there the name, the open / closed state and the
+## mirror (AriaSupport.page_state() is empty for a container): there the
+## name, the open / closed state and the
 ## advice reach a screen reader only through these announcements (the
 ## announcer's live region), not as attributes of an element.
 ##

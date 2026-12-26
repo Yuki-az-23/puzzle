@@ -22,13 +22,18 @@ extends SceneTree
 ##                open; a swipe moves it and picks none; a tap beside it closes
 ##                it and places, turns, sends nothing; after a finger its flag
 ##                wears no keyboard ring, after a key it does.
+##   A CAPTION    ("Show announcements as text") over Settings: a double tap on it
+##                only takes it away, also as it goes by itself and where it has
+##                come back at once; a moment later the button is itself again.
+##                Held sideways it lies over cells: a finger that rests on it,
+##                or slides off it, takes no tap from a cell.
 ##   SCREENS      "Levels" ends on the level list, not on the title; Back in
 ##                Settings, held sideways, ends on the board, not on the list.
 ##   QUESTIONS    an answer of the play data question does not answer the age
 ##                question; "Reset progress" does not say Yes to itself; a
 ##                double click on "Reset all controls" only asks.
 ## SaveManager and SettingsManager are pointed at scratch files. Exit code =
-## number of failed checks (99 = the run hung). About 15 s.
+## number of failed checks (99 = the run hung). About 30 s.
 
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
@@ -110,11 +115,13 @@ func _run() -> void:
 	await _test_an_observer()
 	await _test_held()
 	await _test_the_list()
+	await _test_a_caption()
 	await _test_levels()
 	await _test_the_reset_question()
 	await _test_the_play_data_question()
 	await _start(SIDEWAYS)
 	await _test_the_list()
+	await _test_fingers_on_a_caption()
 	await _test_back_from_settings()
 	await _test_reset_all_controls()
 	_stop()
@@ -167,16 +174,18 @@ func _level(n: int, lesson: bool = false) -> void:
 	await _pause()
 
 
-func _finger(at: Vector2, down: bool) -> void:
-	var mouse: InputEventMouseButton = InputEventMouseButton.new()
-	mouse.device = InputEvent.DEVICE_ID_EMULATION
-	mouse.button_index = MOUSE_BUTTON_LEFT
-	mouse.button_mask = MOUSE_BUTTON_MASK_LEFT if down else (0 as MouseButtonMask)
-	mouse.pressed = down
-	mouse.position = at
-	mouse.global_position = at
-	root.push_input(mouse, true)
+func _finger(at: Vector2, down: bool, index: int = 0) -> void:
+	if index == 0:
+		var mouse: InputEventMouseButton = InputEventMouseButton.new()
+		mouse.device = InputEvent.DEVICE_ID_EMULATION
+		mouse.button_index = MOUSE_BUTTON_LEFT
+		mouse.button_mask = MOUSE_BUTTON_MASK_LEFT if down else (0 as MouseButtonMask)
+		mouse.pressed = down
+		mouse.position = at
+		mouse.global_position = at
+		root.push_input(mouse, true)
 	var touch: InputEventScreenTouch = InputEventScreenTouch.new()
+	touch.index = index
 	touch.pressed = down
 	touch.position = at
 	root.push_input(touch, true)
@@ -542,6 +551,98 @@ func _test_the_list() -> void:
 		await _frames(6)
 	Finger.end()
 	(KeyHints.shared() as KeyHints).reset()
+
+
+func _test_a_caption() -> void:
+	var announcer: Node = _main.get_node("SRAnnouncer")
+	var plate: Control = announcer.find_child("Toast", true, false)
+	announcer.set("toast_enabled", true)
+	await _level(14)
+	var settings: Control = _screen().find_child("SettingsButton", true, false)
+	for which: String in ["", " that has just gone by itself", " that has gone and come back"]:
+		_events.emit_signal("announce", "Observer for Amplitude, row 4, column 7, needs 18 in total.")
+		await create_timer(0.7).timeout
+		var under: Rect2 = plate.get_global_rect().intersection(settings.get_global_rect())
+		var stood: bool = plate.visible and under.has_area()
+		if not which.is_empty():
+			(announcer.find_child("ToastTimer", true, false) as Timer).timeout.emit()
+			stood = stood and not plate.visible
+		if which.ends_with("back"):
+			_events.emit_signal("announce", "Observer for Frequency, row 5, column 2, needs 45 in total.")
+			await _frames(4)
+			stood = stood and plate.visible
+		await _twice(under.get_center())
+		_check(stood and not plate.visible and _screen_id() == &"game", "a double tap on a caption%s ends on the board ('%s')" % [which, _screen_id()])
+		if _screen_id() != &"game":
+			announcer.set("toast_enabled", false)
+			return
+	# A slow double tap: the time counts from the lift, as everywhere.
+	await _pause()
+	_events.emit_signal("announce", "Observer for Amplitude, row 4, column 7, needs 18 in total.")
+	await create_timer(0.7).timeout
+	var at: Vector2 = plate.get_global_rect().intersection(settings.get_global_rect()).get_center()
+	_finger(at, true)
+	await create_timer(0.3).timeout
+	_finger(at, false)
+	await create_timer(0.1).timeout
+	await _tap(at)
+	_check(not plate.visible and _screen_id() == &"game", "a slow double tap on a caption too ('%s')" % _screen_id())
+	if _screen_id() == &"game":
+		await _pause()
+		await _tap(settings.get_global_rect().get_center())
+		_check(_screen_id() == &"settings", "a moment later the button is itself again ('%s')" % _screen_id())
+	announcer.set("toast_enabled", false)
+
+
+func _test_fingers_on_a_caption() -> void:
+	var announcer: Node = _main.get_node("SRAnnouncer")
+	var plate: Control = announcer.find_child("Toast", true, false)
+	announcer.set("toast_enabled", true)
+	await _level(5)
+	for slides: bool in [true, false]:
+		announcer.call("drop_captions")
+		_events.emit_signal("announce", "Observer for Amplitude, row 4, column 7, needs 18 in total. ".repeat(4))
+		await create_timer(0.7).timeout
+		var box: Rect2 = plate.get_global_rect()
+		var free: Vector2i = _free_cell(box, not slides)
+		var cell: Vector2 = (_screen().call("get_cell_rect", free) as Rect2).get_center()
+		_check(plate.visible and free.x >= 0, "a free cell %s a caption (%s)" % ["beside" if slides else "under", free])
+		_finger(box.position + Vector2(20.0, 20.0), true)
+		await _frames(2)
+		if slides:
+			_finger(cell, false)
+			await _frames(3)
+			await _tap(cell)
+			_check(_facing(free) == GameTypes.DIR_RIGHT, "a finger that slid from a caption to a cell leaves the next tap there to it (%s)" % str(_facing(free)))
+		else:
+			await _pause()
+			for tap: int in 2:
+				_finger(cell, true, 1)
+				await _frames(2)
+				_finger(cell, false, 1)
+				await _frames(3)
+			_check(_facing(free) == GameTypes.DIR_DOWN, "two quick taps of a finger act both while another one rests on a caption (%s)" % str(_facing(free)))
+			_finger(box.position + Vector2(20.0, 20.0), false)
+		await _pause()
+	announcer.set("toast_enabled", false)
+
+
+## A cell where a piece can stand, its middle under `box` or not.
+func _free_cell(box: Rect2, under: bool) -> Vector2i:
+	var session: RefCounted = _screen().get("session")
+	var size: Vector2i = (session.get("level") as RefCounted).get("grid_size")
+	for y: int in size.y:
+		for x: int in size.x:
+			var pos: Vector2i = Vector2i(x, y)
+			if bool((session.get("grid") as RefCounted).call("is_free", pos)) and box.has_point((_screen().call("get_cell_rect", pos) as Rect2).get_center()) == under:
+				return pos
+	return Vector2i(-1, -1)
+
+
+## Which way the piece on `pos` faces, or no way without one.
+func _facing(pos: Vector2i) -> Vector2i:
+	var piece: RefCounted = (_screen().get("session") as RefCounted).call("get_operator", pos)
+	return piece.get("dir") if piece != null else Vector2i.ZERO
 
 
 func _test_levels() -> void:

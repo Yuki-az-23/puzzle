@@ -96,8 +96,8 @@ func test_one_type_put_back_in_the_tray() -> void:
 	var put_back: Dictionary = {"in_hand": -1}
 	assert_eq(_plan(put_back), "Tap Kin [+], then an empty cell.")
 	assert_eq(_plan(put_back, SHORT), "Tap Kin [+] first.")
-	put_back["select_keys"] = "1-4"
-	assert_eq(_plan(put_back), "Tap a piece (keys 1-4), then an empty cell.")
+	put_back["select_keys"] = "1"
+	assert_eq(_plan(put_back), "Tap Kin [+] (key 1), then an empty cell.")
 	assert_eq(_plan(put_back, SHORT), "Tap Kin [+] first.")
 
 

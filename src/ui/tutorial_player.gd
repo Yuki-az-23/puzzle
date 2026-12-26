@@ -62,7 +62,11 @@ extends Control
 ##   - Screen readers: opening announces the level's full intro sentence
 ##     (LevelData.intro_for(), TIMER MODES) once; every step announces "Step 2 of 5", its caption as a sentence and
 ##     a description of the picture (the step's "alt", or what the demo's
-##     simulation did). The same text is the description of the Next button.
+##     simulation did). Where Godot reads the control with the focus itself,
+##     the same text is the description of the Next button. On the web it is
+##     not: the page would have it twice, there and in the live region, and
+##     Replay says it again for who wants it (one name a button, KEPT FRESH in
+##     aria_support.gd).
 ##   - Font scale, high contrast and the colour-blind palettes are followed;
 ##     emphasised words carry a picture and an underline, never colour alone.
 ##
@@ -121,6 +125,7 @@ const I18n := preload("res://src/systems/i18n.gd")
 const Names := preload("res://src/systems/names.gd")
 const TapGuard := preload("res://src/ui/tap_guard.gd")
 const FingerScroll := preload("res://src/ui/finger_scroll.gd")
+const CursorSpeech := preload("res://src/ui/cursor_speech.gd")
 
 ## The "point" targets that are board pieces (spec 15.27): the name, which
 ## fills the "%s" of its POINT_SENTENCES entry and is never translated.
@@ -797,11 +802,11 @@ func _show_step(index: int, announce_it: bool) -> void:
 		_set_tip(_replay_button, I18n.t("Plays this step again."), KeyBindings.MOVE_UP)
 	else:
 		Keycap.set_tooltip(_replay_button, _replay_button.accessibility_description, "")
-	_next_button.accessibility_name = I18n.t("Close the tutorial") if last else I18n.t("Next step")
-	_link_focus()
-
+	# Its words before the focus: a screen reader reads it as it gets that.
 	var spoken: String = _step_speech(step)
-	_next_button.accessibility_description = spoken
+	_next_button.accessibility_name = I18n.t("Close the tutorial") if last else I18n.t("Next step")
+	_next_button.accessibility_description = "" if CursorSpeech.on_web() else spoken
+	_link_focus()
 	_panel.accessibility_name = I18n.t("Tutorial, step %d of %d") % [index + 1, total]
 	_panel.accessibility_description = spoken
 	if announce_it:
@@ -851,9 +856,9 @@ func _step_speech(step: TutorialData.Step) -> String:
 	if not picture.is_empty():
 		parts.append(picture)
 	if first_time:
-		parts.append(I18n.t("Press %s for the next step, %s to go back, %s to skip the tutorial.") % [
+		parts.append(I18n.t("Press %s for the next step, %s to go back, %s to hear a step again, %s to skip the tutorial.") % [
 			KeyBindings.keys_text(KeyBindings.MOVE_RIGHT), KeyBindings.keys_text(KeyBindings.MOVE_LEFT),
-			KeyBindings.keys_text(KeyBindings.BACK)])
+			KeyBindings.keys_text(KeyBindings.MOVE_UP), KeyBindings.keys_text(KeyBindings.BACK)])
 	return " ".join(parts)
 
 
@@ -1008,7 +1013,8 @@ func _action(event: InputEvent, action: StringName) -> bool:
 	return InputMap.has_action(action) and event.is_action_pressed(action)
 
 
-## Left / right step through the tutorial and up / down replay the step,
+## Left / right step through the tutorial and up / down replay the step (under
+## reduced motion, where Replay is off, they still say it again),
 ## before the focus system would use those keys to move between the buttons.
 func _input(event: InputEvent) -> void:
 	if not _open or not is_visible_in_tree() or not (event is InputEventKey):
@@ -1023,8 +1029,7 @@ func _input(event: InputEvent) -> void:
 	elif _action(event, &"ui_left"):
 		back()
 	elif _action(event, &"ui_up") or _action(event, &"ui_down"):
-		if not _replay_button.disabled:
-			replay()
+		replay()
 	else:
 		return
 	get_viewport().set_input_as_handled()

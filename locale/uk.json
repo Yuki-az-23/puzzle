@@ -99,17 +99,23 @@
 	],
 	"%s %s facing %s, emits nothing next wave": "%s %s, дивиться %s, у наступній хвилі нічого не випустить",
 	"%s for %s, %d of %d delivered": "%s (%s), доставлено %d з %d",
+	"%s for %s, %d of %d after the pulse": "%s (%s), %d з %d після пуску",
+	"%s for %s, %d of %d after the pulse: %d too many": [
+		"%s (%s), %d з %d після пуску: на %d більше, ніж потрібно",
+		"%s (%s), %d з %d після пуску: на %d більше, ніж потрібно",
+		"%s (%s), %d з %d після пуску: на %d більше, ніж потрібно"
+	],
+	"%s for %s, %s, needs %d in total": "%s (%s), %s, усього потрібно %d",
+	"Goals: %s.": [
+		"Ціль: %s.",
+		"Цілі: %s.",
+		"Цілі: %s."
+	],
+	"%s, %s. Ready: tap or press %s to pulse.": "%s, %s. Готово: торкніться або натисніть %s, щоб запустити хвилю.",
+	"You are here: %s.": "Ви тут: %s.",
 	"Empty cell": "Порожня клітинка",
 	"A %s: a particle that runs into it is lost. No piece can be placed here.": "%s: частинка, що в нього врізається, губиться. Оператор сюди поставити не можна.",
-	"Next wave: %d particles.": [
-		"У наступній хвилі: %d частинка.",
-		"У наступній хвилі: %d частинки.",
-		"У наступній хвилі: %d частинок."
-	],
-	"Emits nothing on the next wave.": "У наступній хвилі нічого не випускає.",
 	"Particles pass over it. No piece can be placed here.": "Частинки проходять над ним. Оператор сюди поставити не можна.",
-	"Collects particles of any type.": "Приймає частинки будь-якого типу.",
-	"Collects %s particles.": "Приймає частинки: %s.",
 	"A particle of another type is lost here.": "Частинка іншого типу тут губиться.",
 	"No piece can be placed here.": "Оператор сюди поставити не можна.",
 	"any type": "будь-який тип",
@@ -133,11 +139,6 @@
 	"Level %d: %s": "Рівень %d: %s",
 	"Start": "Старт",
 	"Stamina back: %s.": "Витривалість відновлено: %s.",
-	"Pulse started. Wave %d of %d. %d particles enter the grid.": [
-		"Пуск. Хвиля %d з %d. На поле виходить %d частинка.",
-		"Пуск. Хвиля %d з %d. На поле виходять %d частинки.",
-		"Пуск. Хвиля %d з %d. На поле виходять %d частинок."
-	],
 	"Solution step failed: %s": "Крок розв'язку не вдався: %s",
 	"Nothing armed.": "У руці нічого немає.",
 	"%s armed, facing %s. %d left.": "%s у руці, дивиться %s. Лишилося: %d.",
@@ -172,7 +173,6 @@
 		"На цій клітинці %d частинок; також %s."
 	],
 	"%s, piece facing %s.": "%s, оператор, дивиться %s.",
-	"%s, piece, %s": "%s, оператор, %s",
 	"Facing %s.": "Дивиться %s.",
 	"Selected.": "Вибрано.",
 	"Press %s to place the %s facing %s.": "Натисніть %s, щоб поставити %s (дивитиметься %s).",
@@ -200,16 +200,6 @@
 	"Wave %d: +%s": "Хвиля %d: +%s",
 	"PERFECT WAVE": "ІДЕАЛЬНА ХВИЛЯ",
 	"NOTHING LOST": "НІЧОГО НЕ ВТРАЧЕНО",
-	"Wave %d of %d finished. %d collected, %d lost. Plus %d points, combo multiplier %d.": [
-		"Хвилю %d з %d завершено. Зібрано: %d, загублено: %d. Плюс %d очко, множник комбо %d.",
-		"Хвилю %d з %d завершено. Зібрано: %d, загублено: %d. Плюс %d очки, множник комбо %d.",
-		"Хвилю %d з %d завершено. Зібрано: %d, загублено: %d. Плюс %d очок, множник комбо %d."
-	],
-	"Wave %d of %d finished. %d collected, %d lost. Plus %d points.": [
-		"Хвилю %d з %d завершено. Зібрано: %d, загублено: %d. Плюс %d очко.",
-		"Хвилю %d з %d завершено. Зібрано: %d, загублено: %d. Плюс %d очки.",
-		"Хвилю %d з %d завершено. Зібрано: %d, загублено: %d. Плюс %d очок."
-	],
 	"Perfect wave.": "Ідеальна хвиля.",
 	"Chaos %d percent.": "Хаос: %d зі 100.",
 	"Score %d.": "Рахунок: %d.",
@@ -228,14 +218,14 @@
 	"Press %s for the hint.": "Натисніть %s, щоб відкрити підказку.",
 	"Language: %s": "Мова: %s",
 	"Next: wave %d of %d, %s.": "Наступна: хвиля %d з %d, %s.",
-	"Its countdown of %s starts in %s.": "Її відлік (%s) почнеться через %s.",
-	"Auto-pulse in %s. Pulse earlier when you are ready.": "Автопуск через %s. Натисніть «Пуск» раніше, коли будете готові.",
+	"Its countdown is %s long.": "Її відлік: %s.",
+	"Auto-pulse in %s. Pulse earlier when you are ready.": "До автопуску: %s. Натисніть «Пуск» раніше, коли будете готові.",
 	"%s left before the auto-pulse.": "До автопуску: %s.",
 	"Total time %s.": "Загальний час: %s.",
 	"Replay running.": "Триває політ хвилі.",
 	"Planning time %s.": "Час на план: %s.",
 	"The countdown starts in %s.": "Відлік почнеться через %s.",
-	"Auto-pulse in %s.": "Автопуск через %s.",
+	"Auto-pulse in %s.": "До автопуску: %s.",
 	"Paused.": "Пауза.",
 	"A note from the game's creator": "Записка від творця гри",
 	"Activate Continue to go on.": "Натисніть «Продовжити», щоб іти далі.",
@@ -692,8 +682,8 @@
 	],
 	"%s planning + %s replay = %s": "%s на план + %s на політ = %s",
 	"%s (auto-pulse)": "%s (автопуск)",
-	"Wave %d took %s: %s planning, %s replay. Total so far %s.": "Хвиля %d тривала %s: %s на план, %s на політ. Поки всього %s.",
-	"Wave %d took %s: %s planning, %s replay, fired by the auto-pulse. Total so far %s.": "Хвиля %d тривала %s: %s на план, %s на політ, запущена автопуском. Поки всього %s.",
+	"Wave %d took %s: %s planning, %s replay. Total so far %s.": "Хвиля %d, час: %s. План: %s, політ: %s. Поки всього: %s.",
+	"Wave %d took %s: %s planning, %s replay, fired by the auto-pulse. Total so far %s.": "Хвилю %d запустив автопуск, час: %s. План: %s, політ: %s. Поки всього: %s.",
 	"Wave %d": "Хвиля %d",
 	"Total time": "Загальний час",
 	"%s (planning %s, replay %s)": "%s (план %s, політ %s)",
@@ -732,7 +722,7 @@
 	"Screen-reader announcements": "Оголошення для скринрідера",
 	"Describes what happens in the game to screen readers.": "Описує, що відбувається в грі, для програм зчитування екрана.",
 	"Show announcements as text": "Показувати оголошення текстом",
-	"Shows every announcement at the bottom of the screen for a few seconds.": "Показує кожне оголошення внизу екрана на кілька секунд.",
+	"Shows announcements as text, two lines at a time. Tap the screen or press a key to take it away.": "Показує оголошення текстом, по два рядки за раз. Торкніться екрана або натисніть клавішу, щоб прибрати текст.",
 	"Mute": "Без звуку",
 	"Silences all sound and music.": "Вимикає всі звуки й музику.",
 	"Sound effects volume": "Гучність ефектів",
@@ -966,7 +956,7 @@
 	"The score is highlighted.": "Підсвічено рахунок.",
 	"The %s are highlighted.": "Підсвічено %s.",
 	"The hint button is highlighted.": "Підсвічено кнопку підказки.",
-	"Press %s for the next step, %s to go back, %s to skip the tutorial.": "Натисніть %s для наступного кроку, %s — щоб повернутися, %s — щоб пропустити навчання.",
+	"Press %s for the next step, %s to go back, %s to hear a step again, %s to skip the tutorial.": "Натисніть %s для наступного кроку, %s — щоб повернутися, %s — щоб почути крок ще раз, %s — щоб пропустити навчання.",
 	"Piece tray": "Панель операторів",
 	"Next wave": "Наступна хвиля",
 	"Score": "Рахунок",
@@ -1056,11 +1046,6 @@
 	"Waiting: -%d": "Очікування: -%d",
 	"Care: +%d": "Турбота: +%d",
 	"Wave %d: -%s": "Хвиля %d: -%s",
-	"Wave %d of %d finished. %d collected, %d lost. Minus %d points.": [
-		"Хвилю %d з %d завершено. Зібрано: %d, загублено: %d. Мінус %d очко.",
-		"Хвилю %d з %d завершено. Зібрано: %d, загублено: %d. Мінус %d очки.",
-		"Хвилю %d з %d завершено. Зібрано: %d, загублено: %d. Мінус %d очок."
-	],
 	"Here is how this level works.": "Ось як влаштований цей рівень.",
 	"The tutorial opens while you plan a wave.": "Навчання відкривається, поки ви плануєте хвилю.",
 	"You can open the tutorial on your next try.": "Навчання можна відкрити під час наступної спроби.",
@@ -1126,7 +1111,7 @@
 	"{key:rewind_wave} rewind": "{key:rewind_wave} перемотка",
 	"{key:show_hint} hint": "{key:show_hint} підказка",
 	"{key:open_tutorial} tutorial": "{key:open_tutorial} навчання",
-	"{key:select_op_1}-{key:select_op_4} pick": "{key:select_op_1}-{key:select_op_4} вибрати",
+	"%s pick": "%s вибрати",
 	"{key:start_pulse} pulse": "{key:start_pulse} пуск",
 	"%s · %s (key hint list)": "%s · %s",
 	"This cell is taken. Pick an empty cell, or move the piece first.": "Ця клітинка зайнята. Виберіть порожню клітинку або спершу перенесіть оператор.",
@@ -1279,10 +1264,10 @@
 	],
 	"Hint: %s, where %s particles reach an %s that would get too many.": "Підказка: %s — там частинки «%s» потрапляють у %s, який отримав би забагато.",
 	"%s: %d of %d after the pulse.": "%s: %d з %d після пуску.",
-	"%s, ready: tap or press %s to pulse.": "%s, готово: торкніться або натисніть %s, щоб запустити хвилю.",
 	"%s facing %s.": "%s дивиться %s.",
 	"Cell cleared.": "Клітинку очищено.",
 	"Press %s on a placed %s to take it back.": "Натисніть %s на поставленому операторі %s, щоб прибрати його.",
+	"Press %s on a placed piece to take it back.": "Натисніть %s на поставленому операторі, щоб прибрати його.",
 	"Tap to turn. After up, a tap takes it away. Drag to move.": "Торкніться, щоб повернути. Коли він дивиться вгору, дотик прибирає його. Перетягніть, щоб перенести.",
 	"Tap or press %s to turn. After up, a tap takes it away. Drag to move.": "Торкніться або натисніть %s, щоб повернути. Коли він дивиться вгору, дотик прибирає його. Перетягніть, щоб перенести.",
 	"Tap to turn. After up, a tap takes it away. Drag to move, %s to remove.": "Торкніться, щоб повернути. Коли він дивиться вгору, дотик прибирає його. Перетягніть, щоб перенести; %s — прибрати.",
@@ -1293,33 +1278,11 @@
 	"%s turns it, and takes it away after up. %s rotates it, %s removes it.": "%s — повернути, а коли він дивиться вгору — прибрати. %s — повернути, %s — прибрати.",
 	"Level %d: %s. Start on %s.": "Рівень %d: %s. Почніть із клітинки: %s.",
 	"Level %d: %s.": "Рівень %d: %s.",
-	"Pulse started. %d particles enter the grid.": [
-		"Пуск. На поле виходить %d частинка.",
-		"Пуск. На поле виходять %d частинки.",
-		"Пуск. На поле виходять %d частинок."
-	],
 	"Tap the %s to send this wave.": "Торкніться %s, щоб відправити хвилю.",
 	"Now tap the %s, or press %s on it.": "Тепер торкніться %s або натисніть на ньому %s.",
 	"Press %s to skip.": "Натисніть %s, щоб пропустити.",
-	"Wave finished. %d collected, %d lost. Minus %d points.": [
-		"Хвилю завершено. Зібрано: %d, загублено: %d. Мінус %d очко.",
-		"Хвилю завершено. Зібрано: %d, загублено: %d. Мінус %d очки.",
-		"Хвилю завершено. Зібрано: %d, загублено: %d. Мінус %d очок."
-	],
-	"Wave finished. %d collected, %d lost. Plus %d points, combo multiplier %d.": [
-		"Хвилю завершено. Зібрано: %d, загублено: %d. Плюс %d очко, множник комбо %d.",
-		"Хвилю завершено. Зібрано: %d, загублено: %d. Плюс %d очки, множник комбо %d.",
-		"Хвилю завершено. Зібрано: %d, загублено: %d. Плюс %d очок, множник комбо %d."
-	],
-	"Wave finished. %d collected, %d lost. Plus %d points.": [
-		"Хвилю завершено. Зібрано: %d, загублено: %d. Плюс %d очко.",
-		"Хвилю завершено. Зібрано: %d, загублено: %d. Плюс %d очки.",
-		"Хвилю завершено. Зібрано: %d, загублено: %d. Плюс %d очок."
-	],
 	"Tap an %s to send this wave.": "Торкніться %s, щоб відправити хвилю.",
 	"Now tap an %s, or press %s on one.": "Тепер торкніться %s або натисніть на одному з них %s.",
-	"Pulse finished. %d collected, %d lost.": "Політ завершено. Зібрано: %d, загублено: %d.",
-	"Wave %d of %d finished. %d collected, %d lost.": "Хвилю %d з %d завершено. Зібрано: %d, загублено: %d.",
 	"Level complete. %d stars.": [
 		"Рівень пройдено. %d зірка.",
 		"Рівень пройдено. %d зірки.",
@@ -1464,6 +1427,7 @@
 	"Tap a piece first.": "Виберіть оператор.",
 	"Tap a piece (keys %s), then an empty cell.": "Торкніться оператора (клавіші %s), потім порожньої клітинки.",
 	"Tap %s, then an empty cell.": "Торкніться %s, потім порожньої клітинки.",
+	"Tap %s (key %s), then an empty cell.": "Торкніться %s (клавіша %s), потім порожньої клітинки.",
 	"Tap an empty cell, or press Pulse.": "Торкніться порожньої клітинки або натисніть Пуск.",
 	"Tap an empty cell, or an %s.": "Торкніться порожньої клітинки або %s.",
 	"Tap an empty cell, or the %s.": "Торкніться порожньої клітинки або %s.",
@@ -1497,6 +1461,7 @@
 	"Keep holding to take it back.": "Не відпускайте, щоб прибрати його.",
 	"Drop it on an empty cell.": "Тягніть на вільне місце.",
 	"No %s left. Tap a placed %s until it is gone.": "Більше немає %s. Торкайтеся поставленого %s, доки не зникне.",
+	"No piece left. Tap a placed piece until it is gone.": "Операторів більше немає. Торкайтеся поставленого оператора, доки він не зникне.",
 	"Tap a placed %s until it is gone.": "Торкайтеся поставленого %s, доки він не зникне.",
 	"No %s left.": "Більше немає %s.",
 	"Pick an empty cell.": "Виберіть вільну клітинку.",
@@ -1806,9 +1771,11 @@
 	"End wave %d with chaos inside the %s zone, from %d%% to %d%%. The best play does; this try ended below it.": "Завершіть хвилю %d у зоні %s: хаос від %d%% до %d%%. Так робить найкращий розв'язок; у цій спробі хаос був нижче зони.",
 	"The level ended too early. Later the best play sends %s through %s. Keep the level going to get there.": "Рівень завершився надто рано. Далі найкращий розв'язок пропускає %s через %s. Протримайтеся довше, щоб туди дійти.",
 	"Nothing reached an %s.": "Нічого не дійшло до %s.",
+	"Nothing was collected.": "Нічого не зібрано.",
 	"Some particles were lost.": "Дорогою загубилися частинки.",
 	"A %s was given more than %d.": "%s отримав більше ніж %d.",
 	"Chaos ended outside the %s zone.": "Хаос закінчився поза зоною %s.",
+	"Chaos must end in the %s zone, %d to %d percent.": "Хаос має закінчитися в зоні %s, від %d до %d відсотків.",
 	"Perfect wave": "Ідеальна хвиля",
 	"Bigger numbers": "Більші числа",
 	"Fewer pieces": "Менше операторів",
@@ -1896,15 +1863,53 @@
 	"Shatters 1s and 2s, refines 3s and 4s, halves 5 and up.": "Розколює одиниці й двійки, очищає трійки й четвірки, а 5 і більше стискає вдвічі.",
 	"Breaks a particle into 2s; every second part changes type.": "Розщеплює частинку на двійки; кожна друга частина змінює тип.",
 	"%d particles collected, worth %d in all.": [
-		"Зібрано %d частинку, разом на %d.",
+		"Зібрано %d частинку, загалом на %d.",
 		"Зібрано %d частинки, разом на %d.",
 		"Зібрано %d частинок, разом на %d."
 	],
+	"Pulse started.": "Пуск.",
+	"Wave %d of %d.": "Хвиля %d з %d.",
+	"%d particles enter the grid.": [
+		"На поле виходить %d частинка.",
+		"На поле виходять %d частинки.",
+		"На поле виходять %d частинок."
+	],
+	"%d particles enter the grid, worth %d in all.": [
+		"На поле виходить %d частинка, загалом на %d.",
+		"На поле виходять %d частинки, разом на %d.",
+		"На поле виходять %d частинок, разом на %d."
+	],
+	"Wave %d of %d finished.": "Хвилю %d з %d завершено.",
+	"Pulse finished.": "Політ завершено.",
+	"%d particles lost, worth %d in all.": [
+		"Втрачено %d частинку, загалом на %d.",
+		"Втрачено %d частинки, разом на %d.",
+		"Втрачено %d частинок, разом на %d."
+	],
+	"It ran into an %s that does not take its type.": "Вона потрапила в %s, який не бере її тип.",
+	"They ran into an %s that does not take their type.": "Вони потрапили в %s, який не бере їхній тип.",
+	"%d of them ran into an %s that does not take their type.": [
+		"%d з них потрапила в %s, який не бере її тип.",
+		"%d з них потрапили в %s, який не бере їхній тип.",
+		"%d з них потрапили в %s, який не бере їхній тип."
+	],
+	"Nothing was lost.": "Нічого не втрачено.",
+	"Plus %d points.": [
+		"Плюс %d очко.",
+		"Плюс %d очки.",
+		"Плюс %d очок."
+	],
+	"Minus %d points.": [
+		"Мінус %d очко.",
+		"Мінус %d очки.",
+		"Мінус %d очок."
+	],
 	"A particle holds at most %d, so %d is destroyed.": "Частинка вміщує не більше %d, тому %d зникає.",
+	"%s added %d.": "%s додав %d.",
+	"%s took away %d.": "%s забрав %d.",
 	"This pulse would destroy %d here: a particle holds at most %d.": "Цей пуск знищить тут %d: частинка вміщує не більше %d.",
 	"Time: planning + pulse": "Час: план + політ",
 	"%s particle worth %d, %s": "Частинка «%s» на %d, %s",
-	"Emits %s particles worth %d each, travelling %s, when you pulse.": "Під час пуску випускає частинки «%s» на %d кожна, вони летять %s.",
 	"Nothing required: %d delivered.": "Нічого не потрібно: доставлено %d.",
 	"Done: %d of %d delivered.": "Готово: доставлено %d з %d.",
 	"Needs %d in total: %d delivered, %d to go.": "Усього потрібно %d: доставлено %d, лишилося %d.",

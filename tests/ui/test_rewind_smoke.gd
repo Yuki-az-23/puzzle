@@ -1612,6 +1612,12 @@ func _test_disabled_says_why() -> void:
 	_check(by_call.size() == 1 and (by_call[0] as Dictionary).get("k") == "rewind_refuse" and (by_call[0] as Dictionary).get("why") == "first_wave",
 		"and so is a refused rewind() (%s)" % [by_call])
 	board.call("_set_status", "")
+	# The page's own element of a button sends its press also while it is off.
+	for button: Button in [control.rewind_button, control.first_button]:
+		var before: int = _announced.size()
+		button.pressed.emit()
+		_check(_said("This is wave 1: there is no earlier wave", before), "a click on the page's %s says why as well (%s)" % [button.name, _last_announcement() if _announced.size() > before else "nothing"])
+		board.call("_set_status", "")
 	_plan_and_pulse(board)
 	_plan_and_pulse(board)
 	_stamina.set_stamina(1)

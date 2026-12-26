@@ -95,14 +95,7 @@
 	},
 	"row %d, column %d": "שורה %d, עמודה %d",
 	"Empty cell": "תא ריק",
-	"Next wave: %d particles.": [
-		"הגל הבא: %d חלקיק.",
-		"הגל הבא: %d חלקיקים."
-	],
-	"Emits nothing on the next wave.": "לא פולט כלום בגל הבא.",
 	"Particles pass over it. No piece can be placed here.": "חלקיקים עוברים מעליו. אי אפשר להציב כאן אופרטור.",
-	"Collects %s particles.": "קולט חלקיקי %s.",
-	"Collects particles of any type.": "קולט חלקיקים מכל סוג.",
 	"A particle of another type is lost here.": "חלקיק מסוג אחר הולך לאיבוד כאן.",
 	"No piece can be placed here.": "אי אפשר להציב כאן אופרטור.",
 	"any type": "כל סוג",
@@ -119,10 +112,6 @@
 	"Level %d: %s": "שלב %d: %s",
 	"Start": "התחלה",
 	"Stamina back: %s.": "הסיבולת עלתה: %s.",
-	"Pulse started. Wave %d of %d. %d particles enter the grid.": [
-		"הפולס התחיל. גל %d מתוך %d. %d חלקיק נכנס לרשת.",
-		"הפולס התחיל. גל %d מתוך %d. %d חלקיקים נכנסים לרשת."
-	],
 	"Solution step failed: %s": "צעד בפתרון נכשל: %s",
 	"Nothing armed.": "אין אופרטור מוכן.",
 	"%s armed, facing %s. %d left.": "%s מוכן להצבה, פונה %s. נשארו: %d.",
@@ -154,7 +143,6 @@
 		"%d חלקיקים בתא הזה; וגם %s."
 	],
 	"%s, piece facing %s.": "%s, אופרטור שפונה %s.",
-	"%s, piece, %s": "%s, אופרטור, %s",
 	"Facing %s.": "פונה %s.",
 	"Selected.": "נבחר.",
 	"Press %s to place the %s facing %s.": "ללחוץ %s כדי להציב את %s כשהוא פונה %s.",
@@ -182,14 +170,6 @@
 	"Wave %d: +%s": "גל %d: ‎+%s",
 	"PERFECT WAVE": "גל מושלם",
 	"NOTHING LOST": "כלום לא אבד",
-	"Wave %d of %d finished. %d collected, %d lost. Plus %d points, combo multiplier %d.": [
-		"גל %d מתוך %d הסתיים. נקלטו: %d, אבדו: %d. ועוד %d נקודה, מכפיל קומבו %d.",
-		"גל %d מתוך %d הסתיים. נקלטו: %d, אבדו: %d. ועוד %d נקודות, מכפיל קומבו %d."
-	],
-	"Wave %d of %d finished. %d collected, %d lost. Plus %d points.": [
-		"גל %d מתוך %d הסתיים. נקלטו: %d, אבדו: %d. ועוד %d נקודה.",
-		"גל %d מתוך %d הסתיים. נקלטו: %d, אבדו: %d. ועוד %d נקודות."
-	],
 	"Perfect wave.": "גל מושלם.",
 	"Chaos %d percent.": "כאוס %d אחוז.",
 	"Score %d.": "ניקוד %d.",
@@ -208,7 +188,7 @@
 	"Press %s for the hint.": "ללחוץ %s לרמז.",
 	"Language: %s": "שפה: %s",
 	"Next: wave %d of %d, %s.": "הבא: גל %d מתוך %d, %s.",
-	"Its countdown of %s starts in %s.": "הספירה לאחור שלו, %s, מתחילה בעוד %s.",
+	"Its countdown is %s long.": "הספירה לאחור שלו נמשכת %s.",
 	"Auto-pulse in %s. Pulse earlier when you are ready.": "פולס אוטומטי בעוד %s. אפשר לשלוח פולס קודם, כשמוכנים.",
 	"%s left before the auto-pulse.": "עוד %s עד הפולס האוטומטי.",
 	"Total time %s.": "זמן כולל %s.",
@@ -606,7 +586,7 @@
 	"Screen-reader announcements": "הודעות לקורא מסך",
 	"Describes what happens in the game to screen readers.": "מתאר לקוראי מסך מה קורה במשחק.",
 	"Show announcements as text": "הצגת הודעות כטקסט",
-	"Shows every announcement at the bottom of the screen for a few seconds.": "מציג כל הודעה בתחתית המסך לכמה שניות.",
+	"Shows announcements as text, two lines at a time. Tap the screen or press a key to take it away.": "מציג הודעות כטקסט, שתי שורות בכל פעם. להקיש על המסך או ללחוץ על מקש כדי להסיר אותו.",
 	"Mute": "השתקה",
 	"Silences all sound and music.": "משתיק את כל הצלילים והמוזיקה.",
 	"Sound effects volume": "עוצמת אפקטים קוליים",
@@ -828,7 +808,7 @@
 	"The chaos gauge is highlighted.": "מד הכאוס מודגש.",
 	"The score is highlighted.": "הניקוד מודגש.",
 	"The hint button is highlighted.": "כפתור הרמז מודגש.",
-	"Press %s for the next step, %s to go back, %s to skip the tutorial.": "ללחוץ %s לצעד הבא, %s כדי לחזור, %s כדי לדלג על ההדרכה.",
+	"Press %s for the next step, %s to go back, %s to hear a step again, %s to skip the tutorial.": "ללחוץ %s לצעד הבא, %s כדי לחזור, %s כדי לשמוע צעד שוב, %s כדי לדלג על ההדרכה.",
 	"Piece tray": "מגש האופרטורים",
 	"Next wave": "הגל הבא",
 	"Score": "ניקוד",
@@ -972,6 +952,18 @@
 	],
 	"%s %s facing %s, emits nothing next wave": "%s %s פונה %s, לא פולט כלום בגל הבא",
 	"%s for %s, %d of %d delivered": "%s עבור %s, נמסרו: %d מתוך %d",
+	"%s for %s, %d of %d after the pulse": "%s עבור %s, %d מתוך %d אחרי הפולס",
+	"%s for %s, %d of %d after the pulse: %d too many": [
+		"%s עבור %s, %d מתוך %d אחרי הפולס: %d יותר מדי",
+		"%s עבור %s, %d מתוך %d אחרי הפולס: %d יותר מדי"
+	],
+	"%s for %s, %s, needs %d in total": "%s עבור %s, %s, צריך %d בסך הכול",
+	"Goals: %s.": [
+		"היעד: %s.",
+		"היעדים: %s."
+	],
+	"%s, %s. Ready: tap or press %s to pulse.": "%s, %s. מוכן: הקישו או לחצו %s כדי לשלוח פולס.",
+	"You are here: %s.": "אתם כאן: %s.",
 	"A %s: a particle that runs into it is lost. No piece can be placed here.": "%s: חלקיק שפוגע בו הולך לאיבוד. אי אפשר להציב כאן אופרטור.",
 	"cell is a %s": "התא הוא %s",
 	"cell is an %s": "התא הוא %s",
@@ -1022,10 +1014,6 @@
 	"Waiting: -%d": "המתנה: ‎-%d",
 	"Care: +%d": "אכפתיות: ‎+%d",
 	"Wave %d: -%s": "גל %d: ‎-%s",
-	"Wave %d of %d finished. %d collected, %d lost. Minus %d points.": [
-		"גל %d מתוך %d הסתיים. נקלטו: %d, אבדו: %d. פחות %d נקודה.",
-		"גל %d מתוך %d הסתיים. נקלטו: %d, אבדו: %d. פחות %d נקודות."
-	],
 	"Here is how this level works.": "כך עובד השלב הזה.",
 	"The tutorial opens while you plan a wave.": "ההדרכה נפתחת בזמן תכנון גל.",
 	"You can open the tutorial on your next try.": "אפשר לפתוח את ההדרכה בניסיון הבא.",
@@ -1089,7 +1077,7 @@
 	"{key:rewind_wave} rewind": "{key:rewind_wave} אחורה",
 	"{key:show_hint} hint": "{key:show_hint} רמז",
 	"{key:open_tutorial} tutorial": "{key:open_tutorial} הדרכה",
-	"{key:select_op_1}-{key:select_op_4} pick": "{key:select_op_1}-{key:select_op_4} בחירה",
+	"%s pick": "%s בחירה",
 	"{key:start_pulse} pulse": "{key:start_pulse} פולס",
 	"%s · %s (key hint list)": "%s · %s",
 	"This cell is taken. Pick an empty cell, or move the piece first.": "התא הזה תפוס. לבחור תא ריק, או להזיז קודם את האופרטור.",
@@ -1239,10 +1227,10 @@
 	],
 	"Hint: %s, where %s particles reach an %s that would get too many.": "רמז: %s, שם חלקיקי %s מגיעים ל־%s שיקבל יותר מדי.",
 	"%s: %d of %d after the pulse.": "%s: %d מתוך %d אחרי הפולס.",
-	"%s, ready: tap or press %s to pulse.": "%s, מוכן: הקישו או לחצו %s כדי לשלוח פולס.",
 	"%s facing %s.": "%s פונה %s.",
 	"Cell cleared.": "התא התפנה.",
 	"Press %s on a placed %s to take it back.": "ללחוץ %s על %s מוצב כדי להחזיר אותו.",
+	"Press %s on a placed piece to take it back.": "ללחוץ %s על אופרטור מוצב כדי להחזיר אותו.",
 	"Tap to turn. After up, a tap takes it away. Drag to move.": "להקיש כדי לסובב. כשהוא פונה למעלה, הקשה מסירה אותו. לגרור כדי להזיז.",
 	"Tap or press %s to turn. After up, a tap takes it away. Drag to move.": "להקיש או ללחוץ %s כדי לסובב. כשהוא פונה למעלה, הקשה מסירה אותו. לגרור כדי להזיז.",
 	"Tap to turn. After up, a tap takes it away. Drag to move, %s to remove.": "להקיש כדי לסובב. כשהוא פונה למעלה, הקשה מסירה אותו. לגרור כדי להזיז, %s כדי להסיר.",
@@ -1253,29 +1241,11 @@
 	"%s turns it, and takes it away after up. %s rotates it, %s removes it.": "%s מסובב, וכשהוא פונה למעלה מסיר. %s מסובב, %s מסיר.",
 	"Level %d: %s. Start on %s.": "שלב %d: %s. מתחילים ב%s.",
 	"Level %d: %s.": "שלב %d: %s.",
-	"Pulse started. %d particles enter the grid.": [
-		"הפולס התחיל. %d חלקיק נכנס לרשת.",
-		"הפולס התחיל. %d חלקיקים נכנסים לרשת."
-	],
 	"Tap the %s to send this wave.": "להקיש על %s כדי לשלוח את הגל הזה.",
 	"Now tap the %s, or press %s on it.": "עכשיו להקיש על %s, או ללחוץ %s עליו.",
 	"Press %s to skip.": "ללחוץ %s כדי לדלג.",
-	"Wave finished. %d collected, %d lost. Minus %d points.": [
-		"הגל הסתיים. נקלטו: %d, אבדו: %d. פחות %d נקודה.",
-		"הגל הסתיים. נקלטו: %d, אבדו: %d. פחות %d נקודות."
-	],
-	"Wave finished. %d collected, %d lost. Plus %d points, combo multiplier %d.": [
-		"הגל הסתיים. נקלטו: %d, אבדו: %d. ועוד %d נקודה, מכפיל קומבו %d.",
-		"הגל הסתיים. נקלטו: %d, אבדו: %d. ועוד %d נקודות, מכפיל קומבו %d."
-	],
-	"Wave finished. %d collected, %d lost. Plus %d points.": [
-		"הגל הסתיים. נקלטו: %d, אבדו: %d. ועוד %d נקודה.",
-		"הגל הסתיים. נקלטו: %d, אבדו: %d. ועוד %d נקודות."
-	],
 	"Tap an %s to send this wave.": "להקיש על %s כדי לשלוח את הגל הזה.",
 	"Now tap an %s, or press %s on one.": "עכשיו להקיש על %s, או ללחוץ %s על אחד מהם.",
-	"Pulse finished. %d collected, %d lost.": "הפולס הסתיים. נקלטו: %d, אבדו: %d.",
-	"Wave %d of %d finished. %d collected, %d lost.": "גל %d מתוך %d הסתיים. נקלטו: %d, אבדו: %d.",
 	"Level complete. %d stars.": [
 		"השלב הושלם. %d כוכב.",
 		"השלב הושלם. %d כוכבים."
@@ -1416,6 +1386,7 @@
 	"Tap a piece first.": "קודם להקיש על אופרטור.",
 	"Tap a piece (keys %s), then an empty cell.": "להקיש על אופרטור (מקשים %s) ואז על תא ריק.",
 	"Tap %s, then an empty cell.": "להקיש על %s ואז על תא ריק.",
+	"Tap %s (key %s), then an empty cell.": "להקיש על %s (מקש %s) ואז על תא ריק.",
 	"Tap an empty cell, or press Pulse.": "להקיש על תא ריק, או ללחוץ על פולס.",
 	"Tap an empty cell, or an %s.": "להקיש על תא ריק, או על %s.",
 	"Tap an empty cell, or the %s.": "להקיש על תא ריק, או על %s.",
@@ -1449,6 +1420,7 @@
 	"Keep holding to take it back.": "להמשיך להחזיק כדי להחזיר אותו.",
 	"Drop it on an empty cell.": "לשחרר על תא ריק.",
 	"No %s left. Tap a placed %s until it is gone.": "לא נשארו %s. להקיש על %s מוצב עד שייעלם.",
+	"No piece left. Tap a placed piece until it is gone.": "לא נשארו אופרטורים. להקיש על אופרטור מוצב עד שייעלם.",
 	"Tap a placed %s until it is gone.": "להקיש על %s מוצב עד שייעלם.",
 	"No %s left.": "לא נשארו %s.",
 	"Pick an empty cell.": "לבחור תא ריק.",
@@ -1739,9 +1711,11 @@
 	"End wave %d with chaos inside the %s zone, from %d%% to %d%%. The best play does; this try ended below it.": "לסיים את גל %d עם כאוס בתוך אזור %s, בין %d%% ל־%d%%. הפתרון הטוב ביותר עושה את זה; הניסיון הזה נגמר מתחת לאזור.",
 	"The level ended too early. Later the best play sends %s through %s. Keep the level going to get there.": "השלב נגמר מוקדם מדי. בהמשך הפתרון הטוב ביותר שולח את %s דרך %s. להמשיך את השלב כדי להגיע לשם.",
 	"Nothing reached an %s.": "שום דבר לא הגיע ל־%s.",
+	"Nothing was collected.": "שום דבר לא נקלט.",
 	"Some particles were lost.": "כמה חלקיקים אבדו.",
 	"A %s was given more than %d.": "%s קיבל יותר מ־%d.",
 	"Chaos ended outside the %s zone.": "הכאוס היה בסוף מחוץ לאזור %s.",
+	"Chaos must end in the %s zone, %d to %d percent.": "הכאוס צריך להסתיים באזור %s, בין %d ל־%d אחוז.",
 	"Perfect wave": "גל מושלם",
 	"Bigger numbers": "מספרים גדולים יותר",
 	"Fewer pieces": "פחות אופרטורים",
@@ -1823,11 +1797,43 @@
 		"%d חלקיק נקלט, בשווי %d בסך הכול.",
 		"%d חלקיקים נקלטו, בשווי %d בסך הכול."
 	],
+	"Pulse started.": "הפולס התחיל.",
+	"Wave %d of %d.": "גל %d מתוך %d.",
+	"%d particles enter the grid.": [
+		"%d חלקיק נכנס לרשת.",
+		"%d חלקיקים נכנסים לרשת."
+	],
+	"%d particles enter the grid, worth %d in all.": [
+		"%d חלקיק נכנס לרשת, בשווי %d בסך הכול.",
+		"%d חלקיקים נכנסים לרשת, בשווי %d בסך הכול."
+	],
+	"Wave %d of %d finished.": "גל %d מתוך %d הסתיים.",
+	"Pulse finished.": "הפולס הסתיים.",
+	"%d particles lost, worth %d in all.": [
+		"%d חלקיק אבד, בשווי %d בסך הכול.",
+		"%d חלקיקים אבדו, בשווי %d בסך הכול."
+	],
+	"It ran into an %s that does not take its type.": "הוא נתקל ב־%s שלא מקבל את הסוג שלו.",
+	"They ran into an %s that does not take their type.": "הם נתקלו ב־%s שלא מקבל את הסוג שלהם.",
+	"%d of them ran into an %s that does not take their type.": [
+		"%d מהם נתקל ב־%s שלא מקבל את הסוג שלו.",
+		"%d מהם נתקלו ב־%s שלא מקבל את הסוג שלהם."
+	],
+	"Nothing was lost.": "כלום לא אבד.",
+	"Plus %d points.": [
+		"ועוד %d נקודה.",
+		"ועוד %d נקודות."
+	],
+	"Minus %d points.": [
+		"פחות %d נקודה.",
+		"פחות %d נקודות."
+	],
 	"A particle holds at most %d, so %d is destroyed.": "חלקיק מחזיק לכל היותר %d, ולכן עודף של %d נהרס.",
+	"%s added %d.": "%s הוסיף %d.",
+	"%s took away %d.": "%s הסיר %d.",
 	"This pulse would destroy %d here: a particle holds at most %d.": "הפולס הזה יהרוס כאן %d: חלקיק מחזיק לכל היותר %d.",
 	"Time: planning + pulse": "זמן: תכנון + פולס",
 	"%s particle worth %d, %s": "חלקיק %s בשווי %d, %s",
-	"Emits %s particles worth %d each, travelling %s, when you pulse.": "כששולחים פולס, פולט חלקיקי %s בשווי %d כל אחד, שנעים %s.",
 	"Nothing required: %d delivered.": "לא נדרש דבר. נמסרו: %d.",
 	"Done: %d of %d delivered.": "הושלם. נמסרו: %d מתוך %d.",
 	"Needs %d in total: %d delivered, %d to go.": "צריך %d בסך הכול. נמסרו: %d, נשארו: %d.",

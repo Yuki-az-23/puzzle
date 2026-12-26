@@ -64,6 +64,10 @@ extends SceneTree
 ##     same marks and the cells' "Follow me: ..." notes written in the new
 ##     language (Dutch, then English again), with no second animation and
 ##     no second "Follow me." announcement.
+##   - what is heard of it on the web: the level and the language, and no
+##     "You are here" for a cell, since the focus goes back to the flag; a
+##     click on the cell the cursor stands on takes it from there. After a
+##     change in Settings the focus is on the board, and it says where.
 ## Any engine or script error logged on the way fails the run.
 ##
 ## SaveManager and SettingsManager are pointed at scratch files; the
@@ -82,6 +86,7 @@ const UiStyle := preload("res://src/ui/ui_style.gd")
 const BoardLayout := preload("res://src/ui/board_layout.gd")
 const GameBoardScript := preload("res://src/main/game_board.gd")
 const HintPlanner := preload("res://src/systems/hint_planner.gd")
+const CursorSpeech := preload("res://src/ui/cursor_speech.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_language_smoke_save.cfg"
@@ -252,6 +257,7 @@ func _run() -> void:
 	await _test_reveal_after_reload()
 	await _test_follow_notes_follow_language()
 	await _test_hint_follows_language()
+	await _test_heard_after_a_change()
 
 	_section("teardown")
 	_main.queue_free()
@@ -1294,6 +1300,61 @@ func _test_hint_follows_language() -> void:
 		_check(line == wanted and not line.is_empty() and (line == english) == (to == I18n.ENGLISH), "-> %s: in that language ('%s')" % [to, line])
 		_check(int((now.get(&"session") as Object).get(&"hints_used")) == 2, "-> %s: two presses, as before" % to)
 		board = now
+
+
+func _cell(board: Control, pos: Vector2i) -> Control:
+	return (board.get(&"_cells") as Dictionary)[pos]
+
+
+## THE PLACE LINE (GameBoard) is for a cell that has the focus.
+func _test_heard_after_a_change() -> void:
+	_section("what is heard of a language change on the board")
+	CursorSpeech.web_override = 1
+	var heard: PackedStringArray = PackedStringArray()
+	var listen: Callable = func(text: String) -> void: heard.append(text)
+	_events.connect(&"announce", listen)
+	await _navigate(&"game", {"level_number": 4})
+	var board: Control = _screen() as Control
+	var cell: Vector2i = Vector2i(1, 1)
+	_cell(board, cell).grab_focus()
+	await _frames(2)
+	(board.get_node(^"HUD").get(&"language_picker").call(&"opener") as Button).grab_focus()
+	heard.clear()
+	_settings.call(&"set_language", &"nl")
+	await _await_reload()
+	board = _screen() as Control
+	var flag: Button = board.get_node(^"HUD").get(&"language_picker").call(&"opener")
+	_check(_focus() == flag and board.get(&"_cursor") == cell, "the focus is on the flag, the cursor on its cell (%s, %s)" % [_focus(), board.get(&"_cursor")])
+	_check(heard == PackedStringArray([I18n.t("Level %d: %s.") % [4, I18n.t_data("Detour")], "Taal: Nederlands"]), "the level and the language are said, and no place (%s)" % str(heard))
+	# A click on the cell where the cursor stands already (TapGuard: no press
+	# counts in the first moment of a new screen).
+	await create_timer(0.4).timeout
+	var at: Vector2 = _cell(board, cell).get_global_rect().get_center()
+	for down: bool in [true, false]:
+		var press: InputEventMouseButton = InputEventMouseButton.new()
+		press.button_index = MOUSE_BUTTON_LEFT
+		press.pressed = down
+		press.position = at
+		press.global_position = at
+		press.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
+		root.push_input(press, true)
+		await _frames(1)
+	_check(_focus() == _cell(board, cell), "a click on that cell takes the focus from the flag (%s)" % _focus())
+	var session: GameSession = board.get(&"session")
+	var stood: int = session.grid.operator_count()
+	await _tap(&"ui_accept")
+	_check(stood == 1 and session.get_operator(cell) != null and session.get_operator(cell).dir == GameTypes.DIR_DOWN, "and Enter turns the piece it placed")
+	# In Settings, and back.
+	var state: Dictionary = board.call(&"get_resume_state")
+	await _navigate(&"settings", {"return_screen": &"game", "return_params": {"level_number": 4, "resume": state}})
+	_settings.call(&"set_language", I18n.ENGLISH)
+	await _await_reload()
+	heard.clear()
+	await _navigate(&"game", {"level_number": 4, "resume": state})
+	board = _screen() as Control
+	_check(_focus() == _cell(board, cell) and heard[-1] == "You are here: %s." % (_focus() as Control).accessibility_name, "after a change in Settings the board says where the cursor is (%s)" % str(heard))
+	_events.disconnect(&"announce", listen)
+	CursorSpeech.web_override = -1
 
 
 ## The board's action log (spec 15.28): its events, and their kinds.

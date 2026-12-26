@@ -255,6 +255,9 @@ const LineMesh := preload("res://src/ui/look/line_mesh.gd")
 const ObserverRing := preload("res://src/grid/observer_ring.gd")
 const HudIcons := preload("res://src/ui/hud_icons.gd")
 
+## describe_kind(): no number after the pulse to say (an Observer whose number
+## stays, any other cell).
+const NO_FORECAST: Vector2i = Vector2i(-1, 0)
 ## The glass square's inset and corner radius as shares of the cell.
 const GLASS_INSET: float = 0.07
 const GLASS_RADIUS: float = 0.16
@@ -1222,8 +1225,11 @@ func where() -> String:
 
 ## What the cell itself is, without operators or particles:
 ## "Empty cell", "Barrier", "Amplitude Emitter facing right, emits 2 next
-## wave", "Observer for Amplitude, 3 of 7 delivered".
-func describe_kind() -> String:
+## wave", "Observer for Amplitude, 3 of 7 delivered". `after`: what the
+## planned pulse leaves an Observer with, (held, need), where that differs from
+## now; it is the number its ring shows, so the words have it too: "Observer
+## for Amplitude, 7 of 7 after the pulse", over its need "...: 2 too many".
+func describe_kind(after: Vector2i = NO_FORECAST) -> String:
 	match kind:
 		GameTypes.CellKind.WALL:
 			return Names.BARRIER
@@ -1242,8 +1248,27 @@ func describe_kind() -> String:
 					type_name, Names.EMITTER, facing, source_next_count]
 			return I18n.t("%s %s facing %s, emits nothing next wave") % [type_name, Names.EMITTER, facing]
 		GameTypes.CellKind.COLLECTOR:
+			if after.x > after.y:
+				var over: int = after.x - after.y
+				return I18n.fill_over(
+					I18n.tn("%s for %s, %d of %d after the pulse: one too many", "%s for %s, %d of %d after the pulse: %d too many", over),
+					[Names.OBSERVER, accepts_text(), after.x, after.y], over)
+			if after.x >= 0:
+				return I18n.t("%s for %s, %d of %d after the pulse") % [Names.OBSERVER, accepts_text(), after.x, after.y]
 			return I18n.t("%s for %s, %d of %d delivered") % [Names.OBSERVER, accepts_text(), delivered, need]
 	return I18n.t("Empty cell")
+
+
+## What an Observer asks for, said once as a level opens: "Observer for
+## Amplitude, row 3, column 3, needs 3 in total", its tag in front as in
+## tagged_kind(). "" for any other cell.
+func describe_goal() -> String:
+	if kind != GameTypes.CellKind.COLLECTOR:
+		return ""
+	var goal: String = I18n.t("%s for %s, %s, needs %d in total") % [Names.OBSERVER, accepts_text(), where(), need]
+	if not show_index:
+		return goal
+	return I18n.t_noted("%s: %s (the tag of a cell, what the cell is)") % [index_tag(), goal]
 
 
 ## An Emitter where `only_wave`: what it emits; once that is sent, only what
@@ -1264,12 +1289,12 @@ func _only_wave_kind(type_name: String, facing: String) -> String:
 ## Emitters or Observers (`show_index`): "E2: Frequency Emitter facing down,
 ## emits 3 next wave". The cell's accessible name and what is spoken for a
 ## tap, a hold or Confirm on the cell use it, so the tag is there also where
-## none is drawn (SMALL CELLS in the header).
-func tagged_kind() -> String:
+## none is drawn (SMALL CELLS in the header). `after` as in describe_kind().
+func tagged_kind(after: Vector2i = NO_FORECAST) -> String:
 	var tag: String = index_tag() if show_index else ""
 	if tag.is_empty():
-		return describe_kind()
-	return I18n.t_noted("%s: %s (the tag of a cell, what the cell is)") % [tag, describe_kind()]
+		return describe_kind(after)
+	return I18n.t_noted("%s: %s (the tag of a cell, what the cell is)") % [tag, describe_kind(after)]
 
 
 ## Every text the cell draws now: [{text, size, rect}], `rect` the text's
@@ -1403,33 +1428,20 @@ static func _glyph_box(face: Font, text: String, px: int, at: Vector2) -> Rect2:
 	return Rect2(at - half, half * 2.0)
 
 
-## What the cell does, for its accessibility_description (spec 14.1): a
-## Barrier stops particles, an Emitter says what it emits and on the next
-## wave, an Observer what it needs and what is left. "" for an empty cell (the
-## board writes the placement instructions there). Every cell that is not
-## empty also says that no operator can be placed on it.
+## What the cell does, for its accessibility_description (spec 14.1): what its
+## name (describe_kind()) leaves out, for it is heard after that. A Barrier
+## stops particles, an Emitter lets them pass, an Observer says what is left to
+## deliver. "" for an empty cell (the board writes the placement instructions
+## there). Every cell that is not empty also says that no operator can be
+## placed on it.
 func describe_role() -> String:
 	match kind:
 		GameTypes.CellKind.WALL:
 			return I18n.t("A %s: a particle that runs into it is lost. No piece can be placed here.") % Names.BARRIER
 		GameTypes.CellKind.SOURCE:
-			var sentences: PackedStringArray = PackedStringArray()
-			sentences.append(I18n.t("Emits %s particles worth %d each, travelling %s, when you pulse.") % [
-				GameTypes.particle_phrase(source_type), source_density, GameTypes.dir_word(source_dir)])
-			# With one wave the cell's name says how many.
-			if not only_wave:
-				if source_next_count > 0:
-					sentences.append(I18n.tn("Next wave: %d particle.", "Next wave: %d particles.", source_next_count) % source_next_count)
-				else:
-					sentences.append(I18n.t("Emits nothing on the next wave."))
-			sentences.append(I18n.t("Particles pass over it. No piece can be placed here."))
-			return " ".join(sentences)
+			return I18n.t("Particles pass over it. No piece can be placed here.")
 		GameTypes.CellKind.COLLECTOR:
 			var sentences: PackedStringArray = PackedStringArray()
-			if _accepts_any():
-				sentences.append(I18n.t("Collects particles of any type."))
-			else:
-				sentences.append(I18n.t("Collects %s particles.") % accepts_text())
 			if need <= 0:
 				sentences.append(I18n.t("Nothing required: %d delivered.") % delivered)
 			elif GameTypes.zone_state(delivered, need) == GameTypes.ZONE_OVER:

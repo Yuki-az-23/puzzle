@@ -394,7 +394,7 @@ func test_an_emitter_names_no_wave_on_a_board_that_has_one() -> void:
 	cell.set_source(0, GameTypes.ParticleType.RED, GameTypes.DIR_DOWN, 1)
 	cell.set_next_count(2)
 	assert_eq(cell.describe_kind(), "Amplitude Emitter facing down, emits 2")
-	assert_eq(cell.describe_role(), "Emits Amplitude circle particles worth 1 each, travelling down, when you pulse. Particles pass over it. No piece can be placed here.")
+	assert_eq(cell.describe_role(), "Particles pass over it. No piece can be placed here.")
 	cell.set_source(0, GameTypes.ParticleType.RED, GameTypes.DIR_DOWN, 3)
 	assert_eq(cell.describe_kind(), "Amplitude Emitter facing down, each particle worth 3, emits 2")
 	# Once the pulse has played (0.43.1): what it is, not "nothing next wave".
@@ -414,23 +414,23 @@ func test_cell_roles() -> void:
 	cell.set_wall()
 	assert_true(cell.describe_role().contains("lost"), "a wall says what it does")
 
+	# The name comes first wherever the role is said (WHAT A CELL SAYS in
+	# GameBoard): what it has is not said twice, and a silent Emitter is not
+	# said to emit "when you pulse".
 	cell.configure(Vector2i(0, 0))
 	cell.set_source(0, GameTypes.ParticleType.BLUE, GameTypes.DIR_DOWN, 3)
+	for count: int in [2, 0]:
+		cell.set_next_count(count)
+		assert_eq(cell.describe_role(), "Particles pass over it. No piece can be placed here.", "%d next wave" % count)
 	cell.set_next_count(2)
-	var source_text: String = cell.describe_role()
-	assert_true(source_text.contains("Frequency square particles"), source_text)
-	assert_true(source_text.contains("worth 3"), source_text)
-	assert_true(source_text.contains("travelling down"), source_text)
-	assert_true(source_text.contains("Next wave: 2 particles"), source_text)
-	cell.set_next_count(0)
-	assert_true(cell.describe_role().contains("nothing on the next wave"))
+	assert_eq(cell.describe_kind(), "Frequency Emitter facing down, each particle worth 3, emits 2 next wave", "the name says the rest")
 
 	cell.configure(Vector2i(1, 1))
 	var accepts: Array[int] = [GameTypes.ParticleType.RED]
 	cell.set_collector(0, accepts, 7)
 	cell.set_delivered(3)
 	var collector_text: String = cell.describe_role()
-	assert_true(collector_text.contains("Collects Amplitude particles"), collector_text)
+	assert_true(collector_text.begins_with("Needs 7 in total: "), "what it takes is in its name: " + collector_text)
 	assert_true(collector_text.contains("3 delivered, 4 to go"), collector_text)
 	assert_true(collector_text.contains("another type is lost"), collector_text)
 	cell.set_delivered(7)
@@ -443,7 +443,7 @@ func test_cell_roles() -> void:
 	var any: Array[int] = [0, 1, 2, 3]
 	cell.set_collector(1, any, 2)
 	assert_false(cell.describe_role().contains("another type"), "any type: nothing is rejected")
-	assert_true(cell.describe_role().begins_with("Collects particles of any type."), cell.describe_role())
+	assert_true(cell.describe_kind().begins_with("Observer for any type"), "its name says so: " + cell.describe_kind())
 	cell.free()
 
 

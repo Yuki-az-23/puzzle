@@ -202,7 +202,8 @@ static func pick_first(facts: Facts) -> PackedStringArray:
 	var first: String = I18n.t("Tap %s first.") % name if one else I18n.t("Tap a piece first.")
 	var whole: String = ""
 	if not facts.select_keys.is_empty():
-		whole = I18n.t("Tap a piece (keys %s), then an empty cell.") % facts.select_keys
+		whole = I18n.t("Tap %s (key %s), then an empty cell.") % [name, facts.select_keys] if one \
+			else I18n.t("Tap a piece (keys %s), then an empty cell.") % facts.select_keys
 	else:
 		var names: PackedStringArray = PackedStringArray()
 		for type: int in facts.left:

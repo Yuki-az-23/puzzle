@@ -72,15 +72,7 @@
 	},
 	"row %d, column %d": "wiersz %d, kolumna %d",
 	"Empty cell": "Puste pole",
-	"Next wave: %d particles.": [
-		"W następnej fali: %d cząstka.",
-		"W następnej fali: %d cząstki.",
-		"W następnej fali: %d cząstek."
-	],
-	"Emits nothing on the next wave.": "W następnej fali nic nie emituje.",
 	"Particles pass over it. No piece can be placed here.": "Cząstki przelatują nad tym polem. Nie można tu postawić operatora.",
-	"Collects %s particles.": "Zbiera cząstki: %s.",
-	"Collects particles of any type.": "Zbiera cząstki dowolnego typu.",
 	"A particle of another type is lost here.": "Cząstka innego typu tutaj przepada.",
 	"No piece can be placed here.": "Nie można tu postawić operatora.",
 	"any type": "dowolny typ",
@@ -97,11 +89,6 @@
 	"Level %d: %s": "Poziom %d: %s",
 	"Start": "Start",
 	"Stamina back: %s.": "Wytrzymałość odnowiona: %s.",
-	"Pulse started. Wave %d of %d. %d particles enter the grid.": [
-		"Impuls wysłany. Fala %d z %d. Na siatkę wchodzi %d cząstka.",
-		"Impuls wysłany. Fala %d z %d. Na siatkę wchodzą %d cząstki.",
-		"Impuls wysłany. Fala %d z %d. Na siatkę wchodzi %d cząstek."
-	],
 	"Solution step failed: %s": "Krok rozwiązania nie powiódł się: %s",
 	"Nothing armed.": "Nic nie wybrano.",
 	"%s armed, facing %s. %d left.": "Wybrano %s, kierunek %s. Zostało: %d.",
@@ -136,7 +123,6 @@
 		"%d cząstek na tym polu; do tego %s."
 	],
 	"%s, piece facing %s.": "%s, operator skierowany %s.",
-	"%s, piece, %s": "%s, operator, %s",
 	"Facing %s.": "Skierowany %s.",
 	"Selected.": "Zaznaczony.",
 	"Press %s to place the %s facing %s.": "Naciśnij %s, aby postawić %s (kierunek %s).",
@@ -164,16 +150,6 @@
 	"Wave %d: +%s": "Fala %d: +%s",
 	"PERFECT WAVE": "IDEALNA FALA",
 	"NOTHING LOST": "NIC NIE PRZEPADŁO",
-	"Wave %d of %d finished. %d collected, %d lost. Plus %d points, combo multiplier %d.": [
-		"Fala %d z %d skończona. Zebrano %d, zgubiono %d. Plus %d punkt, mnożnik kombo %d.",
-		"Fala %d z %d skończona. Zebrano %d, zgubiono %d. Plus %d punkty, mnożnik kombo %d.",
-		"Fala %d z %d skończona. Zebrano %d, zgubiono %d. Plus %d punktów, mnożnik kombo %d."
-	],
-	"Wave %d of %d finished. %d collected, %d lost. Plus %d points.": [
-		"Fala %d z %d skończona. Zebrano %d, zgubiono %d. Plus %d punkt.",
-		"Fala %d z %d skończona. Zebrano %d, zgubiono %d. Plus %d punkty.",
-		"Fala %d z %d skończona. Zebrano %d, zgubiono %d. Plus %d punktów."
-	],
 	"Perfect wave.": "Idealna fala.",
 	"Chaos %d percent.": "Chaos %d procent.",
 	"Score %d.": "Wynik %d.",
@@ -193,7 +169,7 @@
 	"Press %s for the hint.": "Naciśnij %s, aby zobaczyć podpowiedź.",
 	"Language: %s": "Język: %s",
 	"Next: wave %d of %d, %s.": "Następna: fala %d z %d, %s.",
-	"Its countdown of %s starts in %s.": "Jej odliczanie (%s) zacznie się za %s.",
+	"Its countdown is %s long.": "Jej odliczanie: %s.",
 	"Auto-pulse in %s. Pulse earlier when you are ready.": "Czas do auto-impulsu: %s. Gdy wszystko gotowe, możesz wysłać impuls wcześniej.",
 	"%s left before the auto-pulse.": "Do auto-impulsu: %s.",
 	"Total time %s.": "Łączny czas: %s.",
@@ -614,7 +590,7 @@
 	"Screen-reader announcements": "Komunikaty czytnika ekranu",
 	"Describes what happens in the game to screen readers.": "Opisuje czytnikowi ekranu, co dzieje się w grze.",
 	"Show announcements as text": "Pokazuj komunikaty jako tekst",
-	"Shows every announcement at the bottom of the screen for a few seconds.": "Pokazuje każdy komunikat na dole ekranu przez kilka sekund.",
+	"Shows announcements as text, two lines at a time. Tap the screen or press a key to take it away.": "Pokazuje komunikaty jako tekst, po dwa wiersze naraz. Dotknij ekranu lub naciśnij klawisz, aby go usunąć.",
 	"Mute": "Wycisz",
 	"Silences all sound and music.": "Wycisza wszystkie dźwięki i muzykę.",
 	"Sound effects volume": "Głośność efektów",
@@ -842,7 +818,7 @@
 	"The chaos gauge is highlighted.": "Wskaźnik chaosu jest podświetlony.",
 	"The score is highlighted.": "Wynik jest podświetlony.",
 	"The hint button is highlighted.": "Przycisk podpowiedzi jest podświetlony.",
-	"Press %s for the next step, %s to go back, %s to skip the tutorial.": "Naciśnij %s, aby przejść do następnego kroku, %s, aby wrócić, %s, aby pominąć samouczek.",
+	"Press %s for the next step, %s to go back, %s to hear a step again, %s to skip the tutorial.": "Naciśnij %s, aby przejść do następnego kroku, %s, aby wrócić, %s, aby usłyszeć krok ponownie, %s, aby pominąć samouczek.",
 	"Piece tray": "Zasobnik operatorów",
 	"Next wave": "Następna fala",
 	"Score": "Wynik",
@@ -989,6 +965,20 @@
 	],
 	"%s %s facing %s, emits nothing next wave": "%s %s skierowany %s, w następnej fali nic nie emituje",
 	"%s for %s, %d of %d delivered": "%s dla: %s, dostarczono %d z %d",
+	"%s for %s, %d of %d after the pulse": "%s dla: %s, %d z %d po impulsie",
+	"%s for %s, %d of %d after the pulse: %d too many": [
+		"%s dla: %s, %d z %d po impulsie: o %d za dużo",
+		"%s dla: %s, %d z %d po impulsie: o %d za dużo",
+		"%s dla: %s, %d z %d po impulsie: o %d za dużo"
+	],
+	"%s for %s, %s, needs %d in total": "%s dla: %s, %s, potrzebuje łącznie %d",
+	"Goals: %s.": [
+		"Cel: %s.",
+		"Cele: %s.",
+		"Cele: %s."
+	],
+	"%s, %s. Ready: tap or press %s to pulse.": "%s, %s. Gotowe: dotknij lub naciśnij %s, aby wysłać impuls.",
+	"You are here: %s.": "Jesteś tutaj: %s.",
 	"A %s: a particle that runs into it is lost. No piece can be placed here.": "%s: cząstka, która w niego uderzy, przepada. Nie można tu postawić operatora.",
 	"cell is a %s": "na polu jest %s",
 	"cell is an %s": "na polu jest %s",
@@ -1040,11 +1030,6 @@
 	"Waiting: -%d": "Czekanie: -%d",
 	"Care: +%d": "Troska: +%d",
 	"Wave %d: -%s": "Fala %d: -%s",
-	"Wave %d of %d finished. %d collected, %d lost. Minus %d points.": [
-		"Fala %d z %d skończona. Zebrano %d, zgubiono %d. Minus %d punkt.",
-		"Fala %d z %d skończona. Zebrano %d, zgubiono %d. Minus %d punkty.",
-		"Fala %d z %d skończona. Zebrano %d, zgubiono %d. Minus %d punktów."
-	],
 	"Here is how this level works.": "Tak działa ten poziom.",
 	"The tutorial opens while you plan a wave.": "Samouczek otwiera się, gdy planujesz falę.",
 	"You can open the tutorial on your next try.": "Samouczek możesz otworzyć przy następnej próbie.",
@@ -1110,7 +1095,7 @@
 	"{key:rewind_wave} rewind": "{key:rewind_wave} cofnij",
 	"{key:show_hint} hint": "{key:show_hint} podpowiedź",
 	"{key:open_tutorial} tutorial": "{key:open_tutorial} samouczek",
-	"{key:select_op_1}-{key:select_op_4} pick": "{key:select_op_1}-{key:select_op_4} wybierz",
+	"%s pick": "%s wybierz",
 	"{key:start_pulse} pulse": "{key:start_pulse} impuls",
 	"%s · %s (key hint list)": "%s · %s",
 	"This cell is taken. Pick an empty cell, or move the piece first.": "To pole jest zajęte. Wybierz puste pole albo najpierw przesuń operator.",
@@ -1263,10 +1248,10 @@
 	],
 	"Hint: %s, where %s particles reach an %s that would get too many.": "Podpowiedź: %s, gdzie cząstki (%s) trafiają do %s, który dostałby za dużo.",
 	"%s: %d of %d after the pulse.": "%s: %d z %d po impulsie.",
-	"%s, ready: tap or press %s to pulse.": "%s, gotowe: dotknij lub naciśnij %s, aby wysłać impuls.",
 	"%s facing %s.": "%s: kierunek %s.",
 	"Cell cleared.": "Pole wyczyszczone.",
 	"Press %s on a placed %s to take it back.": "Naciśnij %s na postawionym operatorze %s, aby go zdjąć.",
+	"Press %s on a placed piece to take it back.": "Naciśnij %s na postawionym operatorze, aby go zdjąć.",
 	"Tap to turn. After up, a tap takes it away. Drag to move.": "Dotknij, aby obrócić. Gdy wskazuje w górę, dotknięcie go zdejmuje. Przeciągnij, aby przenieść.",
 	"Tap or press %s to turn. After up, a tap takes it away. Drag to move.": "Dotknij lub naciśnij %s, aby obrócić. Gdy wskazuje w górę, dotknięcie go zdejmuje. Przeciągnij, aby przenieść.",
 	"Tap to turn. After up, a tap takes it away. Drag to move, %s to remove.": "Dotknij, aby obrócić. Gdy wskazuje w górę, dotknięcie go zdejmuje. Przeciągnij, aby przenieść, %s, aby zdjąć.",
@@ -1277,33 +1262,11 @@
 	"%s turns it, and takes it away after up. %s rotates it, %s removes it.": "%s obraca, a gdy wskazuje w górę, zdejmuje. %s obraca, %s zdejmuje.",
 	"Level %d: %s. Start on %s.": "Poziom %d: %s. Zacznij od pola: %s.",
 	"Level %d: %s.": "Poziom %d: %s.",
-	"Pulse started. %d particles enter the grid.": [
-		"Impuls wysłany. Na siatkę wchodzi %d cząstka.",
-		"Impuls wysłany. Na siatkę wchodzą %d cząstki.",
-		"Impuls wysłany. Na siatkę wchodzi %d cząstek."
-	],
 	"Tap the %s to send this wave.": "Dotknij %s, aby wysłać tę falę.",
 	"Now tap the %s, or press %s on it.": "Teraz dotknij %s lub naciśnij na nim %s.",
 	"Press %s to skip.": "Naciśnij %s, aby pominąć.",
-	"Wave finished. %d collected, %d lost. Minus %d points.": [
-		"Fala skończona. Zebrano %d, zgubiono %d. Minus %d punkt.",
-		"Fala skończona. Zebrano %d, zgubiono %d. Minus %d punkty.",
-		"Fala skończona. Zebrano %d, zgubiono %d. Minus %d punktów."
-	],
-	"Wave finished. %d collected, %d lost. Plus %d points, combo multiplier %d.": [
-		"Fala skończona. Zebrano %d, zgubiono %d. Plus %d punkt, mnożnik kombo %d.",
-		"Fala skończona. Zebrano %d, zgubiono %d. Plus %d punkty, mnożnik kombo %d.",
-		"Fala skończona. Zebrano %d, zgubiono %d. Plus %d punktów, mnożnik kombo %d."
-	],
-	"Wave finished. %d collected, %d lost. Plus %d points.": [
-		"Fala skończona. Zebrano %d, zgubiono %d. Plus %d punkt.",
-		"Fala skończona. Zebrano %d, zgubiono %d. Plus %d punkty.",
-		"Fala skończona. Zebrano %d, zgubiono %d. Plus %d punktów."
-	],
 	"Tap an %s to send this wave.": "Dotknij %s, aby wysłać tę falę.",
 	"Now tap an %s, or press %s on one.": "Teraz dotknij %s lub naciśnij na jednym z nich %s.",
-	"Pulse finished. %d collected, %d lost.": "Impuls zakończony. Zebrano %d, zgubiono %d.",
-	"Wave %d of %d finished. %d collected, %d lost.": "Fala %d z %d skończona. Zebrano %d, zgubiono %d.",
 	"Level complete. %d stars.": [
 		"Poziom ukończony. %d gwiazdka.",
 		"Poziom ukończony. %d gwiazdki.",
@@ -1448,6 +1411,7 @@
 	"Tap a piece first.": "Wybierz operator.",
 	"Tap a piece (keys %s), then an empty cell.": "Dotknij operatora (klawisze %s), a potem pustego pola.",
 	"Tap %s, then an empty cell.": "Dotknij %s, a potem pustego pola.",
+	"Tap %s (key %s), then an empty cell.": "Dotknij %s (klawisz %s), a potem pustego pola.",
 	"Tap an empty cell, or press Pulse.": "Dotknij pustego pola lub naciśnij Impuls.",
 	"Tap an empty cell, or an %s.": "Dotknij pustego pola lub %s.",
 	"Tap an empty cell, or the %s.": "Dotknij pustego pola lub %s.",
@@ -1481,6 +1445,7 @@
 	"Keep holding to take it back.": "Trzymaj dalej, aby go zdjąć.",
 	"Drop it on an empty cell.": "Upuść go na pustym polu.",
 	"No %s left. Tap a placed %s until it is gone.": "Brak %s. Dotykaj postawionego %s, aż zniknie.",
+	"No piece left. Tap a placed piece until it is gone.": "Nie ma już operatorów. Dotykaj postawionego operatora, aż zniknie.",
 	"Tap a placed %s until it is gone.": "Dotykaj postawionego %s, aż zniknie.",
 	"No %s left.": "Brak %s.",
 	"Pick an empty cell.": "Wybierz puste pole.",
@@ -1790,9 +1755,11 @@
 	"End wave %d with chaos inside the %s zone, from %d%% to %d%%. The best play does; this try ended below it.": "Zakończ falę %d z chaosem w strefie %s, od %d%% do %d%%. Najlepsze rozwiązanie tak robi; ta próba skończyła się poniżej strefy.",
 	"The level ended too early. Later the best play sends %s through %s. Keep the level going to get there.": "Poziom skończył się za wcześnie. Później najlepsze rozwiązanie przepuszcza %s przez %s. Utrzymaj się w grze dłużej, aby tam dotrzeć.",
 	"Nothing reached an %s.": "Nic nie dotarło do %s.",
+	"Nothing was collected.": "Nic nie zebrano.",
 	"Some particles were lost.": "Część cząstek przepadła.",
 	"A %s was given more than %d.": "%s dostał więcej niż %d.",
 	"Chaos ended outside the %s zone.": "Chaos skończył poza strefą %s.",
+	"Chaos must end in the %s zone, %d to %d percent.": "Chaos musi skończyć w strefie %s, od %d do %d procent.",
 	"Perfect wave": "Idealna fala",
 	"Bigger numbers": "Większe liczby",
 	"Fewer pieces": "Mniej operatorów",
@@ -1884,11 +1851,49 @@
 		"Zebrano %d cząstki warte razem %d.",
 		"Zebrano %d cząstek wartych razem %d."
 	],
+	"Pulse started.": "Impuls wysłany.",
+	"Wave %d of %d.": "Fala %d z %d.",
+	"%d particles enter the grid.": [
+		"Na siatkę wchodzi %d cząstka.",
+		"Na siatkę wchodzą %d cząstki.",
+		"Na siatkę wchodzi %d cząstek."
+	],
+	"%d particles enter the grid, worth %d in all.": [
+		"Na siatkę wchodzi %d cząstka warta %d.",
+		"Na siatkę wchodzą %d cząstki warte razem %d.",
+		"Na siatkę wchodzi %d cząstek wartych razem %d."
+	],
+	"Wave %d of %d finished.": "Fala %d z %d skończona.",
+	"Pulse finished.": "Impuls zakończony.",
+	"%d particles lost, worth %d in all.": [
+		"Zgubiono %d cząstkę wartą %d.",
+		"Zgubiono %d cząstki warte razem %d.",
+		"Zgubiono %d cząstek wartych razem %d."
+	],
+	"It ran into an %s that does not take its type.": "Trafiła na %s, który nie przyjmuje jej typu.",
+	"They ran into an %s that does not take their type.": "Trafiły na %s, który nie przyjmuje ich typu.",
+	"%d of them ran into an %s that does not take their type.": [
+		"%d z nich trafiła na %s, który nie przyjmuje jej typu.",
+		"%d z nich trafiły na %s, który nie przyjmuje ich typu.",
+		"%d z nich trafiło na %s, który nie przyjmuje ich typu."
+	],
+	"Nothing was lost.": "Nic nie przepadło.",
+	"Plus %d points.": [
+		"Plus %d punkt.",
+		"Plus %d punkty.",
+		"Plus %d punktów."
+	],
+	"Minus %d points.": [
+		"Minus %d punkt.",
+		"Minus %d punkty.",
+		"Minus %d punktów."
+	],
 	"A particle holds at most %d, so %d is destroyed.": "Cząstka mieści najwyżej %d, więc %d przepada.",
+	"%s added %d.": "%s dodał %d.",
+	"%s took away %d.": "%s zabrał %d.",
 	"This pulse would destroy %d here: a particle holds at most %d.": "Ten impuls zniszczy tu %d: cząstka mieści najwyżej %d.",
 	"Time: planning + pulse": "Czas: planowanie + impuls",
 	"%s particle worth %d, %s": "%s: cząstka warta %d, %s",
-	"Emits %s particles worth %d each, travelling %s, when you pulse.": "Po impulsie emituje cząstki (%s) warte po %d, lecące %s.",
 	"Nothing required: %d delivered.": "Niczego nie wymaga: dostarczono %d.",
 	"Done: %d of %d delivered.": "Gotowe: dostarczono %d z %d.",
 	"Needs %d in total: %d delivered, %d to go.": "Potrzebuje łącznie %d: dostarczono %d, brakuje %d.",

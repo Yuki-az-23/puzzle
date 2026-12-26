@@ -46,22 +46,9 @@ const PARTICLE_SENSE: Dictionary = {
 	# game_board.gd: the word floated over a particle that leaves the board
 	# (reduced motion, in place of the lost-particle effect).
 	"lost": "floated over the particle itself",
-	# game_board.gd: the spoken wave summary counts particles collected and lost.
-	"Pulse finished. %d collected, %d lost.": "a count of particles",
+	# pulse_words.gd: what is said of a finished pulse, and the board's word.
+	"Nothing was lost.": "what a finished pulse says of its particles",
 	"NOTHING LOST": "what a won pulse says of its particles",
-	"Wave %d of %d finished. %d collected, %d lost.": "a count of particles",
-	"Wave %d of %d finished. %d collected, %d lost. Minus %d points.": "a count of particles",
-	"Wave %d of %d finished. %d collected, %d lost. Minus %d point.": "a count of particles",
-	"Wave %d of %d finished. %d collected, %d lost. Plus %d points, combo multiplier %d.": "a count of particles",
-	"Wave %d of %d finished. %d collected, %d lost. Plus %d point, combo multiplier %d.": "a count of particles",
-	"Wave %d of %d finished. %d collected, %d lost. Plus %d points.": "a count of particles",
-	"Wave %d of %d finished. %d collected, %d lost. Plus %d point.": "a count of particles",
-	"Wave finished. %d collected, %d lost. Minus %d points.": "a count of particles",
-	"Wave finished. %d collected, %d lost. Minus %d point.": "a count of particles",
-	"Wave finished. %d collected, %d lost. Plus %d points, combo multiplier %d.": "a count of particles",
-	"Wave finished. %d collected, %d lost. Plus %d point, combo multiplier %d.": "a count of particles",
-	"Wave finished. %d collected, %d lost. Plus %d points.": "a count of particles",
-	"Wave finished. %d collected, %d lost. Plus %d point.": "a count of particles",
 	# game_board.gd: what a cell that gets more than 9 says (CAP LOSS).
 	"%d at most: %d lost": "the number over 9",
 	"%d lost": "the number over 9",

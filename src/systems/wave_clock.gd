@@ -234,6 +234,19 @@ func _start_break() -> void:
 		break_left = 0.0
 
 
+## Wave 1's EVENT_START with no time gone, once: the board says the countdown
+## before the long lines of a level's start. [] where none is due; else the
+## first advance() has it.
+func begin_now() -> Array[Dictionary]:
+	var events: Array[Dictionary] = []
+	if phase != PHASE_PLAN or not _start_pending:
+		return events
+	_start_pending = false
+	if is_auto() and not _fired:
+		events.append({"kind": EVENT_START, "seconds": seconds_left()})
+	return events
+
+
 ## Moves time on by `delta` seconds; nothing moves while `p_held`. Returns the
 ## events of this step (see the header).
 func advance(delta: float, p_held: bool = false) -> Array[Dictionary]:
@@ -254,10 +267,7 @@ func advance(delta: float, p_held: bool = false) -> Array[Dictionary]:
 			if spill > 0.0:
 				events.append_array(_count_down(spill, false))
 		PHASE_PLAN:
-			if _start_pending:
-				_start_pending = false
-				if is_auto() and not _fired:
-					events.append({"kind": EVENT_START, "seconds": seconds_left()})
+			events.append_array(begin_now())
 			events.append_array(_count_down(delta, true))
 		PHASE_REPLAY:
 			replay_elapsed += delta

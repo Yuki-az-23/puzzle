@@ -120,3 +120,20 @@ func test_a_negative_delta_does_not_count() -> void:
 	speech.moved()
 	assert_false(speech.step(-5.0), "time never runs backwards")
 	assert_true(speech.step(SETTLE), "the settle still ends on time")
+
+
+## A ready Observer's name is two sentences: a note after it is a third.
+func test_a_name_that_ends_in_a_full_stop_takes_no_colon() -> void:
+	assert_eq(
+		CursorSpeech.line_for("Observer for Amplitude, 2 of 2 after the pulse, row 3, column 3. Ready: tap or press Enter to pulse.", "Too many came here."),
+		"Observer for Amplitude, 2 of 2 after the pulse, row 3, column 3. Ready: tap or press Enter to pulse. Too many came here.")
+
+
+## A look at a cell: its name, then all that is known of it, as sentences.
+func test_a_look_is_the_name_and_the_description() -> void:
+	assert_eq(CursorSpeech.look_for("Barrier, row 4, column 3", "A Barrier: a particle that runs into it is lost."),
+		"Barrier, row 4, column 3. A Barrier: a particle that runs into it is lost.")
+	assert_eq(CursorSpeech.look_for("Observer, row 1, column 1. Ready: tap or press Enter to pulse.", "Needs 2 in total."),
+		"Observer, row 1, column 1. Ready: tap or press Enter to pulse. Needs 2 in total.")
+	assert_eq(CursorSpeech.look_for("Empty cell, row 1, column 2", " "), "Empty cell, row 1, column 2.")
+	assert_eq(CursorSpeech.look_for("", "Something."), "", "a cell with no name says nothing")

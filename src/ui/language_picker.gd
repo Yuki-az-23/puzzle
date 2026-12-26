@@ -800,7 +800,10 @@ func open_popup() -> void:
 		scroll.add_child(_popup_list)
 		_popup.popup_hide.connect(_on_popup_hidden)
 		# A key in the list makes it a keyboard's: the flag gets its ring back.
+		# A press in it takes the captions away (SrAnnouncer: Main's KeyFeed
+		# does not see a window of its own).
 		_popup.window_input.connect(func(event: InputEvent) -> void:
+			get_tree().call_group(&"sr_announcer", &"player_acts", event)
 			if event is InputEventKey or event is InputEventJoypadButton:
 				_popup_by_key = true)
 		add_child(_popup)

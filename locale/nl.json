@@ -102,14 +102,7 @@
 	},
 	"row %d, column %d": "rij %d, kolom %d",
 	"Empty cell": "Leeg vak",
-	"Next wave: %d particles.": [
-		"Volgende golf: %d deeltje.",
-		"Volgende golf: %d deeltjes."
-	],
-	"Emits nothing on the next wave.": "Zendt niets uit in de volgende golf.",
 	"Particles pass over it. No piece can be placed here.": "Deeltjes gaan eroverheen. Hier kun je geen operator plaatsen.",
-	"Collects %s particles.": "Verzamelt deeltjes: %s.",
-	"Collects particles of any type.": "Verzamelt deeltjes van elk type.",
 	"A particle of another type is lost here.": "Een deeltje van een ander type gaat hier verloren.",
 	"No piece can be placed here.": "Hier kun je geen operator plaatsen.",
 	"any type": "elk type",
@@ -126,10 +119,6 @@
 	"Level %d: %s": "Level %d: %s",
 	"Start": "Start",
 	"Stamina back: %s.": "Uithouding terug: %s.",
-	"Pulse started. Wave %d of %d. %d particles enter the grid.": [
-		"Puls gestart. Golf %d van %d. %d deeltje komt het rooster in.",
-		"Puls gestart. Golf %d van %d. %d deeltjes komen het rooster in."
-	],
 	"Solution step failed: %s": "Oplossingsstap mislukt: %s",
 	"Nothing armed.": "Niets gekozen.",
 	"%s armed, facing %s. %d left.": "%s gekozen, wijst %s. Nog %d over.",
@@ -161,7 +150,6 @@
 		"%d deeltjes op dit vak; ook %s."
 	],
 	"%s, piece facing %s.": "%s, operator die %s wijst.",
-	"%s, piece, %s": "%s, operator, %s",
 	"Facing %s.": "Wijst %s.",
 	"Selected.": "Geselecteerd.",
 	"Press %s to place the %s facing %s.": "Druk op %s om de %s te plaatsen, wijzend %s.",
@@ -189,14 +177,6 @@
 	"Wave %d: +%s": "Golf %d: +%s",
 	"PERFECT WAVE": "PERFECTE GOLF",
 	"NOTHING LOST": "NIETS VERLOREN",
-	"Wave %d of %d finished. %d collected, %d lost. Plus %d points, combo multiplier %d.": [
-		"Golf %d van %d klaar. %d verzameld, %d verloren. Plus %d punt, combovermenigvuldiger %d.",
-		"Golf %d van %d klaar. %d verzameld, %d verloren. Plus %d punten, combovermenigvuldiger %d."
-	],
-	"Wave %d of %d finished. %d collected, %d lost. Plus %d points.": [
-		"Golf %d van %d klaar. %d verzameld, %d verloren. Plus %d punt.",
-		"Golf %d van %d klaar. %d verzameld, %d verloren. Plus %d punten."
-	],
 	"Perfect wave.": "Perfecte golf.",
 	"Chaos %d percent.": "Chaos %d procent.",
 	"Score %d.": "Score %d.",
@@ -215,7 +195,7 @@
 	"Press %s for the hint.": "Druk op %s voor de hint.",
 	"Language: %s": "Taal: %s",
 	"Next: wave %d of %d, %s.": "Volgende: golf %d van %d, %s.",
-	"Its countdown of %s starts in %s.": "Het aftellen van %s begint over %s.",
+	"Its countdown is %s long.": "Het aftellen duurt %s.",
 	"Auto-pulse in %s. Pulse earlier when you are ready.": "Auto-puls over %s. Puls eerder als je klaar bent.",
 	"%s left before the auto-pulse.": "Nog %s tot de auto-puls.",
 	"Total time %s.": "Totale tijd %s.",
@@ -613,7 +593,7 @@
 	"Screen-reader announcements": "Schermlezermeldingen",
 	"Describes what happens in the game to screen readers.": "Beschrijft voor schermlezers wat er in het spel gebeurt.",
 	"Show announcements as text": "Meldingen als tekst tonen",
-	"Shows every announcement at the bottom of the screen for a few seconds.": "Toont elke melding een paar seconden onderaan het scherm.",
+	"Shows announcements as text, two lines at a time. Tap the screen or press a key to take it away.": "Toont meldingen als tekst, twee regels tegelijk. Tik op het scherm of druk op een toets om die weg te halen.",
 	"Mute": "Dempen",
 	"Silences all sound and music.": "Zet alle geluid en muziek uit.",
 	"Sound effects volume": "Volume geluidseffecten",
@@ -835,7 +815,7 @@
 	"The chaos gauge is highlighted.": "De chaosmeter is gemarkeerd.",
 	"The score is highlighted.": "De score is gemarkeerd.",
 	"The hint button is highlighted.": "De hintknop is gemarkeerd.",
-	"Press %s for the next step, %s to go back, %s to skip the tutorial.": "Druk op %s voor de volgende stap, %s om terug te gaan, %s om de tutorial over te slaan.",
+	"Press %s for the next step, %s to go back, %s to hear a step again, %s to skip the tutorial.": "Druk op %s voor de volgende stap, %s om terug te gaan, %s om een stap opnieuw te horen, %s om de tutorial over te slaan.",
 	"Piece tray": "Operatorlade",
 	"Next wave": "Volgende golf",
 	"Score": "Score",
@@ -979,6 +959,18 @@
 	],
 	"%s %s facing %s, emits nothing next wave": "%s %s, wijst %s, zendt niets uit in de volgende golf",
 	"%s for %s, %d of %d delivered": "%s voor %s, %d van %d geleverd",
+	"%s for %s, %d of %d after the pulse": "%s voor %s, %d van %d na de puls",
+	"%s for %s, %d of %d after the pulse: %d too many": [
+		"%s voor %s, %d van %d na de puls: %d te veel",
+		"%s voor %s, %d van %d na de puls: %d te veel"
+	],
+	"%s for %s, %s, needs %d in total": "%s voor %s, %s, heeft in totaal %d nodig",
+	"Goals: %s.": [
+		"Doel: %s.",
+		"Doelen: %s."
+	],
+	"%s, %s. Ready: tap or press %s to pulse.": "%s, %s. Klaar: tik of druk op %s om te pulsen.",
+	"You are here: %s.": "Je bent hier: %s.",
 	"A %s: a particle that runs into it is lost. No piece can be placed here.": "Een %s: een deeltje dat ertegenaan botst, gaat verloren. Hier kun je geen operator plaatsen.",
 	"cell is a %s": "vak is een %s",
 	"cell is an %s": "vak is een %s",
@@ -1029,10 +1021,6 @@
 	"Waiting: -%d": "Wachten: -%d",
 	"Care: +%d": "Zorg: +%d",
 	"Wave %d: -%s": "Golf %d: -%s",
-	"Wave %d of %d finished. %d collected, %d lost. Minus %d points.": [
-		"Golf %d van %d klaar. %d verzameld, %d verloren. Min %d punt.",
-		"Golf %d van %d klaar. %d verzameld, %d verloren. Min %d punten."
-	],
 	"Here is how this level works.": "Zo werkt dit level.",
 	"The tutorial opens while you plan a wave.": "De tutorial gaat open terwijl je een golf plant.",
 	"You can open the tutorial on your next try.": "Je kunt de tutorial openen bij je volgende poging.",
@@ -1096,7 +1084,7 @@
 	"{key:rewind_wave} rewind": "{key:rewind_wave} spoel terug",
 	"{key:show_hint} hint": "{key:show_hint} hint",
 	"{key:open_tutorial} tutorial": "{key:open_tutorial} tutorial",
-	"{key:select_op_1}-{key:select_op_4} pick": "{key:select_op_1}-{key:select_op_4} kies",
+	"%s pick": "%s kies",
 	"{key:start_pulse} pulse": "{key:start_pulse} puls",
 	"%s · %s (key hint list)": "%s · %s",
 	"This cell is taken. Pick an empty cell, or move the piece first.": "Dit vak is bezet. Kies een leeg vak, of verplaats eerst de operator.",
@@ -1246,10 +1234,10 @@
 	],
 	"Hint: %s, where %s particles reach an %s that would get too many.": "Hint: %s, waar deeltjes %s een %s bereiken die te veel zou krijgen.",
 	"%s: %d of %d after the pulse.": "%s: %d van %d na de puls.",
-	"%s, ready: tap or press %s to pulse.": "%s, klaar: tik of druk op %s om te pulsen.",
 	"%s facing %s.": "%s wijst %s.",
 	"Cell cleared.": "Vak leeggemaakt.",
 	"Press %s on a placed %s to take it back.": "Druk op %s op een geplaatste %s om hem terug te halen.",
+	"Press %s on a placed piece to take it back.": "Druk op %s op een geplaatste operator om hem terug te halen.",
 	"Tap to turn. After up, a tap takes it away. Drag to move.": "Tik om te draaien. Wijst hij omhoog, dan haalt een tik hem weg. Sleep om te verplaatsen.",
 	"Tap or press %s to turn. After up, a tap takes it away. Drag to move.": "Tik of druk op %s om te draaien. Wijst hij omhoog, dan haalt een tik hem weg. Sleep om te verplaatsen.",
 	"Tap to turn. After up, a tap takes it away. Drag to move, %s to remove.": "Tik om te draaien. Wijst hij omhoog, dan haalt een tik hem weg. Sleep om te verplaatsen, %s om weg te halen.",
@@ -1260,29 +1248,11 @@
 	"%s turns it, and takes it away after up. %s rotates it, %s removes it.": "%s draait hem, en haalt hem weg als hij omhoog wijst. %s draait hem, %s haalt hem weg.",
 	"Level %d: %s. Start on %s.": "Level %d: %s. Begin op %s.",
 	"Level %d: %s.": "Level %d: %s.",
-	"Pulse started. %d particles enter the grid.": [
-		"Puls gestart. %d deeltje komt het rooster in.",
-		"Puls gestart. %d deeltjes komen het rooster in."
-	],
 	"Tap the %s to send this wave.": "Tik op de %s om deze golf te sturen.",
 	"Now tap the %s, or press %s on it.": "Tik nu op de %s, of druk er op %s op.",
 	"Press %s to skip.": "Druk op %s om over te slaan.",
-	"Wave finished. %d collected, %d lost. Minus %d points.": [
-		"Golf klaar. %d verzameld, %d verloren. Min %d punt.",
-		"Golf klaar. %d verzameld, %d verloren. Min %d punten."
-	],
-	"Wave finished. %d collected, %d lost. Plus %d points, combo multiplier %d.": [
-		"Golf klaar. %d verzameld, %d verloren. Plus %d punt, combovermenigvuldiger %d.",
-		"Golf klaar. %d verzameld, %d verloren. Plus %d punten, combovermenigvuldiger %d."
-	],
-	"Wave finished. %d collected, %d lost. Plus %d points.": [
-		"Golf klaar. %d verzameld, %d verloren. Plus %d punt.",
-		"Golf klaar. %d verzameld, %d verloren. Plus %d punten."
-	],
 	"Tap an %s to send this wave.": "Tik op een %s om deze golf te sturen.",
 	"Now tap an %s, or press %s on one.": "Tik nu op een %s, of druk er op %s op.",
-	"Pulse finished. %d collected, %d lost.": "Puls klaar. %d verzameld, %d verloren.",
-	"Wave %d of %d finished. %d collected, %d lost.": "Golf %d van %d klaar. %d verzameld, %d verloren.",
 	"Level complete. %d stars.": [
 		"Level voltooid. %d ster.",
 		"Level voltooid. %d sterren."
@@ -1423,6 +1393,7 @@
 	"Tap a piece first.": "Kies eerst een operator.",
 	"Tap a piece (keys %s), then an empty cell.": "Tik op een operator (toetsen %s) en dan op een leeg vak.",
 	"Tap %s, then an empty cell.": "Tik op %s en dan op een leeg vak.",
+	"Tap %s (key %s), then an empty cell.": "Tik op %s (toets %s) en dan op een leeg vak.",
 	"Tap an empty cell, or press Pulse.": "Tik op een leeg vak, of druk op Puls.",
 	"Tap an empty cell, or an %s.": "Tik op een leeg vak, of op een %s.",
 	"Tap an empty cell, or the %s.": "Tik op een leeg vak, of op de %s.",
@@ -1456,6 +1427,7 @@
 	"Keep holding to take it back.": "Blijf vasthouden om hem terug te halen.",
 	"Drop it on an empty cell.": "Zet hem op een leeg vak.",
 	"No %s left. Tap a placed %s until it is gone.": "Geen %s meer over. Tik op een geplaatste %s tot hij weg is.",
+	"No piece left. Tap a placed piece until it is gone.": "Geen operators meer over. Tik op een geplaatste operator tot hij weg is.",
 	"Tap a placed %s until it is gone.": "Tik op een geplaatste %s tot hij weg is.",
 	"No %s left.": "Geen %s meer over.",
 	"Pick an empty cell.": "Kies een leeg vak.",
@@ -1746,9 +1718,11 @@
 	"End wave %d with chaos inside the %s zone, from %d%% to %d%%. The best play does; this try ended below it.": "Eindig golf %d met de chaos binnen de %s-zone, van %d%% tot %d%%. De beste oplossing doet dat; deze poging eindigde eronder.",
 	"The level ended too early. Later the best play sends %s through %s. Keep the level going to get there.": "Het level eindigde te vroeg. Later stuurt de beste oplossing %s door %s. Houd het level gaande om daar te komen.",
 	"Nothing reached an %s.": "Niets bereikte een %s.",
+	"Nothing was collected.": "Er is niets verzameld.",
 	"Some particles were lost.": "Er gingen deeltjes verloren.",
 	"A %s was given more than %d.": "Een %s kreeg meer dan %d.",
 	"Chaos ended outside the %s zone.": "De chaos eindigde buiten de %s-zone.",
+	"Chaos must end in the %s zone, %d to %d percent.": "De chaos moet eindigen in de %s-zone, %d tot %d procent.",
 	"Perfect wave": "Perfecte golf",
 	"Bigger numbers": "Grotere getallen",
 	"Fewer pieces": "Minder operators",
@@ -1827,14 +1801,46 @@
 	"Shatters 1s and 2s, refines 3s and 4s, halves 5 and up.": "Verbrijzelt 1'en en 2'en, verfijnt 3'en en 4'en, halveert 5 of meer.",
 	"Breaks a particle into 2s; every second part changes type.": "Breekt een deeltje in 2'en; elk tweede stukje verandert van type.",
 	"%d particles collected, worth %d in all.": [
-		"%d deeltje verzameld, samen %d waard.",
+		"%d deeltje verzameld, %d waard.",
 		"%d deeltjes verzameld, samen %d waard."
 	],
+	"Pulse started.": "Puls gestart.",
+	"Wave %d of %d.": "Golf %d van %d.",
+	"%d particles enter the grid.": [
+		"%d deeltje komt het rooster in.",
+		"%d deeltjes komen het rooster in."
+	],
+	"%d particles enter the grid, worth %d in all.": [
+		"%d deeltje komt het rooster in, %d waard.",
+		"%d deeltjes komen het rooster in, samen %d waard."
+	],
+	"Wave %d of %d finished.": "Golf %d van %d klaar.",
+	"Pulse finished.": "Puls klaar.",
+	"%d particles lost, worth %d in all.": [
+		"%d deeltje verloren, %d waard.",
+		"%d deeltjes verloren, samen %d waard."
+	],
+	"It ran into an %s that does not take its type.": "Het kwam bij een %s die dat type niet neemt.",
+	"They ran into an %s that does not take their type.": "Ze kwamen bij een %s die hun type niet neemt.",
+	"%d of them ran into an %s that does not take their type.": [
+		"%d ervan kwam bij een %s die dat type niet neemt.",
+		"%d ervan kwamen bij een %s die hun type niet neemt."
+	],
+	"Nothing was lost.": "Niets verloren.",
+	"Plus %d points.": [
+		"Plus %d punt.",
+		"Plus %d punten."
+	],
+	"Minus %d points.": [
+		"Min %d punt.",
+		"Min %d punten."
+	],
 	"A particle holds at most %d, so %d is destroyed.": "Een deeltje houdt hoogstens %d, dus %d wordt vernietigd.",
+	"%s added %d.": "%s voegde %d toe.",
+	"%s took away %d.": "%s nam %d weg.",
 	"This pulse would destroy %d here: a particle holds at most %d.": "Deze puls zou hier %d vernietigen: een deeltje houdt hoogstens %d.",
 	"Time: planning + pulse": "Tijd: plannen + puls",
 	"%s particle worth %d, %s": "Deeltje %s, %d waard, %s",
-	"Emits %s particles worth %d each, travelling %s, when you pulse.": "Zendt deeltjes %s van elk %d uit, die %s bewegen, als je pulst.",
 	"Nothing required: %d delivered.": "Niets nodig: %d geleverd.",
 	"Done: %d of %d delivered.": "Klaar: %d van %d geleverd.",
 	"Needs %d in total: %d delivered, %d to go.": "Heeft in totaal %d nodig: %d geleverd, nog %d te gaan.",

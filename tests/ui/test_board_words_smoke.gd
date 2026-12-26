@@ -1300,7 +1300,7 @@ func _look_through_one_wave(n: int, word: RegEx, found: Dictionary[String, Strin
 		_check(false, "level %d is won" % n)
 	if n == 1 and I18n.language() == I18n.ENGLISH:
 		_check(_line(board).replace(JoinedWords.NBSP, " ") == "NOTHING LOST", "level 1, a win with nothing lost: '%s'" % _line(board))
-		_check(_said.has("Pulse finished. 1 collected, 0 lost."), "and spoken, with no time: %s" % str(_said))
+		_check(_said.has("Pulse finished. 1 particle collected, worth 2 in all. Nothing was lost."), "and spoken, with no time: %s" % str(_said))
 	look.call("the end of a win")
 	_walk_the_cells(board)
 	look.call("the cells at the end of a win")

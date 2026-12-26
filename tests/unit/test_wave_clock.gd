@@ -101,6 +101,26 @@ func test_wave_one_starts_in_plan() -> void:
 	assert_eq(resumed.phase, WaveClock.PHASE_PLAN, "a restored wave 1 has no break")
 
 
+## The board says the countdown before the long lines of a level's start (the
+## goal), so it can have wave 1's EVENT_START with no time gone.
+func test_wave_ones_start_can_be_had_at_once() -> void:
+	var clock: WaveClock = _clock(3, 20)
+	var now: Array[Dictionary] = clock.begin_now()
+	assert_eq(_starts(now), 1)
+	assert_eq(int(now[0]["seconds"]), 20, "the whole limit is left")
+	assert_eq(clock.countdown_elapsed, 0.0, "it takes no time")
+	assert_eq(clock.begin_now().size(), 0, "once")
+	assert_eq(_starts(clock.advance(0.1)), 0, "and advance() has it no more")
+	assert_eq(_clock(3, 0).begin_now().size(), 0, "no countdown, no start")
+	var later: WaveClock = _clock(3, 20)
+	later.begin_wave(1)
+	assert_eq(later.begin_now().size(), 0, "a later wave has its break first")
+	assert_eq(_starts(later.advance(WaveClock.BREAK_SECONDS)), 1)
+	var pulsed: WaveClock = _clock(3, 20)
+	pulsed.mark_pulse(false)
+	assert_eq(pulsed.begin_now().size(), 0, "a wave that is sent has none")
+
+
 func test_wave_one_emits_start_once() -> void:
 	var clock: WaveClock = _clock(3, 20)
 	var first: Array[Dictionary] = clock.advance(0.1)

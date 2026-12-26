@@ -162,6 +162,8 @@ var _session: GameSession = null
 var _level: LevelData = null
 var _auto_firing: bool = false
 var _stopped: bool = true
+## say_start() was asked for while the clock was held.
+var _start_due: bool = false
 ## Per-type totals of the wave being planned, for the spoken "Next: wave
 ## ..." line (the WaveIndicator's description speaks the wave per source).
 var _types: Array[Dictionary] = []
@@ -278,7 +280,8 @@ func replay_finished() -> String:
 		_types = _preview_types()
 		var next: String = I18n.t("Next: wave %d of %d, %s.") % [clock.wave + 1, clock.turns_total, WaveIndicator.types_text(_types)]
 		if clock.is_auto():
-			next += " " + I18n.t("Its countdown of %s starts in %s.") % [WaveClock.spoken_time(clock.limit), WaveClock.spoken_time(WaveClock.BREAK_SECONDS)]
+			# No "starts in": all this takes some twenty seconds to say.
+			next += " " + I18n.t("Its countdown is %s long.") % WaveClock.spoken_time(clock.limit)
 		spoken = (spoken + " " + next).strip_edges()
 	_refresh_views(true)
 	return spoken
@@ -347,11 +350,29 @@ func step(delta: float) -> Array[Dictionary]:
 			if _page_has_focus():
 				_set_away(false)
 	_resync()
+	if _start_due:
+		say_start()
 	events = clock.advance(delta, hold_reason() != HOLD_NONE)
 	for event: Dictionary in events:
 		_handle(event)
 	_refresh_views(false)
 	return events
+
+
+## Says the countdown now, where one runs, as the player comes to a wave with no
+## pulse before it: a level that opens (the goal and the cursor's place come
+## after it, for behind them its number was some twenty seconds old when it was
+## heard), a board that opens again and a rewind. Wave 1 is EVENT_START, else
+## the first step would say it; a later wave has what is left of its own. While
+## the clock is held (a hint is on screen again) it is said when that ends.
+func say_start() -> void:
+	_start_due = not _stopped and _session != null and hold_reason() != HOLD_NONE
+	if _stopped or _session == null or _start_due:
+		return
+	for event: Dictionary in clock.begin_now():
+		_handle(event)
+	if clock.is_auto() and clock.phase == WaveClock.PHASE_BREAK:
+		_speak(I18n.t("Auto-pulse in %s.") % WaveClock.spoken_time(float(clock.seconds_left())))
 
 
 ## Why the clock is held right now (HOLD_NONE when it runs).
@@ -418,6 +439,8 @@ func _handle(event: Dictionary) -> void:
 					saves.call(&"mark_timer_explained")
 				_speak(text)
 		WaveClock.EVENT_WARN:
+			# As a caption it comes at once or not at all (SrAnnouncer).
+			get_tree().call_group(&"sr_announcer", &"only_now")
 			_speak(I18n.t("%s left before the auto-pulse.") % WaveClock.spoken_time(float(seconds)))
 		WaveClock.EVENT_TICK:
 			_tick(seconds)

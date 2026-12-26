@@ -8,7 +8,8 @@ extends SceneTree
 ## "line": the board that opens with notes says once what the frames are,
 ## in place of the level's cue, until the first action; not again after a
 ## restart; again when the Notes button brings them back; and on a board whose
-## first wave has no frame, on which wave they start.
+## first wave has no frame, on which wave they start. A try that is lost says
+## that first, on a phone held sideways too.
 ## "demo": while the frames show, the follow-me demo waits (its "framed cell"
 ## would be one of several frames); the Notes button lets it start.
 ## "tap": a tap on a framed cell writes its note. It still places or turns a
@@ -18,7 +19,8 @@ extends SceneTree
 ## "This Observer", and what is said has its tag.
 ## "keyboard": the cursor on a framed cell writes the note, and the plan comes
 ## back when it goes on.
-## "resume": a trip to Settings, a flip or another language keeps all of it.
+## "resume": a trip to Settings, a flip or another language keeps all of it,
+## also behind an open lesson.
 ## "marks": on every level from 11 up, at four phone sizes, after three ways
 ## to miss: the frame alone under 34 px; no picture on an Observer's ring, on
 ## a text of any cell, outside the board's room or on another picture; no
@@ -51,6 +53,12 @@ const NO_CELL: Vector2i = Vector2i(-1, -1)
 const DEMO_LEVEL: int = 14
 ## A level with a cue and no demo after a lost try, with several waves.
 const LATER_LEVEL: int = 35
+## A level that an empty first wave loses, with Rewind on the board.
+const LOST_LEVEL: int = 30
+## One that it loses too, and that asks a phone held sideways to turn.
+const LOST_SIDEWAYS: int = 52
+## A level whose last wave would be won with the board of the wave before.
+const KEPT_LEVEL: int = 34
 const PHONES: Array[Vector2] = [Vector2(402, 679), Vector2(360, 640), Vector2(376, 540), Vector2(752, 290)]
 
 
@@ -276,6 +284,15 @@ func _begin(what: String) -> void:
 	print("--- %s ---" % what)
 
 
+## The last thing said before the countdown and the level's goal, which a level
+## that opens says after everything else.
+func _heard() -> String:
+	for i: int in range(_said.size() - 1, -1, -1):
+		if not _said[i].begins_with("Goal") and not _said[i].begins_with("Auto-pulse in "):
+			return _said[i]
+	return ""
+
+
 # ----------------------------------------------------------------------------
 # line: what the frames are
 # ----------------------------------------------------------------------------
@@ -288,8 +305,7 @@ func _test_line() -> void:
 		_check(_shown_kind(board) == &"frames" and line.begins_with("The frame") and line.contains("last try"),
 			"level %d: the board opens with it (%s)" % [n, line])
 		_check(not bool(board.call("is_cue_shown")), "level %d: in place of the cue" % n)
-		_check(not _said.is_empty() and _said[-1].contains("last try") and not _said[-1].contains("frame"),
-			"level %d: heard in words that need no colour (%s)" % [n, _said[-1] if not _said.is_empty() else ""])
+		_check(_heard().contains("last try") and not _heard().contains("frame"), "level %d: heard in words that need no colour (%s)" % [n, _heard()])
 		await _close(board)
 
 	# The page of a very small phone scrolls: the board moves into it and takes
@@ -298,7 +314,7 @@ func _test_line() -> void:
 		var small: Control = await _open(57, view, _missed(57))
 		await _frames(6)
 		_check(_shown_kind(small) == &"frames" and _line(small).contains("frame"), "%dx%d level 57: the board's own focus writes no note (%s)" % [int(view.x), int(view.y), _line(small)])
-		_check(not _said.is_empty() and _said[-1].begins_with("Notes from your last try"), "%dx%d level 57: nor says one (%s)" % [int(view.x), int(view.y), _said[-1] if not _said.is_empty() else ""])
+		_check(_heard().begins_with("Notes from your last try"), "%dx%d level 57: nor says one (%s)" % [int(view.x), int(view.y), _heard()])
 		await _close(small)
 
 	var board: Control = await _open(15, PHONES[0], _missed(15))
@@ -318,18 +334,62 @@ func _test_line() -> void:
 	await _close(board)
 
 	# Frames that start on a later wave.
-	var later: Dictionary = _missed(LATER_LEVEL)
-	var marks: Array = later["mistakes"]
-	later["mistakes"] = marks.filter(func(marker: Dictionary) -> bool: return int(marker["turn"]) > 0).map(func(marker: Dictionary) -> Dictionary:
-		marker["turn"] = 2
-		return marker)
-	board = await _open(LATER_LEVEL, PHONES[0], later)
+	board = await _open(LATER_LEVEL, PHONES[0], _on_wave(2, _missed(LATER_LEVEL)))
 	_check(_line(board) == "Your notes start at wave 2.", "with none on wave 1 it says when they start (%s)" % _line(board))
+	board.call("open_tutorial")
+	_said.clear()
+	(board.get("_tutorial") as Node).call("skip")
+	await _frames(2)
+	_check(_line(board) == "Your notes start at wave 2." and _said[0] == "Tutorial closed. Your notes start at wave 2.", "and again when a lesson over it closes (%s | %s)" % [_line(board), _said[0]])
+	board.call("play_solution_step")
 	board.call("start_pulse")
 	board.call("skip_replay")
 	await _frames(3)
 	_check(_session_of(board).turn_index == 1 and _shown_kind(board) == &"frames" and _line(board).begins_with("The frame"),
 		"and on wave 2 what they are (%s)" % _line(board))
+	await _close(board)
+
+	# A try that can't be won any more says that first, and how to go back; what
+	# the frames are comes with the next wave that can be won.
+	board = await _open(LOST_LEVEL, PHONES[0], _on_wave(2, _missed(LOST_LEVEL)))
+	board.call("start_pulse")
+	board.call("skip_replay")
+	await _frames(3)
+	_check(_shown_kind(board).is_empty() and _line(board).begins_with("This try can't be won any more."), "level %d: a lost wave with frames says that it is lost (%s)" % [LOST_LEVEL, _line(board)])
+	_check(_said[-1].contains("This try can't be won any more.") and not _said[-1].contains("last try"), "in the words that are heard too (%s)" % _said[-1])
+	board.call("open_tutorial")
+	(board.get("_tutorial") as Node).call("skip")
+	await _frames(2)
+	_check(_shown_kind(board).is_empty() and _line(board).begins_with("This try can't be won any more."), "also when the lesson closes over it (%s)" % _line(board))
+	toggle = (board.get("_hud") as Node).get("mistakes_button")
+	for on: bool in [false, true]:
+		toggle.button_pressed = on
+		await _frames(1)
+	_check(_shown_kind(board).is_empty() and _line(board).begins_with("This try can't be won any more."), "and when the Notes button brings the frames back (%s)" % _line(board))
+	board.call("rewind", false)
+	board.call("play_solution_step")
+	board.call("start_pulse")
+	board.call("skip_replay")
+	await _frames(3)
+	_check(_session_of(board).turn_index == 1 and _shown_kind(board) == &"frames" and _said[-1].contains("last try"), "after a rewind and a better wave it says what the frames are (%s | %s)" % [_line(board), _said[-1]])
+	await _close(board)
+
+	# On a ready board no frame shows, and the line says so.
+	board = await _open(KEPT_LEVEL, PHONES[0], _on_wave(3, _missed(KEPT_LEVEL)))
+	for wave: int in 2:
+		board.call("play_solution_step")
+		board.call("start_pulse")
+		board.call("skip_replay")
+		await _frames(3)
+	_check(_session_of(board).turn_index == 2 and bool(board.call("board_ready")) and _line(board).begins_with("Now") and not _said[-1].contains("last try"),
+		"level %d: a wave that starts ready says that, and nothing of notes (%s | %s)" % [KEPT_LEVEL, _line(board), _said[-1]])
+	await _close(board)
+
+	board = await _open(LOST_SIDEWAYS, PHONES[3], _missed(LOST_SIDEWAYS))
+	board.call("start_pulse")
+	board.call("skip_replay")
+	await _frames(4)
+	_check(_line(board).begins_with("This try can't be won any more.") and not bool(board.call("is_upright_line_shown")), "level %d held sideways: that it is lost comes before the advice to turn the phone (%s)" % [LOST_SIDEWAYS, _line(board)])
 	await _close(board)
 
 	# The tutorial that opens after two lost tries comes first.
@@ -341,10 +401,45 @@ func _test_line() -> void:
 	(board.get("_tutorial") as Node).call("skip")
 	await _frames(2)
 	_check(_shown_kind(board) == &"frames", "the line comes when it closes (%s)" % _line(board))
-	_check(_said.size() == 1 and _said[0].contains("last try"), "heard in one announcement with the closing (%s)" % [_said])
+	_check(_said.size() == 3 and _said[0].contains("last try") and _said[1].begins_with("Auto-pulse in ") and _said[2].begins_with("Goal: "),
+		"heard in one announcement with the closing, then the countdown and the goal (%s)" % [_said])
+	await _close(board)
+	# A restart out of that lesson: the line is still due.
+	_reset_saves()
+	_saves.call("note_attempt", 15)
+	_saves.call("note_fail", 15)
+	board = await _open(15, PHONES[0], _missed(15))
+	var open: bool = bool(board.call("is_tutorial_open"))
+	_said.clear()
+	((board.get("_hud") as Node).get("restart_button") as Button).pressed.emit()
+	await _frames(2)
+	_check(open and not bool(board.call("is_tutorial_open")) and _shown_kind(board) == &"frames" and " ".join(_said).count("last try") == 1,
+		"a restart out of that lesson says it too, once (%s | %s)" % [_line(board), _said])
 	await _close(board)
 	_reset_saves()
 	_check_no_errors("in the notes line")
+
+
+## `board` with its lesson open, opened again as after a flip, its lesson closed.
+func _again_behind_a_lesson(board: Control) -> Control:
+	board.call("open_tutorial")
+	var state: Dictionary = board.call("get_resume_state")
+	var number: int = board.get("level_number")
+	await _close(board)
+	var again: Control = await _open(number, PHONES[3], {"resume": state})
+	_check(bool(again.call("is_tutorial_open")), "level %d opens again with its lesson" % number)
+	(again.get("_tutorial") as Node).call("skip")
+	await _frames(2)
+	return again
+
+
+## The board's params `missed` with every note of one wave on `wave`.
+func _on_wave(wave: int, missed: Dictionary) -> Dictionary:
+	var marks: Array = missed["mistakes"]
+	missed["mistakes"] = marks.filter(func(marker: Dictionary) -> bool: return int(marker["turn"]) > 0).map(func(marker: Dictionary) -> Dictionary:
+		marker["turn"] = wave
+		return marker)
+	return missed
 
 
 ## An empty cell with no note that a piece can stand on.
@@ -688,7 +783,7 @@ func _test_resume() -> void:
 	_check(not titles.is_empty() and not titles.has(""), "the state carries the titles (%s)" % [titles])
 	var again: Control = await _open(15, PHONES[3], {"resume": state})
 	_check(_shown_kind(again) == &"frames", "the line that showed is there again (%s)" % _line(again))
-	_check(not _said.has("The frames mark notes: tap one."), "with no second announcement")
+	_check(not " ".join(_said).contains("last try"), "with no second announcement (%s)" % [_said])
 	await _close(again)
 
 	var observers: Array[Vector2i] = _framed(board, GameTypes.CellKind.COLLECTOR)
@@ -704,6 +799,36 @@ func _test_resume() -> void:
 	await _tap(again, empty[0])
 	_check(_session_of(again).get_operator(empty[0]) != null, "a note of an empty cell that was read is not read a second time")
 	await _close(again)
+
+	# Opened again behind an open lesson: a line that stood there comes back
+	# when the lesson closes, one that had gone does not.
+	for gone: bool in [false, true]:
+		board = await _open(LATER_LEVEL, PHONES[0], _on_wave(2, _missed(LATER_LEVEL)))
+		if gone:
+			board.call("play_solution_step")
+		again = await _again_behind_a_lesson(board)
+		_check(_line(again) == "Your notes start at wave 2." if not gone else _line(again).ends_with("press Pulse to send this wave."),
+			"a lesson that was open meanwhile %s (%s)" % ["does not bring back a line that had gone" if gone else "gives back the line that stood behind it", _line(again)])
+		await _close(again)
+	board = await _open(33, PHONES[0], _missed(33, "first"))
+	board.call("play_solution_step")
+	board.call("start_pulse")
+	board.call("skip_replay")
+	await _frames(3)
+	board.call("play_solution_step")
+	again = await _again_behind_a_lesson(board)
+	_check(bool(again.call("board_ready")) and _line(again).begins_with("Now"), "nor does it hide that the board is ready (%s)" % _line(again))
+	await _close(again)
+
+	# On the web the page's own Notes button works behind an open lesson too.
+	board = await _open(15, PHONES[0], _missed(15))
+	board.call("open_tutorial")
+	((board.get("_hud") as Node).get("mistakes_button") as Button).button_pressed = false
+	await _frames(1)
+	(board.get("_tutorial") as Node).call("skip")
+	await _frames(2)
+	_check(bool(board.call("follow_active")) and not bool(board.call("follow_ready")) and not _line(board).begins_with("Now"), "the frames hidden behind a lesson: then the moves are shown, and nobody is asked to pulse (%s)" % _line(board))
+	await _close(board)
 
 	# What was said of the frames stays said, whichever line the board comes
 	# back with: here the hint's, or the plan's own after the hint was put away.

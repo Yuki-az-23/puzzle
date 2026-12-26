@@ -109,6 +109,7 @@ const BOARD: Array[String] = [
 	"res://src/ui/note_marks.gd",
 	"res://src/ui/look/wave_layer.gd",
 	"res://src/main/wave_pacer.gd",
+	"res://src/systems/pulse_words.gd",
 	"res://src/ui/banner_place.gd",
 	"res://src/ui/joined_words.gd",
 	"res://src/ui/follow_marks.gd",
@@ -116,7 +117,6 @@ const BOARD: Array[String] = [
 	"res://src/ui/crystal_field.gd",
 	"res://src/ui/rewind_effect.gd",
 	"res://src/systems/tutorial_policy.gd",
-	"res://src/ui/cursor_speech.gd",
 	"res://src/main/game_board.gd",
 ]
 ## What the title needs besides, leaves first.

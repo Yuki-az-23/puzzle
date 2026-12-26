@@ -622,7 +622,7 @@ func _test_auto_pulse_fires() -> void:
 	_check(records.size() == 1 and bool(records[0]["auto"]), "the record says auto-pulse (%s)" % str(records))
 	_check(pacer.clock.phase == WaveClock.PHASE_BREAK and is_equal_approx(pacer.clock.time_left(), float(AUTO_SECONDS)),
 		"after the replay the next wave starts with a visible pause")
-	_check(_last_announcement().contains("Its countdown of 20 seconds starts in 2 seconds."), "the next countdown is announced with the turn ('%s')" % _last_announcement())
+	_check(_last_announcement().contains("Its countdown is 20 seconds long.") and not _last_announcement().contains("starts in"), "the next countdown is announced with the turn, in words that are still true when they are heard ('%s')" % _last_announcement())
 	await _free(board)
 	_check(not is_instance_valid(pacer), "leaving the level frees the countdown")
 	_check_no_errors("in the auto-pulse tests")
