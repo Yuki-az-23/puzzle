@@ -550,7 +550,7 @@ footer p { font: 400 12px/1.6 var(--mono); letter-spacing: 0.14em; text-transfor
     <ol class="rules">
       <li><span>Emitters send particles onto the grid in waves. Each has a type and a density, 1 to 9.</span></li>
       <li><span>Before each wave you place, turn, move or remove operators. You see what comes next.</span></li>
-      <li><span>You fire the pulse by tapping an Observer, or with the Pulse button once it appears. The wave resolves step by step.</span></li>
+      <li><span>You fire the pulse by tapping an Observer, or with the Pulse button once it appears. From level 14 each wave has a countdown that fires it for you; Settings can make it longer or turn it off. The wave resolves step by step.</span></li>
       <li><span>Particles must reach Observers. Each Observer takes certain types and needs exactly its number: too few misses, and so does too many.</span></li>
       <li><span>From level 35 a chaos gauge moves with every choice. Fill the Observers and end in its middle band.</span></li>
     </ol>
@@ -632,12 +632,12 @@ footer p { font: 400 12px/1.6 var(--mono); letter-spacing: 0.14em; text-transfor
       <div>
         <dt>Three levels</dt>
         <dd>Level counts only: when a try at a level ends (on levels 1 to 10 each miss is a try), the game adds one to a tally. The tally holds the level number (1 to 64), how it ended, the stars (0 to 3), whether it was your first win of that level, the game build, and the day (UTC). "How it ended" is win, overload (too much chaos), stasis (too much order) or incomplete (the goal was not met by the end of the last wave, or an Observer got too many, which ends the try at once). Nothing else goes with it: no id, no time, no browser type. There is no number that ties a count to you or to this browser, so it cannot be traced back or deleted. Settings &gt; Progress &gt; Off stops it.</dd>
-        <dd>Results only: the level counts above, plus each level's result (win or which loss, stars, score, chaos at the end, particles lost), waves played, hints, rewinds, times, when you finished it, the game build, your browser type (for example "Chrome mobile"), and when that browser first and last sent data, all under a random id.</dd>
+        <dd>Results only: the level counts above, plus each level's result (win or which loss, stars, score, chaos at the end, particles lost), waves played, which try at the level it was, hints, rewinds, times, when you finished it, the game build, your browser type (for example "Chrome mobile"), and when that browser first and last sent data, all under a random id.</dd>
         <dd>Detailed: the level counts and the same as Results only, plus what you placed on each wave, how many particles were collected, the chaos after each wave, and where particles were lost. It also sends everything you do on the board in each try: every operator you pick, let go of, place, move, turn or remove, every press on the board that does nothing, every press the game does not accept, every pulse, hint, rewind, restart and tutorial step, each hint you close, each replay you skip, each time you show or hide your mistakes, each time you open Settings, and each change of language or of upright or landscape, in order, with the time of each to the half second and whether you used touch, a mouse or keys. And the game's language, upright or landscape, whether the small layout is used, text size, whether the device is touch only, reduced motion, the timer setting, whether the tutorial was opened, and how long you planned each wave and watched its replay. If you leave a level for the menu before it ends, that try is sent too, marked incomplete. Closing the tab sends nothing.</dd>
       </div>
       <div>
         <dt>Age</dt>
-        <dd>The test is for players aged 16 and over. Before the game offers Results only or Detailed it asks "Are you 16 or older?". The answer stays on your device and is never sent. If you are younger you can play the whole game: only Off and Level counts only can be chosen, and nothing is kept under an id. Until you answer, the game sends nothing under an id. If you answer No after you shared Results only or Detailed, the game moves you to Level counts only and asks the server to delete everything this browser sent.</dd>
+        <dd>The test is for players aged 16 and over. When you choose Results only or Detailed, the game first asks "Are you 16 or older?", and it starts sharing at that level only after you answer Yes. The answer stays on your device and is never sent. If you are younger you can play the whole game: only Off and Level counts only can be chosen, and nothing is kept under an id. Until you answer, the game sends nothing under an id. If you answer No after you shared Results only or Detailed, the game moves you to Level counts only and asks the server to delete everything this browser sent.</dd>
       </div>
       <div>
         <dt>Who it belongs to</dt>
@@ -650,7 +650,7 @@ footer p { font: 400 12px/1.6 var(--mono); letter-spacing: 0.14em; text-transfor
       </div>
       <div>
         <dt>Removing it</dt>
-        <dd>In the game, Settings &gt; Progress &gt; "Delete my play data" removes everything that browser sent under its random id. Level counts carry no id, so it cannot remove them.</dd>
+        <dd>In the game, Settings &gt; Progress &gt; "Delete my play data" removes all the play data that browser sent under its random id. The server keeps only a scrambled form of the deleted id (a hash) and the date, so that a late upload cannot bring the data back. Level counts carry no id, so it cannot remove them.</dd>
         <dd>What was already added to the published totals cannot be taken out, because nothing in the totals says whose it was.</dd>
       </div>
       <div>

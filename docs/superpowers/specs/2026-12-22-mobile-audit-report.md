@@ -509,6 +509,6 @@ Prepared from 26 to 30 December 2026. First came your "Repair them" to the small
 | Russian and Ukrainian: the next star's whole score read as "more points"; Russian "Delete my play data" looked cut off; Dutch and Romansh did not say that sharing is a choice | Corrected |
 | Hebrew: the stars of the result screen and of the level cards filled from the left | From the right, as on the board |
 
-Not changed, for the owner: four sentences of the landing page (when the age question comes, the number of the try in "Results only", the hash kept of a deleted number, the countdown from level 14).
+Corrected too, with the owner's yes (2026-12-30): four sentences of the landing page (when the age question comes, the number of the try in "Results only", the hash kept of a deleted number, the countdown from level 14).
 
 Left to the late boards plan, which rebuilds these parts: the worth of a stream ("2 x 9"), a test that every Observer draws its shape, the words of the end plate, larger last seconds on Pulse. The play data card is unchanged: its text is approved word for word.

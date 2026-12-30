@@ -448,7 +448,7 @@ test("how it works: five lean rule lines and the gauge note", () => {
   expect(lines).toEqual([
     "Emitters send particles onto the grid in waves. Each has a type and a density, 1 to 9.",
     "Before each wave you place, turn, move or remove operators. You see what comes next.",
-    "You fire the pulse by tapping an Observer, or with the Pulse button once it appears. The wave resolves step by step.",
+    "You fire the pulse by tapping an Observer, or with the Pulse button once it appears. From level 14 each wave has a countdown that fires it for you; Settings can make it longer or turn it off. The wave resolves step by step.",
     "Particles must reach Observers. Each Observer takes certain types and needs exactly its number: too few misses, and so does too many.",
     "From level 35 a chaos gauge moves with every choice. Fill the Observers and end in its middle band.",
   ]);
@@ -601,7 +601,7 @@ const PRIVACY_SENTENCES = [
     "whether the tutorial was opened, and how long you planned each wave and watched its replay. If you leave a level for the menu " +
     "before it ends, that try is sent too, marked incomplete. Closing the tab sends nothing.",
   // 16 and over
-  "Age The test is for players aged 16 and over. Before the game offers Results only or Detailed it asks \"Are you 16 or older?\". " +
+  "Age The test is for players aged 16 and over. When you choose Results only or Detailed, the game first asks \"Are you 16 or older?\", and it starts sharing at that level only after you answer Yes. " +
     "The answer stays on your device and is never sent. If you are younger you can play the whole game: only Off and Level counts only " +
     "can be chosen, and nothing is kept under an id. Until you answer, the game sends nothing under an id. If you answer No after you " +
     "shared Results only or Detailed, the game moves you to Level counts only and asks the server to delete everything this browser sent.",
