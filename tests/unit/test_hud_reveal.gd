@@ -102,7 +102,7 @@ func test_show_all() -> void:
 ## 1-13 ("auto_pulse": null: level 1, the first stretch and the waves step)
 ## show none, nor a Pulse button. The countdown is shown unless the
 ## player's timer setting is Off (`timer_off`), which hides it on every
-## level, also with "Show all controls". A level with no auto_pulse data
+## level, also with "Show controls early". A level with no auto_pulse data
 ## has no countdown to show.
 func test_timer_on_every_level_unless_off() -> void:
 	for n: int in shipped_levels():
@@ -184,7 +184,7 @@ func test_par_chip_from_level_fifteen() -> void:
 	var score_one: LevelData = _level(1)
 	score_one.stars_by_pieces = false
 	assert_false(HudReveal.shown(&"ParChip", score_one), "no par chip on a score level 1")
-	assert_true(HudReveal.shown(&"ParChip", score_one, true), "Show all controls shows it on a score level 1")
+	assert_true(HudReveal.shown(&"ParChip", score_one, true), "Show controls early shows it on a score level 1")
 	# The shipped level 1 counts pieces: the chip waits for its first win.
 	assert_false(HudReveal.shown(&"ParChip", _level(1), true), "shipped level 1: not before a win, also with show_all")
 	assert_true(HudReveal.shown(&"ParChip", _level(1), false, false, true), "shipped level 1: after a win")

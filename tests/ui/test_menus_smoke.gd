@@ -2085,6 +2085,10 @@ func _test_select_row_upright() -> void:
 				_check(rows.is_empty(), "%s: the list shows a full card row, %.0f px high, steps %s (%s)" % [where, scroll.size.y, str(select.call(&"side_steps")), "; ".join(rows)])
 				if OS.get_cmdline_user_args().has("--row"):
 					print("  %s: list %.0f px, card %.0f px, steps %s" % [where, scroll.size.y, (select.call(&"card_for", 1) as Control).size.y, str(select.call(&"side_steps"))])
+				# The line under the list takes three lines at most, or it left the
+				# list less room than itself (360 x 560 at text size 2.0).
+				var line: Label = select.get(&"_detail_label") as Label
+				_check(line.get_line_count() <= 3, "%s: the readout has %d line(s), 3 at most" % [where, line.get_line_count()])
 				for part: String in ["BackButton", "Readout"]:
 					var rect: Rect2 = (_find(part) as Control).get_global_rect()
 					_check(view.grow(0.5).encloses(rect), "%s: %s is on the screen (%s)" % [where, part, rect])

@@ -1877,11 +1877,10 @@ func _test_caption_place() -> void:
 
 
 ## CAPTIONS, THE PLACE a screen names. The board in its wings (a phone held
-## sideways, a low desktop window): the box lies on the head of the leading wing
-## (the row of Levels and the level's name), in the window, on no cell, on
-## nothing that is pressed in the other wing, and at the normal type it leaves
-## the help sentence free. Testers on the live game (2026-12-26): a two-line
-## caption lay over the board's first row, and a tap there only took it away.
+## sideways, a low desktop window): the box lies in the leading wing, in the
+## window, on no cell, on nothing that is pressed and not on the gauge. Testers on
+## the live game (2026-12-26): a two-line caption lay over the board's first row,
+## and a tap there only took it away.
 func _test_caption_wings() -> void:
 	_section("captions beside the board")
 	var announcer: Node = _main.get_node_or_null("SRAnnouncer")
@@ -1913,7 +1912,7 @@ func _test_caption_wings() -> void:
 				var found: String = _wing_caption_fault(_screen() as Control, plate)
 				if not found.is_empty():
 					wrong.append("%d, %d line(s): %s" % [level, lines, found])
-		_check(wrong.is_empty(), "%d x %d, %s, %d levels: a caption lies on the head of the leading wing, on no cell and no button of the other wing (%s)" % [case[0], case[1], case[3], (case[4] as Array).size(), "; ".join(wrong.slice(0, 6))])
+		_check(wrong.is_empty(), "%d x %d, %s, %d levels: a caption lies in the leading wing, on no cell, no button and not on the gauge (%s)" % [case[0], case[1], case[3], (case[4] as Array).size(), "; ".join(wrong.slice(0, 6))])
 	KeyHints.touch_override = -1
 	(KeyHints.shared() as KeyHints).reset()
 	_press_nothing()
@@ -1942,26 +1941,22 @@ func _wing_caption_fault(board: Control, plate: Control) -> String:
 	var over_help: bool = not help.text.is_empty() and drawn.intersects(box)
 	if over_help and box.end.y < drawn.end.y - 0.5 and drawn.end.y <= view.size.y - SrAnnouncer.CAPTION_TOP:
 		return "the box %s covers a part of the help sentence %s" % [str(box), str(drawn)]
-	# Higher than its share only to end under the help sentence.
-	if box.size.y > view.size.y * SrAnnouncer.PLACE_SHARE + 0.5 and not (over_help and box.end.y <= drawn.end.y + 4.0):
-		return "the box %s is higher than %.0f px, its share of the window" % [str(box), view.size.y * SrAnnouncer.PLACE_SHARE]
-	var to_window: Transform2D = hud.get_global_transform()
-	var wing: Rect2 = to_window * ((plan[&"rects"] as Dictionary)[&"wing_left"] as Rect2)
-	var parts: Dictionary = plan[&"wing_parts"]
-	var head: Rect2 = to_window * (parts[&"levels"] as Rect2)
-	if parts.has(&"level_line"):
-		head = head.merge(to_window * (parts[&"level_line"] as Rect2))
-	head = Rect2(wing.position.x, head.position.y, wing.size.x, head.size.y)
-	if not box.grow(0.5).encloses(head) or absf(box.size.x - wing.size.x) > 1.0:
-		return "the box %s is not on the wing's head %s" % [str(box), str(head)]
+	# Higher than its share only to cover a line whole.
+	if box.size.y > view.size.y * 0.72:
+		return "the box %s takes too much of the window" % str(box)
+	var wing: Rect2 = hud.get_global_transform() * ((plan[&"rects"] as Dictionary)[&"wing_left"] as Rect2)
+	if not wing.grow(0.5).encloses(Rect2(box.position.x, wing.position.y, box.size.x, 1.0)):
+		return "the box %s is not in the leading wing %s" % [str(box), str(wing)]
+	var gauge: Control = hud.get(&"entropy_gauge") as Control
+	if gauge.is_visible_in_tree() and gauge.get_global_rect().intersection(box).get_area() > 1.0:
+		return "the box %s lies on the gauge %s" % [str(box), str(gauge.get_global_rect())]
 	var level: RefCounted = board.get(&"level") as RefCounted
 	var last: Vector2i = (level.get(&"grid_size") as Vector2i) - Vector2i.ONE
 	var cells: Rect2 = (board.call(&"get_cell_rect", Vector2i.ZERO) as Rect2).merge(board.call(&"get_cell_rect", last) as Rect2)
 	if box.intersects(cells):
 		return "the box %s lies on the cells %s" % [str(box), str(cells)]
-	var levels: Control = hud.get(&"menu_button") as Control
 	for button: Control in board.find_children("*", "BaseButton", true, false):
-		if button != levels and button.is_visible_in_tree() and button.get_global_rect().intersects(box):
+		if button.is_visible_in_tree() and button.get_global_rect().intersection(box).get_area() > 1.0:
 			return "the box %s lies on %s %s" % [str(box), button.name, str(button.get_global_rect())]
 	if is_equal_approx(float(_settings.get(&"font_scale")), 1.0) and over_help:
 		return "the box %s lies on the help sentence %s" % [str(box), str(drawn)]
@@ -2055,7 +2050,7 @@ func _test_caption_wings_large() -> void:
 			if types.size() != 1:
 				wrong.append("%d: the parts of one text have the types %s" % [level, str(types.keys())])
 		var where: String = "%d x %d, font scale %.1f, %s%s" % [case[0].x, case[0].y, case[1], case[2], ", high contrast" if case[3] else ""]
-		_check(wrong.is_empty(), "%s: a caption lies on the head of the leading wing, in the window, on no cell and no button but Levels, in one type, with every word (%s)" % [where, "; ".join(wrong.slice(0, 4))])
+		_check(wrong.is_empty(), "%s: a caption lies in the leading wing, in the window, on no cell and no button, in one type, with every word (%s)" % [where, "; ".join(wrong.slice(0, 4))])
 		_check(most_lines > SrAnnouncer.CAPTION_LINES and most_lines <= SrAnnouncer.PLACE_LINES_MOST, "%s: it has the lines its share of the window holds (%d at most)" % [where, most_lines])
 	# The box gets narrower under a text on show, with no press: the lesson
 	# closes over the wing. What is left of the text has a type for that width.
@@ -2631,12 +2626,11 @@ func _test_caption_press() -> void:
 	await _navigate(&"title", {})
 
 
-## CAPTIONS, A PRESS, where the game itself puts the box over something that is
-## pressed: on a board in its wings it lies on the Levels button. One that was
-## seen is taken away by the first press, and the board stays; the next press
-## opens the level list. A press on one that has only just come goes to Levels.
+## CAPTIONS, A PRESS: on a board in its wings the box lies off the Levels button
+## (it lay on it until 0.43.3), so one press opens the level list, also while a
+## caption stands that was seen.
 func _test_caption_levels() -> void:
-	_section("a press on a caption over Levels")
+	_section("a press on Levels while a caption stands")
 	var announcer: Node = _main.get_node_or_null("SRAnnouncer")
 	var plate: Control = announcer.find_child("Toast", true, false) as Control
 	var was: Vector2i = root.size
@@ -2648,32 +2642,17 @@ func _test_caption_levels() -> void:
 		(KeyHints.shared() as KeyHints).reset()
 		root.size = Vector2i(window[0], window[1])
 		await _frames(4)
-		for seen: bool in [true, false]:
-			await _navigate(&"game", {"level_number": 5})
-			_screen().call(&"close_dialog")
-			await _frames(6)
-			var board: Control = _screen() as Control
-			var hud: Control = board.get(&"_hud") as Control
-			var levels: Control = hud.get(&"menu_button") as Control
-			var at: Vector2 = levels.get_global_rect().get_center()
-			var where: String = "%d x %d, %s" % [window[0], window[1], "finger" if by_finger else "mouse"]
-			_press_nothing()
-			await _frames(2)
-			_events.emit_signal(&"announce", "Kin placed. Tap it to turn.")
-			await _frames(5)
-			var over: bool = StringName((hud.call(&"layout_plan") as Dictionary).get(&"arrangement", &"")) == &"wings" and plate.visible and plate.get_global_rect().has_point(at)
-			_check(over, "%s: the caption %s lies on Levels %s" % [where, str(plate.get_global_rect()), str(levels.get_global_rect())])
-			if not seen:
-				await _press_at(at, by_finger)
-				_check(_screen_id() == &"level_select", "%s: a press on a caption that has only just come goes to Levels (screen '%s')" % [where, _screen_id()])
-				continue
-			await create_timer(SrAnnouncer.BOX_SEEN_SEC + 0.2).timeout
-			await _press_at(at, by_finger)
-			_check(not plate.visible and _screen() == board, "%s: the first press on a caption that was seen only takes it away (the box %s, screen '%s')" % [where, "shows" if plate.visible else "is gone", _screen_id()])
-			await create_timer(0.5).timeout
-			if _screen() == board:
-				await _press_at(at, by_finger)
-			_check(_screen_id() == &"level_select", "%s: the next press opens the level list (screen '%s')" % [where, _screen_id()])
+		await _navigate(&"game", {"level_number": 5})
+		_screen().call(&"close_dialog")
+		await _frames(6)
+		var levels: Control = (_screen().get(&"_hud") as Control).get(&"menu_button") as Control
+		var where: String = "%d x %d, %s" % [window[0], window[1], "finger" if by_finger else "mouse"]
+		_press_nothing()
+		_events.emit_signal(&"announce", "Kin placed. Tap it to turn.")
+		await create_timer(SrAnnouncer.BOX_SEEN_SEC + 0.2).timeout
+		_check(plate.visible and not plate.get_global_rect().intersects(levels.get_global_rect()), "%s: the caption %s is off Levels %s" % [where, str(plate.get_global_rect()), str(levels.get_global_rect())])
+		await _press_at(levels.get_global_rect().get_center(), by_finger)
+		_check(_screen_id() == &"level_select", "%s: one press opens the level list (screen '%s')" % [where, _screen_id()])
 	KeyHints.touch_override = -1
 	(KeyHints.shared() as KeyHints).reset()
 	_press_nothing()

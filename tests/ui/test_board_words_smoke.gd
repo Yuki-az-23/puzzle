@@ -40,7 +40,7 @@ extends SceneTree
 ##     written or spoken, in any of the seven languages (waves are taught on
 ##     level 11): the lesson, the hints, what a tap on each cell says, a miss, a
 ##     win, what the pulse and its end say, each cell's name under the keyboard
-##     cursor, Rewind's key. Only "Show all controls" brings them the button
+##     cursor, Rewind's key. Only "Show controls early" brings them the button
 ##     "To wave 1", which keeps its name. PULSE_WORDS: what Russian and
 ##     Ukrainian call the pulse
 ##   - every form of every line fits its place in all seven languages; with

@@ -474,10 +474,18 @@ Prepared from 26 to 30 December 2026. First came your "Repair them" to the small
 
 **Left as it is, and why**
 
-- With the board between its two wings (phones held sideways) an announcement still lies on the Levels button for a few seconds: every other place there is a cell or another button. In a lesson it lies on the row over the card. Any tap takes it away.
+- In a lesson an announcement lies on the row over the card. Any tap takes it away.
 - In a tray of four pieces in the narrow 960 x 540 window the tiles show no key numbers; the line above the board names the keys.
 - With text larger than normal, the rare tiny text of a result on a phone is not caught; it was never seen there.
-- The label "Show all controls" still promises a little more than the text under it.
 - Hebrew, Russian, Ukrainian, Polish, Dutch and Romansh wait for native readers.
 - The landing page's words are unchanged. Cloudflare's visitor counter is still blocked by the site's own rules; that is your decision.
 
+### Build 0.43.4: points left above in 0.43.3, and large text
+
+| What was left | How it is now |
+|---|---|
+| On a phone held sideways an announcement lay on the Levels button | It takes the free middle of the side column, off Levels, the level's name, the gauge and, at the normal text size, the help sentence |
+| "Show all controls" does not show all of them (Pulse stays away on the first levels) | "Show controls early", as the text under it says, in all seven languages |
+| Level list on an upright phone, largest text: the line under the list took four or five lines, more room than the list | Three lines at most, in a type never under its normal size |
+| Result in a low landscape window, large text: "Score 140. Best / score 140.", a heading on two lines, and "This is your best run." cut off | The score breaks after its sentence, the heading is one line, the column shows whole up to text size 1.5 |
+| Opening note, large text: Continue cut through a line of the note | The note ends between two lines |

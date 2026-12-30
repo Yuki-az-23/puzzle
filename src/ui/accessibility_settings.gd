@@ -486,7 +486,7 @@ var _high_contrast: CheckButton = null
 var _font_slider: HSlider = null
 var _font_value: Label = null
 var _reduced_motion: CheckButton = null
-## "Show all controls" toggle (Display tab; simpler start).
+## "Show controls early" toggle (Display tab; simpler start).
 var _show_all: CheckButton = null
 var _color_blind: OptionButton = null
 ## Auto-pulse timer choice, in WaveClock.TIMER_MODES order.
@@ -1540,9 +1540,9 @@ func _build_display(page: VBoxContainer) -> void:
 	_add_row(page, "ColorBlindRow", I18n.t("Colour-blind mode"),
 		I18n.t("Changes the particle colours. Particles also always differ by shape."), option_box, _color_blind)
 
-	_show_all = _make_toggle("ShowAllControlsToggle", I18n.t("Show all controls"))
+	_show_all = _make_toggle("ShowAllControlsToggle", I18n.t("Show controls early"))
 	_show_all.toggled.connect(_on_show_all_toggled)
-	_add_row(page, "ShowAllControlsRow", I18n.t("Show all controls"),
+	_add_row(page, "ShowAllControlsRow", I18n.t("Show controls early"),
 		I18n.t("Shows Rewind and some others early, not Pulse."), _show_all, _show_all)
 
 	_build_language_row(page)

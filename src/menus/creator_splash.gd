@@ -743,6 +743,28 @@ func _fit() -> void:
 	fit_stacked = picked[0]
 	fit_side = picked[1]
 	fit_tight = picked[3]
+	if not fits and _scroll != null and is_inside_tree() and not get_tree().process_frame.is_connected(_end_on_a_line):
+		# Read off the page once it is laid out.
+		get_tree().process_frame.connect(_end_on_a_line, CONNECT_ONE_SHOT)
+
+
+## A note that scrolls ends between two lines on entry, not through one: its
+## part gives up the piece of a line that Continue would cut.
+func _end_on_a_line() -> void:
+	if _scroll == null or _scroll.scroll_vertical > 0:
+		return
+	var labels: Array[Label] = [_signature, _heading]
+	labels.append_array(_lines)
+	var edge: float = -_scroll.offset_bottom
+	var shown: float = _footer.position.y - _scroll.global_position.y + global_position.y
+	for label: Label in labels:
+		var height: float = float(label.get_line_height())
+		var pitch: float = height + float(label.get_theme_constant(&"line_spacing"))
+		for line: int in label.get_line_count():
+			var top: float = label.global_position.y - _scroll.global_position.y + pitch * float(line)
+			if top < shown and top + height > shown + 0.5:
+				edge = -_footer.offset_top + shown - top
+	_scroll.offset_bottom = -ceilf(edge)
 
 
 ## Lays the screen out as `candidate` for a window of `view` (`bar`: the

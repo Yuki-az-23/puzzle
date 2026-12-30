@@ -176,7 +176,7 @@ var haptics: StringName = HapticsPlan.LEVEL_DEFAULT
 var graphics: StringName = LookLevel.GRAPHICS_DEFAULT
 ## The player picked Full in this launch (see the header). Never saved.
 var graphics_chosen_full_this_launch: bool = false
-## "Show all controls" (see the header): the by-level controls from level 1.
+## "Show controls early" (see the header): the by-level controls from level 1.
 var show_all_controls: bool = false
 ## The game's language (see the header); an I18n.LANGUAGES value.
 var language: StringName = I18n.ENGLISH
@@ -307,7 +307,7 @@ func set_graphics(level: StringName, by_player: bool = true) -> void:
 	_commit(SETTING_GRAPHICS, level, changed)
 
 
-## "Show all controls" (simpler start): the HUD shows the by-level
+## "Show controls early" (simpler start): the HUD shows the by-level
 ## controls from the first level (HudReveal.shown_controls). Stored in section "display".
 func set_show_all_controls(on: bool) -> void:
 	var changed: bool = show_all_controls != on

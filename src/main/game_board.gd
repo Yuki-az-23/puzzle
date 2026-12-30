@@ -1293,6 +1293,9 @@ const FOLLOW_GUIDE_BACK_SEC: float = 3.0
 const FORM_WHOLE: int = 0
 const FORM_SHORT: int = 1
 const FORM_TINY: int = 2
+## caption_place(): the most of the window's height a caption grows to so that
+## no line of the readouts is left half under it.
+const CAPTION_MOST: float = 0.7
 ## Room around the grid area (UiStyle.COMPACT_BOARD_MARGIN in the compact
 ## layout, see board_margin()).
 const BOARD_MARGIN: float = 16.0
@@ -1431,7 +1434,7 @@ var _crystal: CrystalField = null
 var _skipping: bool = false
 var _overlay: Control = null
 var _hud: Hud = null
-## _stacked_caption_place(): what it was found for, what was found ([the place,
+## _free_caption_place(): what it was found for, what was found ([the place,
 ## its lines]) and the lines of the last one asked for.
 var _caption_key: int = 0
 var _caption_found: Array = [Rect2(), 0]
@@ -2410,20 +2413,17 @@ func cue_short_text() -> String:
 
 
 ## Where a caption lies on this screen, in the window's coordinates
-## (SRAnnouncer, A PLACE OF ITS OWN): in the wings the head of the leading
-## wing (Hud.wing_head()), for a box at either end of that window lay on the
-## board's first or last row and took the taps meant for its cells. On a
-## stacked board the highest place off the cells, the buttons, the banner and,
-## where there is one, the gauge and the help sentence: the level's name and the readouts
-## (_stacked_caption_place()). Rect2(), the announcer's own rule, where there is
-## none and while a dialog or the lesson is open: its card lies over both.
+## (SRAnnouncer, A PLACE OF ITS OWN): the highest place off the cells, the
+## buttons, the banner and, where there is one, the gauge and the help sentence;
+## in the wings inside the leading wing, which only tells, else as wide as a
+## caption reads: the level's name and the readouts (_free_caption_place()).
+## Rect2(), the announcer's own rule, where there is none and while a dialog or
+## the lesson is open: its card lies over all that.
 func caption_place() -> Rect2:
 	_caption_lines = 0
 	if _hud == null or is_dialog_open():
 		return Rect2()
-	if _hud.arrangement() == BoardLayout.WINGS:
-		return _hud.wing_head()
-	return _stacked_caption_place()
+	return _free_caption_place()
 
 
 ## The lines a caption has on caption_place() (SRAnnouncer); 0: its own rule.
@@ -2431,7 +2431,7 @@ func caption_lines() -> int:
 	return _caption_lines
 
 
-func _stacked_caption_place() -> Rect2:
+func _free_caption_place() -> Rect2:
 	var to_window: Transform2D = _path_layer.get_global_transform()
 	var parts: Array[Rect2] = _hud_rects()
 	var taken: Array[Rect2] = [to_window * Rect2(Vector2.ZERO, Vector2(_grid_size) * _cell_size)]
@@ -2444,20 +2444,31 @@ func _stacked_caption_place() -> Rect2:
 	# The gauge is read, and a tap on it writes its numbers.
 	var gauge: Rect2 = _hud.entropy_gauge.get_global_rect() if _hud.entropy_gauge.is_visible_in_tree() else Rect2()
 	var view: Vector2 = get_viewport_rect().size
-	var heights: Array[float] = [SrAnnouncer.box_height_most(1), SrAnnouncer.box_height_most()]
-	var key: int = hash([parts, taken, gauge, view, heights, caption_keeps()])
+	var large: bool = UiStyle.font_scale() > 1.0
+	var wing: Rect2 = _hud.leading_wing()
+	# A wing is narrow: in larger type it has more lines (MORE LINES).
+	var most: int = SrAnnouncer.CAPTION_LINES
+	if wing.has_area() and large:
+		var line_height: float = SrAnnouncer.box_height_most(2) - SrAnnouncer.box_height_most(1)
+		most = SrAnnouncer.place_lines(view.y, line_height, SrAnnouncer.box_height_most(1) - line_height)
+	var heights: Array[float] = []
+	for lines: int in range(1, most + 1):
+		heights.append(SrAnnouncer.box_height_most(lines))
+	var key: int = hash([parts, taken, wing, gauge, view, heights, caption_keeps()])
 	if key == _caption_key:
 		_caption_lines = _caption_found[1]
 		return _caption_found[0]
 	_caption_key = key
 	var width: float = minf(SrAnnouncer.CAPTION_WIDTH + 2.0 * SrAnnouncer.CAPTION_MARGIN, view.x - 2.0 * SrAnnouncer.CAPTION_TOP)
 	var area: Rect2 = Rect2((view.x - width) * 0.5, SrAnnouncer.CAPTION_TOP, width, view.y - 2.0 * SrAnnouncer.CAPTION_TOP)
+	if wing.has_area():
+		width = wing.size.x
+		area = Rect2(wing.position.x, area.position.y, width, area.size.y)
 	var help: Rect2 = caption_keeps()
 	var off_gauge: Array[Rect2] = taken + ([gauge] as Array[Rect2])
 	var off_help: Array[Rect2] = off_gauge + ([help] as Array[Rect2])
 	# As wide as the window has room, two lines before one: large type has two or
 	# three words on a line. Above the normal type it may cover the help sentence.
-	var large: bool = UiStyle.font_scale() > 1.0
 	var free: Array = [Rect2(), heights.size()]
 	for lines: int in range(heights.size(), 0, -1):
 		for off: Array[Rect2] in [off_help, off_gauge] if large else [off_help]:
@@ -2485,7 +2496,8 @@ func _stacked_caption_place() -> Rect2:
 					top = maxf(top, minf(other.end.y, place.position.y))
 				elif other.position.y >= place.end.y - 0.5:
 					bottom = minf(bottom, maxf(other.position.y, place.end.y))
-		place = Rect2(place.position.x, top, place.size.x, bottom - top)
+		if bottom - top <= view.y * CAPTION_MOST:
+			place = Rect2(place.position.x, top, place.size.x, bottom - top)
 	_caption_found = [place, free[1]]
 	_caption_lines = free[1]
 	return place
@@ -6200,7 +6212,7 @@ func _refresh_turn_info() -> void:
 			cell.set_next_count(-1 if session.is_finished else source.count_for_turn(wave_turn))
 
 
-## The player's "Show all controls" setting (false without SettingsManager).
+## The player's "Show controls early" setting (false without SettingsManager).
 func _show_all_controls() -> bool:
 	var node: Node = ThemePalette.settings()
 	return node != null and bool(node.get("show_all_controls"))
@@ -6266,7 +6278,7 @@ func _refresh_hud() -> void:
 	_refresh_stock()
 	_refresh_par()
 	# The controls this level introduces (HudReveal; every one with the
-	# "Show all controls" setting). After the stock, which hides the tiles the
+	# "Show controls early" setting). After the stock, which hides the tiles the
 	# level does not offer, so the HUD lays out once with both.
 	_hud.apply_reveal(HudReveal.shown_controls(level, _show_all_controls(), _timer_off(), _won_before()))
 	if session.is_finished:

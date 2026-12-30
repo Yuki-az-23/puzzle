@@ -532,7 +532,7 @@ func _test_keyboard() -> void:
 	await _frames(2)
 
 
-## "Show all controls" (simpler start): the row is on the Display tab, in
+## "Show controls early" (simpler start): the row is on the Display tab, in
 ## the keyboard order, switches the setting, and the page fits (see _test_fit()
 ## for 720 px at font scale 2.0).
 func _test_show_all_controls() -> void:
@@ -571,7 +571,7 @@ func _test_show_all_controls() -> void:
 	var show_all_help: Label = (_find("ShowAllControlsRow") as Node).find_child("RowHelp", true, false) as Label
 	_check(show_all_help != null and show_all_help.text == "Shows Rewind and some others early, not Pulse.",
 		"its help promises only what it brings (%s)" % (show_all_help.text if show_all_help != null else "-"))
-	_check(toggle.accessibility_name.begins_with("Show all controls"), "it is named for screen readers (%s)" % toggle.accessibility_name)
+	_check(toggle.accessibility_name.begins_with("Show controls early"), "it is named for screen readers (%s)" % toggle.accessibility_name)
 
 
 func _test_fit() -> void:

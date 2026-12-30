@@ -204,6 +204,8 @@ const FILL_GAP_MAX: int = 40
 ## SIDEWAYS, ONE FULL ROW (see the header): what gives way, in order.
 const SIDE_GAPS: StringName = &"gaps"
 const SIDE_ONE_LINE: StringName = &"one_line"
+## _fit_side_readout(): the most lines of the readout upright in larger text.
+const READOUT_LINES: int = 3
 const SIDE_HEADER_SCROLLS: StringName = &"header_scrolls"
 const SIDE_WIDE_CARDS: StringName = &"wide_cards"
 const SIDEWAYS_STEPS: Array[StringName] = [SIDE_GAPS, SIDE_ONE_LINE, SIDE_WIDE_CARDS, SIDE_HEADER_SCROLLS]
@@ -1608,13 +1610,18 @@ func _fit_side_title() -> void:
 	_fit_wrap(_title, maxf(_list_room if _title.get_parent() == _list_head else room, 1.0))
 
 
-## At header_scrolls: the readout's type, the largest (from its own size down,
+## The readout's type. Upright in larger text: the largest at which the longest
+## readout takes READOUT_LINES lines, never under its size at font scale 1.0 (at
+## 2.0 it took five lines on a phone and left the list less room than itself).
+## At header_scrolls: the largest (from there down,
 ## never under MIN_TEXT_PX) at which the longest readout of all levels leaves
 ## the list one full card row: sideways beside Back on the fixed line, upright
 ## under the list. Elsewhere its own type.
 func _fit_side_readout() -> void:
 	_detail_label.remove_theme_font_size_override(&"font_size")
-	if not _narrow or not _give.has(SIDE_HEADER_SCROLLS) or not is_inside_tree():
+	var scrolls: bool = _give.has(SIDE_HEADER_SCROLLS)
+	var large: bool = not _sideways and Shell.font_scale() > 1.0
+	if not _narrow or not (scrolls or large) or not is_inside_tree():
 		return
 	var face: Font = _detail_label.get_theme_font(&"font")
 	if face == null or _cards.is_empty():
@@ -1647,7 +1654,12 @@ func _fit_side_readout() -> void:
 		texts.append(_detail_text(n))
 	var spacing: float = float(_detail_label.get_theme_constant(&"line_spacing"))
 	var px: int = _detail_label.get_theme_font_size(&"font_size")
-	while px > UiStyle.MIN_TEXT_PX and _texts_height(face, texts, maxf(width, 1.0), px, spacing) > room:
+	if large:
+		var least: int = maxi(UiStyle.MIN_TEXT_PX, roundi(float(px) / Shell.font_scale()))
+		# Half a letter of slack: the label breaks a line that only just fits.
+		while px > least and _texts_height(face, texts, maxf(width - float(px) * 0.5, 1.0), px, spacing) > float(READOUT_LINES) * (face.get_height(px) + spacing):
+			px -= 1
+	while scrolls and px > UiStyle.MIN_TEXT_PX and _texts_height(face, texts, maxf(width, 1.0), px, spacing) > room:
 		px -= 1
 	_detail_label.add_theme_font_size_override(&"font_size", px)
 

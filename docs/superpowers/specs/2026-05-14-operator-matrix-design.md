@@ -1691,7 +1691,7 @@ An addition (2026-12-22, owner: "make audit on all design, UI and effects and in
   - **The keys act on a marked piece** (THE KEYS' PIECE in `game_board.gd`): on the piece under the cursor, else on the one the now frame stands on; never on a piece that nothing marks. A line speaks of one piece only while it is marked or stands alone.
   - **Times add up.** Every total is the sum of the shown parts, and the last one the real time in whole seconds (`WaveClock.shown_times()`).
   - **Play data.** Only a 2xx answer confirms a delete; a number only asked for is never called deleted data; "Show all controls" says that it brings the controls that come by level.
-  - **Captions** (CAPTIONS in `sr_announcer.gd`): a place where nothing pressed is covered, where there is one; two lines, more only in the narrow head of a wing in large type; the help sentence covered whole or not at all; a slider's newest value replaces its older one; a cut goal comes back.
+  - **Captions** (CAPTIONS in `sr_announcer.gd`): a place where nothing pressed is covered, where there is one; two lines, more only in a wing in large type; the help sentence covered whole or not at all; a slider's newest value replaces its older one; a cut goal comes back.
   - **High contrast is plain:** no pattern behind the board, plain colour under a particle's number, no frame round the board on any level (every cell has its own white outline), the selected tab with the strongest edge.
   - **Tab stays in the game** on every screen; the Settings tabs are one stop of the Tab walk.
   - **Offline.** The installed game opens a page that says it cannot be reached; nothing is stored for offline play.

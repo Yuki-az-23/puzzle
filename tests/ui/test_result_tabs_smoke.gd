@@ -422,6 +422,7 @@ func _run() -> void:
 		# Only a lost try that scored more than the best win (-- --best).
 		await _test_lost_try_above_best()
 		await _test_type_grows_back()
+		await _test_large_type_landscape()
 		_finish()
 		return
 	await _test_failure_with_analysis()
@@ -2390,6 +2391,38 @@ func _test_type_grows_back() -> void:
 				sizes.append(heading.get_theme_font_size(&"font_size"))
 			_check(sizes[0] == sizes[1] and sizes[0] > 12, "%s, %s: the heading's type is the same after it (%s)" % [size, result[0], sizes])
 	SidewaysMenus.end_touch()
+	await _resize(Vector2i(1280, 720))
+
+
+## Larger type in a landscape window: a lost try's score line breaks after its
+## sentence, never inside "Best score 140.", and a win's heading stands on one
+## line, so its column shows whole. Part of `-- --best`.
+func _test_large_type_landscape() -> void:
+	_section("large type in a landscape window")
+	for size: Vector2i in [Vector2i(960, 540), Vector2i(1024, 600), Vector2i(1280, 720)]:
+		await _resize(size)
+		for scale: float in [1.0, 1.2, 1.5, 2.0]:
+			_settings.set(&"font_scale", scale)
+			_settings.emit_signal(&"setting_changed", &"font_scale", scale)
+			await _frames(2)
+			var where: String = "%d x %d, font %.1f" % [size.x, size.y, scale]
+			var lost: Dictionary = _params(_failed_session(35), true)
+			lost["score"] = 140
+			lost["best_score"] = 140
+			await _navigate(&"level_complete", lost)
+			await _frames(6)
+			var line: Label = _find("Score") as Label
+			_check(line.get_line_count() == 1 or line.text.contains(".\n") and line.get_line_count() == 2, "%s: the score line breaks after its sentence ('%s', %d lines)" % [where, line.text.c_escape(), line.get_line_count()])
+			await _navigate(&"level_complete", _params(_won_session(14), true))
+			await _frames(6)
+			var heading: Label = _find("Heading") as Label
+			var column: ScrollContainer = _find("OutcomeScroll") as ScrollContainer
+			var over: float = (_find("Outcome") as Control).size.y - column.size.y
+			_check(heading.get_line_count() == 1, "%s: the heading is one line (%d)" % [where, heading.get_line_count()])
+			if scale <= 1.5:
+				_check(over <= 0.5, "%s: the outcome shows whole (%.0f px over)" % [where, over])
+	_settings.set(&"font_scale", 1.0)
+	_settings.emit_signal(&"setting_changed", &"font_scale", 1.0)
 	await _resize(Vector2i(1280, 720))
 
 

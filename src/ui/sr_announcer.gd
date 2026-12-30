@@ -87,35 +87,24 @@ extends CanvasLayer
 ##              the rule above). The box then lies on that place and covers it
 ##              whole (box_on_place()): as wide as it, at least as high, the
 ##              text in its middle, in parts as narrow as the place. The board
-##              in its wings (a phone held sideways, a low window) names the
-##              head of the leading wing, the row of Levels and the level's
-##              name: every other end of that window is cells or what is
-##              pressed, and a box over the board's first row took the taps
-##              meant for it. Settings names its footer and the level list its
-##              readout: they write the same words, and a box half over them
-##              read as a fault. Where a caption on that footer would reach a
-##              control, Settings names the text of a row, or the best place
-##              where nothing is pressed (free_place()), and says for how many
-##              lines (caption_lines()). The stacked board does the same over
-##              its header lines. A window where there is none names no
-##              place: in a
-##              sideways window smaller than any phone's (480 x 320, 500 x 280)
-##              the board is stacked, and the box lies at an end of the window,
-##              over cells, by the rule above.
-##   MORE LINES  A wing's head is a narrow column. At the normal type and below
-##              a caption has CAPTION_LINES lines everywhere, and on the board
-##              in wings it leaves the help sentence free. Above it, on a place
-##              of its own that is narrow (is_narrow(): not the menus' lines,
-##              which are as wide as any caption needs) and of a screen that
-##              says what a higher box may not cut (WHOLE OR NOT AT ALL: the
-##              board; in Settings it would reach the controls of other rows),
-##              it has as many whole lines as keep the box within
-##              PLACE_SHARE of the window's height (place_lines(): CAPTION_LINES
-##              at least, PLACE_LINES_MOST at most), or large type came two to
-##              four words at a time, each part for CAPTION_LEAST_SEC. The box
-##              then reaches down over what the leading wing only tells (the
-##              help sentence, the readouts): nothing there is pressed but
-##              Levels.
+##              names the highest place off its cells, its buttons, the wave's
+##              banner, the gauge and the help sentence: the level's name and
+##              the readouts, in the wings (a phone held sideways, a low window)
+##              those of the leading wing. Settings names its footer and the
+##              level list its readout: they write the same words, and a box half
+##              over them read as a fault. Where a caption on that footer would
+##              reach a control, Settings names the text of a row, or the best
+##              place where nothing is pressed. Both look with free_place(), and
+##              say for how many lines the place has room (caption_lines()).
+##              Where there is none (a sideways window smaller than any phone's)
+##              no place is named.
+##   MORE LINES  At the normal type and below a caption has CAPTION_LINES lines
+##              everywhere. Above it, in a wing, which is narrow, it has as many
+##              whole lines as keep the box within PLACE_SHARE of the window's
+##              height (place_lines(): CAPTION_LINES at least, PLACE_LINES_MOST
+##              at most), or large type came two to four words at a time, each
+##              part for CAPTION_LEAST_SEC. The box is then higher only to cover
+##              a line of the readouts whole.
 ##   WHOLE OR NOT AT ALL  A screen that names a place may also name a text near
 ##              it (caption_keeps() -> Rect2, the board: the lines of its help
 ##              sentence). A box that reaches into that text ends under its last
@@ -185,10 +174,6 @@ const PLACE_LEAST_WIDTH: float = 160.0
 ## its own above the normal type, and the most lines it then has.
 const PLACE_SHARE: float = 0.55
 const PLACE_LINES_MOST: int = 4
-## MORE LINES: a place is narrow when its text has less than this share of the
-## width a caption has in the same window without one (the wings have at most
-## half of it, the menus' lines three quarters and more).
-const PLACE_NARROW: float = 0.6
 ## WHOLE OR NOT AT ALL: how far under the text the box ends.
 const KEEP_GAP: float = 2.0
 ## A PRESS: the most texts that are kept as cut. No press is forgotten for its
@@ -903,12 +888,6 @@ static func free_place(area: Rect2, taken: Array[Rect2], heights: Array[float], 
 	return best
 
 
-## MORE LINES: a text `text_width` wide on a place of its own is narrow, where a
-## caption without a place has `own_width`. Pure.
-static func is_narrow(text_width: float, own_width: float) -> bool:
-	return text_width < own_width * PLACE_NARROW
-
-
 ## MORE LINES: the lines of a caption on a narrow place above the normal
 ## type, in a window `view_height` high, at a type whose line is `line_height`
 ## high, on a plate whose edges take `margins` of the height: as many whole
@@ -988,18 +967,16 @@ static func caption_type(text: String, face: Font, wanted: int, width: float) ->
 
 
 ## MORE LINES: the lines a part may have at the type `px`: CAPTION_LINES, fewer
-## in a window too low for them, and place_lines() above the normal type on a
-## narrow place of a screen that names a text to keep whole.
+## in a window too low for them; on a place of a screen that says for how many it
+## has room, those (caption_lines()).
 func _lines_most(px: int) -> int:
 	var view_height: float = get_viewport().get_visible_rect().size.y
 	var line_height: float = _toast_label.get_theme_font(&"font").get_height(px)
 	var node: Node = _place_node()
 	# The screen knows for how many lines its place has room; 0 is no answer.
 	var named: int = int(node.call(&"caption_lines")) if node != null and node.has_method(&"caption_lines") else 0
-	if named <= 0 and UiStyle.font_scale() > 1.0 and node != null and node.has_method(&"caption_keeps") and is_narrow(_caption_width(), _own_width()):
-		return place_lines(view_height, line_height, _toast_panel.get_theme_stylebox(&"panel").get_minimum_size().y)
 	var most: int = clampi(floori(view_height * CAPTION_SHARE / line_height), 0, CAPTION_LINES)
-	return mini(most, named) if named > 0 else most
+	return named if named > 0 else most
 
 
 ## True when the part `text` has room in a box `width` wide, at the type `px`

@@ -2626,7 +2626,7 @@ func _fit_heading() -> void:
 	var widest: float = _longest_word(_heading) * float(squeezed) / float(px)
 	if widest > width:
 		squeezed = maxi(UiStyle.MIN_TEXT_PX, floori(float(squeezed) * width / widest * 0.98))
-	if _sideways and not _alone:
+	if (_sideways or not _portrait) and not _alone:
 		# On one line of its column, down to the label step, before it wraps.
 		var one: int = _one_line_px(_heading, _heading.text, squeezed, width)
 		if one >= _squeezed_px(UiStyle.type_px(&"label")):
@@ -3148,11 +3148,19 @@ func _fit_landscape_stars() -> void:
 		_star_row.refresh(scale, UiStyle.high_contrast())
 
 
-## In landscape: a win's score stands on one line of the outcome column, its
-## type smaller where the number is long. Measured with the final score, not
+## In landscape: a lost try's score line breaks after its sentence, never in
+## one (_break_fail_score()), and a win's score stands on one line of the
+## outcome column, its type smaller where the number is long. Measured with the final score, not
 ## the one the intro is counting, so the column never grows while it counts.
 func _fit_landscape_score() -> void:
-	if _score_label == null or _portrait or not is_win():
+	if _score_label == null or _portrait:
+		return
+	if not is_win():
+		_score_label.remove_theme_font_size_override(&"font_size")
+		var own: int = _score_label.get_theme_font_size(&"font_size")
+		var fitted: int = _break_fail_score(own)
+		if fitted != own:
+			_score_label.add_theme_font_size_override(&"font_size", fitted)
 		return
 	var px: int = _one_line_px(_score_label, _score_text(score), UiStyle.type_px(&"title"), _outcome_box.custom_minimum_size.x)
 	if _score_label.get_theme_font_size(&"font_size") != px:

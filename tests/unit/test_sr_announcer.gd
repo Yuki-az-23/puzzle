@@ -292,16 +292,6 @@ func test_a_place_has_more_lines_where_the_window_has_room() -> void:
 				assert_true((lines + 1) * line + 12.0 > view * SrAnnouncer.PLACE_SHARE, "one more would not fit (%d of %.0f px in %.0f px)" % [lines, line, view])
 
 
-## MORE LINES are for a narrow column only: a wing's head. The lines of the menus
-## are as wide as a caption needs, and there the higher box hid rows and cards.
-func test_only_a_narrow_place_has_more_lines() -> void:
-	assert_true(SrAnnouncer.is_narrow(154.0, 525.0), "a wing's head at 568 x 270")
-	assert_true(SrAnnouncer.is_narrow(268.0, 560.0), "the widest one, at 1280 x 720")
-	assert_false(SrAnnouncer.is_narrow(832.0, 560.0), "Settings' footer at 960 x 540")
-	assert_false(SrAnnouncer.is_narrow(326.0, 326.0), "the same on an upright phone")
-	assert_false(SrAnnouncer.is_narrow(415.0, 525.0), "the level list's readout at 568 x 270 in large type")
-
-
 ## WHOLE OR NOT AT ALL: a box that reaches into the help sentence ends under it.
 func test_a_box_covers_a_kept_text_whole_or_not_at_all() -> void:
 	var view: Vector2 = Vector2(844.0, 390.0)

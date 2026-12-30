@@ -5555,7 +5555,7 @@ func _test_restart_stops_the_wave() -> void:
 	await _free_framed_board(board)
 
 
-## "Show all controls" (simpler start, Task 8) on level 1 in its second wave:
+## "Show controls early" (simpler start, Task 8) on level 1 in its second wave:
 ## turning it on shows the rewind buttons on the next frame (no reload), and
 ## the wave and the placed operators stay as they were; turning it off hides
 ## them again.

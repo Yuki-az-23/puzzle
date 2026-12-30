@@ -787,23 +787,13 @@ func arrangement() -> StringName:
 	return StringName(layout_plan().get(&"arrangement", &""))
 
 
-## The head of the leading wing in the window's coordinates (WINGS): the row
-## of Levels and the level's name, as wide as the wing; Rect2() while the board
-## is stacked. A caption lies there (GameBoard.caption_place(); SRAnnouncer, A
-## PLACE OF ITS OWN): every other end of a window in wings is cells or what is
-## pressed.
-func wing_head() -> Rect2:
-	var plan: Dictionary = layout_plan()
-	if StringName(plan.get(&"arrangement", &"")) != BoardLayout.WINGS:
+## The leading wing in the window's coordinates (WINGS); Rect2() while the board
+## is stacked. A caption lies in it (GameBoard.caption_place()): the other wing
+## is what is pressed.
+func leading_wing() -> Rect2:
+	if arrangement() != BoardLayout.WINGS:
 		return Rect2()
-	var parts: Dictionary = plan.get(&"wing_parts", {}) as Dictionary
-	var wing: Rect2 = (plan.get(&"rects", {}) as Dictionary).get(&"wing_left", Rect2())
-	if not parts.has(&"levels") or not wing.has_area():
-		return Rect2()
-	var row: Rect2 = parts[&"levels"]
-	if parts.has(&"level_line"):
-		row = row.merge(parts[&"level_line"] as Rect2)
-	return get_global_transform() * Rect2(wing.position.x, row.position.y, wing.size.x, row.size.y)
+	return get_global_transform() * ((layout_plan().get(&"rects", {}) as Dictionary).get(&"wing_left", Rect2()) as Rect2)
 
 
 ## The help sentence (the board's status line, "Status"; THE HELP SENTENCE in

@@ -74,7 +74,7 @@ extends RefCounted
 ##                                         levels 1-13 have neither it nor a
 ##                                         Pulse button) and the player's
 ##                                         timer setting is not Off
-## `show_all` (the player's "Show all controls", Task 8) shows every BY_LEVEL
+## `show_all` (the player's "Show controls early", Task 8) shows every BY_LEVEL
 ## row on every level; the data rows (PulseButton, WaveIndicator,
 ## ObserversReadout, the tiles, the gauge, the combo goals, the countdown, and
 ## the piece-level ParChip)

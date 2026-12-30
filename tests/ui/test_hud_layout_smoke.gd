@@ -505,7 +505,7 @@ func _run() -> void:
 	# Touch phones (spec 15.23): no key line.
 	for window: Vector2 in [Vector2(960.0, 540.0), Vector2(390.0, 664.0), Vector2(360.0, 560.0)]:
 		await _test_touch(62, window)
-	# "Show all controls" on the first level.
+	# "Show controls early" on the first level.
 	for window: Vector2 in [Vector2(1280.0, 720.0), Vector2(960.0, 540.0), Vector2(390.0, 664.0), Vector2(360.0, 560.0)]:
 		await _test_show_all(1, window)
 	# The mistakes toggle shown ("Retry and show my mistakes").
@@ -1702,7 +1702,7 @@ func _test_touch(n: int, window: Vector2) -> void:
 	KeyHints.shared().reset()
 
 
-## "Show all controls" (Settings, Display): every by-level control is on
+## "Show controls early" (Settings, Display): every by-level control is on
 ## level `n`, and the clean board's rules hold.
 func _test_show_all(n: int, window: Vector2) -> void:
 	var where: String = "show all controls level %d at %s" % [n, _size_name(window)]

@@ -935,6 +935,7 @@ func _test_portrait() -> void:
 				# window (360x560 at 1.5 was once 5 px too wide).
 				if scroll != null:
 					_check(scroll.get_global_rect().end.x <= view.end.x + 0.5, "%s: Scroll stays inside the window (%.0f px wide)" % [where, scroll.size.x])
+				_check(_cut_line().is_empty(), "%s: no line of the note is cut by Continue (%s)" % [where, _cut_line()])
 				var bar: VScrollBar = scroll.get_v_scroll_bar() if scroll != null else null
 				var overflow: float = (bar.max_value - bar.page) if bar != null else 0.0
 				if scale <= 1.0:
@@ -989,6 +990,7 @@ func _test_sideways() -> void:
 		_check(root.gui_get_focus_owner() == pill, "%s: the focus is on Continue" % where)
 		var note: PackedStringArray = SidewaysMenus.splash_problems(screen)
 		_check(note.is_empty(), "%s: the heading and the first line show on entry (%s)" % [where, "; ".join(note)])
+		_check(_cut_line().is_empty(), "%s: no line of the note is cut by Continue (%s)" % [where, _cut_line()])
 	if StringName(_settings.get(&"language")) != &"en":
 		_settings.call(&"set_language", &"en")
 		I18n.clear_cache()
@@ -1000,6 +1002,23 @@ func _test_sideways() -> void:
 	_check(UiStyle.form() == UiStyle.FORM_LANDSCAPE, "sideways: landscape again at 1280x720")
 	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 	await _navigate(&"splash")
+
+
+## The line of the note that the edge of its scrolling part cuts on entry, ""
+## when it ends between two lines.
+func _cut_line() -> String:
+	var scroll: ScrollContainer = _screen().get_node_or_null("Scroll") as ScrollContainer
+	if scroll == null:
+		return ""
+	var edge: float = scroll.get_global_rect().end.y
+	for node: Node in scroll.find_children("*", "Label", true, false):
+		var label: Label = node as Label
+		var line_height: float = float(label.get_line_height())
+		for line: int in label.get_line_count():
+			var top: float = label.get_global_rect().position.y + (line_height + float(label.get_theme_constant(&"line_spacing"))) * float(line)
+			if top + 1.0 < edge and top + line_height - 1.0 > edge:
+				return "line %d of '%s', %.0f to %.0f, edge %.0f" % [line + 1, label.text.left(24), top, top + line_height, edge]
+	return ""
 
 
 ## A note that scrolls, by keyboard, with the focus on Continue.
