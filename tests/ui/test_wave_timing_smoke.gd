@@ -79,6 +79,7 @@ const WavePacer := preload("res://src/main/wave_pacer.gd")
 const FollowPlan := preload("res://src/systems/follow_plan.gd")
 const GameBoardScript := preload("res://src/main/game_board.gd")
 const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
+const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
 const PulseFace := preload("res://src/ui/pulse_face.gd")
 const HudIcons := preload("res://src/ui/hud_icons.gd")
 const LookLevel := preload("res://src/ui/look/look_level.gd")
@@ -1432,9 +1433,16 @@ func _check_face_drawn(board: Control, label: String, high_contrast: bool, reduc
 	var outline: Dictionary = _drawn_track_outline(face.draw_log)
 	if high_contrast:
 		var drawn_edge: Color = outline.get("color", Color(0, 0, 0, 0)) as Color
-		var fill: Color = UiStyle.color(&"stage.fill")
+		# The fill Pulse really has: light, or black while it is quiet.
+		var fill: Color = (pulse.get_theme_stylebox(&"normal") as GlassPillBox).fill
 		var ratio: float = UiStyle.contrast_ratio(drawn_edge, fill)
-		_check(int(outline.get("sides", 0)) == 4 and (outline["frame"] as Rect2).is_equal_approx(track_rect.grow(2.0))
+		if bool(board.get_node("HUD").call("pulse_quiet")):
+			# A quiet Pulse is black with a white edge of its own: a second
+			# white frame would run into it, so the track is a grey bar.
+			var bar: Color = fill.blend(track.get("color", Color(0, 0, 0, 0)) as Color)
+			_check(int(outline.get("sides", 0)) == 0 and UiStyle.contrast_ratio(bar, fill) >= 3.0,
+				"%s: a quiet Pulse's track is a bar with no frame, %.2f:1" % [label, UiStyle.contrast_ratio(bar, fill)])
+		else: _check(int(outline.get("sides", 0)) == 4 and (outline["frame"] as Rect2).is_equal_approx(track_rect.grow(2.0))
 			and is_equal_approx(float(outline["thickness"]), 2.0)
 			and drawn_edge == PulseFace.outline_color(fill, true) and ratio >= 3.0,
 			"%s: the track has a 2 px outline (line.control, or Pulse's ink where it would not show), %.2f:1 on Pulse (%s)" % [label, ratio, str(outline)])

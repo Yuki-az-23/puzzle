@@ -489,3 +489,26 @@ Prepared from 26 to 30 December 2026. First came your "Repair them" to the small
 | Level list on an upright phone, largest text: the line under the list took four or five lines, more room than the list | Three lines at most, in a type never under its normal size |
 | Result in a low landscape window, large text: "Score 140. Best / score 140.", a heading on two lines, and "This is your best run." cut off | The score breaks after its sentence, the heading is one line, the column shows whole up to text size 1.5 |
 | Opening note, large text: Continue cut through a line of the note | The note ends between two lines |
+
+### Build 0.43.5: points of the UX audit of 2026-12-30
+
+| What was wrong | How it is now |
+|---|---|
+| Pulse looked the same when its press loses the try | An outline while it would lose the try, filled otherwise; it can always be pressed |
+| After the second miss the reason gave way to the demo after 0.3 s | It stands for 2.5 s first; an edit ends the wait |
+| Nothing said that a tap skips the pulse on levels 1 to 13 | "Watch the pulse. Tap to skip." |
+| "Turn your phone upright for a bigger board." also where upright is smaller | Only where the phone's screen really gives larger cells |
+| "Chaos ends at 62%: too much." beside a gauge that says hot and cold elsewhere | "too hot" and "too cold" in every line |
+| The lessons' small Observer was purple, on the board it is a pale ring | A pale ring with a bead, and the Emitter likewise |
+| Polish and Dutch: "you need 1,000 more points" where 1,000 is the whole score of the next star | The score to reach |
+| 27 more wrong or misspelled sentences in the six translations (a waiting Observer asking for "one more particle", level 20's streams "head-on", a garbled privacy sentence in Polish) | Corrected; read whole by one independent reader a language, checked by another; still no native reader |
+| High contrast: the lit ring ran over the word "Restart"; the time line of a quiet Pulse melted into its edge | The ring grows outward; the time line is a grey bar with no frame |
+| Desktop: the cursor's ring cut a lost stream's cross in two | The cross is drawn above the ring |
+| An empty line in the Summary after a try with fewer pieces than the best | Gone |
+| Hints of levels 10, 27 and 28 that fitted a wrong cell, or stopped being true once one piece was moved | They hold on every wave they show on and at every stage |
+| Russian and Ukrainian: the next star's whole score read as "more points"; Russian "Delete my play data" looked cut off; Dutch and Romansh did not say that sharing is a choice | Corrected |
+| Hebrew: the stars of the result screen and of the level cards filled from the left | From the right, as on the board |
+
+Not changed, for the owner: four sentences of the landing page (when the age question comes, the number of the try in "Results only", the hash kept of a deleted number, the countdown from level 14).
+
+Left to the late boards plan, which rebuilds these parts: the worth of a stream ("2 x 9"), a test that every Observer draws its shape, the words of the end plate, larger last seconds on Pulse. The play data card is unchanged: its text is approved word for word.

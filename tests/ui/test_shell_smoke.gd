@@ -2796,6 +2796,7 @@ func _test_caption_turned() -> void:
 	_save.call(&"mark_tutorial_seen", 64)
 	KeyHints.touch_override = 1
 	(KeyHints.shared() as KeyHints).reset()
+	(load("res://src/main/game_board.gd") as GDScript).set(&"screen_points_override", Vector2(360.0, 800.0))
 	announcer.set(&"toast_enabled", true)
 	for goal: String in ["waits", "is on the screen", "was read", "was cut by a press"]:
 		root.size = Vector2i(752, 290)

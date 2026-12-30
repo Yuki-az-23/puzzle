@@ -4,6 +4,7 @@ extends "res://tests/test_base.gd"
 ## note cost, and the sums of the Summary's times.
 
 const LevelComplete := preload("res://src/menus/level_complete.gd")
+const Shell := preload("res://src/main/main.gd")
 const WaveClock := preload("res://src/systems/wave_clock.gd")
 
 
@@ -127,3 +128,14 @@ func _inked(points: PackedVector2Array, width: float) -> Rect2:
 		var half: float = absf(to_last.angle_to(to_next)) * 0.5
 		out = out.expand(here + out_way * (width * 0.5 / sin(half)))
 	return out
+
+
+## The stars fill from where the reader starts: from the left, and in Hebrew
+## from the right, as the board's own score stars do.
+func test_stars_fill_from_the_reading_side() -> void:
+	assert_eq(Shell.StarRow.place(0, 20.0, 4.0, 68.0, false), 0.0)
+	assert_eq(Shell.StarRow.place(2, 20.0, 4.0, 68.0, false), 48.0)
+	assert_eq(Shell.StarRow.place(0, 20.0, 4.0, 68.0, true), 48.0, "right to left: the first star is the rightmost")
+	assert_eq(Shell.StarRow.place(2, 20.0, 4.0, 68.0, true), 0.0)
+	for path: String in ["res://src/main/main.gd", "res://src/menus/level_select.gd"]:
+		assert_true(FileAccess.get_file_as_string(path).contains("place(i, "), "%s draws its stars by it" % path)

@@ -600,7 +600,7 @@ func _test_portrait_touch() -> void:
 	# Level 62 upright: Pulse shows no word there, or it does (the plan says
 	# which); the line names what is on screen.
 	var pulse_word: bool = hud.call("pulse_word_shown")
-	var want: String = "Tap the Kin to turn it. Chaos ends at 80%: too much."
+	var want: String = "Tap the Kin to turn it. Chaos ends at 80%: too hot."
 	if not pulse_word and (session.get("grid").get("collectors") as Array).size() == 1:
 		want = "Tap the Kin to turn it. All\u00a0set? Tap the Observer."
 	var view: Rect2 = root.get_visible_rect()

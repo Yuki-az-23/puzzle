@@ -607,6 +607,8 @@ var _glow_clock: float = 0.0
 var _glow_redraw: float = 0.0
 ## PULSE READY: what set_pulse_ready() asked for, and the eased level.
 var _pulse_ready: bool = false
+## QUIET PULSE: what set_pulse_quiet() asked for.
+var _pulse_quiet: bool = false
 var _pulse_ready_level: float = 0.0
 var _level_label: Label = null
 ## The level line's number and name (set_level_title()).
@@ -1206,6 +1208,32 @@ func set_pulse_ready(on: bool) -> void:
 		pulse_button.queue_redraw()
 
 
+## QUIET PULSE: true while a press of Pulse would lose the try (the board
+## asks the same question for the line above it, GameBoard._pulse_loses()).
+## Pulse is then an outline, as large and as pressable as before; Skip, in the
+## replay, is always the filled pill.
+func set_pulse_quiet(on: bool) -> void:
+	if _pulse_quiet == on:
+		return
+	_pulse_quiet = on
+	_style_pulse()
+
+
+## What set_pulse_quiet() last asked for.
+func pulse_quiet() -> bool:
+	return _pulse_quiet
+
+
+func _style_pulse() -> void:
+	if pulse_button == null:
+		return
+	var look: StringName = UiStyle.BUTTON_PULSE_COMPACT if _compact else UiStyle.BUTTON_PULSE
+	if _pulse_quiet and _mode == MODE_PLAN:
+		look = UiStyle.BUTTON_PULSE_QUIET_COMPACT if _compact else UiStyle.BUTTON_PULSE_QUIET
+	if pulse_button.theme_type_variation != look:
+		pulse_button.theme_type_variation = look
+
+
 ## What set_pulse_ready() last asked for.
 func pulse_ready() -> bool:
 	return _pulse_ready
@@ -1285,6 +1313,7 @@ func set_mode(mode: StringName) -> void:
 	if mode != _mode:
 		pulse_button.disabled = true
 	_mode = mode
+	_style_pulse()
 	var plan: bool = mode == MODE_PLAN
 	operator_tray.set_locked(not plan)
 	hint_button.disabled = not plan
@@ -2173,7 +2202,7 @@ func _style_rail() -> void:
 ## (pulse_ready_halo(), pulse_ready_halo_width()); the halo is drawn outside
 ## the button's rect, so Pulse never changes its size.
 func _draw_pulse_glow() -> void:
-	if _pulse_glow == null or pulse_button.disabled or _mode != MODE_PLAN:
+	if _pulse_glow == null or pulse_button.disabled or _mode != MODE_PLAN or _pulse_quiet:
 		return
 	var halo: Color = pulse_ready_halo(UiStyle.glow_color(UiStyle.color(&"stage.fill"), _glow_clock), _pulse_ready_level)
 	if halo.a <= 0.0:
@@ -3319,7 +3348,7 @@ func _apply_compact(compact: bool, force: bool = false) -> void:
 	combo_goals.compact = compact
 	# Pulse's variation first: its width (HudIcons.fit_width()) follows the
 	# variation's font.
-	pulse_button.theme_type_variation = UiStyle.BUTTON_PULSE_COMPACT if compact else UiStyle.BUTTON_PULSE
+	_style_pulse()
 	_refresh_key_line()
 
 

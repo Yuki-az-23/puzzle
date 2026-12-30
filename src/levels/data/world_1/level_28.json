@@ -4,7 +4,7 @@
   "name": "Swap Sides",
   "world": 1,
   "intro": "Each type starts under the other type's Observer. Lead each across to its own.",
-  "hint": "Put a Kin under each Observer: one sends the stream across, one up. When the other type comes, turn both.",
+  "hint": "Put a Kin under each Observer: the one above the sending Emitter faces across, the other up.",
   "tutorial": [
     {
       "caption": "Lead each type | across to its [collector:Observer]",

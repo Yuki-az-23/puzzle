@@ -1278,6 +1278,8 @@ const HOLD_RING_DELAY: float = 0.15
 ## the frame after the level's entry line and cue, the tutorial's close or
 ## a rewind's line would be the only one heard.
 const FOLLOW_QUIET_SEC: float = 0.3
+## RETRY: how long the second miss's line stands before the moves are shown.
+const MISS_READ_SEC: float = 2.5
 ## FOLLOW ME: the most one frame moves the animation on (the wave clock's
 ## own cap), so a frame that took seconds (a hidden tab, a locked phone)
 ## does not end a demo nobody saw.
@@ -1319,6 +1321,14 @@ const MIN_CELL_SIZE: float = 12.0
 const UPRIGHT_LINE: String = "Turn your phone upright for a bigger board."
 ## How long it stands before the line says what to do again.
 const UPRIGHT_SECONDS: float = 4.0
+## upright_is_bigger(): the board's side margins, the share of the screen's
+## height the browser leaves, the height of the HUD, and the least gain.
+const UPRIGHT_MARGIN: float = 16.0
+const UPRIGHT_VIEW_SHARE: float = 0.8
+const UPRIGHT_HUD: float = 300.0
+const UPRIGHT_GAIN: float = 1.05
+## A test's phone screen in points; Vector2.ZERO: the real one.
+static var screen_points_override: Vector2 = Vector2.ZERO
 ## How far, in cells, a lost particle's cross may reach past the grid's edge
 ## (LOST MARKS: it stands just outside). The layout plan keeps this much room
 ## beside the grid on every side. BoardLayout's number.
@@ -1767,6 +1777,8 @@ var _miss_zones: Array = []
 ## RETRY: the miss line is on the status line; true only while
 ## _show_miss_line() writes it (any other _set_status() replaces it).
 var _miss_shown: bool = false
+## RETRY: the seconds the miss line still stands before the moves are shown.
+var _miss_read_left: float = 0.0
 var _writing_miss: bool = false
 ## RETRY: the log of the new try holds only the retry's own "restart" and
 ## "place" events: leaving now is not a player's action on the level.
@@ -3120,6 +3132,11 @@ func _step_follow(delta: float) -> void:
 		return
 	if not _can_edit() or _pointer_down or _dragging or _tray_drag >= 0 or _banner_left > 0.0 or _hint_tier != HintPlanner.TIER_NONE:
 		return
+	# RETRY: the line that says how the try missed is read first; an edit
+	# takes the line away and lets the moves come.
+	if _miss_shown and _miss_read_left > 0.0:
+		_miss_read_left -= clampf(delta, 0.0, FOLLOW_MAX_FRAME_SEC)
+		return
 	if _follow_quiet_left > 0.0 or _follow_waits():
 		return
 	_follow_start()
@@ -3192,7 +3209,7 @@ func _follow_refresh() -> void:
 		marks = FollowPlan.marks(HintPlanner.arrangement_of(session), _follow_target, session)
 	_follow_marks = marks
 	if _hud != null:
-		_hud.set_pulse_ready(_ready_cue_on())
+		_show_pulse_state()
 	if _overlay != null:
 		_overlay.queue_redraw()
 	# THE NOW FRAME: the lost marks keep off the frame's cell.
@@ -4092,6 +4109,7 @@ func get_resume_state() -> Dictionary:
 			"line": _miss_shown,
 			"follow_on": _follow_on,
 			"idle": _retry_idle,
+			"read_left": _miss_read_left if _follow_pending else 0.0,
 		}
 	_log_save(state)
 	return state
@@ -5168,7 +5186,35 @@ func _maybe_upright_line() -> void:
 	var floor_px: float = float(_hud.layout_plan().get(&"floor", 0.0))
 	if _cell_size >= floor_px - 0.001 or _try_is_lost():
 		return
+	if not upright_is_bigger(screen_points(get_viewport_rect().size), _grid_size, _cell_size):
+		return
 	_show_upright_line(true)
+
+
+## UPRIGHT LINE, pure: true when a grid of `grid` cells gets cells clearly
+## larger than `cell` on a `screen` (short side, long side, in points) held
+## upright. An estimate on the safe side: the browser's bars and the HUD take
+## their usual share, and a doubt means the line is not said.
+static func upright_is_bigger(screen: Vector2, grid: Vector2i, cell: float) -> bool:
+	if grid.x <= 0 or grid.y <= 0:
+		return false
+	var across: float = (screen.x - UPRIGHT_MARGIN) / float(grid.x)
+	var down: float = (screen.y * UPRIGHT_VIEW_SHARE - UPRIGHT_HUD) / float(grid.y)
+	return minf(across, down) > cell * UPRIGHT_GAIN
+
+
+## The phone's screen in points as (short side, long side); `view` where the
+## page can't say (not on the web).
+static func screen_points(view: Vector2) -> Vector2:
+	var size: Vector2 = view
+	if screen_points_override != Vector2.ZERO:
+		size = screen_points_override
+	elif OS.has_feature("web"):
+		var wide: Variant = JavaScriptBridge.eval("screen.width", true)
+		var high: Variant = JavaScriptBridge.eval("screen.height", true)
+		if (wide is float or wide is int) and (high is float or high is int) and float(wide) > 0.0 and float(high) > 0.0:
+			size = Vector2(float(wide), float(high))
+	return Vector2(minf(size.x, size.y), maxf(size.x, size.y))
 
 
 ## Writes UPRIGHT_LINE on the status line (`announce`: and to screen
@@ -5232,6 +5278,8 @@ func _set_plan_status() -> void:
 	_arrow_said = []
 	_write_line(_plan_forms(), _plan_status(false))
 	_plan_shown = true
+	# QUIET PULSE: with the line that says why, also after a lesson.
+	_show_pulse_state()
 
 
 ## Writes a line that has three forms ([whole, short, tiny]) on the status
@@ -5319,6 +5367,7 @@ func _stop_everything() -> void:
 		_pacer.stop()
 	if _built:
 		_hud.set_pulse_ready(false)
+		_hud.set_pulse_quiet(false)
 		_banner_holder.visible = false
 		_flash.visible = false
 		_flash_label.modulate.a = 1.0
@@ -5741,6 +5790,26 @@ func _wave_untouched() -> bool:
 		if op == null or op.type != int(entry[0]) or op.dir != Vector2i(int(entry[3]), int(entry[4])):
 			return false
 	return true
+
+
+## Pulse's look: its halo on a ready board (Hud.set_pulse_ready()) and QUIET
+## PULSE, the outline of a pulse that loses the try.
+func _show_pulse_state() -> void:
+	if _hud == null:
+		return
+	_hud.set_pulse_ready(_ready_cue_on())
+	_hud.set_pulse_quiet(_pulse_loses())
+
+
+## True while the line above the board would warn of this pulse: it ends the
+## try without a win, or leaves one that can't be won (THE OUTLOOK). A pulse
+## that only does not win yet is as good a move as any and stays filled.
+func _pulse_loses() -> bool:
+	if not _can_edit():
+		return false
+	var facts: PlanLines.Facts = PlanLines.Facts.new()
+	_fill_outlook(facts)
+	return facts.outlook != PlanLines.SEND
 
 
 ## THE OUTLOOK (PlanLines): what the planned pulse would do where it is no way
@@ -7322,6 +7391,7 @@ func _close_dialog() -> void:
 		_tutorial.close()
 	_refresh_selection()
 	_focus_cursor()
+	_show_pulse_state()
 	if was_intro:
 		_say_opening()
 	elif was_tutorial:
@@ -7337,6 +7407,7 @@ func _on_tutorial_closed() -> void:
 	TapGuard.changed()
 	_refresh_selection()
 	_focus_cursor()
+	_show_pulse_state()
 	if session != null and not session.is_finished:
 		var next: String = _plan_status(false)
 		# NOTES ON THE BOARD: what the frames are, now that they show, or again
@@ -7533,7 +7604,7 @@ func _update_preview() -> void:
 	_refresh_cap_cells(caps_before)
 	# READY: Pulse's halo follows the forecast as soon as it is computed.
 	if _built and _hud != null:
-		_hud.set_pulse_ready(_ready_cue_on())
+		_show_pulse_state()
 
 
 ## The density the upcoming pulse would destroy by the cap of 9, per operator
@@ -7876,7 +7947,7 @@ func _place_path_marks(hud: Array[Rect2]) -> Dictionary:
 			ends[i] = cut[i]
 		crosses.append(cross)
 		taken.append(cross)
-		if not _tips_clear(cross, 0.0):
+		if not _tips_clear(cross, 0.0) or _under_cursor_ring(cross):
 			over.append(cross)
 		var disc: float = _disc_reach(cross, pos)
 		if disc > 0.0:
@@ -8120,6 +8191,16 @@ func _over_place_free(box: Rect2, room: Rect2, hud: Array[Rect2], taken: Array[R
 			if piece != null and not OperatorView.sign_clear_of(_cell_size, piece.type, piece.dir, Rect2(box.position - Vector2(x, y) * _cell_size, box.size)):
 				return false
 	return true
+
+
+## LOST MARKS: whether the keyboard cursor's ring (with its dark backing)
+## would be painted over the cross in `box`; it is drawn above the ring then.
+func _under_cursor_ring(box: Rect2) -> bool:
+	var ringed: Vector2i = _cursor_ring_cell(_focused_cell())
+	if ringed == NO_CELL:
+		return false
+	var cell: Rect2 = _cell_rect(ringed)
+	return cell.intersects(box) and not cell.grow(-cursor_ring_width() * 2.0).encloses(box)
 
 
 ## LOST MARKS: whether the tips of a cross in `box` lie at least `gap` px off
@@ -9117,7 +9198,9 @@ func _start_step(index: int) -> void:
 		if index == 0 and _pulse_hidden() and not _key_accept.is_empty():
 			# No Skip button: Enter (also P and a tap on the board) skips.
 			replay_spoken += " " + I18n.t("Press %s to skip.") % _key_accept
-		_set_status(I18n.t("Watch the pulse."), false, replay_spoken)
+		var watch: String = I18n.t("Watch the pulse.")
+		# Where no Skip button stands, the line says that a tap skips.
+		_write_line(PackedStringArray([I18n.t("Watch the pulse. Tap to skip.") if _pulse_hidden() else watch, watch, watch]), replay_spoken)
 
 	# Everything moves first. Particles heading for the same cell line up on
 	# their travel line (THE STACK in the header; ParticleSpawner.line_up()).
@@ -10151,6 +10234,7 @@ func _begin_retry(announce: bool = true) -> void:
 	_misses += 1
 	_miss_zones = zones
 	if _misses == 2:
+		_miss_read_left = MISS_READ_SEC
 		_follow_on = true
 		_follow_shown = -1
 	_enter_plan()
@@ -10263,6 +10347,7 @@ func _restore_miss(resume: Dictionary) -> bool:
 	_miss_level = level.number if level != null else -1
 	_miss_zones = []
 	_miss_shown = false
+	_miss_read_left = 0.0
 	_retry_idle = false
 	var value: Variant = resume.get("miss")
 	if not value is Dictionary or session == null:
@@ -10285,6 +10370,8 @@ func _restore_miss(resume: Dictionary) -> bool:
 	if follow is bool:
 		_follow_on = follow
 	_retry_idle = miss.get("idle", false) == true
+	var left: Variant = miss.get("read_left", 0.0)
+	_miss_read_left = clampf(float(left), 0.0, MISS_READ_SEC) if left is float or left is int else 0.0
 	return miss.get("line", false) == true
 
 
@@ -11183,7 +11270,7 @@ func _set_hint_tier(tier: int) -> void:
 		_path_layer.queue_redraw()
 	if _can_edit():
 		if _hud != null:
-			_hud.set_pulse_ready(_ready_cue_on())
+			_show_pulse_state()
 		_set_plan_status()
 
 

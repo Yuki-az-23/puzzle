@@ -153,3 +153,12 @@ func test_a_button_has_one_lit_mark() -> void:
 	mark.step(StageLight.FALL_SECONDS)
 	assert_false(mark.visible, "dark again")
 	button.free()
+
+
+## In high contrast the ring is wider than the button's own edge: the extra
+## width lies outside the button, never on the word under its icon.
+func test_the_heavy_ring_grows_outward() -> void:
+	var size: Vector2 = Vector2(60, 44)
+	assert_eq(LitMark.ring_rect(size, false), Rect2(Vector2.ZERO, size))
+	var heavy: Rect2 = LitMark.ring_rect(size, true)
+	assert_eq(heavy.grow(-float(UiStyle.BORDER_FOCUS_HIGH_CONTRAST)), Rect2(Vector2.ZERO, size).grow(-LitMark.EDGE_WIDTH), "its inner edge is the light ring's")

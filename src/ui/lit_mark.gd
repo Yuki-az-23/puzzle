@@ -98,4 +98,14 @@ func _draw() -> void:
 	var button: Button = get_parent() as Button
 	var pill: GlassPillBox = button.get_theme_stylebox(&"normal") as GlassPillBox if button != null else null
 	box.max_radius = pill.max_radius if pill != null else -1.0
-	draw_style_box(box, Rect2(Vector2.ZERO, size))
+	var ring: Rect2 = ring_rect(size, UiStyle.high_contrast())
+	if box.max_radius >= 0.0:
+		box.max_radius += -ring.position.x
+	draw_style_box(box, ring)
+
+
+## Where the ring of a button of `button_size` is drawn: in high contrast it
+## is wider and grows outward, off the word under the button's icon.
+static func ring_rect(button_size: Vector2, high_contrast: bool) -> Rect2:
+	var box: Rect2 = Rect2(Vector2.ZERO, button_size)
+	return box.grow(float(UiStyle.BORDER_FOCUS_HIGH_CONTRAST) - EDGE_WIDTH) if high_contrast else box

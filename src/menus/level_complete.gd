@@ -2386,7 +2386,10 @@ static func clean_analysis(value: Variant) -> Dictionary:
 func _build_par(body: VBoxContainer) -> void:
 	if par.is_empty():
 		return
-	var line: Label = _wrapped(ParCount.result_text(int(par["used"]), int(par["best"])), UiStyle.LABEL_BODY)
+	var text: String = ParCount.result_text(int(par["used"]), int(par["best"]))
+	if text.is_empty():
+		return
+	var line: Label = _wrapped(text, UiStyle.LABEL_BODY)
 	line.name = "Par"
 	body.add_child(line)
 

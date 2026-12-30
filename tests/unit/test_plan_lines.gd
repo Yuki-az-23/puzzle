@@ -245,12 +245,12 @@ func test_a_board_that_gives_too_many() -> void:
 
 func test_a_board_that_ends_off_the_middle_of_the_gauge() -> void:
 	var hot: Dictionary = {"outlook": PlanLines.HOT, "percent": 70}
-	assert_eq(_plan(hot.merged(NO_LEFT)), "Move or turn a piece. Chaos ends at 70%: too much.")
-	assert_eq(_plan(hot.merged(NO_LEFT), SHORT), "Chaos ends at 70%: too much.")
-	assert_eq(_plan(hot.merged(NO_LEFT), TINY), "Too much chaos.")
+	assert_eq(_plan(hot.merged(NO_LEFT)), "Move or turn a piece. Chaos ends at 70%: too hot.")
+	assert_eq(_plan(hot.merged(NO_LEFT), SHORT), "Chaos ends at 70%: too hot.")
+	assert_eq(_plan(hot.merged(NO_LEFT), TINY), "Too hot.")
 	var cold: Dictionary = {"outlook": PlanLines.COLD, "percent": 12}
-	assert_eq(_plan(cold.merged(NO_LEFT)), "Move or turn a piece. Chaos ends at 12%: too little.")
-	assert_eq(_plan(cold.merged(NO_LEFT), TINY), "Too little chaos.")
+	assert_eq(_plan(cold.merged(NO_LEFT)), "Move or turn a piece. Chaos ends at 12%: too cold.")
+	assert_eq(_plan(cold.merged(NO_LEFT), TINY), "Too cold.")
 
 
 func test_a_missing_combo() -> void:
@@ -471,9 +471,9 @@ func test_an_end_of_the_gauge_says_why_and_where_to_keep_it() -> void:
 	# The end plate has the name ("CHAOS REACHED OVERLORD"); the line under it
 	# says what that means.
 	assert_eq(PlanLines.gauge_end(true, 78), PackedStringArray([
-		"Too much chaos: 78 percent. Keep it in the middle of the bar.", "Too much chaos. Keep it in the middle.", "Too much chaos."]))
+		"Too hot: 78 percent. Keep it in the middle of the bar.", "Too hot. Keep it in the middle.", "Too hot."]))
 	assert_eq(PlanLines.gauge_end(false, 9), PackedStringArray([
-		"Too little chaos: 9 percent. Keep it in the middle of the bar.", "Too little chaos. Keep it in the middle.", "Too little chaos."]))
+		"Too cold: 9 percent. Keep it in the middle of the bar.", "Too cold. Keep it in the middle.", "Too cold."]))
 
 
 func test_a_missing_combo_in_few_words() -> void:

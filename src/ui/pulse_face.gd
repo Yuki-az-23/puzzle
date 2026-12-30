@@ -78,6 +78,7 @@ const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const WaveClock := preload("res://src/systems/wave_clock.gd")
 const HudIcons := preload("res://src/ui/hud_icons.gd")
 const LookLevel := preload("res://src/ui/look/look_level.gd")
+const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
 
 ## The warning starts with this many seconds left (shown time 0:10).
 const WARN_SECONDS: float = 10.0
@@ -96,6 +97,8 @@ const LINE_BOTTOM_PX: int = 4
 const LINE_INSET_SHARE: float = 0.45
 ## Width of the track's outline in high contrast.
 const TRACK_OUTLINE: int = UiStyle.BORDER_CONTROL
+## The track of a quiet Pulse in high contrast (3:1 on black).
+const BAR_ALPHA: float = 0.42
 ## The marks.
 const MARK_WARN: String = "!"
 const MARK_HELD: String = "‖"
@@ -350,6 +353,13 @@ static func line_look() -> StringName:
 	return LookLevel.pulse_line(LookLevel.of_settings(ThemePalette.settings()))
 
 
+## The fill the face stands on: the filled pill's light, or the black glass of
+## a quiet Pulse (Hud, QUIET PULSE).
+func _ground() -> Color:
+	var box: GlassPillBox = button.get_theme_stylebox(&"normal") as GlassPillBox
+	return box.fill if box != null else UiStyle.color(&"stage.fill")
+
+
 func _line_key() -> String:
 	var line: float = float(_state.get(&"line", -1.0))
 	if line < 0.0:
@@ -388,7 +398,10 @@ func _paint() -> void:
 	if not track.has_area():
 		return
 	var look: StringName = line_look()
-	var track_color: Color = Color(ink, 0.18)
+	# On a quiet Pulse, whose own edge is as white as the frame would be, the
+	# high contrast track is a grey bar with no frame.
+	var framed: bool = look == LookLevel.PULSE_LINE_OUTLINED and _ground() == UiStyle.color(&"stage.fill")
+	var track_color: Color = Color(ink, 0.18 if framed or look != LookLevel.PULSE_LINE_OUTLINED else BAR_ALPHA)
 	button.draw_rect(track, track_color)
 	_log({"kind": "track", "rect": track, "color": track_color})
 	var left: Rect2 = Rect2(track.position, Vector2(roundf(track.size.x * float(face[&"line"])), track.size.y))
@@ -398,8 +411,8 @@ func _paint() -> void:
 	if left.has_area():
 		button.draw_rect(left, line_color)
 		_log({"kind": "line", "rect": left, "color": line_color})
-	if look == LookLevel.PULSE_LINE_OUTLINED:
-		var edge: Color = outline_color(UiStyle.color(&"stage.fill"), UiStyle.high_contrast())
+	if framed:
+		var edge: Color = outline_color(_ground(), UiStyle.high_contrast())
 		var t: float = float(TRACK_OUTLINE)
 		var outer: Rect2 = track.grow(t)
 		for side_rect: Rect2 in [

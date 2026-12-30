@@ -4,7 +4,7 @@
   "name": "Less Is More",
   "world": 1,
   "intro": "Can you win with fewer Kin?",
-  "hint": "Right after a stream's start, a Kin facing left sends it back through the start.",
+  "hint": "A Kin facing left sends the 2 back through its start. The 1 turns up below the Observer.",
   "cue": "New: win with 2 Kin to get 3 stars.",
   "tutorial": [
     {

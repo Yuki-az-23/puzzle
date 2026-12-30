@@ -553,6 +553,10 @@ const BUTTON_RAIL: StringName = &"ButtonRail"
 ## The Pulse key of the compact HUD: BUTTON_PULSE with 4 px vertical padding,
 ## so its row is SIZE_TARGET (44 px) tall.
 const BUTTON_PULSE_COMPACT: StringName = &"ButtonPulseCompact"
+## QUIET PULSE (Hud): Pulse while its press would lose the try: black glass
+## with Pulse's light as its edge, the same size and type.
+const BUTTON_PULSE_QUIET: StringName = &"ButtonPulseQuiet"
+const BUTTON_PULSE_QUIET_COMPACT: StringName = &"ButtonPulseQuietCompact"
 ## The title's menu buttons (Dark Stage Phase 3, entry menu plan T3a): a
 ## black-glass pill at the label type step with the plain button's padding
 ## (12 x 8 px), so it keeps the size of the button it replaces.
@@ -1207,7 +1211,7 @@ const PILL_DISABLED_DASH: float = 4.0
 const PILL_MIN_SHAPE: float = 2.0 * BORDER_CONTROL + CUT_M
 ## The button variations drawn as glass pills: the HUD's, and the title's
 ## menu buttons (the others stay chamfered until the rest of Phase 3).
-const PILL_BUTTON_VARIATIONS: Array[StringName] = [&"ButtonRail", &"ButtonPulse", &"ButtonPulseCompact", &"ButtonGlass", &"ButtonIcon"]
+const PILL_BUTTON_VARIATIONS: Array[StringName] = [&"ButtonRail", &"ButtonPulse", &"ButtonPulseCompact", &"ButtonPulseQuiet", &"ButtonPulseQuietCompact", &"ButtonGlass", &"ButtonIcon"]
 ## The resting edge of the title's glass pills (BUTTON_GLASS, the language
 ## toggle and bar): the mock's neutral grey, not the HUD's line.control.
 const PILL_EDGE_STAGE: StringName = &"line.stage"
@@ -1546,11 +1550,14 @@ static func _build_buttons(t: Theme) -> void:
 	# tall), Pulse the one filled pill. Same padding and minimum size as the
 	# chamfered boxes they replace, so no row changes size.
 	t.set_font_size(&"font_size", BUTTON_RAIL, text_px(RAIL_BUTTON_PX))
-	t.set_type_variation(BUTTON_PULSE_COMPACT, BUTTON_PULSE)
+	for variation: StringName in [BUTTON_PULSE_COMPACT, BUTTON_PULSE_QUIET, BUTTON_PULSE_QUIET_COMPACT]:
+		t.set_type_variation(variation, BUTTON_PULSE)
 	var pill_specs: Array = [
 		[BUTTON_RAIL, &"glass", 12.0, 6.0],
 		[BUTTON_PULSE, &"filled", 16.0, 8.0],
 		[BUTTON_PULSE_COMPACT, &"filled", 16.0, 4.0],
+		[BUTTON_PULSE_QUIET, &"glass", 16.0, 8.0, &"stage.fill"],
+		[BUTTON_PULSE_QUIET_COMPACT, &"glass", 16.0, 4.0, &"stage.fill"],
 		# The title's menu: the plain button's padding, label step (set by
 		# _apply_button() above).
 		# Its edge is the title's neutral grey (PILL_EDGE_STAGE).

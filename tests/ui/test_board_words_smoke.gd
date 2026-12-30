@@ -927,15 +927,15 @@ func _test_the_end_says_why() -> void:
 	for case: Array in [
 			[50.0, {"zones": [{"zone_index": 0, "delivered": 5, "need": 4}]}, "The Observer got 5 of 4: one more than it asks.", "The Observer got 5 of 4: one more than it asks.", "The Observer: 5 of 4."],
 			[50.0, {"missing_required_combos": [&"perfect_loop"]}, "Combo Perfect Loop was not triggered.", "Combo Perfect Loop was not triggered.", "A combo is missing."],
-			[90.0, {}, "Too much chaos: 90 percent. Keep it in the middle of the bar.", "Too much chaos. Keep it in the middle.", "Too much chaos."],
-			[10.0, {}, "Too little chaos: 10 percent. Keep it in the middle of the bar.", "Too little chaos. Keep it in the middle.", "Too little chaos."],
+			[90.0, {}, "Too hot: 90 percent. Keep it in the middle of the bar.", "Too hot. Keep it in the middle.", "Too hot."],
+			[10.0, {}, "Too cold: 10 percent. Keep it in the middle of the bar.", "Too cold. Keep it in the middle.", "Too cold."],
 			[50.0, {}, "", "", ""]]:
 		entropy.set("chaos", case[0])
 		var forms: PackedStringArray = judge.call("_incomplete_forms", whole.merged(case[1] as Dictionary))
 		_check(forms == PackedStringArray([case[2], case[3], case[4]]), "chaos %d, %s: %s" % [case[0], (case[1] as Dictionary).keys(), forms])
 	await _free(judge)
 	# The two ends of the gauge: the plate has the name, the line the reason.
-	for forced: Array in [[100.0, "Too much chaos: ", "Chaos reached Overlord"], [0.0, "Too little chaos: ", "Order fell into Basis"]]:
+	for forced: Array in [[100.0, "Too hot: ", "Chaos reached Overlord"], [0.0, "Too cold: ", "Order fell into Basis"]]:
 		var board: Control = await _make(35 if forced[0] > 50.0 else 41, PHONE)
 		board.call("close_dialog")
 		_session(board).debug_set_chaos(forced[0])
@@ -1077,6 +1077,7 @@ func _is_cut(label: Label) -> bool:
 ## wave, never in the place of the line that answers the player.
 func _test_the_upright_tip() -> void:
 	_section("the upright tip opens a wave and gives way to the next useful act")
+	GameBoardScript.screen_points_override = Vector2(360.0, 800.0)
 	_played_save()
 	# No cue: at once, for UPRIGHT_SECONDS.
 	var board: Control = await _make(49, PHONE_SIDE)
@@ -1118,7 +1119,7 @@ func _test_the_upright_tip() -> void:
 	board.call("start_pulse")
 	board.call("skip_replay")
 	await _frames(2)
-	_check(not bool(board.call("is_upright_line_shown")) and _line(board).ends_with(": too much."), "level 45: once per visit; wave 3 opens on a board that would end the try ('%s')" % _line(board))
+	_check(not bool(board.call("is_upright_line_shown")) and _line(board).ends_with(": too hot."), "level 45: once per visit; wave 3 opens on a board that would end the try ('%s')" % _line(board))
 	await _free(board)
 	# The first visit, with the moves shown: the guide line is not lost.
 	_saves.call("reset_progress")

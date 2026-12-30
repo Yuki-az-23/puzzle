@@ -296,7 +296,8 @@ static func kind_color(kind: StringName) -> Color:
 		&"wall":
 			return ThemePalette.wall().lightened(0.45)
 		&"source", &"collector":
-			return ThemePalette.accent()
+			# As pale as the ring the board draws round them.
+			return UiStyle.color(&"stage.ink")
 		&"chaos", &"bad":
 			return ThemePalette.chaos_color() if kind == &"chaos" else ThemePalette.danger()
 		&"order":
@@ -357,12 +358,15 @@ static func draw_kind_icon(canvas: CanvasItem, kind: StringName, center: Vector2
 				canvas.draw_line(Vector2(x, wall.position.y + row * float(i)), Vector2(x, wall.position.y + row * float(i + 1)), dark, 2.0)
 			canvas.draw_rect(wall, color, false, 2.0)
 		&"collector":
-			canvas.draw_arc(center, half * 0.82, 0.0, TAU, 28, color, stroke * 0.8, true)
-			canvas.draw_arc(center, half * 0.4, 0.0, TAU, 20, color, stroke * 0.6, true)
+			# As on the board: a ring with a bead in it.
+			canvas.draw_arc(center, half * 0.84, 0.0, TAU, 28, color, stroke * 0.7, true)
+			canvas.draw_circle(center, half * 0.34, color)
 		&"source":
-			var frame: Rect2 = Rect2(center - Vector2(half, half) * 0.82, Vector2(extent, extent) * 0.82)
-			canvas.draw_rect(frame, color, false, stroke * 0.7)
-			ThemePalette.draw_arrow_head(canvas, center + Vector2(half * 0.5, 0.0), Vector2.RIGHT, half * 0.8, half * 0.9, ink)
+			# As on the board: a ringed bead with an arrow head going out.
+			var middle: Vector2 = center - Vector2(half * 0.22, 0.0)
+			canvas.draw_arc(middle, half * 0.66, 0.0, TAU, 24, color, stroke * 0.7, true)
+			canvas.draw_circle(middle, half * 0.3, color)
+			ThemePalette.draw_arrow_head(canvas, center + Vector2(half * 0.98, 0.0), Vector2.RIGHT, half * 0.55, half * 0.8, ink)
 		&"chaos", &"order":
 			EntropyGauge.draw_sign(canvas, center.x - half, center.y, extent / 1.6, EntropyMood.PUSH_CHAOS if kind == &"chaos" else EntropyMood.PUSH_ORDER, color)
 		&"good":

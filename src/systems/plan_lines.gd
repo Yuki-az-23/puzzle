@@ -305,9 +305,9 @@ static func outlook(facts: Facts) -> PackedStringArray:
 				(I18n.t("One %s gets %d of %d: too many.") if many else I18n.t("The %s gets %d of %d: too many.")) % ([Names.OBSERVER] + number),
 				I18n.t("%d of %d: too many.") % number])
 		HOT:
-			return PackedStringArray([I18n.t("Chaos ends at %d%%: too much.") % facts.percent, I18n.t("Too much chaos.")])
+			return PackedStringArray([I18n.t("Chaos ends at %d%%: too hot.") % facts.percent, I18n.t("Too hot.")])
 		COLD:
-			return PackedStringArray([I18n.t("Chaos ends at %d%%: too little.") % facts.percent, I18n.t("Too little chaos.")])
+			return PackedStringArray([I18n.t("Chaos ends at %d%%: too cold.") % facts.percent, I18n.t("Too cold.")])
 		COMBO:
 			return PackedStringArray([no_combo(), no_combo()])
 		LOST:
@@ -488,11 +488,11 @@ static func no_combo() -> String:
 static func gauge_end(too_much: bool, percent: int) -> PackedStringArray:
 	if too_much:
 		return PackedStringArray([
-			I18n.t("Too much chaos: %d percent. Keep it in the middle of the bar.") % percent,
-			I18n.t("Too much chaos. Keep it in the middle."), I18n.t("Too much chaos.")])
+			I18n.t("Too hot: %d percent. Keep it in the middle of the bar.") % percent,
+			I18n.t("Too hot. Keep it in the middle."), I18n.t("Too hot.")])
 	return PackedStringArray([
-		I18n.t("Too little chaos: %d percent. Keep it in the middle of the bar.") % percent,
-		I18n.t("Too little chaos. Keep it in the middle."), I18n.t("Too little chaos.")])
+		I18n.t("Too cold: %d percent. Keep it in the middle of the bar.") % percent,
+		I18n.t("Too cold. Keep it in the middle."), I18n.t("Too cold.")])
 
 
 # ----------------------------------------------------------------------------

@@ -186,6 +186,13 @@ func test_theme_makes_the_hud_float_on_the_stage() -> void:
 	assert_eq(pulse.fill, UiStyle.color(&"stage.fill"), "Pulse is the filled pill")
 	assert_eq(theme.get_color(&"font_color", UiStyle.BUTTON_PULSE), UiStyle.color(&"on.stage"), "with on.stage ink")
 	assert_eq(theme.get_color(&"font_color", UiStyle.BUTTON_RAIL), UiStyle.color(&"text.primary"))
+	for pair: Array in [[UiStyle.BUTTON_PULSE_QUIET, UiStyle.BUTTON_PULSE], [UiStyle.BUTTON_PULSE_QUIET_COMPACT, UiStyle.BUTTON_PULSE_COMPACT]]:
+		var quiet: GlassPillBox = theme.get_stylebox(&"normal", pair[0]) as GlassPillBox
+		var filled: GlassPillBox = theme.get_stylebox(&"normal", pair[1]) as GlassPillBox
+		assert_eq(quiet.fill, UiStyle.color(&"glass.black"), "%s has no light in it" % pair[0])
+		assert_eq(quiet.edge, UiStyle.color(&"stage.fill"), "%s keeps Pulse's light as its edge" % pair[0])
+		assert_eq(quiet.get_minimum_size(), filled.get_minimum_size(), "%s is as large" % pair[0])
+		assert_eq(theme.get_type_variation_base(pair[0]), UiStyle.BUTTON_PULSE, "%s takes its type from Pulse" % pair[0])
 	assert_eq(theme.get_color(&"font_disabled_color", UiStyle.BUTTON_PULSE), UiStyle.color(&"text.disabled"), "a hollow disabled Pulse")
 	# No side panel (spec 15.34): the HUD's parts stand straight on
 	# the stage, so the theme has no rail panel at all (the board screen's

@@ -1146,6 +1146,12 @@ class StarRow:
 	var ui_scale: float = 1.0
 	var high_contrast: bool = false
 
+	## Where star `index` of a row begins, in a row `width` wide of stars `side`
+	## wide with `gap` between them: the first at the side reading starts from.
+	static func place(index: int, side: float, gap: float, width: float, rtl: bool) -> float:
+		var x: float = (side + gap) * float(index)
+		return width - x - side if rtl else x
+
 	func star_px() -> float:
 		return base_size * ui_scale
 
@@ -1171,7 +1177,7 @@ class StarRow:
 		var px: float = star_px()
 		var top: float = (size.y - px) * 0.5
 		for i: int in total:
-			var center: Vector2 = Vector2(px * 0.5 + (px + gap_px()) * i, top + px * 0.5)
+			var center: Vector2 = Vector2(place(i, px, gap_px(), size.x, is_layout_rtl()) + px * 0.5, top + px * 0.5)
 			var shown: float = clampf(reveal - float(i), 0.0, 1.0)
 			if i < earned and shown > 0.0:
 				# Overshoot a little while the star pops in.

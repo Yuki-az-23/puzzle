@@ -1719,7 +1719,7 @@ class LedStars:
 		var fill: Color = UiStyle.color(&"star.fill")
 		var empty: Color = UiStyle.color(&"star.empty")
 		for i: int in total:
-			var rect: Rect2 = Rect2(Vector2((side + gap) * i, top), Vector2(side, side))
+			var rect: Rect2 = Rect2(Vector2(Shell.StarRow.place(i, side, gap, size.x, is_layout_rtl()), top), Vector2(side, side))
 			var socket: PackedVector2Array = ChamferStyleBox.outline_points(rect, UiStyle.CUT_S)
 			draw_colored_polygon(socket, UiStyle.color(&"surface.cell"))
 			var ring: PackedVector2Array = socket.duplicate()

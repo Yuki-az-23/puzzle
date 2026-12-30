@@ -626,6 +626,8 @@ func _test_screens() -> void:
 	await _test_touch_taken_away()
 	await _test_tutorial_pill()
 	await _test_upright_line()
+	await _test_quiet_pulse()
+	await _test_cross_over_cursor()
 	await _test_wing_drag()
 	await _test_tutorials()
 	if _detail > 0:
@@ -965,8 +967,9 @@ func _check_synth_look(board: Control) -> void:
 	_set_setting("high_contrast_mode", &"high_contrast", true)
 	_set_setting("high_contrast_mode", &"high_contrast", false)
 	var box: StyleBox = pulse.get_theme_stylebox(&"normal") if pulse != null else null
-	_check(box is GlassPillBox and (box as GlassPillBox).fill.is_equal_approx(UiStyle.color(&"stage.fill")),
-		"the Pulse button stays the filled pill after a restyle")
+	var look: Color = UiStyle.color(&"glass.black" if hud.call("pulse_quiet") else &"stage.fill")
+	_check(box is GlassPillBox and (box as GlassPillBox).fill.is_equal_approx(look),
+		"the Pulse button keeps its look after a restyle (quiet: %s)" % str(hud.call("pulse_quiet")))
 	# No side rail and no calm backing (spec 15.34): the HUD's parts stand
 	# straight on the stage.
 	var backed: Array[String] = []
@@ -1584,7 +1587,19 @@ func _test_two_misses_show_me() -> void:
 	await _miss_once(board)
 	_check(int(board.call("misses_this_visit")) == 2 and board.call("follow_active"),
 		"two misses: the demo is on (%d misses)" % int(board.call("misses_this_visit")))
-	_follow_start(board)
+	# The reason stands long enough to be read before the moves take its place.
+	board.set_process(false)
+	board.set(&"_banner_left", 0.0)
+	var line: String = str(board.get_node("HUD").call("status_text"))
+	for i: int in 40:
+		board.call("_process", 0.05)
+	_check(not board.call("follow_hold") and str(board.get_node("HUD").call("status_text")) == line and line.contains("short"),
+		"two misses: after 2 s the line still says how it missed ('%s')" % str(board.get_node("HUD").call("status_text")))
+	# The phone turned while the line stands: the new board lets it be read too.
+	var kept: Dictionary = (board.call("get_resume_state") as Dictionary).duplicate(true)
+	_check(float((kept["miss"] as Dictionary).get("read_left", 0.0)) > 0.1, "two misses: the time left to read travels with the board (%s)" % str(kept["miss"]))
+	for i: int in 20:
+		board.call("_process", 0.05)
 	_check(board.call("follow_hold"), "and it plays")
 	_check_no_errors("in the two-misses pass")
 	await _free_board(board)
@@ -4080,7 +4095,7 @@ func _test_observer_tap() -> void:
 	_check(_kinds(added) == ["pulse"] and _is_event(added[0], "pulse", {"auto": false, "via": "mouse"}),
 		"the log holds the pulse alone, as for Pulse (%s)" % [added])
 	_check(_last_announcement.begins_with("Pulse started."), "the pulse's own announcement ('%s')" % _last_announcement)
-	_check(str(board.get_node("HUD").call("status_text")) == "Watch the pulse.", "the status line is the pulse's own ('%s')" % board.get_node("HUD").call("status_text"))
+	_check(str(board.get_node("HUD").call("status_text")).begins_with("Watch the pulse."), "the status line is the pulse's own ('%s')" % board.get_node("HUD").call("status_text"))
 	# A touch phone with no key pressed: no cursor ring on the tapped Observer
 	# during the replay (the keyboard keeps it).
 	_check(board.call("_cursor_ring_cell", collector_pos) == collector_pos, "keys: the cursor ring stays during the replay")
@@ -4225,6 +4240,89 @@ func _test_contrast_eases(board: Control, label: String) -> void:
 	_check_no_errors("%s: the high-contrast ease" % label)
 
 
+## QUIET PULSE: Pulse is an outline exactly while the line above the board
+## says that this pulse loses the try, and the filled pill otherwise; Skip is
+## always filled, and the two are the same size.
+func _test_quiet_pulse() -> void:
+	print("")
+	print("--- a pulse that loses the try looks quiet ---")
+	# A first visit: the lesson opens before the board, and Pulse is right when
+	# it closes (the "New: ..." line stands then, not the plan line).
+	_saves.call("reset_tutorials")
+	var fresh: Control = await _make_board({"level_number": 35})
+	await _frames(3)
+	fresh.call("close_dialog")
+	await _frames(2)
+	_check(bool(fresh.get_node("HUD").call("pulse_quiet")), "level 35, first visit, the lesson closed: Pulse is quiet")
+	await _free_board(fresh)
+	_saves.call("mark_all_tutorials_seen")
+	# On level 45 an empty first wave loses nothing: Pulse stays filled.
+	for entry: Array in [[14, true], [35, true], [45, false]]:
+		var n: int = entry[0]
+		var loses: bool = entry[1]
+		var board: Control = await _make_board({"level_number": n})
+		board.call("close_dialog")
+		await _frames(3)
+		var hud: Node = board.get_node("HUD")
+		var pulse: Button = hud.get("pulse_button") as Button
+		_check(bool(hud.call("pulse_quiet")) == loses and pulse.theme_type_variation == (UiStyle.BUTTON_PULSE_QUIET if loses else UiStyle.BUTTON_PULSE), "level %d, nothing placed: Pulse is %s (%s, '%s')" % [n, "quiet" if loses else "filled", pulse.theme_type_variation, hud.call("status_text")])
+		_check(not pulse.disabled, "level %d: it can still be pressed" % n)
+		var quiet_size: Vector2 = pulse.size
+		while board.call("play_solution_step"):
+			await _frames(1)
+		await _frames(2)
+		_check(not bool(hud.call("pulse_quiet")) and pulse.theme_type_variation == UiStyle.BUTTON_PULSE, "level %d, the stored wave placed: Pulse is filled (%s, '%s')" % [n, pulse.theme_type_variation, hud.call("status_text")])
+		_check(pulse.size.is_equal_approx(quiet_size), "level %d: both looks are the same size (%s, %s)" % [n, quiet_size, pulse.size])
+		var cells: Array = []
+		for y: int in int((board.get("level").get("grid_size") as Vector2i).y):
+			for x: int in int((board.get("level").get("grid_size") as Vector2i).x):
+				if board.get("session").call("get_operator", Vector2i(x, y)) != null:
+					cells.append(Vector2i(x, y))
+		for cell: Vector2i in cells:
+			board.call("remove_operator_at", cell, "key")
+		await _frames(2)
+		_check(bool(hud.call("pulse_quiet")) == loses, "level %d, taken back: as before" % n)
+		# A lesson opened and closed: Pulse still says what the line says, also
+		# when something behind the lesson asked for its look (the page's Notes).
+		board.call("request_tutorial")
+		await _frames(2)
+		board.call("_show_pulse_state")
+		board.call("close_dialog")
+		await _frames(2)
+		_check(bool(hud.call("pulse_quiet")) == loses, "level %d, after a lesson: as before" % n)
+		board.call("start_pulse")
+		await _frames(2)
+		_check(bool(board.call("is_replaying")) and pulse.theme_type_variation == UiStyle.BUTTON_PULSE, "level %d: Skip is the filled pill" % n)
+		await _free_board(board)
+
+
+## The keyboard cursor's ring never cuts a lost stream's cross (LOST MARKS):
+## one that the ring runs through is drawn above it, whole.
+func _test_cross_over_cursor() -> void:
+	print("")
+	print("--- a cross on the cursor's ring stays whole ---")
+	var met: int = 0
+	for n: int in [15, 29, 36]:
+		var board: Control = await _make_board({"level_number": n})
+		board.call("close_dialog")
+		await _frames(3)
+		var side: float = float(board.get("_cell_size"))
+		var wide: float = float(board.call("cursor_ring_width")) * 2.0
+		for pos: Vector2i in (board.get("_cells") as Dictionary).keys():
+			(_grid_cell(board, pos)).grab_focus()
+			await _frames(1)
+			var cell: Rect2 = Rect2(Vector2(pos) * side, Vector2(side, side))
+			for cross: Rect2 in board.call("lost_marks_now"):
+				if not cell.intersects(cross) or cell.grow(-side * 0.25).encloses(cross) or cross.grow(-wide).size.x <= 0.0:
+					continue
+				var outside: bool = not cell.grow(-wide).encloses(cross)
+				if outside:
+					met += 1
+					_check(((board.call("_path_marks") as Dictionary)[&"over"] as Array[Rect2]).has(cross), "level %d, cursor on %s: the cross at %s is above the ring" % [n, pos, cross.get_center()])
+		await _free_board(board)
+	_check(met > 0, "a cross and the ring meet somewhere (%d)" % met)
+
+
 ## The upright line (spec 15.35, C.3) on touch phones held sideways: a
 ## 12x12 board at 752x290 is under the plan's floor, so the line shows once
 ## and the first action ends it; level 1's board at 750x340 keeps its floor and
@@ -4235,6 +4333,7 @@ func _test_upright_line() -> void:
 	print("--- the upright line on a sideways phone ---")
 	KeyHints.touch_override = 1
 	KeyHints.shared().reset()
+	GameBoardScript.screen_points_override = Vector2(360.0, 800.0)
 	var board: Control = await _make_framed_board(64, Vector2(752.0, 290.0), false)
 	UiStyle.set_form(UiStyle.FORM_SIDEWAYS)
 	board.get_parent().size = Vector2(752.0, 291.0)
@@ -7556,7 +7655,7 @@ func _test_guided_start() -> void:
 	# During the replay: plain words on screen, the step count for screen readers.
 	board.call("start_pulse")
 	var replay_label: Label = _status_label_of(board)
-	_check(board.call("is_replaying") and replay_label.text == "Watch the pulse.", "level 1: the replay status says 'Watch the pulse.' ('%s')" % replay_label.text)
+	_check(board.call("is_replaying") and replay_label.text == "Watch the pulse. Tap to skip.", "level 1: the replay status says how to skip ('%s')" % replay_label.text)
 	_check(replay_label.accessibility_name.begins_with("Cascade step") or replay_label.accessibility_name.begins_with("Particles enter"),
 		"level 1: the replay status is spoken as the step ('%s')" % replay_label.accessibility_name)
 	await _wait_for_replay(board, 20.0)
@@ -9998,6 +10097,8 @@ func _test_follow_first_stretch() -> void:
 	await _stretch_miss(board)
 	_check(int(board.call("misses_this_visit")) == 2 and board.call("follow_active"),
 		"level %d, two misses: the demo is on (%d misses)" % [n, int(board.call("misses_this_visit"))])
+	# The miss line is read first (RETRY, MISS_READ_SEC).
+	_follow_tick(board, GameBoardScript.MISS_READ_SEC, FOLLOW_DT)
 	_follow_start(board)
 	var steps: Array = board.call("follow_steps_now")
 	_check(board.call("follow_hold") and not steps.is_empty() and _follow_said(from).size() == 1,

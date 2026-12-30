@@ -1983,6 +1983,10 @@ func _test_par_line() -> void:
 	_check_sum("level 15", int(params["score"]))
 	_check(_find("Breakdown") == null, "a clean win has nothing else to tell")
 	_check_fits("with the par line")
+	# Fewer pieces than the best: nothing to say, and no empty line for it.
+	params["par"] = {"used": 0, "best": 3}
+	await _navigate(&"level_complete", params)
+	_check(_find("Par") == null, "fewer pieces than the best: no line, and no empty one")
 
 
 ## The points of the Summary ("Points": [label, value] pairs) add up to the
