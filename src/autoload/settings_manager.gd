@@ -21,8 +21,9 @@ extends Node
 ## At startup a file made under the game's working name is copied in first,
 ## once (src/systems/legacy_user_data.gd, spec 15.20).
 ##
-## show_all_controls (simpler start): the HUD shows every button from level 1
-## instead of the ones the level introduces (HudReveal). Off by default;
+## show_all_controls (simpler start): the HUD controls that come by level
+## (HudReveal.BY_LEVEL: Rewind, the score, ...) show from level 1; never what
+## follows the level's data (Pulse, the countdown). Off by default;
 ## stored in section "display"; a non-bool in the file reads as off.
 ##
 ## auto_pulse_timer (spec 15.14, WCAG 2.2.1): how long the countdown of an
@@ -175,7 +176,7 @@ var haptics: StringName = HapticsPlan.LEVEL_DEFAULT
 var graphics: StringName = LookLevel.GRAPHICS_DEFAULT
 ## The player picked Full in this launch (see the header). Never saved.
 var graphics_chosen_full_this_launch: bool = false
-## "Show all controls" (see the header): every HUD button from level 1.
+## "Show all controls" (see the header): the by-level controls from level 1.
 var show_all_controls: bool = false
 ## The game's language (see the header); an I18n.LANGUAGES value.
 var language: StringName = I18n.ENGLISH
@@ -306,8 +307,8 @@ func set_graphics(level: StringName, by_player: bool = true) -> void:
 	_commit(SETTING_GRAPHICS, level, changed)
 
 
-## "Show all controls" (simpler start): the HUD shows every button from the
-## first level (HudReveal.shown_controls). Stored in section "display".
+## "Show all controls" (simpler start): the HUD shows the by-level
+## controls from the first level (HudReveal.shown_controls). Stored in section "display".
 func set_show_all_controls(on: bool) -> void:
 	var changed: bool = show_all_controls != on
 	show_all_controls = on

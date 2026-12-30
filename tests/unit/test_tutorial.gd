@@ -18,6 +18,7 @@ const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const TutorialStage := preload("res://src/ui/tutorial_stage.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const Names := preload("res://src/systems/names.gd")
+const ParCount := preload("res://src/systems/par_count.gd")
 const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
 const Particle := preload("res://src/particles/particle.gd")
 
@@ -1076,3 +1077,12 @@ func test_demo_endings_say_the_level_ends() -> void:
 			assert_true(told.contains("and the level ends."), "level %d: %s" % [n, told])
 	assert_true(endings.has(GameTypes.OUTCOME_OVERLOAD), "a shipped demo ends in Overlord")
 	assert_true(endings.has(GameTypes.OUTCOME_STASIS), "a shipped demo ends in Basis")
+
+
+## Level 10's lesson shows one Kin beating two on a small board, but the level
+## itself cannot be won with one: its caption must not name a number under the
+## level's best.
+func test_level_10_s_lesson_promises_no_win_with_one_kin() -> void:
+	var level: LevelData = LevelData.load_from_file(_path(10))
+	assert_eq(ParCount.of_solution(level), 2, "the best is two Kin")
+	assert_eq(level.tutorial.steps[1].caption, "Fewer [adder:Kin] | is [good:better]")

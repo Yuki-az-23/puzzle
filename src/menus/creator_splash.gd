@@ -11,12 +11,17 @@ extends Control
 ##   One press continues (to level 1 on a save with no star, to the level
 ##   the first stretch lead names while a returning tester's save has one
 ##   (SaveManager.first_stretch_lead(), first world design Part L), else to
-##   the title; route_target()): the Continue button (click, tap,
+##   the title; route_level(), route_target()): the Continue button (click, tap,
 ##   or Confirm on it; it has the focus from the start), Confirm (ui_accept)
 ##   anywhere, Escape (ui_cancel), or a system / browser back request
 ##   (handle_back()). Nothing advances on a timer: a screen-reader user gets
 ##   all the time they need. The button shows the Confirm key as a keycap and
 ##   follows rebinding.
+##   ONE ROUTE. The save is read once, when the button's words are written
+##   (_refresh_key(): as the screen is built, and again on a setting, key
+##   hint or binding change), and that route is kept: next_level(),
+##   next_screen() and continue_on() give it, so the press always goes where
+##   the words on the button say, also when the save has changed since.
 ##
 ## GENTLE (the game promises a gentle experience)
 ##   The screen plays no sound when it opens and nothing flashes. While it is
@@ -37,7 +42,10 @@ extends Control
 ##   every other splash line), the drawing's description
 ##   (BlanketIllustration.DESCRIPTION) and how to continue. The drawing
 ##   carries the same description itself (accessibility_name "Drawing"). The
-##   button's accessibility_description names its key as text.
+##   button's accessibility_description says where Continue leads
+##   (continue_hint() of the kept route, ONE ROUTE above: "Starts level 1,
+##   First Pulse.", the lead's level, or "Opens the title screen.") and names
+##   its key as text; its tooltip is the same sentence without the key.
 ##
 ## LOOK AND FIT (Dark Stage: no box, light on a near-black stage)
 ##   The note has no panel and no border. The screen paints its own ground,
@@ -202,6 +210,9 @@ var _lines: Array[Label] = []
 var _signature: Label = null
 var _continue_button: Button = null
 var _leaving: bool = false
+## The level Continue opens (0: the title), read from the save when the
+## button's words were last written (_refresh_key()); -1 before that.
+var _route: int = -1
 ## Seconds of the arrival played so far (ARRIVAL_SEC and more: over).
 var _arrival: float = 0.0
 ## True when Main reopened the screen (a layout flip, reload_params()): the
@@ -370,40 +381,81 @@ func _on_continue_input(event: InputEvent) -> void:
 	_continue_button.accept_event()
 
 
-## Where Continue leads (spec 15.37, first run): the board on level 1
-## when the save has no star and level 1 has a file, the board on the
+## The level Continue opens, or 0 for the title (spec 15.37, first run): the
 ## first stretch lead's level when `lead` (SaveManager.first_stretch_lead(),
-## a level with a file, or 0) is above 0, else the title.
-static func route_target(total_stars: int, has_level_one: bool, lead: int = 0) -> StringName:
+## a level with a file, or 0) is above 0, level 1 when the save has no star
+## and level 1 has a file, else 0. The route, the navigation and what the
+## button says about itself are all read from this one number.
+static func route_level(total_stars: int, has_level_one: bool, lead: int = 0) -> int:
 	if lead > 0:
-		return Shell.SCREEN_GAME
+		return lead
 	if total_stars == 0 and has_level_one:
-		return Shell.SCREEN_GAME
-	return Shell.SCREEN_TITLE
+		return 1
+	return 0
 
 
-## Leaves for route_target()'s screen (once; later calls do nothing). A missing
-## save or level manager routes to the title.
+## Where Continue leads: the board when route_level() names a level, else
+## the title.
+static func route_target(total_stars: int, has_level_one: bool, lead: int = 0) -> StringName:
+	return Shell.SCREEN_GAME if route_level(total_stars, has_level_one, lead) > 0 else Shell.SCREEN_TITLE
+
+
+## What Continue does, as its description and tooltip say it: "Starts level
+## 2, Downstream." for `level` above 0 (`level_name` already translated; the
+## sentence of the title's Play button), else "Opens the title screen.".
+static func continue_hint(level: int, level_name: String) -> String:
+	if level > 0:
+		return I18n.t("Starts level %d, %s.") % [level, level_name]
+	return I18n.t("Opens the title screen.")
+
+
+## Leaves for the board of next_level(), or for the title (once; later calls
+## do nothing): where the words on the button say. A missing save or level
+## manager routes to the title.
 func continue_on() -> void:
 	if _leaving:
 		return
 	_leaving = true
 	_hold_music(false)
-	var lead: int = _lead()
-	var target: StringName = next_screen()
-	if target == Shell.SCREEN_GAME:
-		Shell.go_to(target, {"level_number": lead if lead > 0 else 1})
+	var level: int = next_level()
+	if level > 0:
+		Shell.go_to(Shell.SCREEN_GAME, {"level_number": level})
 	else:
-		Shell.go_to(target, {})
+		Shell.go_to(Shell.SCREEN_TITLE, {})
 
 
-## Where Continue leads right now (route_target() of the save).
+## The level Continue opens, 0 for the title: the route kept when the
+## button's words were last written (ONE ROUTE in the header), so it is what
+## they say. Before any words were written, the save's route right now.
+func next_level() -> int:
+	return _route if _route >= 0 else _save_route()
+
+
+## Where Continue leads (the screen of next_level()); Main warms it.
 func next_screen() -> StringName:
+	return Shell.SCREEN_GAME if next_level() > 0 else Shell.SCREEN_TITLE
+
+
+# route_level() of the save as it is right now. Only _refresh_key() keeps
+# it, with the words it writes; nothing else may read the save for the route.
+func _save_route() -> int:
 	var saves: Shell.SaveScript = Shell.saves()
 	var levels: Shell.LevelsScript = Shell.levels()
 	if saves == null or levels == null:
-		return Shell.SCREEN_TITLE
-	return route_target(saves.total_stars(), levels.has_level(1), _lead())
+		return 0
+	return route_level(saves.total_stars(), levels.has_level(1), _lead())
+
+
+# The name of level `n` in the active language, as the title's Play button
+# says it: a level file's name is level data, the fallback of a level with
+# no file a template of its own.
+static func _level_name(n: int) -> String:
+	var levels: Shell.LevelsScript = Shell.levels()
+	var meta: Dictionary = levels.get_level_meta(n) if levels != null else {}
+	var level_name: String = str(meta.get("name", ""))
+	if level_name.is_empty() or level_name == "Level %d" % n:
+		return I18n.t("Level %d") % n
+	return I18n.t_data(level_name)
 
 
 # The first stretch lead's level of the save, or 0.
@@ -591,15 +643,25 @@ func _refresh_colors() -> void:
 	_content_note().add_theme_color_override(&"font_color", UiStyle.color(NOTE_TOKEN))
 
 
-## The Continue button's keycap and its spoken shortcut, for the keys bound
-## right now.
+## The Continue button's keycap, and what it says about itself: where it
+## leads (continue_hint(): a level by number and name, or the title; it said
+## "Opens the title screen." wherever it led) as its tooltip and, with the
+## shortcut of the keys bound right now in words, its description. The save
+## is read here and nowhere else: the route is kept with the words (_route),
+## and the press opens it (ONE ROUTE in the header). Called when the screen
+## is built, so both are right from the first frame, in every language (a
+## language change reopens the screen) and with key hints hidden (the
+## tooltip never names the key), and again on a setting, key hint or binding
+## change, when words and route follow the save together.
 func _refresh_key() -> void:
 	var key: String = KeyBindings.label(KeyBindings.ACCEPT)
 	Keycap.set_button_key(_continue_button, key)
 	_continue_button.accessibility_name = I18n.t(CONTINUE)
 	var shortcut: String = "" if key.is_empty() else " " + I18n.t("Shortcut: %s.") % key
-	_continue_button.accessibility_description = I18n.t("Opens the title screen.") + shortcut
-	_continue_button.tooltip_text = I18n.t("Opens the title screen.")
+	_route = _save_route()
+	var leads: String = continue_hint(_route, _level_name(_route) if _route > 0 else "")
+	_continue_button.accessibility_description = leads + shortcut
+	_continue_button.tooltip_text = leads
 
 
 ## Every arrangement _fit() may use for a window of `view`, in the order

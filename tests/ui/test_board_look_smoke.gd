@@ -107,6 +107,7 @@ extends SceneTree
 
 const GameSession := preload("res://src/systems/game_session.gd")
 const TurnResult := preload("res://src/systems/turn_result.gd")
+const GameBoard := preload("res://src/main/game_board.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const FollowPlan := preload("res://src/systems/follow_plan.gd")
@@ -1241,12 +1242,33 @@ func _test_one_outline(window: Vector2) -> void:
 	board.set("_cursor", first)
 	board.call("_focus_cursor")
 	board.call("_process", 1.0 / 60.0)
-	_check(_outlines(board) == {second: "piece", first: "cursor"} and float(view.get("focus_width")) == 0.0,
-		"keys: the cursor elsewhere has its ring, the piece its own line (%s)" % _outlines(board))
+	# THE KEYS' PIECE: there R and X act on nothing, so no piece wears the line.
+	_check(_outlines(board) == {first: "cursor"} and float(view.get("focus_width")) == 0.0,
+		"keys: the cursor on a free cell has its ring, and no piece the line of the one the keys act on (%s)" % _outlines(board))
 	_check((board.call("placement_ghost_now") as Dictionary).get("cell", NO_CELL) == first, "keys: the ghost is on the cursor's free cell")
 	board.set("_cursor", observer)
 	board.call("_focus_cursor")
 	_check((board.call("placement_ghost_now") as Dictionary).is_empty(), "keys: none on an Observer")
+	await _free_board(board)
+	# A stream's count makes room for the piece under the keyboard cursor
+	# (level 2 opened with "x3" over the arrow of that piece), where the stream
+	# has another place for it.
+	board = await _make_board(2, window)
+	KeyHints.touch_override = 0
+	KeyHints.shared().reset()
+	for x: int in 4:
+		var at: Vector2i = Vector2i(x, 1)
+		if board.get("session").grid.has_operator(at) or not (board.get("_cells") as Dictionary).has(at):
+			continue
+		board.set("_cursor", at)
+		board.call("_focus_cursor")
+		board.call("_process", 1.0 / 60.0)
+		var plates: Array = board.call("stream_badges_now")
+		_check(plates.size() == 1, "keys: level 2 keeps its count with the cursor on %s (%d)" % [at, plates.size()])
+		if (board.call("placement_ghost_now") as Dictionary).get("cell", NO_CELL) == at and not plates.is_empty():
+			var cell_px: float = float(board.get("_cell_size"))
+			var ghost: Rect2 = Rect2(Vector2(at) * cell_px, Vector2(cell_px, cell_px))
+			_check(at.x == 2 or not (plates[0][&"rect"] as Rect2).intersects(ghost.grow(-1.0)), "keys: and the count is off the piece under the cursor on %s (%s)" % [at, plates[0][&"rect"]])
 	await _free_board(board)
 	# The demo's framed cell, with keys and the cursor on it.
 	_saves.call("reset_progress")

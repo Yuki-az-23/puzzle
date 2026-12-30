@@ -49,6 +49,23 @@ func _module() -> Node:
 	return module
 
 
+## THE WHOLE PAGE: the game is all there is on its page, so Tab stays in it.
+## The addon has a switch for that, and the node sets it.
+func test_it_asks_the_addon_to_keep_tab_in_the_game() -> void:
+	var with_switch: GDScript = GDScript.new()
+	with_switch.source_code = "extends Node\nvar application_mode: bool = false\n"
+	with_switch.reload()
+	var addon: Node = Node.new()
+	addon.set_script(with_switch)
+	assert_true(AriaSupport.keep_tab_in_game(addon), "an addon with the switch")
+	assert_eq(addon.get("application_mode"), true, "it is set")
+	var older: Node = Node.new()
+	assert_false(AriaSupport.keep_tab_in_game(older), "an addon without it: nothing happens")
+	assert_false(AriaSupport.keep_tab_in_game(null), "no addon: nothing happens")
+	addon.free()
+	older.free()
+
+
 func test_the_stand_in_looks_like_the_addon_node() -> void:
 	var module: Node = _module()
 	assert_true(AriaSupport.is_module(module))

@@ -19,6 +19,8 @@ extends SceneTree
 ##   ... -- --rest                everything but THE MATRIX
 ##   ... -- --waiting             THE WAITING CHIP'S ROOM alone
 ##   ... -- --whole-lines         WHOLE LINES ON A SMALL PHONE alone
+##   ... -- --header-rows         THE HEADER'S ROWS alone
+##   ... -- --tiles               THE TILES' INSIDE alone
 ##
 ## Passes:
 ##  - CLEAN BOARD and THE MATRIX (_test_clean_board(), spec 15.34 / 15.35,
@@ -87,6 +89,16 @@ extends SceneTree
 ##    the scrolling readouts, and no mark moves anything in that line; on the
 ##    small iPhones in every language. (Level 59 keeps room for two chips, a
 ##    row of their own.)
+##  - THE HEADER'S ROWS (_header_rows(); `-- --header-rows` alone): where the
+##    count line wraps, every row is centred on the view's axis by what is
+##    seen of it (a row whose room reaches the edge stays), the wave's
+##    replay moves nothing, and the wave's pips stand on the middle of its
+##    text, also in the one row of a desktop window.
+##  - THE TILES' INSIDE (_tiles_inside(); `-- --tiles` alone): with 1 to 4
+##    tiles, on the desktop, in the wings and in a narrow window with keys,
+##    the piece keeps its size and the key cap, where it has room, is clear
+##    of the outline, the piece and the count; last_drawn_key() tells the
+##    truth; a touch phone draws no cap.
 ##  - TAB ORDER (_test_tab_walk()): levels 1, 29 and 57 (and 29 with the
 ##    Notes toggle) at 1280x720 and 390x664, and 752x290 sideways on a touch
 ##    phone (spec 15.35, the wings; every stop must also lie inside the
@@ -127,6 +139,9 @@ const HudReveal := preload("res://src/systems/hud_reveal.gd")
 const BoardLayout := preload("res://src/ui/board_layout.gd")
 const ObserversReadout := preload("res://src/ui/observers_readout.gd")
 const Shots := preload("res://screens/shots.gd")
+const RowBaseline := preload("res://src/ui/row_baseline.gd")
+const OperatorTray := preload("res://src/ui/operator_tray.gd")
+const OperatorView := preload("res://src/operators/operator_view.gd")
 const TutorialCard := preload("res://tests/tutorial_card.gd")
 const TutorialPlayer := preload("res://src/ui/tutorial_player.gd")
 ## TAB ORDER: the levels of the exact Tab walk (one with neither score nor
@@ -451,6 +466,16 @@ func _run() -> void:
 		await _whole_lines()
 		_finish()
 		return
+	# `-- --header-rows` and `-- --tiles` run THE HEADER'S ROWS and THE
+	# TILES' INSIDE alone.
+	if OS.get_cmdline_user_args().has("--header-rows"):
+		await _header_rows()
+		_finish()
+		return
+	if OS.get_cmdline_user_args().has("--tiles"):
+		await _tiles_inside()
+		_finish()
+		return
 	# IN PARTS: `-- --matrix [--sizes a,b]` runs THE MATRIX alone, `-- --rest`
 	# everything else.
 	var args: PackedStringArray = OS.get_cmdline_user_args()
@@ -542,6 +567,8 @@ func _run() -> void:
 			await _test_waiting(n, frame, 1.0, true)
 	await _two_waiting()
 	await _waiting_rooms()
+	await _header_rows()
+	await _tiles_inside()
 	await _whole_lines()
 	_finish()
 
@@ -3043,3 +3070,120 @@ func _tab(shift: bool) -> void:
 		event.shift_pressed = shift
 		event.pressed = pressed
 		root.push_input(event, true)
+
+
+## THE HEADER'S ROWS: levels with one to four readouts, on the phones and in
+## a desktop window.
+func _header_rows() -> void:
+	for touch: bool in [true, false] as Array[bool]:
+		KeyHints.touch_override = 1 if touch else -1
+		KeyHints.shared().reset()
+		var windows: Array[Vector2] = [Vector2(1280.0, 720.0)]
+		if touch:
+			windows = [Vector2(390.0, 664.0), Vector2(360.0, 560.0), Vector2(320.0, 460.0)]
+		for code: StringName in [I18n.ENGLISH, &"ru", &"he"] as Array[StringName]:
+			_settings.call("set_language", code)
+			for scale: float in [1.0, 1.5, 2.0] as Array[float]:
+				_settings.call("set_font_scale", scale)
+				for window: Vector2 in windows:
+					for n: int in [11, 12, 13, 14, 15, 29, 35, 57, 64] as Array[int]:
+						await _test_header_rows(n, window, "header rows: level %d at %s font %.1f %s" % [n, _size_name(window), scale, code])
+	_settings.call("set_font_scale", 1.0)
+	_settings.call("set_language", I18n.ENGLISH)
+	KeyHints.touch_override = -1
+	KeyHints.shared().reset()
+
+
+func _test_header_rows(n: int, window: Vector2, where: String) -> void:
+	var board: Control = await _make_any_board(n, window)
+	var hud: Hud = _any_hud(board) as Hud
+	var wave: WaveIndicator = hud.wave_indicator
+	var line: Control = hud.get("_count_line") as Control
+	var middle: float = RowBaseline.middle(wave.text_baseline(), UiStyle.mono_font(UiStyle.WEIGHT_MEDIUM), int(wave._layout(wave.size.x)[&"px"]))
+	_check(wave.centred == (hud.arrangement() == BoardLayout.STACKED), "%s: the wave readout knows whether its header is centred" % where)
+	if wave.narrow_form(wave.size.x) != &"under":
+		for pip: Rect2 in wave._layout(wave.size.x)[&"pips"] as Array:
+			_check(absf(pip.get_center().y - middle) <= 0.75, "%s: the wave's pip %.1f stands on the middle of its text %.1f" % [where, pip.get_center().y, middle])
+			break
+	if hud.arrangement() == BoardLayout.STACKED:
+		var axis: float = hud.global_position.x + (hud.get("_plan_for") as Vector2).x * 0.5
+		var rows: Dictionary = {}
+		for part: Control in [wave, hud.observers_readout, hud.par_chip, hud.score_display] as Array[Control]:
+			if part.is_visible_in_tree():
+				var key: int = roundi(part.position.y)
+				if not rows.has(key):
+					rows[key] = [] as Array[Control]
+				(rows[key] as Array[Control]).append(part)
+		for key: int in rows:
+			var row: Array[Control] = rows[key]
+			var box: Rect2 = row[0].get_global_rect()
+			var seen: Rect2 = _seen_of(row[0])
+			for part: Control in row:
+				box = box.merge(part.get_global_rect())
+				seen = seen.merge(_seen_of(part))
+			# The room kept at the row's end reaches the edge: it stays there.
+			var edge: float = 12.0
+			var full: bool = box.position.x - hud.global_position.x <= edge if line.is_layout_rtl() else (hud.get("_plan_for") as Vector2).x - (box.end.x - hud.global_position.x) <= edge
+			_check(full or absf(seen.get_center().x - axis) <= 3.0, "%s: the row of %s is centred by what is seen of it (%.0f, the axis %.0f)" % [where, row[0].name, seen.get_center().x, axis])
+			if row.size() == 1 and row[0] == wave:
+				_check(absf(seen.get_center().x - axis) <= 3.0, "%s: the wave line stands in the middle (%.0f, the axis %.0f)" % [where, seen.get_center().x, axis])
+	var stood: Dictionary = _count_line_rects(line)
+	wave.set_waves(0, wave.total, true)
+	await _frames(2)
+	_check(_count_line_rects(line) == stood, "%s: the replay moves nothing in the line" % where)
+	await _free_any_board(board)
+
+
+## What is seen of a part of the count line: the wave's own drawing; the
+## score without the room it keeps for a longer one; else the part.
+func _seen_of(part: Control) -> Rect2:
+	var box: Rect2 = part.get_global_rect()
+	if part is WaveIndicator:
+		var drawn: Rect2 = (part as WaveIndicator).drawn_rect()
+		return Rect2(box.position + drawn.position, drawn.size)
+	if part is ScoreDisplay:
+		var room: float = (part as ScoreDisplay).trailing_room(box.size.x)
+		return Rect2(box.position + Vector2(room if part.is_layout_rtl() else 0.0, 0.0), box.size - Vector2(room, 0.0))
+	return box
+
+
+## THE TILES' INSIDE: levels with one, two, three and four tiles.
+func _tiles_inside() -> void:
+	var levels: Dictionary[int, int] = {}
+	for n: int in [1, 32, 47, 64] as Array[int]:
+		levels[n] = 0
+	for touch: bool in [false, true] as Array[bool]:
+		KeyHints.touch_override = 1 if touch else 0
+		KeyHints.shared().reset()
+		for scale: float in [1.0, 1.5, 2.0] as Array[float]:
+			_settings.call("set_font_scale", scale)
+			for window: Vector2 in [Vector2(1280.0, 720.0), Vector2(960.0, 540.0), Vector2(390.0, 664.0)] as Array[Vector2]:
+				for n: int in levels:
+					levels[n] = await _test_tiles(n, window, touch, "tiles: level %d at %s font %.1f%s" % [n, _size_name(window), scale, " touch" if touch else ""])
+	var counts: Array = levels.values()
+	counts.sort()
+	_check(counts == [1, 2, 3, 4], "tiles: the levels show 1, 2, 3 and 4 tiles (%s)" % str(levels))
+	_settings.call("set_font_scale", 1.0)
+	KeyHints.touch_override = -1
+	KeyHints.shared().reset()
+
+
+func _test_tiles(n: int, window: Vector2, touch: bool, where: String) -> int:
+	var board: Control = await _make_any_board(n, window)
+	var tray: OperatorTray = _any_hud(board).get("operator_tray") as OperatorTray
+	var key_px: int = ThemePalette.font_size(10)
+	for type: int in tray.shown_types():
+		var button: Button = tray.button_for(type)
+		var parts: Dictionary = OperatorTray.face(button.size, "x%d" % tray.stock_shown(type), ThemePalette.font_size(OperatorTray.COUNT_PX), OperatorTray.drawn_key(type), key_px, tray._style(button.size, key_px))
+		var pill: Rect2 = OperatorView.pill_box(parts[&"tile"], Vector2i.ZERO)
+		var cap: Rect2 = parts[&"cap"]
+		var label: String = "%s: tile %s" % [where, button.size]
+		_check((parts[&"tile"] as Rect2).size.x >= OperatorTray.SIGN_LEAST - 0.5, "%s: the piece keeps its size (%s)" % [label, pill])
+		if cap.has_area():
+			var clear: Rect2 = Rect2(Vector2.ZERO, button.size).grow(-4.99)
+			_check(not touch and clear.encloses(cap) and clear.encloses(pill), "%s: the cap %s and the piece %s are clear of the outline" % [label, cap, pill])
+			_check(cap.size.y < pill.size.y and not cap.intersects(pill) and not cap.intersects(parts[&"count"] as Rect2), "%s: the cap %s is smaller than the piece %s and off it" % [label, cap, pill])
+		_check(not tray.was_drawn(type) or tray.last_drawn_key(type).is_empty() != cap.has_area(), "%s: last_drawn_key() '%s' tells whether a cap is there (%s)" % [label, tray.last_drawn_key(type), cap])
+	var count: int = tray.shown_count()
+	await _free_any_board(board)
+	return count

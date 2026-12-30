@@ -376,3 +376,18 @@ func test_combo_goals_kept() -> void:
 	assert_eq(LevelData.load_from_file(_level_path(55)).required_combos, [&"fragment_gather_resolve"] as Array[StringName])
 	assert_eq(LevelData.load_from_file(_level_path(62)).required_combos, [&"perfect_loop", &"quantum_collapse", &"fragment_gather_resolve"] as Array[StringName])
 	assert_eq(LevelData.load_from_file(_level_path(64)).required_combos, [&"full_spectrum"] as Array[StringName])
+
+
+## Level 57 has two Observers and one of them waits: only that one asks for
+## more when it is skipped (GameSession.next_waiting()). Its cue, lesson and
+## intro said it of any Observer.
+func test_level_57_says_which_observer_asks_for_more() -> void:
+	var level: LevelData = LevelData.load_from_file(_level_path(57))
+	var waits: int = 0
+	for collector: LevelData.CollectorDef in level.collectors:
+		waits += 1 if collector.waiting else 0
+	assert_eq([level.collectors.size(), waits], [2, 1], "two Observers, one of them waits")
+	assert_true(level.cue.contains("one Observer"), "the cue speaks of one Observer: %s" % level.cue)
+	assert_true(level.intro.contains("waiting Observer"), "the intro names the waiting one: %s" % level.intro)
+	assert_true(level.tutorial.steps[0].caption.contains("waiting [collector:Observer]"),
+		"the lesson names the waiting one: %s" % level.tutorial.steps[0].caption)

@@ -64,11 +64,13 @@ extends Node2D
 ## the flat shape with its fill pattern (circle solid, square diagonal
 ## hatch, triangle dots, diamond stripes), a thick outline (under
 ## FLAT_PLAIN_BELOW px a thinner one and no pattern, or a mark inside an
-## Observer is all outline), a Solus core
+## Observer is all outline; no pattern under a number either,
+## flat_pattern_shown(): the digit stands on plain colour), a Solus core
 ## (core_shown(): never under a label, never on an icon smaller than
 ## CORE_MIN_ICON px), a solid ring for Dense (dense_ring()), a solid ghost
 ## trail for Excited (solid_trail()), a pale outline with facets for
-## Refined, shards for Fragmented. It has no glow at all.
+## Refined, shards for Fragmented (the plain mark under TINY_BELOW px,
+## shards_shown()). It has no glow at all.
 ##
 ## The digit is the same in both: DIGIT_COLOR with a DIGIT_OUTLINE outline,
 ## which (not the body) is what guarantees it reads on every type
@@ -161,6 +163,9 @@ const TINY_BELOW: float = 6.0
 ## The high contrast drawing under this radius (px) is the plain shape in its
 ## colour with a thinner outline (flat_outline_width(), flat_pattern_shown()).
 const FLAT_PLAIN_BELOW: float = 8.0
+## High contrast: the least share of a mark's area that shows its type's
+## colour when it is drawn in shards (the core on them taken off).
+const SHARD_COLOUR_LEAST: float = 0.4
 
 ## The digit and its outline (also the state letters).
 const DIGIT_COLOR: Color = Color(1.0, 1.0, 1.0)
@@ -1010,11 +1015,11 @@ static func draw_icon(
 
 	var pattern_color: Color = fill.darkened(0.5)
 	pattern_color.a = alpha
-	if p_state == GameTypes.ParticleState.FRAGMENTED:
+	if p_state == GameTypes.ParticleState.FRAGMENTED and shards_shown(icon_radius):
 		_draw_shards(canvas, points, center, icon_radius, fill, outline, outline_width)
 	else:
 		canvas.draw_colored_polygon(points, fill)
-		if flat_pattern_shown(icon_radius):
+		if flat_pattern_shown(icon_radius, not label.is_empty()):
 			_draw_pattern(canvas, shape, center, icon_radius, pattern_color)
 		canvas.draw_polyline(closed, outline, flat_outline_width(shape, icon_radius), true)
 
@@ -1049,9 +1054,10 @@ static func flat_outline_width(shape: StringName, shape_radius: float) -> float:
 
 
 ## True when the high contrast drawing shows the fill pattern: its lines and
-## dots are 1 px wide and run together on a smaller mark. Pure.
-static func flat_pattern_shown(shape_radius: float) -> bool:
-	return shape_radius >= FLAT_PLAIN_BELOW
+## dots are 1 px wide and run together on a smaller mark, and under a number
+## (`has_label`) they tangle with the digit. Pure.
+static func flat_pattern_shown(shape_radius: float, has_label: bool = false) -> bool:
+	return shape_radius >= FLAT_PLAIN_BELOW and not has_label
 
 
 ## The fill pattern of a shape (14.3; the high contrast drawing). Amplitude circles are solid: nothing to add.
@@ -1088,10 +1094,24 @@ static func _draw_pattern(canvas: CanvasItem, shape: StringName, center: Vector2
 				canvas.draw_line(center + Vector2(-reach, y), center + Vector2(reach, y), color, line_width)
 
 
-## Fragmented state: the shape cut into wedges that drift apart.
+## The high contrast drawing's Fragmented state: the shape cut in wedges that
+## drift apart. Each one's colour is drawn over its dark rim, so only the
+## rim's outer half shows and a small shard keeps all of its colour.
 static func _draw_shards(
 		canvas: CanvasItem, points: PackedVector2Array, center: Vector2, shape_radius: float,
 		fill: Color, outline: Color, outline_width: float) -> void:
+	for shard: PackedVector2Array in shards(points, center, shape_radius):
+		var closed: PackedVector2Array = shard.duplicate()
+		closed.append(shard[0])
+		canvas.draw_polyline(closed, outline, maxf(1.0, outline_width * 0.7), true)
+		canvas.draw_colored_polygon(shard, fill)
+
+
+## The wedges of the shape `points` round `center`: its corners' wedges, or
+## four of a circle, each pushed out and a little smaller, so the gaps show.
+## Pure.
+static func shards(points: PackedVector2Array, center: Vector2, shape_radius: float) -> Array[PackedVector2Array]:
+	var out: Array[PackedVector2Array] = []
 	var count: int = points.size()
 	var wedges: int = count if count <= 4 else 4
 	var per_wedge: int = maxi(1, count / wedges)
@@ -1110,7 +1130,12 @@ static func _draw_shards(
 		var shard_middle: Vector2 = (center + middle) * 0.5
 		for k: int in shard.size():
 			shard[k] = shard_middle + (shard[k] - shard_middle) * 0.84 + push
-		canvas.draw_colored_polygon(shard, fill)
-		var shard_closed: PackedVector2Array = shard.duplicate()
-		shard_closed.append(shard[0])
-		canvas.draw_polyline(shard_closed, outline, maxf(1.0, outline_width * 0.7), true)
+		out.append(shard)
+	return out
+
+
+## True when a Fragmented mark is drawn in shards; on a smaller one they are
+## a pixel or two wide, and it is the plain mark of its type, as the glass
+## bead is under TINY_BELOW px. Pure.
+static func shards_shown(shape_radius: float) -> bool:
+	return shape_radius >= TINY_BELOW

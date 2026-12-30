@@ -493,12 +493,31 @@ func test_the_still_step_is_the_step_before_the_first_meeting() -> void:
 		else:
 			right = true
 	assert_true(right and left, "both takes are in the still picture")
-	# Half way into the meeting step: no bead in a pill's glass.
-	for bead: Dictionary in TitleStage.beads_after(TitleStage.merged(made), step, TitleStage.STILL_PART):
+	# Where the picture stands: no bead in a pill's glass.
+	for bead: Dictionary in TitleStage.beads_after(TitleStage.merged(made), step, TitleStage.still_part_of(TitleStage.LANE_NARROW)):
 		var at: Vector2 = bead["at"]
 		assert_eq(at.y, float(TitleStage.ROW) + 0.5)
 		for column: int in TitleStage.PILL_COLUMNS:
 			assert_true(absf(at.x - (float(column) + 0.5)) >= 0.45, "bead at %s is clear of the pill on column %d" % [str(at), column])
+
+
+func test_the_still_picture_stands_where_the_pulses_cross_on_both_lanes() -> void:
+	# The view lays the beads of one spot out as a line up to a cell long
+	# (StackLine), so a spot half a cell from a pill puts beads on its glass
+	# (seen on the narrow lane, 2026-12-29: four beads lay over the Prism's
+	# sign). The picture stands where the lane's two fronts pass, a whole
+	# cell or more from every pill, on both lanes.
+	for lane: StringName in [TitleStage.LANE_NARROW, TitleStage.LANE_WIDE]:
+		var made: TitleStage.Cycle = TitleStage.still_cycle(lane)
+		var beads: Array[Dictionary] = TitleStage.beads_after(
+			TitleStage.merged(made), TitleStage.still_step(made), TitleStage.still_part_of(lane))
+		assert_true(beads.size() >= 2 and beads.size() <= TitleStage.MAX_BEADS, "%s lane: %d beads in the still picture" % [lane, beads.size()])
+		for bead: Dictionary in beads:
+			var at: Vector2 = bead["at"]
+			assert_near(at.x, TitleStage.cross_x_of(lane), "%s lane: the bead at %s stands where the fronts pass" % [lane, str(at)], 0.001)
+			for column: int in TitleStage.pill_columns_of(lane):
+				assert_true(absf(at.x - (float(column) + 0.5)) >= 1.0,
+					"%s lane: the bead at %s is a whole cell from the pill on column %d" % [lane, str(at), column])
 
 
 # ----------------------------------------------------------------------------

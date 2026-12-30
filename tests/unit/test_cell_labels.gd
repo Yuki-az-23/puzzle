@@ -11,6 +11,7 @@ extends "res://tests/test_base.gd"
 ## forecast count keeps the form and size of its count now
 ## (count_reserve()), and the ready triangle has its own room.
 
+const BeadNumbers := preload("res://src/particles/bead_numbers.gd")
 const GridCell := preload("res://src/grid/grid_cell.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
@@ -93,6 +94,26 @@ func test_emitter_texts_hold_the_floor_and_never_overlap() -> void:
 						assert_true(cell.grow(0.01).encloses(rects[i]), "%s: text %d stays on its cell (%s)" % [what, i, rects[i]])
 						for k: int in i:
 							assert_true(not rects[i].intersects(rects[k]), "%s: texts %d and %d overlap (%s, %s)" % [what, k, i, rects[k], rects[i]])
+
+
+## An Emitter's particle knows of its number at every size, so nothing is
+## drawn under it (0.43.3: on small cells the cell wrote the number itself and
+## told the icon it had none; in high contrast its core and pattern stood
+## under the digit). The number is as high as emitter_labels() planned it.
+func test_an_emitters_particle_knows_of_its_number() -> void:
+	for extent: float in EXTENTS:
+		for facing: Vector2 in FACINGS:
+			for count: String in ["", "x0", "x3"]:
+				for density: int in [1, 4, 9]:
+					var what: String = "%dpx facing %s %s density %d" % [extent, facing, count, density]
+					var labels: Dictionary = GridCell.emitter_labels(extent, facing, count, density)
+					var shown: bool = labels[&"digit_shown"] as bool
+					assert_eq(GridCell.icon_label(labels, density), str(density) if shown else "", what)
+					var planned: int = labels[&"digit_size"] as int
+					if shown:
+						assert_true((labels[&"icon_radius"] as float) >= 2.0, "%s: the icon is drawn" % what)
+					if shown and planned > 0:
+						assert_eq(BeadNumbers.text_px(labels[&"icon_radius"] as float), planned, "%s: the icon writes it at the planned size" % what)
 
 
 ## A small cell keeps its count at the floor; a roomy one draws the orb, the

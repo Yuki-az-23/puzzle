@@ -61,6 +61,8 @@ const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 const PlayDataConsent := preload("res://src/ui/play_data_consent.gd")
 const TapGuard := preload("res://src/ui/tap_guard.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
+const SrAnnouncer := preload("res://src/ui/sr_announcer.gd")
+const BalancedText := preload("res://src/ui/balanced_text.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
@@ -350,23 +352,42 @@ func _run() -> void:
 	_events.connect(&"ui_pressed", func() -> void: _pressed_count += 1)
 	_events.connect(&"ui_focus_moved", func() -> void: _focus_count += 1)
 
+	# -- --captions: the caption passes alone.
+	var all_passes: bool = not OS.get_cmdline_user_args().has("--captions") and not OS.get_cmdline_user_args().has("--settings-captions")
 	await _test_startup()
-	await _test_title()
-	await _test_level_select()
-	await _test_settings()
-	await _test_controls()
-	await _test_key_hints()
-	await _test_text_entry()
-	await _test_level_complete()
-	await _test_what_went_wrong()
-	await _test_fallbacks()
-	await _test_announcer()
-	await _test_caption_place()
-	await _test_caption_press()
-	await _test_caption_overtaken()
-	await _test_caption_turned()
-	await _test_consent()
-	await _test_game_board()
+	if all_passes:
+		await _test_title()
+		await _test_level_select()
+		await _test_settings()
+		await _test_controls()
+		await _test_key_hints()
+		await _test_text_entry()
+		await _test_level_complete()
+		await _test_what_went_wrong()
+		await _test_fallbacks()
+		await _test_announcer()
+	var only_settings: bool = OS.get_cmdline_user_args().has("--settings-captions")
+	if not only_settings:
+		await _test_caption_place()
+		await _test_caption_wings()
+		await _test_caption_wings_large()
+		await _test_caption_cut_again()
+		await _test_caption_menus()
+		await _test_caption_settings_sideways()
+		await _test_caption_newer_value()
+		await _test_caption_press()
+		await _test_caption_levels()
+		await _test_caption_overtaken()
+		await _test_caption_turned()
+		await _test_caption_many_presses()
+		await _test_caption_language()
+	if only_settings or not OS.get_cmdline_user_args().has("--captions"):
+		await _test_caption_settings_everywhere()
+		await _test_caption_stacked()
+		await _test_caption_off_the_banner()
+	if all_passes:
+		await _test_consent()
+		await _test_game_board()
 
 	# --- tidy up -------------------------------------------------------------
 	_section("teardown")
@@ -1855,6 +1876,645 @@ func _test_caption_place() -> void:
 	await _navigate(&"title", {})
 
 
+## CAPTIONS, THE PLACE a screen names. The board in its wings (a phone held
+## sideways, a low desktop window): the box lies on the head of the leading wing
+## (the row of Levels and the level's name), in the window, on no cell, on
+## nothing that is pressed in the other wing, and at the normal type it leaves
+## the help sentence free. Testers on the live game (2026-12-26): a two-line
+## caption lay over the board's first row, and a tap there only took it away.
+func _test_caption_wings() -> void:
+	_section("captions beside the board")
+	var announcer: Node = _main.get_node_or_null("SRAnnouncer")
+	var plate: Control = announcer.find_child("Toast", true, false) as Control
+	var long_text: String = "Observer for Amplitude, row 4, column 7, needs 18 in total. ".repeat(4).strip_edges()
+	var was: Vector2i = root.size
+	_save.call(&"mark_all_tutorials_seen")
+	announcer.set(&"toast_enabled", true)
+	var every: Array = range(1, GameTypes.LEVEL_COUNT + 1)
+	var some: Array = [1, 5, 9, 14, 35, 47, 64]
+	for case: Array in [
+			[568, 270, 1, &"en", every], [752, 290, 1, &"en", every], [870, 350, 1, &"en", every],
+			[667, 325, 1, &"en", some], [750, 340, 1, &"en", some], [800, 360, 1, &"en", some], [844, 390, 1, &"en", some],
+			[844, 390, 1, &"he", some], [960, 540, 0, &"en", some], [1280, 720, 0, &"en", [9, 35, 64]]]:
+		KeyHints.touch_override = case[2]
+		(KeyHints.shared() as KeyHints).reset()
+		root.size = Vector2i(case[0], case[1])
+		_settings.call(&"set_language", case[3])
+		await _frames(4)
+		var wrong: PackedStringArray = PackedStringArray()
+		for level: int in case[4]:
+			await _navigate(&"game", {"level_number": level})
+			_screen().call(&"close_dialog")
+			await _frames(4)
+			for lines: int in [2, 1]:
+				_press_nothing()
+				_events.emit_signal(&"announce", long_text if lines == 2 else "Kin placed.")
+				await _frames(4)
+				var found: String = _wing_caption_fault(_screen() as Control, plate)
+				if not found.is_empty():
+					wrong.append("%d, %d line(s): %s" % [level, lines, found])
+		_check(wrong.is_empty(), "%d x %d, %s, %d levels: a caption lies on the head of the leading wing, on no cell and no button of the other wing (%s)" % [case[0], case[1], case[3], (case[4] as Array).size(), "; ".join(wrong.slice(0, 6))])
+	KeyHints.touch_override = -1
+	(KeyHints.shared() as KeyHints).reset()
+	_press_nothing()
+	announcer.set(&"toast_enabled", false)
+	_settings.call(&"set_language", &"en")
+	root.size = was
+	await _frames(4)
+	await _navigate(&"title", {})
+
+
+## What is wrong with the caption `plate` on `board`, laid out in wings ("" when
+## nothing is).
+func _wing_caption_fault(board: Control, plate: Control) -> String:
+	var hud: Control = board.get(&"_hud") as Control
+	var plan: Dictionary = hud.call(&"layout_plan")
+	if StringName(plan.get(&"arrangement", &"")) != &"wings":
+		return "the board is not in wings"
+	if not plate.visible:
+		return "no caption"
+	var box: Rect2 = plate.get_global_rect()
+	var view: Rect2 = Rect2(Vector2.ZERO, plate.get_viewport().get_visible_rect().size)
+	if not view.encloses(box):
+		return "the box %s leaves the window" % str(box)
+	var help: Label = hud.call(&"help_label") as Label
+	var drawn: Rect2 = _drawn_lines(help)
+	var over_help: bool = not help.text.is_empty() and drawn.intersects(box)
+	if over_help and box.end.y < drawn.end.y - 0.5 and drawn.end.y <= view.size.y - SrAnnouncer.CAPTION_TOP:
+		return "the box %s covers a part of the help sentence %s" % [str(box), str(drawn)]
+	# Higher than its share only to end under the help sentence.
+	if box.size.y > view.size.y * SrAnnouncer.PLACE_SHARE + 0.5 and not (over_help and box.end.y <= drawn.end.y + 4.0):
+		return "the box %s is higher than %.0f px, its share of the window" % [str(box), view.size.y * SrAnnouncer.PLACE_SHARE]
+	var to_window: Transform2D = hud.get_global_transform()
+	var wing: Rect2 = to_window * ((plan[&"rects"] as Dictionary)[&"wing_left"] as Rect2)
+	var parts: Dictionary = plan[&"wing_parts"]
+	var head: Rect2 = to_window * (parts[&"levels"] as Rect2)
+	if parts.has(&"level_line"):
+		head = head.merge(to_window * (parts[&"level_line"] as Rect2))
+	head = Rect2(wing.position.x, head.position.y, wing.size.x, head.size.y)
+	if not box.grow(0.5).encloses(head) or absf(box.size.x - wing.size.x) > 1.0:
+		return "the box %s is not on the wing's head %s" % [str(box), str(head)]
+	var level: RefCounted = board.get(&"level") as RefCounted
+	var last: Vector2i = (level.get(&"grid_size") as Vector2i) - Vector2i.ONE
+	var cells: Rect2 = (board.call(&"get_cell_rect", Vector2i.ZERO) as Rect2).merge(board.call(&"get_cell_rect", last) as Rect2)
+	if box.intersects(cells):
+		return "the box %s lies on the cells %s" % [str(box), str(cells)]
+	var levels: Control = hud.get(&"menu_button") as Control
+	for button: Control in board.find_children("*", "BaseButton", true, false):
+		if button != levels and button.is_visible_in_tree() and button.get_global_rect().intersects(box):
+			return "the box %s lies on %s %s" % [str(box), button.name, str(button.get_global_rect())]
+	if is_equal_approx(float(_settings.get(&"font_scale")), 1.0) and over_help:
+		return "the box %s lies on the help sentence %s" % [str(box), str(drawn)]
+	return ""
+
+
+## Where `label` draws its lines, in the window's coordinates.
+func _drawn_lines(label: Label) -> Rect2:
+	var drawn: Rect2 = label.get_global_rect()
+	var high: float = 0.0
+	for line: int in label.get_line_count():
+		high += label.get_line_height(line)
+	drawn.position.y += (drawn.size.y - high) * (0.5 if label.vertical_alignment == VERTICAL_ALIGNMENT_CENTER else 0.0)
+	drawn.size.y = high
+	return drawn
+
+
+## The parts of the caption on show, as its time goes: [text, type in px, lines].
+func _caption_parts_shown(announcer: Node) -> Array[Array]:
+	var plate: Control = announcer.find_child("Toast", true, false) as Control
+	var words: Label = announcer.find_child("ToastLabel", true, false) as Label
+	var timer: Timer = announcer.find_child("ToastTimer", true, false) as Timer
+	var parts: Array[Array] = []
+	while plate.visible and parts.size() < 80:
+		parts.append([words.text, words.get_theme_font_size(&"font_size"), words.get_line_count()])
+		timer.timeout.emit()
+	return parts
+
+
+## CAPTIONS in a wing's head above the normal type (A PLACE OF ITS OWN, MORE
+## LINES; ONE TYPE FOR ONE TEXT). The head is a narrow column: at font scale 2.0
+## a level's opening came two to four words at a time, each part for two seconds
+## at least, and the type went from 24 to 32 px and back from part to part
+## (sceptic, 2026-12-29). The box has as many lines as its share of the window
+## holds, so it reaches down over what the wing only tells; it stays whole in
+## the window, on no cell and on no button but Levels, every part of a text has
+## one type, and no word is lost.
+func _test_caption_wings_large() -> void:
+	_section("captions beside the board in large type")
+	var announcer: Node = _main.get_node_or_null("SRAnnouncer")
+	var plate: Control = announcer.find_child("Toast", true, false) as Control
+	var words: Label = announcer.find_child("ToastLabel", true, false) as Label
+	var timer: Timer = announcer.find_child("ToastTimer", true, false) as Timer
+	var was: Vector2i = root.size
+	_save.call(&"mark_all_tutorials_seen")
+	announcer.set(&"toast_enabled", true)
+	KeyHints.touch_override = 1
+	(KeyHints.shared() as KeyHints).reset()
+	var cases: Array[Array] = []
+	for size: Vector2i in [Vector2i(568, 270), Vector2i(752, 290), Vector2i(844, 390)]:
+		for font_scale: float in [1.5, 2.0]:
+			for language: StringName in [&"en", &"ru", &"he"]:
+				cases.append([size, font_scale, language, false])
+	cases.append([Vector2i(568, 270), 2.0, &"ru", true])
+	for case: Array in cases:
+		root.size = case[0]
+		_set_setting(&"font_scale", &"font_scale", case[1])
+		_set_setting(&"high_contrast_mode", &"high_contrast_mode", case[3])
+		_settings.call(&"set_language", case[2])
+		await _frames(4)
+		var wrong: PackedStringArray = PackedStringArray()
+		var most_lines: int = 0
+		for level: int in [5, 35, 64]:
+			await _navigate(&"game", {"level_number": level})
+			_screen().call(&"close_dialog")
+			await _frames(4)
+			var board: Control = _screen() as Control
+			# The level's own goal, twice: the language's own long words.
+			var goal: String = str(board.call(&"goal_text"))
+			_press_nothing()
+			_events.emit_signal(&"announce", goal + " " + goal)
+			await _frames(4)
+			var said: String = str(announcer.get(&"last_announcement"))
+			var parts: PackedStringArray = PackedStringArray()
+			var types: Dictionary[int, bool] = {}
+			while plate.visible and parts.size() < 80:
+				await _frames(1)
+				var found: String = _wing_caption_fault(board, plate)
+				if found.is_empty() and words.get_visible_line_count() < words.get_line_count():
+					found = "the box %s shows %d of %d lines" % [str(plate.get_global_rect()), words.get_visible_line_count(), words.get_line_count()]
+				if found.is_empty() and not _caption_words_whole(words):
+					found = "a word is cut in two at %d px" % words.get_theme_font_size(&"font_size")
+				if not found.is_empty():
+					wrong.append("%d, '%s': %s" % [level, words.text, found])
+				parts.append(words.text)
+				types[words.get_theme_font_size(&"font_size")] = true
+				most_lines = maxi(most_lines, words.get_line_count())
+				timer.timeout.emit()
+			if " ".join(parts) != said:
+				wrong.append("%d: its parts are not the text (%s)" % [level, " | ".join(parts)])
+			if types.size() != 1:
+				wrong.append("%d: the parts of one text have the types %s" % [level, str(types.keys())])
+		var where: String = "%d x %d, font scale %.1f, %s%s" % [case[0].x, case[0].y, case[1], case[2], ", high contrast" if case[3] else ""]
+		_check(wrong.is_empty(), "%s: a caption lies on the head of the leading wing, in the window, on no cell and no button but Levels, in one type, with every word (%s)" % [where, "; ".join(wrong.slice(0, 4))])
+		_check(most_lines > SrAnnouncer.CAPTION_LINES and most_lines <= SrAnnouncer.PLACE_LINES_MOST, "%s: it has the lines its share of the window holds (%d at most)" % [where, most_lines])
+	# The box gets narrower under a text on show, with no press: the lesson
+	# closes over the wing. What is left of the text has a type for that width.
+	root.size = Vector2i(568, 270)
+	_set_setting(&"font_scale", &"font_scale", 2.0)
+	_settings.call(&"set_language", &"ru")
+	await _frames(4)
+	await _navigate(&"game", {"level_number": 35})
+	await _frames(4)
+	var under: Control = _screen() as Control
+	under.call(&"request_tutorial")
+	await _frames(6)
+	var long_goal: String = str(under.call(&"goal_text"))
+	_press_nothing()
+	_events.emit_signal(&"announce", long_goal + " " + long_goal)
+	# Past the frames in which the box still asks for its place by itself.
+	await _frames(SrAnnouncer.SETTLE_FRAMES + 4)
+	var wide: float = words.custom_minimum_size.x
+	var cut: PackedStringArray = PackedStringArray()
+	var narrower: bool = false
+	under.call(&"close_dialog")
+	await _frames(4)
+	timer.timeout.emit()
+	while plate.visible and cut.size() < 80:
+		await _frames(1)
+		narrower = narrower or words.custom_minimum_size.x < wide - 1.0
+		if not _caption_words_whole(words):
+			cut.append("'%s' at %d px in %.0f px" % [words.text, words.get_theme_font_size(&"font_size"), words.custom_minimum_size.x])
+		timer.timeout.emit()
+	_check(narrower and cut.is_empty(), "the lesson closes under a caption: the rest of the text, in the wing, cuts no word in two (%s)" % "; ".join(cut.slice(0, 3)))
+	KeyHints.touch_override = -1
+	(KeyHints.shared() as KeyHints).reset()
+	_set_setting(&"font_scale", &"font_scale", 1.0)
+	_set_setting(&"high_contrast_mode", &"high_contrast_mode", false)
+	_press_nothing()
+	announcer.set(&"toast_enabled", false)
+	_settings.call(&"set_language", &"en")
+	root.size = was
+	await _frames(4)
+	await _navigate(&"title", {})
+
+
+## True when every word of the caption in `words` stands whole on a line.
+func _caption_words_whole(words: Label) -> bool:
+	return BalancedText.words_fit(words.text, words.get_theme_font(&"font"), words.get_theme_font_size(&"font_size"), words.custom_minimum_size.x)
+
+
+## CAPTIONS, A TEXT CUT AGAIN. The window's width changes a little while a long
+## text shows: what is left of it is cut as one text, as if it were said now. The
+## part on screen was cut by itself, and its last words came as parts of their
+## own: "... needs", "18", "in total." (sceptic, 2026-12-29).
+func _test_caption_cut_again() -> void:
+	_section("a caption cut again")
+	var announcer: Node = _main.get_node_or_null("SRAnnouncer")
+	var plate: Control = announcer.find_child("Toast", true, false) as Control
+	var long_text: String = "Observer for Amplitude, row 4, column 7, needs 18 in total. ".repeat(4).strip_edges()
+	var was: Vector2i = root.size
+	_save.call(&"mark_all_tutorials_seen")
+	announcer.set(&"toast_enabled", true)
+	KeyHints.touch_override = 1
+	(KeyHints.shared() as KeyHints).reset()
+	for pair: Array in [[Vector2i(752, 290), Vector2i(760, 300)], [Vector2i(844, 390), Vector2i(800, 360)], [Vector2i(760, 300), Vector2i(752, 290)]]:
+		root.size = pair[0]
+		await _frames(6)
+		await _navigate(&"game", {"level_number": 35})
+		_screen().call(&"close_dialog")
+		await _frames(6)
+		var board: Node = _screen()
+		_press_nothing()
+		_events.emit_signal(&"announce", long_text)
+		await _frames(5)
+		var width: float = plate.size.x
+		root.size = pair[1]
+		await _frames(8)
+		var changed: bool = plate.visible and not is_equal_approx(plate.size.x, width)
+		var again: PackedStringArray = PackedStringArray()
+		for part: Array in _caption_parts_shown(announcer):
+			again.append(part[0])
+		_press_nothing()
+		_events.emit_signal(&"announce", long_text)
+		await _frames(5)
+		var fresh: PackedStringArray = PackedStringArray()
+		for part: Array in _caption_parts_shown(announcer):
+			fresh.append(part[0])
+		_check(_screen() == board and changed and " ".join(again) == long_text and again == fresh,
+			"%s -> %s: a text on show is cut to the new width as one text (%s; said anew: %s)" % [str(pair[0]), str(pair[1]), " | ".join(again), " | ".join(fresh)])
+	KeyHints.touch_override = -1
+	(KeyHints.shared() as KeyHints).reset()
+	_press_nothing()
+	announcer.set(&"toast_enabled", false)
+	root.size = was
+	await _frames(4)
+	await _navigate(&"title", {})
+
+
+## CAPTIONS, THE PLACE a screen names. Settings writes what it says on a status
+## line and the level list on a readout, and a caption lay half over them
+## (testers on the live game, 2026-12-26). It lies on that line now and covers
+## it whole, in the window, on no button that stays in its place.
+func _test_caption_menus() -> void:
+	_section("captions on a screen's own line")
+	var announcer: Node = _main.get_node_or_null("SRAnnouncer")
+	var plate: Control = announcer.find_child("Toast", true, false) as Control
+	var long_text: String = "Observer for Amplitude, row 4, column 7, needs 18 in total. ".repeat(4).strip_edges()
+	var was: Vector2i = root.size
+	_save.set(&"unlock_all", true)
+	announcer.set(&"toast_enabled", true)
+	# The last ones in large type: these places are wide, so a caption keeps to
+	# two lines there too (SRAnnouncer, MORE LINES).
+	for case: Array in [[390, 664, 0, &"en", 1.0], [390, 664, 0, &"ru", 1.0], [360, 560, 0, &"en", 1.0], [1280, 720, 0, &"en", 1.0], [960, 540, 0, &"en", 1.0], [752, 290, 1, &"en", 1.0],
+			[568, 270, 1, &"ru", 2.0], [752, 290, 1, &"en", 2.0], [390, 664, 0, &"en", 2.0], [960, 540, 0, &"en", 1.5], [960, 540, 0, &"en", 2.0]]:
+		KeyHints.touch_override = case[2]
+		(KeyHints.shared() as KeyHints).reset()
+		root.size = Vector2i(case[0], case[1])
+		_set_setting(&"font_scale", &"font_scale", case[4])
+		_settings.call(&"set_language", case[3])
+		await _frames(4)
+		for place: Array in [[&"settings", "Footer"], [&"level_select", "Readout"]]:
+			await _navigate(place[0], {})
+			await _frames(10)
+			var own: Control = _screen().find_child(place[1], true, false) as Control
+			var line: Rect2 = own.get_global_rect() if own != null and own.is_visible_in_tree() else Rect2()
+			for lines: int in [2, 1]:
+				_press_nothing()
+				_events.emit_signal(&"announce", long_text if lines == 2 else "Kin placed.")
+				await _frames(6)
+				var box: Rect2 = plate.get_global_rect()
+				var view: Rect2 = Rect2(Vector2.ZERO, plate.get_viewport().get_visible_rect().size)
+				var where: String = "%d x %d, %s, font scale %.1f, %s, %d line(s)" % [case[0], case[1], case[3], case[4], place[0], lines]
+				var rows: int = (announcer.find_child("ToastLabel", true, false) as Label).get_line_count()
+				_check(rows <= SrAnnouncer.CAPTION_LINES, "%s: two lines at most on a wide place (%d)" % [where, rows])
+				var fixed: PackedStringArray = PackedStringArray()
+				for button: Control in _screen().find_children("*", "BaseButton", true, false):
+					if button.is_visible_in_tree() and not _on_a_page(button) and button.get_global_rect().intersects(box):
+						fixed.append(String(button.name))
+				_check(plate.visible and view.encloses(box) and fixed.is_empty(), "%s: the caption at %s is in the window and on no button that stays in its place (%s)" % [where, str(box), ", ".join(fixed)])
+				if line.size.y >= 1.0:
+					_check(box.grow(0.5).encloses(line) or not box.intersects(line), "%s: it covers the screen's own line whole or not at all (%s on %s)" % [where, str(box), str(line)])
+				else:
+					_check(case[1] < case[0], "%s: the screen has its own line (%s)" % [where, place[1]])
+	KeyHints.touch_override = -1
+	(KeyHints.shared() as KeyHints).reset()
+	_set_setting(&"font_scale", &"font_scale", 1.0)
+	_press_nothing()
+	announcer.set(&"toast_enabled", false)
+	_settings.call(&"set_language", &"en")
+	_save.set(&"unlock_all", false)
+	root.size = was
+	await _frames(4)
+	await _navigate(&"title", {})
+
+
+## CAPTIONS, THE PLACE in Settings on a phone held sideways. Its footer has no
+## height while it says nothing, and the box fell to the window's end, over five
+## of the seven flags (sceptic, 2026-12-29). It lies on what a row only tells:
+## on no control of any tab, in the window.
+func _test_caption_settings_sideways() -> void:
+	_section("captions in Settings on a phone held sideways")
+	var announcer: Node = _main.get_node_or_null("SRAnnouncer")
+	var plate: Control = announcer.find_child("Toast", true, false) as Control
+	var long_text: String = "Observer for Amplitude, row 4, column 7, needs 18 in total. ".repeat(4).strip_edges()
+	var was: Vector2i = root.size
+	announcer.set(&"toast_enabled", true)
+	KeyHints.touch_override = 1
+	(KeyHints.shared() as KeyHints).reset()
+	for case: Array in [[844, 390, &"en", 1.0], [844, 390, &"he", 1.0], [844, 390, &"ru", 1.0], [870, 350, &"en", 1.0], [752, 290, &"en", 1.0], [667, 325, &"en", 1.0], [568, 270, &"en", 1.0],
+			[844, 390, &"en", 2.0], [844, 390, &"he", 2.0], [752, 290, &"en", 1.5], [667, 325, &"ru", 2.0], [568, 270, &"en", 1.5], [568, 270, &"en", 2.0]]:
+		root.size = Vector2i(case[0], case[1])
+		_set_setting(&"font_scale", &"font_scale", case[3])
+		_settings.call(&"set_language", case[2])
+		await _frames(4)
+		await _navigate(&"settings", {})
+		await _frames(10)
+		var wrong: PackedStringArray = PackedStringArray()
+		for tab: StringName in [&"display", &"motion", &"sound", &"screen_reader", &"progress"]:
+			_screen().call(&"select_tab", tab)
+			await _frames(6)
+			_press_nothing()
+			_events.emit_signal(&"announce", long_text)
+			await _frames(SrAnnouncer.SETTLE_FRAMES + 4)
+			var box: Rect2 = plate.get_global_rect()
+			var page: Rect2 = (_screen().get(&"_scroll") as Control).get_global_rect()
+			if not plate.visible or not Rect2(Vector2.ZERO, plate.get_viewport().get_visible_rect().size).encloses(box):
+				wrong.append("%s: no box in the window (%s)" % [tab, str(box)])
+			for control: Control in _screen().find_children("*", "Control", true, false):
+				if control.focus_mode == Control.FOCUS_NONE or not control.is_visible_in_tree() or control is ScrollContainer or control is ScrollBar:
+					continue
+				var seen: Rect2 = control.get_global_rect()
+				if _on_a_page(control):
+					seen = seen.intersection(page)
+				if seen.intersection(box).get_area() > 1.0:
+					wrong.append("%s: %s %s under %s" % [tab, control.name, str(seen), str(box)])
+		_check(wrong.is_empty(), "%d x %d, %s, font scale %.1f: a caption covers no control of Settings (%s)" % [case[0], case[1], case[2], case[3], "; ".join(wrong)])
+	# The first row a page shows stands right under the tabs, also when a finger
+	# has moved the page: a box higher than the row reached up into them.
+	for case: Array in [[568, 270, &"en", 1.0, &"motion"], [667, 325, &"en", 2.0, &"display"], [752, 290, &"en", 1.5, &"progress"], [752, 290, &"he", 1.5, &"progress"]]:
+		root.size = Vector2i(case[0], case[1])
+		_set_setting(&"font_scale", &"font_scale", case[3])
+		_settings.call(&"set_language", case[2])
+		await _frames(4)
+		await _navigate(&"settings", {})
+		await _frames(10)
+		_screen().call(&"select_tab", case[4])
+		await _frames(6)
+		(_screen().get(&"_scroll") as ScrollContainer).scroll_vertical = 90
+		await _frames(4)
+		_press_nothing()
+		_events.emit_signal(&"announce", long_text)
+		await _frames(SrAnnouncer.SETTLE_FRAMES + 4)
+		var over: PackedStringArray = PackedStringArray()
+		var shown: Rect2 = (_screen().get(&"_scroll") as Control).get_global_rect()
+		for button: Control in (_screen().get(&"_tab_buttons") as Array) + [_screen().get(&"_back_button")]:
+			var seen: Rect2 = button.get_global_rect().intersection(shown) if _on_a_page(button) else button.get_global_rect()
+			if button.is_visible_in_tree() and seen.intersection(plate.get_global_rect()).get_area() > 1.0:
+				over.append("%s %s under %s" % [button.name, str(seen), str(plate.get_global_rect())])
+		_check(plate.visible and over.is_empty(), "%d x %d, %s, font scale %.1f, %s, the page moved: a caption leaves the tabs and Back free (%s)" % [case[0], case[1], case[2], case[3], case[4], "; ".join(over)])
+	KeyHints.touch_override = -1
+	(KeyHints.shared() as KeyHints).reset()
+	_set_setting(&"font_scale", &"font_scale", 1.0)
+	_press_nothing()
+	announcer.set(&"toast_enabled", false)
+	_settings.call(&"set_language", &"en")
+	root.size = was
+	await _frames(4)
+	await _navigate(&"title", {})
+
+
+## CAPTIONS, THE PLACE in Settings, on every tab, on phones held sideways and
+## upright and in a low window, at every type, with the page at its top, half way and at its end, with and
+## without a status line: the box covers nothing that is pressed.
+## `-- --settings-captions` runs this pass alone.
+func _test_caption_settings_everywhere() -> void:
+	_section("captions in Settings: no control is ever covered")
+	var announcer: Node = _main.get_node_or_null("SRAnnouncer")
+	var plate: Control = announcer.find_child("Toast", true, false) as Control
+	var long_text: String = "Observer for Amplitude, row 4, column 7, needs 18 in total. ".repeat(4).strip_edges()
+	var was: Vector2i = root.size
+	announcer.set(&"toast_enabled", true)
+	KeyHints.touch_override = 1
+	(KeyHints.shared() as KeyHints).reset()
+	for window: Vector2i in [Vector2i(568, 270), Vector2i(667, 325), Vector2i(752, 290), Vector2i(844, 390), Vector2i(320, 460), Vector2i(360, 560), Vector2i(390, 664), Vector2i(960, 540)]:
+		for scale: float in [1.0, 1.5, 2.0]:
+			for code: StringName in [&"en", &"he", &"ru"]:
+				root.size = window
+				_set_setting(&"font_scale", &"font_scale", scale)
+				_settings.call(&"set_language", code)
+				await _frames(3)
+				await _navigate(&"settings", {})
+				await _frames(8)
+				var wrong: PackedStringArray = PackedStringArray()
+				for tab: StringName in [&"display", &"motion", &"sound", &"screen_reader", &"progress"]:
+					_screen().call(&"select_tab", tab)
+					await _frames(5)
+					var scroll: ScrollContainer = _screen().get(&"_scroll") as ScrollContainer
+					for status: String in ["", "Text size 1.5."]:
+						(_screen().get(&"_status_label") as Label).text = status
+						_screen().call(&"_status_room")
+						await _frames(4)
+						var last: float = scroll.get_v_scroll_bar().max_value - scroll.get_v_scroll_bar().page
+						for share: float in [-1.0, 0.0, 0.5, 1.0]:
+							if share >= 0.0:
+								scroll.scroll_vertical = roundi(last * share)
+							await _frames(2)
+							_press_nothing()
+							_events.emit_signal(&"announce", long_text)
+							await _frames(SrAnnouncer.WAIT_FRAMES + 3)
+							var hidden: PackedStringArray = _under_box(plate)
+							if not hidden.is_empty():
+								wrong.append("%s at %.1f%s: %s" % [tab, share, " with a status line" if status != "" else "", ", ".join(hidden)])
+				_check(wrong.is_empty(), "%d x %d, %s, font scale %.1f: a caption covers no control (%d: %s)" % [window.x, window.y, code, scale, wrong.size(), " | ".join(wrong)])
+	KeyHints.touch_override = -1
+	(KeyHints.shared() as KeyHints).reset()
+	_set_setting(&"font_scale", &"font_scale", 1.0)
+	_press_nothing()
+	announcer.set(&"toast_enabled", false)
+	_settings.call(&"set_language", &"en")
+	root.size = was
+	await _frames(4)
+	await _navigate(&"title", {})
+
+
+## CAPTIONS, THE PLACE on a stacked board: on every level and every upright
+## phone, at every type, the box lies on no button, on no cell, and at the normal
+## type off the help sentence. Part of `-- --settings-captions`.
+func _test_caption_stacked() -> void:
+	_section("captions over the stacked board")
+	var announcer: Node = _main.get_node_or_null("SRAnnouncer")
+	var plate: Control = announcer.find_child("Toast", true, false) as Control
+	var long_text: String = "Observer for Amplitude, row 4, column 7, needs 18 in total. ".repeat(4).strip_edges()
+	var was: Vector2i = root.size
+	_save.call(&"mark_all_tutorials_seen")
+	announcer.set(&"toast_enabled", true)
+	for case: Array in [[320, 460, 1], [360, 560, 1], [375, 553, 1], [390, 664, 1], [430, 740, 1], [768, 1024, 1], [820, 1180, 1], [1280, 720, 0], [1024, 768, 0]]:
+		KeyHints.touch_override = case[2]
+		(KeyHints.shared() as KeyHints).reset()
+		for scale: float in [1.0, 1.5, 2.0]:
+			root.size = Vector2i(case[0], case[1])
+			_set_setting(&"font_scale", &"font_scale", scale)
+			await _frames(4)
+			var wrong: PackedStringArray = PackedStringArray()
+			for level: int in range(1, 65) if scale == 1.0 and case[1] != 720 and case[1] != 768 else [1, 5, 14, 35, 44, 60, 64]:
+				await _navigate(&"game", {"level_number": level})
+				_screen().call(&"close_dialog")
+				await _frames(3)
+				var hud: Control = _screen().get(&"_hud") as Control
+				if hud.call(&"arrangement") != &"stacked":
+					continue
+				_press_nothing()
+				_events.emit_signal(&"announce", long_text)
+				await _frames(SrAnnouncer.WAIT_FRAMES + 3)
+				var box: Rect2 = plate.get_global_rect()
+				if not plate.visible or not Rect2(Vector2.ZERO, plate.get_viewport().get_visible_rect().size).encloses(box):
+					wrong.append("%d: no box in the window" % level)
+				var layer: Control = _screen().get(&"_path_layer") as Control
+				if layer.get_global_rect().intersection(box).get_area() > 1.0:
+					wrong.append("%d: on the cells" % level)
+				for button: Control in hud.find_children("*", "BaseButton", true, false):
+					if button.is_visible_in_tree() and button.get_global_rect().intersection(box).get_area() > 1.0:
+						wrong.append("%d: on %s" % [level, button.name])
+				var gauge: Control = hud.get(&"entropy_gauge") as Control
+				if gauge != null and gauge.is_visible_in_tree() and gauge.get_global_rect().intersection(box).get_area() > 1.0:
+					wrong.append("%d: on the gauge" % level)
+				if scale == 1.0 and (hud.call(&"help_lines") as Rect2).intersection(box).get_area() > 1.0:
+					wrong.append("%d: on the help sentence" % level)
+			_check(wrong.is_empty(), "%d x %d, font scale %.1f: a caption over the board covers nothing that is pressed (%d: %s)" % [case[0], case[1], scale, wrong.size(), ", ".join(wrong)])
+	KeyHints.touch_override = -1
+	(KeyHints.shared() as KeyHints).reset()
+	_set_setting(&"font_scale", &"font_scale", 1.0)
+	_press_nothing()
+	announcer.set(&"toast_enabled", false)
+	root.size = was
+	await _frames(4)
+	await _navigate(&"title", {})
+
+
+## The board's banner (a wave's points, a combo) stands over the same lines: a
+## caption that is there goes out of its way. Part of `-- --settings-captions`.
+func _test_caption_off_the_banner() -> void:
+	_section("captions and the wave's banner")
+	var announcer: Node = _main.get_node_or_null("SRAnnouncer")
+	var plate: Control = announcer.find_child("Toast", true, false) as Control
+	var was: Vector2i = root.size
+	announcer.set(&"toast_enabled", true)
+	KeyHints.touch_override = 1
+	(KeyHints.shared() as KeyHints).reset()
+	for window: Vector2i in [Vector2i(320, 460), Vector2i(360, 560), Vector2i(375, 635), Vector2i(390, 664), Vector2i(402, 679), Vector2i(768, 1024)]:
+		for scale: float in [1.0, 1.5]:
+			root.size = window
+			_set_setting(&"font_scale", &"font_scale", scale)
+			await _frames(4)
+			var wrong: PackedStringArray = PackedStringArray()
+			for level: int in [14, 29, 38, 44]:
+				await _navigate(&"game", {"level_number": level})
+				var board: Control = _screen() as Control
+				board.call(&"close_dialog")
+				await _frames(3)
+				_press_nothing()
+				_events.emit_signal(&"announce", "Wave 1 of 4 finished in 5 seconds. Score 430. Observer: 9 of 40.")
+				await _frames(SrAnnouncer.WAIT_FRAMES + SrAnnouncer.SETTLE_FRAMES + 3)
+				board.call(&"_show_banner", PackedStringArray(["Wave 1: +430", "PERFECT WAVE"]), Color.WHITE, 5.0)
+				await _frames(4)
+				var banner: Control = board.get(&"_banner_holder") as Control
+				var box: Rect2 = plate.get_global_rect()
+				var over: Rect2 = banner.get_global_rect()
+				if not banner.visible or not plate.visible or not Rect2(Vector2.ZERO, plate.get_viewport().get_visible_rect().size).encloses(box):
+					wrong.append("%d: banner %s, box %s %s" % [level, banner.visible, plate.visible, str(box)])
+				elif over.intersection(box).get_area() > over.get_area() * 0.2:
+					wrong.append("%d: %s lies under %s" % [level, str(over), str(box)])
+			_check(wrong.is_empty(), "%d x %d, font scale %.1f: a caption leaves the wave's banner to be read (%s)" % [window.x, window.y, scale, "; ".join(wrong)])
+	KeyHints.touch_override = -1
+	(KeyHints.shared() as KeyHints).reset()
+	_set_setting(&"font_scale", &"font_scale", 1.0)
+	_press_nothing()
+	announcer.set(&"toast_enabled", false)
+	root.size = was
+	await _frames(4)
+	await _navigate(&"title", {})
+
+
+## What of the screen's controls, as far as they show, lies under the box; "no
+## box in the window" where it does not stand whole.
+func _under_box(plate: Control) -> PackedStringArray:
+	var hidden: PackedStringArray = PackedStringArray()
+	var box: Rect2 = plate.get_global_rect()
+	if not plate.visible or not Rect2(Vector2.ZERO, plate.get_viewport().get_visible_rect().size).encloses(box):
+		hidden.append("no box in the window")
+	var page: Rect2 = (_screen().get(&"_scroll") as Control).get_global_rect()
+	for control: Control in _screen().find_children("*", "Control", true, false):
+		if control.focus_mode == Control.FOCUS_NONE or not control.is_visible_in_tree() or control is ScrollContainer or control is ScrollBar:
+			continue
+		var seen: Rect2 = control.get_global_rect()
+		if _on_a_page(control):
+			seen = seen.intersection(page)
+		if seen.intersection(box).get_area() > 1.0:
+			hidden.append("%s %s" % [control.name, str(seen)])
+	return hidden
+
+
+## OVERTAKEN, A NEWER VALUE. Every step of a held arrow says the slider's value;
+## the captions of the old ones waited in line and played for 30 s (sceptic,
+## 2026-12-29). The newest takes the place of the one before it, and the lines
+## of others stay.
+func _test_caption_newer_value() -> void:
+	_section("a slider's newer value")
+	var announcer: Node = _main.get_node_or_null("SRAnnouncer")
+	var plate: Control = announcer.find_child("Toast", true, false) as Control
+	var words: Label = announcer.find_child("ToastLabel", true, false) as Label
+	announcer.set(&"toast_enabled", true)
+	await _navigate(&"settings", {})
+	for pair: Array in [["MusicSlider", &"sound"], ["FontScaleSlider", &"display"]]:
+		_screen().call(&"select_tab", pair[1])
+		await _frames(3)
+		var slider: HSlider = _screen().get(&"_music_slider" if pair[1] == &"sound" else &"_font_slider") as HSlider
+		slider.value = slider.min_value
+		await _frames(3)
+		_press_nothing()
+		var heard: Array[String] = []
+		var listen: Callable = func(text: String) -> void: heard.append(text)
+		announcer.connect(&"announced", listen)
+		for gap: int in [1, 4]:
+			for step: int in 5:
+				slider.value += slider.step
+				await _frames(gap)
+		await _frames(3)
+		announcer.disconnect(&"announced", listen)
+		var shown: PackedStringArray = PackedStringArray()
+		for part: Array in _caption_parts_shown(announcer):
+			shown.append(part[0])
+		_check(heard.size() >= 6 and " ".join(shown) == heard[-1], "%s: of %d steps, all spoken, the caption has the newest value alone (%s; the last said '%s')" % [pair[0], heard.size(), " | ".join(shown), heard[-1] if not heard.is_empty() else ""])
+		# Behind another line only the value changes.
+		_press_nothing()
+		_events.emit_signal(&"announce", "Kin placed.")
+		await _frames(3)
+		for step: int in 3:
+			slider.value -= slider.step
+			await _frames(4)
+		var last: String = String(announcer.get(&"last_announcement"))
+		shown.clear()
+		for part: Array in _caption_parts_shown(announcer):
+			shown.append(part[0])
+		_check(" ".join(shown) == "Kin placed. " + last and not plate.visible, "%s: another line keeps its turn before it (%s)" % [pair[0], " | ".join(shown)])
+	_set_setting(&"font_scale", &"font_scale", 1.0)
+	_press_nothing()
+	announcer.set(&"toast_enabled", false)
+	words.text = ""
+	await _frames(3)
+	await _navigate(&"title", {})
+
+
+## True for a control on a page that scrolls.
+func _on_a_page(control: Control) -> bool:
+	var holder: Node = control.get_parent()
+	while holder != null:
+		if holder is ScrollContainer:
+			return true
+		holder = holder.get_parent()
+	return false
+
+
 ## CAPTIONS: the box hides what lies under it, so a press on it only takes it
 ## away. One as quick as the next tap of a row was meant for what stood there
 ## before the box did.
@@ -1869,6 +2529,9 @@ func _test_caption_press() -> void:
 	await _frames(4)
 	announcer.set(&"toast_enabled", true)
 	var button: BaseButton = _screen().find_child("SettingsButton", true, false) as BaseButton
+	# The board names a place off every button; without it the box lies at the
+	# window's end, on this one (as in a lesson).
+	_screen().remove_from_group(&"caption_place")
 	for by_finger: bool in [true, false]:
 		_press_nothing()
 		_events.emit_signal(&"announce", "Observer for Amplitude, row 4, column 7, needs 18 in total. ".repeat(4))
@@ -1892,6 +2555,10 @@ func _test_caption_press() -> void:
 	root.size = Vector2i(752, 290)
 	await _frames(4)
 	await _navigate(&"game", {"level_number": 5})
+	# A board in its wings keeps captions off its cells (A PLACE OF ITS OWN).
+	# These rules must hold wherever a box does lie on one, so this board
+	# names no place and the box stands at the window's end, over its first row.
+	_screen().remove_from_group(&"caption_place")
 	await _frames(4)
 	var board: Control = _screen()
 	var grid: RefCounted = (board.get(&"session") as RefCounted).get(&"grid") as RefCounted
@@ -1955,6 +2622,58 @@ func _test_caption_press() -> void:
 	var taken: bool = bool(announcer.call(&"player_acts", wheel))
 	await _frames(1)
 	_check(not taken and not plate.visible, "the wheel over a caption takes it away and still turns the page")
+	KeyHints.touch_override = -1
+	(KeyHints.shared() as KeyHints).reset()
+	_press_nothing()
+	announcer.set(&"toast_enabled", false)
+	root.size = was
+	await _frames(4)
+	await _navigate(&"title", {})
+
+
+## CAPTIONS, A PRESS, where the game itself puts the box over something that is
+## pressed: on a board in its wings it lies on the Levels button. One that was
+## seen is taken away by the first press, and the board stays; the next press
+## opens the level list. A press on one that has only just come goes to Levels.
+func _test_caption_levels() -> void:
+	_section("a press on a caption over Levels")
+	var announcer: Node = _main.get_node_or_null("SRAnnouncer")
+	var plate: Control = announcer.find_child("Toast", true, false) as Control
+	var was: Vector2i = root.size
+	_save.call(&"mark_all_tutorials_seen")
+	announcer.set(&"toast_enabled", true)
+	for window: Array in [[752, 290, true], [960, 540, false]]:
+		var by_finger: bool = window[2]
+		KeyHints.touch_override = 1 if by_finger else 0
+		(KeyHints.shared() as KeyHints).reset()
+		root.size = Vector2i(window[0], window[1])
+		await _frames(4)
+		for seen: bool in [true, false]:
+			await _navigate(&"game", {"level_number": 5})
+			_screen().call(&"close_dialog")
+			await _frames(6)
+			var board: Control = _screen() as Control
+			var hud: Control = board.get(&"_hud") as Control
+			var levels: Control = hud.get(&"menu_button") as Control
+			var at: Vector2 = levels.get_global_rect().get_center()
+			var where: String = "%d x %d, %s" % [window[0], window[1], "finger" if by_finger else "mouse"]
+			_press_nothing()
+			await _frames(2)
+			_events.emit_signal(&"announce", "Kin placed. Tap it to turn.")
+			await _frames(5)
+			var over: bool = StringName((hud.call(&"layout_plan") as Dictionary).get(&"arrangement", &"")) == &"wings" and plate.visible and plate.get_global_rect().has_point(at)
+			_check(over, "%s: the caption %s lies on Levels %s" % [where, str(plate.get_global_rect()), str(levels.get_global_rect())])
+			if not seen:
+				await _press_at(at, by_finger)
+				_check(_screen_id() == &"level_select", "%s: a press on a caption that has only just come goes to Levels (screen '%s')" % [where, _screen_id()])
+				continue
+			await create_timer(SrAnnouncer.BOX_SEEN_SEC + 0.2).timeout
+			await _press_at(at, by_finger)
+			_check(not plate.visible and _screen() == board, "%s: the first press on a caption that was seen only takes it away (the box %s, screen '%s')" % [where, "shows" if plate.visible else "is gone", _screen_id()])
+			await create_timer(0.5).timeout
+			if _screen() == board:
+				await _press_at(at, by_finger)
+			_check(_screen_id() == &"level_select", "%s: the next press opens the level list (screen '%s')" % [where, _screen_id()])
 	KeyHints.touch_override = -1
 	(KeyHints.shared() as KeyHints).reset()
 	_press_nothing()
@@ -2099,7 +2818,7 @@ func _test_caption_turned() -> void:
 	KeyHints.touch_override = 1
 	(KeyHints.shared() as KeyHints).reset()
 	announcer.set(&"toast_enabled", true)
-	for goal: String in ["waits", "is on the screen", "was read"]:
+	for goal: String in ["waits", "is on the screen", "was read", "was cut by a press"]:
 		root.size = Vector2i(752, 290)
 		await _frames(4)
 		_press_nothing()
@@ -2110,6 +2829,12 @@ func _test_caption_turned() -> void:
 		while plate.visible and (goal == "was read" or goal == "is on the screen" and not words.text.contains("percent")):
 			timer.timeout.emit()
 		var there: bool = words.text.contains("percent") if goal == "is on the screen" else plate.visible == (goal == "waits")
+		if goal == "was cut by a press":
+			# The first part is on the screen and the goal still waits.
+			there = plate.visible and not words.text.contains("Goal:")
+			_press_nothing()
+			await _frames(2)
+			there = there and not plate.visible
 		_events.emit_signal(&"announce", "One more tap sends the wave.")
 		await _frames(3)
 		root.size = Vector2i(390, 664)
@@ -2127,6 +2852,131 @@ func _test_caption_turned() -> void:
 		_check(all.count("Goal: Observer") == times and all.count("Chaos must end in the Equilibrium zone") == times, "%s: it comes %s" % [where, "again" if times == 1 else "no second time"])
 		_check(not all.contains("Turn your phone") and not all.contains("One more tap"), "%s: nothing that was said before the turn" % where)
 		_check(all.contains("Follow me."), "%s: and what the board says right after it" % where)
+	# With the captions off a press cuts nothing: the goal was heard.
+	announcer.set(&"toast_enabled", false)
+	root.size = Vector2i(752, 290)
+	await _frames(4)
+	await _navigate(&"game", {"level_number": 64})
+	await _frames(6)
+	_press_nothing()
+	await _frames(2)
+	var heard: PackedStringArray = PackedStringArray()
+	var listen: Callable = func(text: String) -> void: heard.append(text)
+	announcer.connect(&"announced", listen)
+	root.size = Vector2i(390, 664)
+	await _frames(8)
+	announcer.disconnect(&"announced", listen)
+	_check(not heard.is_empty() and not " ".join(heard).contains("Goal:"), "captions off: the board that opens again does not say its goal twice (%s)" % " | ".join(heard))
+	KeyHints.touch_override = -1
+	(KeyHints.shared() as KeyHints).reset()
+	_press_nothing()
+	announcer.set(&"toast_enabled", false)
+	root.size = was
+	await _frames(4)
+	await _navigate(&"title", {})
+
+
+## CAPTIONS, A PRESS: the goal that the first tap cut comes again after a turn of
+## the phone however many taps followed. One round of the tap cycle on a cell,
+## four more taps, pushed it out of what was remembered (sceptic, 2026-12-29).
+func _test_caption_many_presses() -> void:
+	_section("a goal cut by a press, then more presses, then a turn")
+	var announcer: Node = _main.get_node_or_null("SRAnnouncer")
+	var plate: Control = announcer.find_child("Toast", true, false) as Control
+	var words: Label = announcer.find_child("ToastLabel", true, false) as Label
+	var was: Vector2i = root.size
+	_save.call(&"mark_all_tutorials_seen")
+	KeyHints.touch_override = 1
+	(KeyHints.shared() as KeyHints).reset()
+	announcer.set(&"toast_enabled", true)
+	for case: Array in [[20, 5], [20, 6], [64, 5], [20, 13]]:
+		var level: int = case[0]
+		var taps: int = case[1]
+		root.size = Vector2i(752, 290)
+		await _frames(4)
+		_press_nothing()
+		await _navigate(&"game", {"level_number": level})
+		await _frames(6)
+		var board: Control = _screen() as Control
+		var goal: String = str(board.call(&"goal_text"))
+		var waits: bool = plate.visible and not words.text.contains(goal.left(12))
+		var grid: RefCounted = (board.get(&"session") as RefCounted).get(&"grid") as RefCounted
+		var size: Vector2i = (board.get(&"level") as RefCounted).get(&"grid_size")
+		var cell: Vector2i = Vector2i(-1, -1)
+		for y: int in size.y:
+			for x: int in size.x:
+				if cell.x < 0 and bool(grid.call(&"is_free", Vector2i(x, y))):
+					cell = Vector2i(x, y)
+		var at: Vector2 = (board.call(&"get_cell_rect", cell) as Rect2).get_center()
+		# A person's pace: what each tap says has only just come when the next
+		# one takes it away.
+		for tap: int in taps:
+			await _finger(at, true, 0)
+			await _finger(at, false, 0)
+			await create_timer(0.3).timeout
+		await create_timer(0.6).timeout
+		root.size = Vector2i(390, 664)
+		await _frames(8)
+		var after: PackedStringArray = PackedStringArray()
+		for part: Array in _caption_parts_shown(announcer):
+			after.append(part[0])
+		var all: String = " ".join(after)
+		_check(waits and cell.x >= 0 and _screen() != board and all.count(goal) == 1,
+			"level %d, %d taps on a cell, then a turn: the goal the first tap cut is said again (%s)" % [level, taps, all.left(220)])
+	KeyHints.touch_override = -1
+	(KeyHints.shared() as KeyHints).reset()
+	_press_nothing()
+	announcer.set(&"toast_enabled", false)
+	root.size = was
+	await _frames(4)
+	await _navigate(&"title", {})
+
+
+## CAPTIONS: a change of language opens the board again, as a turn does. A goal
+## that a press cut comes again, in the new language; the board asked for it in
+## the new words while the old ones had been cut (sceptic, 2026-12-29). One that
+## was read to its end is not said twice.
+func _test_caption_language() -> void:
+	_section("a goal cut by a press, then another language")
+	var announcer: Node = _main.get_node_or_null("SRAnnouncer")
+	var plate: Control = announcer.find_child("Toast", true, false) as Control
+	var words: Label = announcer.find_child("ToastLabel", true, false) as Label
+	var timer: Timer = announcer.find_child("ToastTimer", true, false) as Timer
+	var was: Vector2i = root.size
+	_save.call(&"mark_tutorial_seen", 64)
+	KeyHints.touch_override = 1
+	(KeyHints.shared() as KeyHints).reset()
+	announcer.set(&"toast_enabled", true)
+	root.size = Vector2i(752, 290)
+	await _frames(4)
+	for goal: String in ["was cut by a press", "was read"]:
+		_press_nothing()
+		await _navigate(&"game", {"level_number": 64})
+		await _frames(6)
+		var english: Node = _screen()
+		var english_goal: String = str(english.call(&"goal_text"))
+		var there: bool = plate.visible and not words.text.contains("Goal:")
+		if goal == "was read":
+			while plate.visible:
+				timer.timeout.emit()
+		else:
+			_press_nothing()
+			await _frames(2)
+		there = there and not plate.visible
+		# The real path: SettingsManager -> Main._reload_for_language().
+		_settings.call(&"set_language", &"nl")
+		await _frames(10)
+		var dutch_goal: String = str(_screen().call(&"goal_text"))
+		var after: PackedStringArray = PackedStringArray()
+		for part: Array in _caption_parts_shown(announcer):
+			after.append(part[0])
+		var all: String = " ".join(after)
+		var times: int = 1 if goal == "was cut by a press" else 0
+		_check(there and _screen() != english and dutch_goal != english_goal and dutch_goal.begins_with("Doel") and all.count(dutch_goal) == times and not all.contains("Goal:"),
+			"the goal %s, then Dutch: the board that opens again says its goal %s (%s)" % [goal, "in Dutch" if times == 1 else "no second time", all.left(260)])
+		_check(all.contains("Taal: Nederlands"), "the goal %s: and the language is named" % goal)
+		_settings.call(&"set_language", &"en")
+		await _frames(10)
 	KeyHints.touch_override = -1
 	(KeyHints.shared() as KeyHints).reset()
 	_press_nothing()
@@ -2425,7 +3275,7 @@ func _test_consent() -> void:
 		recorder.on_done.call(int(deletes[0][0]), 0)
 		deletes[0].append(&"answered")
 		await _frames(2)
-		_check(_last_announcement() == "Could not reach the test server. The delete is tried again the next time you play.",
+		_check(_last_announcement() == "The test server did not confirm the delete. The delete is tried again the next time you play.",
 			"a delete that could not reach the server is said, with what happens next (%s)" % _last_announcement())
 		_check(telemetry.deletes_pending().size() == 1, "and it is still owed")
 		_check(telemetry.retry_deletes() == 1, "the sender tries it again")

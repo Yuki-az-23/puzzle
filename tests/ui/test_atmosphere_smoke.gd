@@ -465,6 +465,9 @@ func _test_still_and_muted(n: int) -> void:
 	_set_setting("color_blind_mode", &"color_blind_mode", &"deuteranopia")
 	await _frames(2)
 	_check(_uniform(backdrop, &"strength") < EntropyBackdrop.STRENGTH_NORMAL, "high contrast mutes the backdrop")
+	# The setting's own words: "a plain dark background". The readouts stand
+	# on the ground itself (no panel under them), so no pattern runs there.
+	_check(is_zero_approx(_uniform(backdrop, &"strength")), "high contrast: no pattern on the ground (strength %.2f)" % _uniform(backdrop, &"strength"))
 	_check(_uniform(backdrop, &"pattern_boost") > 0.0, "a colour-blind mode thickens the pattern lines")
 	_check(_uniform(backdrop, &"desaturate") > 0.0, "and desaturates the tints")
 	for chaos: float in _sweep_values():

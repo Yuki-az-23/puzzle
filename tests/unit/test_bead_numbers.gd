@@ -157,6 +157,18 @@ func test_two_leads_have_two_plates_apart() -> void:
 	layer.free()
 
 
+func test_two_plates_side_by_side_do_not_read_as_one_number() -> void:
+	# A 6 and, half a pixel past its plate, a 2 read "62": the second plate
+	# goes to the other side of its line.
+	var wide: float = (_plates([_bead(Vector2(100, 100), 4.0, RIGHT, "6")])[0]["rect"] as Rect2).size.x
+	var plates: Array[Dictionary] = _plates([
+		_bead(Vector2(100, 100), 4.0, RIGHT, "6"),
+		_bead(Vector2(100.0 + wide + 0.5, 100), 4.0, LEFT, "2"),
+	])
+	assert_eq(plates.size(), 2, "two lines, two plates")
+	assert_false((plates[0]["rect"] as Rect2).grow(BeadNumbers.GAP - 0.01).intersects(plates[1]["rect"] as Rect2), "a gap between them (%s, %s)" % [plates[0]["rect"], plates[1]["rect"]])
+
+
 func test_two_plates_that_meet_on_their_way_never_heap() -> void:
 	# Level 62 on the smallest phone: one bead comes down into the Tide's
 	# cell while a string of three leaves it to the right. Where their plates

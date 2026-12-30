@@ -51,6 +51,24 @@ extends Node
 ## move_subtree() frees the old ones first (freeing removes their HTML element);
 ## the addon then adds one fresh node per control as it re-enters.
 ##
+## THE WHOLE PAGE: where a screen's Tab order ends, the addon gives the focus
+## up so that the browser can go on to the rest of the page (its
+## focus_manager.gd: a control that names no Tab neighbour and whose neighbour
+## is the other end of the order). The game is all there is on its page, so
+## that was one stop a lap at which no control had the focus: nothing was
+## said and Enter did nothing (testers, 2026-12-26, on the result screen; the
+## first screen, the title and the level list had it too). keep_tab_in_game()
+## sets the addon's own switch for a page that is one application
+## (`application_mode`, "Enforce focus trap"): Tab and Shift+Tab then walk
+## Godot's order, which goes round by itself. Nothing is taken from the
+## player by this: the engine cancels the keys it gets on the canvas, so Tab
+## did not carry the focus out of the game before the switch either (the
+## stop was silent, not a way out). Whether a browser still obeys its own
+## keys while the canvas has the focus (the address bar's, the pane switch)
+## was not tested, and nothing here promises it. Settings, the board, the
+## lessons and the result screen name their Tab neighbours as well, each for
+## its own order.
+##
 ## Contract: never required. Without the addon, outside the web, or for a
 ## control the addon did not mirror, every function does nothing and returns
 ## false. The addon's node is found by duck typing (a child with
@@ -97,6 +115,17 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	get_tree().node_added.connect(_on_node_added)
 	get_viewport().gui_focus_changed.connect(_on_focus_changed)
+	keep_tab_in_game(get_node_or_null(ADDON_AUTOLOAD))
+
+
+## THE WHOLE PAGE: asks `addon` (the addon's autoload) to keep Tab in the
+## game. False, and nothing happens, without it or where it has no such
+## switch.
+static func keep_tab_in_game(addon: Node) -> bool:
+	if addon == null or not (&"application_mode" in addon):
+		return false
+	addon.set(&"application_mode", true)
+	return true
 
 
 func _exit_tree() -> void:

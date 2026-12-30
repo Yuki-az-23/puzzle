@@ -114,6 +114,31 @@ func test_chip_forms_give_way() -> void:
 	chip.free()
 
 
+## A try won with fewer pieces than the stored line: the chip keeps its count
+## and calls nothing the best, in both forms and in the room it had; while a
+## wave is planned, and on a win with as many, it compares as always.
+func test_chip_of_a_beaten_line() -> void:
+	for code: StringName in I18n.LANGUAGES:
+		I18n.apply(code)
+		var chip: ParChip = ParChip.new()
+		chip.set_par("", 1, 2, 4, true)
+		for form: int in ParChip.FORMS:
+			chip.set_form(form)
+			assert_eq(chip.shown_text(), ParCount.beaten_text(1), "%s, form %d" % [code, form])
+			assert_true(chip.drawn_rect().size.x <= chip.width_for(form), "%s, form %d: it fits its room" % [code, form])
+		assert_eq(chip.accessibility_name, ParCount.beaten_spoken(1), "%s, heard" % code)
+		chip.free()
+	I18n.apply(I18n.ENGLISH)
+	assert_eq(ParCount.beaten_text(1), "Used 1")
+	assert_eq(ParCount.beaten_spoken(2), "2 pieces used.")
+	var plain: ParChip = ParChip.new()
+	plain.set_par("", 1, 2, 4)
+	assert_eq(plain.shown_text(), "Used 1 · best 2", "planning")
+	plain.set_par("", 2, 2, 4, true)
+	assert_eq(plain.shown_text(), "Used 2 · best 2", "won with as many")
+	plain.free()
+
+
 ## The word "best" stands between the two numbers in every language and in
 ## both forms (the short one is the full one without "Used"), never a stroke,
 ## which reads as a limit; the short form fits a phone's narrowest side column

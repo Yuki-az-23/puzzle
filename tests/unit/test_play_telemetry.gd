@@ -553,7 +553,7 @@ func test_delete_my_data() -> void:
 	assert_true(PlayReport.is_uuid(new_id))
 	recorder.answer(500)
 	assert_eq(results, [false])
-	assert_true(old_id in telemetry.sent_testers(), "a failed id stays for the next try")
+	assert_true(old_id in telemetry.deletes_pending(), "a failed id stays for the next try")
 	var count: int = recorder.requests.size()
 	telemetry.delete_my_data()
 	var paths: Array[String] = []
@@ -574,6 +574,7 @@ func test_a_level_finished_during_a_delete_goes_under_the_new_id() -> void:
 	var old_id: String = settings.get_tester_id()
 	assert_true(telemetry.is_busy(), "an attempts request is on its way")
 	telemetry.delete_my_data()
+	assert_true(telemetry.deleted_sent_data(), "something had been sent")
 	var delete_index: int = recorder.requests.size() - 1
 	assert_eq(recorder.requests[delete_index][2], "/api/testers/" + old_id)
 	recorder.refuse = true
@@ -608,7 +609,7 @@ func test_a_delete_after_a_reset_reaches_the_old_id() -> void:
 	assert_eq(paths, ["/api/testers/" + first, "/api/testers/" + second])
 	recorder.answer(204, 2)
 	assert_eq(results, [], "waits for every answer")
-	recorder.answer(404, 3)
+	recorder.answer(204, 3)
 	assert_eq(results, [true])
 	assert_eq(telemetry.sent_testers(), [] as Array[String], "nothing left to delete")
 
@@ -664,6 +665,7 @@ func test_delete_without_a_tester_id_or_off_the_web() -> void:
 	assert_true(telemetry.delete_my_data())
 	assert_eq(recorder.requests.size(), 0, "never made an id: nothing to ask")
 	assert_eq(results, [true])
+	assert_false(telemetry.deleted_sent_data(), "and nothing was deleted")
 	PlayTelemetry.web_override = 0
 	assert_false(telemetry.delete_my_data())
 	assert_eq(recorder.requests.size(), 0)
@@ -1301,8 +1303,13 @@ func test_a_pending_delete_spares_ids_sent_after_it() -> void:
 	var before: int = recorder.requests.size()
 	assert_eq(telemetry.retry_deletes(), 1)
 	assert_eq(_delete_paths(recorder.requests.slice(before)), [PlayTelemetry.PATH_TESTER % old_id], "only the id that was to be deleted")
+	# The server answers 204 also for an id it does not know, so a 404 comes
+	# from something else (a proxy, a host with no service): nothing is gone.
 	recorder.answer(404)
-	assert_eq(telemetry.deletes_pending(), [] as Array[String], "a 404 means it is gone")
+	assert_eq(telemetry.deletes_pending(), [old_id] as Array[String], "a 404 confirms nothing: still owed")
+	assert_eq(telemetry.retry_deletes(), 1, "and tried again")
+	recorder.answer(204)
+	assert_eq(telemetry.deletes_pending(), [] as Array[String], "a 2xx confirms it")
 	assert_eq(telemetry.sent_testers(), [new_id] as Array[String])
 
 
@@ -1322,3 +1329,38 @@ func test_a_delete_without_an_answer_does_not_block_the_next_one() -> void:
 	recorder.answer(204)
 	assert_eq(telemetry.deletes_pending(), [] as Array[String])
 	assert_false(old_id in telemetry.sent_testers())
+
+
+## "Delete my play data" answered 404: the player is not told that it is done.
+func test_a_404_is_no_confirmed_delete() -> void:
+	var settings: SettingsScript = _settings()
+	var telemetry: PlayTelemetry = _telemetry(settings)
+	var recorder: Recorder = telemetry.platform
+	telemetry.record(_summary())
+	recorder.answer(200)
+	var sent_under: String = settings.get_tester_id()
+	var results: Array[bool] = []
+	telemetry.delete_finished.connect(func(ok: bool) -> void: results.append(ok))
+	telemetry.delete_my_data()
+	recorder.answer(404)
+	assert_eq(results, [false], "not confirmed")
+	assert_eq(telemetry.deletes_pending(), [sent_under] as Array[String], "still owed")
+	assert_eq(telemetry.sent_testers(), [sent_under] as Array[String], "the id is not forgotten")
+
+
+## A browser that never sent anything asks for its one number too. When that
+## delete fails and the player presses again, there is still nothing sent, so
+## the second answer must not call anything deleted.
+func test_a_number_only_asked_for_is_no_sent_data() -> void:
+	var settings: SettingsScript = _settings()
+	var telemetry: PlayTelemetry = _telemetry(settings)
+	var recorder: Recorder = telemetry.platform
+	var never_sent: String = settings.get_tester_id()
+	telemetry.delete_my_data()
+	recorder.answer(0)
+	assert_eq(telemetry.deletes_pending(), [never_sent] as Array[String], "not confirmed: owed")
+	assert_eq(telemetry.sent_testers(), [] as Array[String], "but nothing was sent under it")
+	var before: int = recorder.requests.size()
+	telemetry.delete_my_data()
+	assert_false(telemetry.deleted_sent_data(), "the second press deletes no sent data either")
+	assert_true(PlayTelemetry.PATH_TESTER % never_sent in _delete_paths(recorder.requests.slice(before)), "the owed delete goes again")

@@ -163,8 +163,8 @@ func test_tile_face_shows_sign_count_and_key() -> void:
 				var cap: Rect2 = face[&"cap"]
 				if key.is_empty():
 					assert_eq(cap, Rect2(), "%s: no key, no cap" % label)
-				else:
-					assert_true(whole.encloses(cap) and cap.has_area(), "%s: the cap %s is inside the tile" % [label, cap])
+				elif cap.has_area():
+					assert_true(whole.encloses(cap), "%s: the cap %s is inside the tile" % [label, cap])
 					assert_false(cap.grow(-0.5).intersects(count), "%s: cap %s and count %s apart" % [label, cap, count])
 
 
@@ -232,8 +232,60 @@ func test_the_line_round_the_chosen_piece_touches_nothing() -> void:
 					var count: Rect2 = face[&"count"]
 					var digits: Rect2 = Rect2(count.position.x, count.position.y + UiStyle.font(UiStyle.WEIGHT_REGULAR).get_ascent(px) - float(px) * 0.72, count.size.x, float(px) * 0.72)
 					assert_false(line.grow(1.0).intersects(digits), "%s: the line %s keeps off the count %s" % [label, line, digits])
-					if not key.is_empty():
-						assert_false(line.intersects(face[&"cap"] as Rect2), "%s: the line %s keeps off the key %s" % [label, line, face[&"cap"]])
+					if (face[&"cap"] as Rect2).has_area():
+						# Clear to the eye: with less, the white line, the white
+						# outline and the white cap of high contrast run into one.
+						assert_false(line.grow(1.4).intersects(face[&"cap"] as Rect2), "%s: the line %s keeps off the key %s" % [label, line, face[&"cap"]])
+						assert_true(Rect2(Vector2.ZERO, area).grow(-(UiStyle.BORDER_CONTROL + 0.9)).encloses(line), "%s: the line %s is clear of the outline" % [label, line])
+
+
+## THE KEY GIVES WAY (OperatorTray): the piece is what the player picks, its
+## key a hint. The piece keeps SIGN_LEAST in every tile; a cap is no longer
+## than three quarters of the pill, 12 px letters at the least, 3 px clear of
+## the tile's outline (2 px at its heaviest) as the pill is; where that
+## cannot be, the tile looks as one with no key.
+func test_the_key_gives_way_to_the_piece() -> void:
+	var with_cap: int = 0
+	for area: Vector2 in [Vector2(44.0, 48.0), Vector2(44.0, 66.0), Vector2(44.0, 88.0), Vector2(48.0, 58.0), Vector2(53.0, 63.0), Vector2(56.0, 48.0), Vector2(56.0, 56.0), Vector2(56.0, 66.0), Vector2(67.0, 77.0), Vector2(78.0, 64.0), Vector2(78.0, 88.0)] as Array[Vector2]:
+		for scale: float in [1.0, 1.5, 2.0] as Array[float]:
+			var count_px: int = roundi(15.0 * scale)
+			var key_px: int = maxi(12, roundi(10.0 * scale))
+			var texts: Array[String] = ["x1", "x4"]
+			var bare: Dictionary = OperatorTray.face(area, "x4", count_px, "", key_px, OperatorTray.tray_style(area, texts, count_px, ["", ""] as Array[String], key_px))
+			var style: Dictionary = OperatorTray.tray_style(area, texts, count_px, ["1", "2"] as Array[String], key_px)
+			var face: Dictionary = OperatorTray.face(area, "x4", count_px, "1", key_px, style)
+			var label: String = "%s at font scale %s" % [area, scale]
+			var pill: Rect2 = OperatorView.pill_box(face[&"tile"], Vector2i.ZERO)
+			var cap: Rect2 = face[&"cap"]
+			assert_true((face[&"tile"] as Rect2).size.x >= OperatorTray.SIGN_LEAST - 0.5, "%s: the piece keeps its size (%s)" % [label, pill])
+			if not cap.has_area():
+				assert_eq(face[&"tile"], bare[&"tile"], label + ": without its key the tile looks as on a touch phone")
+				assert_eq(face[&"count"], bare[&"count"], label + ": and its count")
+				continue
+			with_cap += 1
+			var clear: Rect2 = Rect2(Vector2.ZERO, area).grow(-4.99)
+			assert_true(clear.encloses(cap), "%s: the cap %s is clear of the outline" % [label, cap])
+			assert_true(clear.encloses(pill), "%s: the pill %s is clear of the outline" % [label, pill])
+			assert_true(cap.size.y <= pill.size.y * 0.75 + 0.01, "%s: the cap %s is smaller than the pill %s" % [label, cap, pill])
+			assert_true(cap.size.y >= 21.0, "%s: the cap's letter is 12 px at the least (%s)" % [label, cap])
+			assert_false(cap.intersects(pill) or cap.intersects(face[&"count"] as Rect2), label + ": the parts are apart")
+	assert_true(with_cap >= 18, "tiles from 56 px on keep their key (%d)" % with_cap)
+	# The tile of a desktop window keeps its key at every font scale.
+	for scale: float in [1.0, 1.5, 2.0] as Array[float]:
+		assert_true((OperatorTray.face(Vector2(56.0, 66.0), "x3", roundi(15.0 * scale), "1", maxi(12, roundi(10.0 * scale)))[&"cap"] as Rect2).has_area(), "56 x 66 at %s" % scale)
+
+
+## A key with a long name has no cap where it does not fit, and takes no
+## other tile's cap away.
+func test_a_long_key_costs_only_its_own_cap() -> void:
+	var area: Vector2 = Vector2(56.0, 66.0)
+	var style: Dictionary = OperatorTray.tray_style(area, ["x1", "x1"] as Array[String], 15, ["Space", "2"] as Array[String], 12)
+	var long: Dictionary = OperatorTray.face(area, "x1", 15, "Space", 12, style)
+	var short: Dictionary = OperatorTray.face(area, "x1", 15, "2", 12, style)
+	assert_false((long[&"cap"] as Rect2).has_area(), "no cap for the long key (%s)" % long[&"cap"])
+	assert_true((short[&"cap"] as Rect2).has_area(), "the other tile keeps its cap")
+	assert_eq(long[&"tile"], short[&"tile"], "the signs stand at one place")
+	assert_true((long[&"tile"] as Rect2).size.x >= OperatorTray.SIGN_LEAST - 0.5, "and keep their size")
 
 
 # --- Rewind and To wave 1 --------------------------------------------------

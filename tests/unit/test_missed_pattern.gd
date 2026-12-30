@@ -951,7 +951,7 @@ func test_perfect_turn_when_the_chains_match() -> void:
 	assert_true(int(pattern.get("points", 0)) > 0 and int(pattern.get("points", 0)) <= deficit, "%s: capped at the deficit %d" % [context, deficit])
 	assert_true(int(pattern.get("points", 0)) <= _turn_gap_sum(reference, session.get_attempt_record()), "%s: no more than the turn gaps" % context)
 	var change: String = str(pattern.get("change", ""))
-	assert_true(change.begins_with("Make wave 1 perfect: bring every particle to an Observer"), "%s: '%s'" % [context, change])
+	assert_true(change.begins_with("Make wave 1 perfect. A wave is perfect when something reaches an Observer, no particle is lost and no Kin is given more than 9. It earns 100 points."), "%s: '%s'" % [context, change])
 	assert_true(change.ends_with("Some particles were lost."), "%s: says why: '%s'" % [context, change])
 	assert_eq(pattern.get("sequence"), [], "%s: no operators" % context)
 
@@ -1145,15 +1145,27 @@ func test_no_fallback_for_a_failure_that_matched_every_played_turn() -> void:
 	assert_eq(MissedPattern.fallback_pattern(reference, failed).get("kind"), MissedPattern.KIND_EFFICIENCY, "a win compares the end bonuses")
 
 
+## The rule of a perfect wave names a Kin only where the level gives one. Every
+## level without a gauge does, so there is no form for one with neither.
+func test_every_level_without_a_gauge_gives_a_kin() -> void:
+	var without: Array[int] = []
+	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
+		var level: LevelData = LevelData.load_from_file("res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(n), n])
+		if level.stock_of(GameTypes.OpType.ADDER) == 0:
+			without.append(n)
+			assert_true(level.entropy_enabled, "level %d has a gauge" % n)
+	assert_eq(without, [41, 57] as Array[int], "the levels with no Kin")
+
+
 func test_fallback_texts() -> void:
 	# The words of the card (mobile audit G6): whole sentences, "wave", "piece",
 	# and the number on a particle instead of "density".
 	var lost: Array[String] = ["Some particles were lost."]
 	assert_eq(MissedPattern.perfect_text([3], lost, false),
-			"Make wave 3 perfect: bring every particle to an Observer. A perfect wave earns %d points. Some particles were lost." % GameTypes.PERFECT_TURN_BONUS)
+			"Make wave 3 perfect. A wave is perfect when something reaches an Observer, no particle is lost and no Kin is given more than 9. It earns 100 points. Some particles were lost.")
 	var both: Array[String] = ["Nothing reached an Observer.", "Chaos ended outside the Equilibrium zone."]
 	var text: String = MissedPattern.perfect_text([1, 2], both, true)
-	assert_eq(text, "Make waves 1 and 2 perfect: bring every particle to an Observer and end with chaos in the Equilibrium zone. A perfect wave earns 100 points. Nothing reached an Observer. Chaos ended outside the Equilibrium zone.")
+	assert_eq(text, "Make waves 1 and 2 perfect. A wave is perfect when something reaches an Observer, no particle is lost, no Kin is given more than 9 and chaos ends in the Equilibrium zone. It earns 100 points. Nothing reached an Observer. Chaos ended outside the Equilibrium zone.")
 	assert_eq(MissedPattern.value_text([2], 18, 15, ""), "On wave 2 the best play brings particles worth 18 to the Observers; this try brought 15.")
 	assert_eq(MissedPattern.efficiency_text(), "End with fewer pieces on the board, as the best play does. Each piece you keep in the tray earns 50 points. Look for one that does not change where the particles go.")
 	assert_eq(MissedPattern.near_miss_text(), "End the last wave with chaos inside the Equilibrium zone, at most 5 from an edge. That earns 200 points.")

@@ -16,6 +16,8 @@ extends RefCounted
 ## what is in hand, so a level that arms its one type by itself does not go
 ## on asking for a placement that is done:
 ##   a current piece        "Tap the Kin to turn it. All set? Press Pulse."
+##                          (the board gives one only while the player can see
+##                          which it is: GameBoard._current_is_clear())
 ##     ... that faces up    the line for any other board: the next tap of THE
 ##                          TAP CYCLE clears it, which is no advice (fourth
 ##                          phone round, R3-05); after() says what it would do
@@ -152,6 +154,9 @@ class Facts extends RefCounted:
 	## Pulse is on screen with its word, so a line can send the player there.
 	var pulse: bool = false
 	## Key names, "" where the line names none (a touch phone, no key bound).
+	## The turn and the remove key also while they would not act on the
+	## current piece (GameBoard, THE KEYS' PIECE): a line names no key that
+	## would be refused.
 	var rotate_key: String = ""
 	var remove_key: String = ""
 	var select_keys: String = ""

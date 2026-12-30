@@ -50,3 +50,15 @@ func test_cards_take_what_the_gaps_cannot() -> void:
 	var extra: Vector2i = LevelSelect.fill_spare(360.0, 5, 4, CARD)
 	assert_eq(extra.y, LevelSelect.FILL_GAP_MAX)
 	assert_eq(extra.x, mini(int(floorf(CARD * LevelSelect.FILL_CARD_GROW)), (360 - 4 * LevelSelect.FILL_GAP_MAX) / 5))
+
+
+## WHERE IT OPENS: the list's top is the first whole line that shows the
+## focused card.
+func test_the_list_opens_at_a_whole_line() -> void:
+	# A heading at 10, rows at 47, 147 and 247 (7 px of room for the ring).
+	var stops: PackedVector2Array = PackedVector2Array([Vector2.ZERO, Vector2(10.0, 10.0), Vector2(40.0, 45.0), Vector2(140.0, 145.0), Vector2(240.0, 245.0)])
+	assert_eq(LevelSelect.opening_stop(stops, 40.0, -100.0), 0, "it shows from the start")
+	assert_eq(LevelSelect.opening_stop(stops, 240.0, 25.0), 40, "not half of the heading")
+	assert_eq(LevelSelect.opening_stop(stops, 240.0, 143.0), 143, "a little less room over the row, not a row less")
+	assert_eq(LevelSelect.opening_stop(stops, 240.0, 146.0), 240, "its own row at the top")
+	assert_eq(LevelSelect.opening_stop(stops, 140.0, 150.0), -1, "a card higher than the list")

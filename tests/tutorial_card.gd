@@ -154,6 +154,9 @@ static func _check_frame(player: TutorialPlayer, card: Rect2, out: PackedStringA
 		return
 	if not Rect2(Vector2.ZERO, player.size).grow(0.01).encloses(frame):
 		out.append("the control's frame %s leaves the window" % frame)
+	var window: Rect2 = Rect2(Vector2.ZERO, player.size).grow(-TutorialLayout.FRAME_EDGE + 0.01)
+	if window.encloses(player.named_rect()) and not window.encloses(frame):
+		out.append("the control's frame %s is nearer than %.0f px to the window's edge" % [frame, TutorialLayout.FRAME_EDGE])
 	if frame.intersects(card):
 		out.append("the control's frame %s and the card %s" % [frame, card])
 

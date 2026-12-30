@@ -27,7 +27,7 @@
       }
     },
     {
-      "caption": "One [adder:Kin] | is [good:better]",
+      "caption": "Fewer [adder:Kin] | is [good:better]",
       "demo": {
         "grid_size": [3, 3],
         "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],

@@ -1365,6 +1365,56 @@ func test_a_small_mark_in_high_contrast_shows_its_colour() -> void:
 	_drop_theme_settings(entry, was_contrast, was_reduced)
 
 
+## A number on a flat particle stands on plain colour (0.43.3: a 2 tangled
+## with a square's hatching, a 4 with a diamond's stripes). Shape and colour
+## tell the type; a particle with no number keeps its pattern.
+func test_a_number_in_high_contrast_stands_on_plain_colour() -> void:
+	for radius: float in [8.0, 12.0, 16.0, 22.0, 40.0]:
+		assert_false(Particle.flat_pattern_shown(radius, true), "%.0f px: no pattern under a number" % radius)
+		assert_false(Particle.core_shown(radius, true), "%.0f px: and no core" % radius)
+		assert_true(Particle.flat_pattern_shown(radius, false), "%.0f px: the pattern without one" % radius)
+
+
+## A broken-off part in high contrast shows its type (0.43.3: the shards' dark
+## rims lay over their colour, and a part of 5 px radius was a black blob).
+## Under TINY_BELOW px it is the plain mark; from there on its shards keep
+## SHARD_COLOUR_LEAST of the mark's area in its colour.
+func test_a_broken_off_part_in_high_contrast_shows_its_colour() -> void:
+	var entry: Array = _theme_settings()
+	var node: Node = entry[0]
+	var was_contrast: bool = node.get(&"high_contrast_mode")
+	var was_reduced: bool = node.get(&"reduced_motion")
+	node.set(&"high_contrast_mode", true)
+	for radius: float in [2.4, 4.0, 5.0, 5.9]:
+		assert_false(Particle.shards_shown(radius), "%.1f px: no room for shards, the plain mark" % radius)
+	for type: int in GameTypes.PARTICLE_TYPE_COUNT:
+		var shape: StringName = GameTypes.particle_shape(type)
+		for radius: float in [6.0, 6.5, 7.0, 7.9, 8.0, 12.0, 24.0]:
+			assert_true(Particle.shards_shown(radius), "%.1f px: in shards" % radius)
+			var mark: PackedVector2Array = Particle.shape_points(shape, radius)
+			var core: float = Particle.core_radius(radius) + Particle.CORE_RIM
+			var disc: PackedVector2Array = Particle.shape_points(&"circle", core)
+			var seen: float = 0.0
+			for shard: PackedVector2Array in Particle.shards(mark, Vector2.ZERO, radius):
+				for part: PackedVector2Array in Geometry2D.clip_polygons(shard, disc):
+					seen += _area(part)
+			var share: float = seen / _area(mark)
+			assert_true(share >= Particle.SHARD_COLOUR_LEAST, "%s of %.1f px: %.0f %% of it is its colour" % [shape, radius, share * 100.0])
+			assert_true(share < 0.8, "%s of %.1f px: the gaps show, so it is no whole particle (%.0f %%)" % [shape, radius, share * 100.0])
+	_drop_theme_settings(entry, was_contrast, was_reduced)
+	# The colour is drawn over its dark rim, or the rim would cover half of it.
+	var source: String = FileAccess.get_file_as_string("res://src/particles/particle.gd")
+	var body: String = source.substr(source.find("static func _draw_shards("), 900)
+	assert_true(body.find("draw_polyline(") < body.find("draw_colored_polygon("), "the rim first, then the colour")
+
+
+func _area(points: PackedVector2Array) -> float:
+	var twice: float = 0.0
+	for i: int in points.size():
+		twice += points[i].cross(points[(i + 1) % points.size()])
+	return absf(twice) * 0.5
+
+
 ## The distance from the middle (the origin) to the nearest side of `points`.
 func _inradius(points: PackedVector2Array) -> float:
 	var least: float = INF

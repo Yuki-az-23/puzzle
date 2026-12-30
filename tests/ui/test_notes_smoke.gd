@@ -288,7 +288,7 @@ func _begin(what: String) -> void:
 ## that opens says after everything else.
 func _heard() -> String:
 	for i: int in range(_said.size() - 1, -1, -1):
-		if not _said[i].begins_with("Goal") and not _said[i].begins_with("Auto-pulse in "):
+		if not _said[i].begins_with("Goal") and not _said[i].begins_with("This wave's countdown is "):
 			return _said[i]
 	return ""
 
@@ -401,7 +401,7 @@ func _test_line() -> void:
 	(board.get("_tutorial") as Node).call("skip")
 	await _frames(2)
 	_check(_shown_kind(board) == &"frames", "the line comes when it closes (%s)" % _line(board))
-	_check(_said.size() == 3 and _said[0].contains("last try") and _said[1].begins_with("Auto-pulse in ") and _said[2].begins_with("Goal: "),
+	_check(_said.size() == 3 and _said[0].contains("last try") and _said[1].begins_with("This wave's countdown is ") and _said[2].begins_with("Goal: "),
 		"heard in one announcement with the closing, then the countdown and the goal (%s)" % [_said])
 	await _close(board)
 	# A restart out of that lesson: the line is still due.

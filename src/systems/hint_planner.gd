@@ -703,7 +703,7 @@ static func describe(p_plan: Dictionary, tier: int, rewind: bool = false) -> Str
 					return I18n.t("Hint: this board wins already. Send the pulse, or ask for the hint again to use fewer pieces.")
 				return I18n.t("Hint: this board wins already. Send the pulse, or ask for the hint again for more points.")
 			if bool(p_plan.get("next_changes", false)):
-				return I18n.t("Hint: nothing to change for this wave. Send the pulse, then ask for the hint again: the next wave needs a change.")
+				return I18n.t("Hint: nothing to change for this wave. Send the pulse, then ask for the hint again: it has a change for the next wave.")
 			if int(p_plan.get("waves", 0)) == 1:
 				return I18n.t("Hint: nothing to change. Send the pulse.")
 			return I18n.t("Hint: nothing to change for this wave. Send the pulse.")

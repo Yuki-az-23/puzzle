@@ -3,10 +3,12 @@ extends "res://tests/test_base.gd"
 ## the server's shape, the caps, the anonymous / detailed split, the batch
 ## envelope and the UUIDs; and the path of an attempt (spec 15.28): events,
 ## dropped, context, waves and first_win only at Detailed under terms 2, and
-## the byte budget of the events.
+## the byte budget of the events; and that the times sent are the real ones,
+## not the whole seconds the screen shows (WaveClock, THE TIMES AS SHOWN).
 
 const PlayReport := preload("res://src/systems/play_report.gd")
 const ActionLog := preload("res://src/systems/action_log.gd")
+const WaveClock := preload("res://src/systems/wave_clock.gd")
 
 const ID: String = "00000000-0000-4000-8000-000000000000"
 const AT: String = "2026-11-19T10:00:00Z"
@@ -512,3 +514,38 @@ func test_strip_detail() -> void:
 	assert_true(item.has("dropped"))
 	PlayReport.strip_detail(item)
 	assert_eq(_sorted_keys(item), OLD_KEYS.filter(func(key: String) -> bool: return key != "turns"))
+
+
+## The screen shows and speaks whole seconds that add up (WaveClock, THE
+## TIMES AS SHOWN: 19 + 20 = 39 here, with wave 2's planning of 17.9 s shown
+## as 18); the report keeps the real times.
+func test_the_times_sent_are_the_real_ones() -> void:
+	var clock: WaveClock = WaveClock.new()
+	clock.configure(2, 0)
+	var times: Array = [[17.6, 1.7], [17.9, 1.9]]
+	for index: int in 2:
+		clock.begin_wave(index)
+		clock.advance(float(times[index][0]))
+		clock.mark_pulse(index == 1)
+		clock.advance(float(times[index][1]))
+		clock.mark_replay_done()
+	clock.finish()
+	var timing: Dictionary = clock.summary()
+	assert_eq(WaveClock.result_rows(timing)[1][1], "0:18 planning + 0:02 replay = 0:20 (auto-pulse)", "what the result screen says of wave 2")
+	assert_eq(WaveClock.result_rows(timing)[2][1], "0:39 (planning 0:35, replay 0:04)", "and of the try")
+	assert_eq(int(WaveClock.shown_times(timing)["total"]), 39)
+	var item: Dictionary = PlayReport.attempt(_summary_with_actions({"timing": timing}), PlayReport.DETAIL_DETAILED, ID, AT, PlayReport.TERMS_VERSION)
+	assert_near(float(item["time_total"]), 39.1)
+	assert_near(float(item["time_plan"]), 35.5)
+	assert_near(float(item["time_replay"]), 3.6)
+	# Hundredths of a second, as they were measured (17.9 is not 18).
+	var sent: Array = item["waves"]
+	assert_eq(sent.size(), 2)
+	for index: int in 2:
+		assert_eq([sent[index]["wave"], sent[index]["auto"]], [index + 1, index == 1])
+		assert_near(float(sent[index]["plan"]), float(times[index][0]))
+		assert_near(float(sent[index]["replay"]), float(times[index][1]))
+	var plain: Dictionary = PlayReport.attempt(_summary({"timing": timing}), PlayReport.DETAIL_ANONYMOUS, ID, AT)
+	assert_near(float(plain["time_total"]), 39.1)
+	assert_near(float(plain["time_plan"]), 35.5)
+	assert_near(float(plain["time_replay"]), 3.6)

@@ -136,6 +136,11 @@ const RESULT_TABS: Array[String] = ["summary", "mistakes"]
 const RESULT_PIECES: String = "pieces"
 ## The seconds of planning (x) and of the pulse (y) of each wave of a result.
 const RESULT_WAVE_SEC: Vector2 = Vector2(72.0, 9.0)
+## _rest_board(): how long the board's own time runs before a picture of a
+## hint, in steps no longer than one frame may be (GameBoard.FOLLOW_MAX_FRAME_SEC).
+const REST_STEPS: int = 14
+const REST_STEP_SEC: float = 0.1
+
 ## The most frames the fit of a result screen may take (_settle_result()).
 const RESULT_SETTLE_FRAMES: int = 40
 ## The level of the failure and the 3-star win (level 1 is guided and one move).
@@ -635,6 +640,8 @@ func _visit_all() -> void:
 		_settings.call(&"set_graphics", &"full", false)
 		_settings.call(&"set_reduced_motion", false)
 		await _navigate(&"title")
+		# Motion is on here too: wait Main's cover fade out, as title_quiet does.
+		await create_timer(MainScript.FADE_SEC + 0.1).timeout
 		_freeze_stage(STAGE_FREEZE_AT)
 		await _frames(1)
 		await _shoot("title_living", &"title")
@@ -746,7 +753,7 @@ func _visit_board_waiting() -> void:
 	board.call(&"start_pulse")
 	board.call(&"skip_replay")
 	board.call(&"_process", 10.0)
-	await _frames(3)
+	await _after_pulse()
 	var marks: int = 0
 	for index: int in session.level.collectors.size():
 		marks += session.zone_waiting(index)
@@ -899,6 +906,7 @@ func _visit_board_hint(shot: String, tier: int) -> void:
 		board.call(&"start_pulse")
 		board.call(&"skip_replay")
 		board.call(&"_process", 10.0)
+		await _after_pulse()
 	await _frames(3)
 	var shown: int = int(board.call(&"show_hint"))
 	while shown != tier and shown != HintPlanner.TIER_NONE:
@@ -908,8 +916,26 @@ func _visit_board_hint(shot: String, tier: int) -> void:
 		_short += 1
 		print("  SHORT %s: the board opened, but no press of the hint shows it" % shot)
 		return
-	await _frames(3)
+	await _rest_board(board)
 	await _shoot(shot, &"game")
+
+
+## After a pulse that the tool skipped: the highlights a replay leaves where
+## something stood (reduced motion; a one-shot effect lives two
+## UiStyle.LIGHT_EASE_MIN, in real seconds) have risen and fallen, so the
+## picture shows no light of a moment that is over.
+func _after_pulse() -> void:
+	await create_timer(2.0 * UiStyle.LIGHT_EASE_MIN + 0.3).timeout
+
+
+## Lets the board come to rest before a picture: its lights ease in over
+## UiStyle.LIGHT_EASE_MIN (the hint's frame and lit stream) and the last
+## highlights of a skipped replay fall, so the picture is what a player sees
+## a second later, not a frame of the way there.
+func _rest_board(board: Control) -> void:
+	for i: int in REST_STEPS:
+		board.call(&"_process", REST_STEP_SEC)
+		await process_frame
 
 
 ## Plays level `number` headless: `plan` "none" (nothing placed) or
@@ -1078,6 +1104,15 @@ func _visit_results() -> void:
 				continue
 		elif not _wanted("result_%s_summary" % tag) and not _wanted("result_%s_mistakes" % tag):
 			continue
+		# As the board does before it opens the result: a win is saved first,
+		# so the next level is open and the screen offers it (an empty save
+		# wrote "Level 5 is still locked." under "Level complete").
+		_saves.call(&"reset_progress")
+		_saves.call(&"record_result", 1, 230, 3)
+		_saves.call(&"record_result", 11, 170, 2)
+		_saves.call(&"mark_all_tutorials_seen")
+		if session.outcome == GameTypes.OUTCOME_WIN:
+			_saves.call(&"record_result", session.level.number, session.score, session.stars)
 		await _navigate(&"level_complete", _result_params(session))
 		var screen: Control = _screen()
 		if screen == null:

@@ -452,7 +452,7 @@ static func _find_win_blockers(level: LevelData, attempt: Dictionary, items: Arr
 					if accepts.has(int(loss.get("type", -1))):
 						lost_accepted += int(loss.get("density", 0))
 		# And with the cap: density of an accepted type destroyed by a merge
-		# over 9. Those merges cost the win too (see the cap items below).
+		# over 9 (whether those merges cost the win: _cap_win_types()).
 		var capped_accepted: int = 0
 		if index >= 0 and index < level.collectors.size():
 			capped_accepted = _capped_of_types(turns, level.collectors[index].accepts)
@@ -529,6 +529,39 @@ static func _short_types(level: LevelData, attempt: Dictionary) -> Array[int]:
 	return types
 
 
+## The particle types whose merges over 9 cost the win: those of the short
+## Observers, where all that was short could have come from what those merges
+## destroyed and nothing else kept the try from being won; [] otherwise.
+## `items`: the win blockers found so far (_find_win_blockers()).
+static func _cap_win_types(level: LevelData, attempt: Dictionary, items: Array[Dictionary]) -> Array[int]:
+	var none: Array[int] = []
+	var short: Array[Dictionary] = []
+	for item: Dictionary in items:
+		if int(item["stars"]) <= 0:
+			continue
+		if str(item["kind"]) != KIND_COLLECTOR:
+			return none
+		short.append(item)
+	# One loss fills one Observer only, so every group of short Observers must
+	# find enough of the types it takes.
+	for group: int in range(1, 1 << short.size()):
+		var asked: int = 0
+		var types: Array[int] = []
+		for i: int in short.size():
+			if group & (1 << i) == 0:
+				continue
+			var index: int = int((short[i]["data"] as Dictionary)["zone_index"])
+			if index < 0 or index >= level.collectors.size():
+				return none
+			asked += int(short[i]["count"])
+			for accepted: int in level.collectors[index].accepts:
+				if not types.has(accepted):
+					types.append(accepted)
+		if asked > _capped_of_types(attempt.get("turns", []), types):
+			return none
+	return _short_types(level, attempt)
+
+
 ## Density of the particle types in `accepts` that merges over the cap of 9
 ## destroyed in `turns` (turn records). A record from before the type was
 ## kept has none and counts as 0.
@@ -577,7 +610,7 @@ static func _find_turn_mistakes(level: LevelData, attempt: Dictionary, reference
 	var combos_worth_finishing: Array[String] = _combos_worth_finishing(level, reference)
 	var turns: Array = attempt.get("turns", [])
 	var entropy_on: bool = bool(attempt.get("entropy_enabled", false))
-	var short_types: Array[int] = _short_types(level, attempt)
+	var win_types: Array[int] = _cap_win_types(level, attempt, items)
 	for record: Dictionary in turns:
 		var turn: int = int(record.get("turn", 0)) + 1
 		var multiplier: int = maxi(1, int(record.get("multiplier", 1)))
@@ -602,9 +635,9 @@ static func _find_turn_mistakes(level: LevelData, attempt: Dictionary, reference
 					density * GameTypes.POINTS_PER_DENSITY * multiplier, 0,
 					{"density": density, "types": [particle_type]}))
 
-		# A merge over 9 that destroyed density of a type an Observer still
-		# short accepts cost the win, like that Observer's own row, and comes
-		# before it (it has a cost; the Observer's row has none).
+		# A merge over 9 cost the win only where the try could have been won
+		# without it (_cap_win_types()); it then comes before the row of the
+		# Observer that was short (it has a cost; the Observer's row has none).
 		# One row per Kin and particle type (the key), so a row that cost
 		# the win never counts density of a type nobody missed. The type is
 		# the merged particle's: a Prism after the Kin may change it, which
@@ -623,7 +656,7 @@ static func _find_turn_mistakes(level: LevelData, attempt: Dictionary, reference
 			var cap_cell: Array = cap.get("cell", [0, 0])
 			var units: int = int(cap.get("units", 0))
 			var cap_type: int = int(cap.get("type", -1))
-			var cap_stars: int = 1 if short_types.has(cap_type) else 0
+			var cap_stars: int = 1 if win_types.has(cap_type) else 0
 			var cap_cost: int = units * GameTypes.POINTS_PER_DENSITY * multiplier
 			if cap_only:
 				cap_cost += GameTypes.PERFECT_TURN_BONUS
@@ -1009,7 +1042,7 @@ static func _title_text(level: LevelData, item: Dictionary, place: StringName) -
 		KIND_EFFICIENCY:
 			return I18n.tn("You ended with %s more piece on the board than the best play.", "You ended with %s more pieces on the board than the best play.", count) % shown
 		KIND_UNUSED:
-			return I18n.t("You never placed %s. The best play does.") % Names.signed_with_article(int(data["op"]))
+			return I18n.t("No %s stood on the board at a pulse. The best play uses it.") % Names.signed(int(data["op"]))
 	return ""
 
 
@@ -1074,7 +1107,7 @@ static func _try_text(level: LevelData, item: Dictionary) -> String:
 				text += " " + I18n.t("A %s only counts when two or more particles of one type reach it together.") % Names.operator(GameTypes.OpType.ADDER)
 			return text
 		KIND_PERFECT:
-			return perfect_rule(bool(data.get("chaos_counts", false)))
+			return MissedPattern.perfect_rule(bool(data.get("chaos_counts", false)), level.stock_of(GameTypes.OpType.ADDER) > 0)
 		KIND_NEAR_MISS:
 			return MissedPattern.near_miss_text()
 		KIND_EFFICIENCY:
@@ -1118,8 +1151,7 @@ static func _try_short(level: LevelData, data: Dictionary, count: int) -> String
 	var elsewhere: int = int(data.get("lost_accepted", 0))
 	var capped: int = int(data.get("capped_accepted", 0))
 	var kin: String = Names.operator(GameTypes.OpType.ADDER)
-	# The larger of the two is named; the merges on a tie, because their rows
-	# cost the win and come first.
+	# The larger of the two is named; the merges on a tie.
 	if elsewhere > capped:
 		return I18n.t("It needs %d more. Particles it takes, worth %d together, went elsewhere: the other notes show where.") % [count, elsewhere]
 	if capped > 0:
@@ -1259,14 +1291,6 @@ static func chaos_advice(too_high: bool, ops: Array[int], missed: bool) -> Strin
 	elif not raising.is_empty():
 		parts.append(I18n.t("Use more %s: they raise chaos.") % raising)
 	return " ".join(parts)
-
-
-## What makes a wave perfect (`chaos_counts`: on a level with a gauge).
-static func perfect_rule(chaos_counts: bool) -> String:
-	if chaos_counts:
-		return I18n.t("A wave is perfect when every particle reaches an %s and chaos ends in the %s zone. It earns %d points.") % [
-			Names.OBSERVER, Names.EQUILIBRIUM, GameTypes.PERFECT_TURN_BONUS]
-	return I18n.t("A wave is perfect when every particle reaches an %s. It earns %d points.") % [Names.OBSERVER, GameTypes.PERFECT_TURN_BONUS]
 
 
 ## The operator types the level gives, in the tray's order.

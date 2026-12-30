@@ -127,15 +127,17 @@ func _samples() -> Dictionary:
 	samples["half_combo/two"] = [_note(plain, _attempt([_record(0, {"endings": [{"chain": [DIVIDER], "cell": [3, 3], "end": "collect", "count": 1}]})]), "half_combo"),
 		"Wave 1: 1 particle was two pieces short of the combo Fragment-Gather-Resolve.", ""]
 	samples["perfect"] = [_note(chaos, _won([_record(0, {"perfect": false, "lost": 1})], {"entropy_enabled": true}), "perfect"),
-		"Wave 1: not perfect. Some particles were lost.", "A wave is perfect when every particle reaches an Observer and chaos ends in the Equilibrium zone. It earns 100 points."]
+		"Wave 1: not perfect. Some particles were lost.", "A wave is perfect when something reaches an Observer, no particle is lost, no Kin is given more than 9 and chaos ends in the Equilibrium zone. It earns 100 points."]
 	samples["perfect/nothing"] = [_note(plain, _won([_record(0, {"perfect": false, "collected": 0}), _record(1)]), "perfect"),
-		"Wave 1: not perfect. Nothing reached an Observer.", "A wave is perfect when every particle reaches an Observer. It earns 100 points."]
+		"Wave 1: not perfect. Nothing reached an Observer.", "A wave is perfect when something reaches an Observer, no particle is lost and no Kin is given more than 9. It earns 100 points."]
+	samples["perfect/no_kin"] = [_note(_chaos_level({"subtractor": 2}), _won([_record(0, {"perfect": false, "lost": 1})], {"entropy_enabled": true}), "perfect"),
+		"Wave 1: not perfect. Some particles were lost.", "A wave is perfect when something reaches an Observer, no particle is lost and chaos ends in the Equilibrium zone. It earns 100 points."]
 	samples["near_miss"] = [_note(chaos, _won([_record(0)], {"entropy_enabled": true, "chaos": 50.0}), "near_miss"),
 		"Chaos ended at 50%, not near an edge of the Equilibrium zone.", "End the last wave with chaos inside the Equilibrium zone, at most 5 from an edge. That earns 200 points."]
 	samples["efficiency"] = [_note(solved, _won([_record(0, {"arrangement": [[ADDER, 2, 3, 1, 0]]})], {"operators_unused": spare - 2}), "efficiency"),
 		"You ended with 2 more pieces on the board than the best play.", "Each piece you keep in the tray earns 50 points. Look for one that does not change where the particles go, and take it off."]
 	samples["unused"] = [_note(solved, _won([_record(0)], {"operators_unused": spare}), "unused"),
-		"You never placed a Kin [+]. The best play does.", "Put one on a stream, and look how the number in the Observer changes."]
+		"No Kin [+] stood on the board at a pulse. The best play uses it.", "Put one on a stream, and look how the number in the Observer changes."]
 	return samples
 
 

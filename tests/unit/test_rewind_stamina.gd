@@ -404,6 +404,19 @@ func test_debug_stamina_command() -> void:
 	assert_true(DebugCommands.run("stamina 2", DebugCommands.make_context(null)).contains("no rewind stamina"))
 
 
+## The short forms send the player to wait for the pulse's end only while a
+## wave follows that pulse. After the last one nothing can be rewound: the
+## whole sentence stands in every length.
+func test_no_form_says_to_wait_where_no_wave_follows() -> void:
+	var whole: String = "Rewind works only while you plan a wave."
+	var wait: String = "Wait for the pulse to end."
+	assert_eq(RewindStamina.refusal_forms(RewindStamina.REASON_NOT_PLANNING, true), PackedStringArray([whole, wait, wait]))
+	assert_eq(RewindStamina.refusal_forms(RewindStamina.REASON_NOT_PLANNING), PackedStringArray([whole, wait, wait]), "a wave follows unless the caller says otherwise")
+	assert_eq(RewindStamina.refusal_forms(RewindStamina.REASON_NOT_PLANNING, false), PackedStringArray([whole, whole, whole]))
+	for reason: StringName in [RewindStamina.REASON_FIRST_WAVE, RewindStamina.REASON_NO_STAMINA, RewindStamina.REASON_NONE]:
+		assert_eq(RewindStamina.refusal_forms(reason, false), RewindStamina.refusal_forms(reason, true), "%s does not depend on it" % reason)
+
+
 ## Waves are taught on level 11: on a level with one wave a refused rewind
 ## says so without the word, in every form.
 func test_a_level_with_one_wave_names_none() -> void:

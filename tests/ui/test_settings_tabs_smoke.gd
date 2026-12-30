@@ -90,10 +90,19 @@ extends SceneTree
 ##     flags are two lines, four and three, each 44 x 44 px or more, and the
 ##     arrow keys follow them (along a line, stopping at its ends; Up/Down to
 ##     the flag drawn above / below and out of the row; mirrored in Hebrew);
-##     Up/Down move between the
-##     tab lines (nearest tab), Down from the second line enters the page, Up
-##     from the first reaches Back, Left/Right along a line (mirrored in
-##     Hebrew); the Reset progress and Delete my play data questions stack
+##     THE TAB BAR IS ONE ROW FOR THE KEYS, as each tab's spoken help says
+##     (_check_tab_row_keys(), at 390x664 with six tabs by real keys, and
+##     with five, key hints hidden, by actions, so that no key brings the
+##     Controls tab back; English and Hebrew): Right walks from the first
+##     tab to the last across the end of the first drawn line and Left
+##     back, each step moving the focus and opening that tab (Hebrew: the
+##     two keys swapped, so Right is the tab drawn on the right); Right on
+##     the last tab and Left on the first do what they do in the one-line
+##     form, read at 1280x720 before the flip (_measure_one_line_ends());
+##     Down, S and Tab from a tab of either line enter that tab's page at
+##     its first row, Up from there returns to the tab, Up from a tab of
+##     either line reaches Back and Down from Back the selected tab;
+##     the Reset progress and Delete my play data questions stack
 ##     Confirm above Cancel at full width, focus on Cancel, Up/Down through
 ##     them in the order drawn, Left/Right still between them; with key hints
 ##     hidden (a touch phone) the five tabs are a line of three and a line of
@@ -106,7 +115,17 @@ extends SceneTree
 ##     nothing short, buttons 44 px, text 12 px, Back, the tab bar and the
 ##     footer inside the window); the five shown tabs are one line, as high
 ##     on every tab, their names whole; at 844x390 font 1.0 Left/Right walk
-##     the line, Down enters the page and Up reaches Back. The head takes
+##     the line, Down enters the page and Up reaches Back, and the six tabs
+##     that those keys bring back are still one line (sideways the tabs
+##     never stand in two). THE TWO ENDS OF THE TAB LINE STOP (everywhere
+##     else they wrap; _test_tab_line_ends()): at 568x270, 752x290 and
+##     844x390, font 1.0 and 2.0, English and Hebrew, with the five tabs of
+##     a touch phone (actions) and the six after a key (real keys), by the
+##     links and by presses: the key towards the end of the line on the last
+##     tab leaves the focus and the page on it, the key towards the start on
+##     the first tab reaches Back where Back stands on the tab line and else
+##     leaves the focus there, and neither lands on the tab at the other
+##     end. The head takes
 ##     one line of the window (audit #195): Back, the title and the tabs
 ##     beside each other from 667x325 on at font 1.0, the page under them
 ##     down to the window's edge while the status says nothing, so as many
@@ -115,6 +134,16 @@ extends SceneTree
 ##     a long text (Share play data, Delete my play data) have one paragraph
 ##     per sentence, spoken as one text, under the title and its control
 ##     (every form)
+##   - the Change button of every controls row names the arrow that really
+##     goes to Add, in English and in Hebrew, where the row is mirrored
+##     (_test_change_arrow(); -- --change-key runs it alone)
+##   - the selected tab is not the weakest box of its row: in high contrast
+##     its edge is heavier than the others' and as bright, its corners are cut
+##     the same and it takes no more room (_test_tab_edge(); -- --tab-edge)
+##   - sideways, every tab opened by a tap, by the focus of a key, when
+##     Settings opens again and after a turn (_test_side_tabs(); -- --side-tabs
+##     runs it alone): the same head every time, and a whole line at the top
+##     of the page, also once a switch has shown the status line
 ##   - a finger (src/ui/finger_scroll.gd) at 390x664 and 752x290: a swipe
 ##     that starts on a row's text, a switch, an option or a slider moves the
 ##     page and changes nothing; a tap that trembles still turns the switch;
@@ -134,6 +163,7 @@ extends SceneTree
 ## Exit code = number of failed checks (99 = the run hung).
 
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const Haptics := preload("res://src/systems/haptics.gd")
@@ -222,6 +252,12 @@ var _events: Node = null
 var _settings: Node = null
 var _save: Node = null
 var _main: Control = null
+## What the keys do at the two ends of the tab bar in the one-line form
+## (_measure_one_line_ends(), 1280x720, six tabs, left to right): the tab that
+## Left reaches from the first tab and the one that Right reaches from the
+## last. The tab bar drawn in two lines must do the same.
+var _one_line_before_first: String = ""
+var _one_line_after_last: String = ""
 
 
 func _initialize() -> void:
@@ -358,6 +394,13 @@ func _run() -> void:
 	if OS.get_cmdline_user_args().has("--sideways"):
 		# Only the sideways pass (-- --sideways).
 		await _test_sideways()
+		await _test_side_tabs()
+	elif OS.get_cmdline_user_args().has("--side-tabs"):
+		await _test_side_tabs()
+	elif OS.get_cmdline_user_args().has("--change-key"):
+		await _test_change_arrow()
+	elif OS.get_cmdline_user_args().has("--tab-edge"):
+		await _test_tab_edge()
 	elif OS.get_cmdline_user_args().has("--finger"):
 		await _test_finger()
 		await _test_lists()
@@ -367,6 +410,8 @@ func _run() -> void:
 		await _test_portrait()
 	else:
 		await _test_structure()
+		await _test_change_arrow()
+		await _test_tab_edge()
 		await _test_keyboard()
 		await _test_vibration()
 		await _test_graphics()
@@ -376,6 +421,7 @@ func _run() -> void:
 		await _test_play_data()
 		await _test_portrait()
 		await _test_sideways()
+		await _test_side_tabs()
 		await _test_finger()
 		await _test_lists()
 		await _test_opening()
@@ -516,10 +562,15 @@ func _test_show_all_controls() -> void:
 	await _tap(&"ui_accept")
 	_check(bool(_settings.get(&"show_all_controls")) and toggle.button_pressed, "Confirm turns it on")
 	var status_label: Label = _find("StatusLabel") as Label
-	_check(status_label != null and status_label.text == "All controls shown.", "turning it on is reported (%s)" % (status_label.text if status_label != null else "-"))
+	_check(status_label != null and status_label.text == "Later controls shown early.", "turning it on is reported (%s)" % (status_label.text if status_label != null else "-"))
 	await _tap(&"ui_accept")
 	_check(not bool(_settings.get(&"show_all_controls")) and not toggle.button_pressed, "Confirm turns it off again")
 	_check(status_label != null and status_label.text == "Controls follow the level.", "turning it off is reported (%s)" % (status_label.text if status_label != null else "-"))
+	# It never brings Pulse (HudReveal: a data row, first on level 14), so the
+	# help says what comes early and what does not.
+	var show_all_help: Label = (_find("ShowAllControlsRow") as Node).find_child("RowHelp", true, false) as Label
+	_check(show_all_help != null and show_all_help.text == "Shows Rewind and some others early, not Pulse.",
+		"its help promises only what it brings (%s)" % (show_all_help.text if show_all_help != null else "-"))
 	_check(toggle.accessibility_name.begins_with("Show all controls"), "it is named for screen readers (%s)" % toggle.accessibility_name)
 
 
@@ -981,8 +1032,8 @@ func _test_play_data() -> void:
 	recorder.on_done.call(int(recorder.requests[0][0]), 204)
 	await _frames(2)
 	var status: String = (_find("StatusLabel") as Label).text
-	_check(status.begins_with("Your play data was deleted") and status.contains("Sharing is still: Results only."),
-		"the answer is reported, and that sharing goes on (%s)" % status)
+	_check(status == "This browser has no record of play data sent under a number, so there is nothing it can delete. Sharing is still: Results only.",
+		"nothing was ever sent under a number: the answer says so, and that sharing goes on (%s)" % status)
 	_check(_focus_name() == "SharePlayDataOption", "the focus moves to the Share option (%s)" % _focus_name())
 	var new_id: String = _settings.call(&"get_tester_id")
 	_check(new_id != old_id, "a new tester id after the delete")
@@ -1014,6 +1065,9 @@ func _test_play_data() -> void:
 	for request: Array in recorder.requests.slice(2):
 		recorder.on_done.call(int(request[0]), 204)
 	await _frames(2)
+	status = (_find("StatusLabel") as Label).text
+	_check(status.begins_with("Your play data was deleted. You have a new tester number.") and status.contains("Sharing is still: Results only."),
+		"a confirmed delete of what was sent is reported (%s)" % status)
 	# A "No" to the age question from a player who shares (a level stored
 	# before the question existed): the delete cannot reach the server, and
 	# the screen says so and that it is tried again.
@@ -1038,7 +1092,7 @@ func _test_play_data() -> void:
 		recorder.on_done.call(int(request[0]), 0)
 	await _frames(2)
 	status = (_find("StatusLabel") as Label).text
-	_check(status == "Could not reach the test server. The delete is tried again the next time you play.",
+	_check(status == "The test server did not confirm the delete. The delete is tried again the next time you play.",
 		"a delete that could not reach the server is reported, with what happens next (%s)" % status)
 	_check(telemetry.deletes_pending().size() == owed.size(), "and it is still owed")
 	var again_from: int = recorder.requests.size()
@@ -1046,11 +1100,26 @@ func _test_play_data() -> void:
 	for request: Array in recorder.requests.slice(again_from):
 		recorder.on_done.call(int(request[0]), 204)
 	_check(telemetry.deletes_pending().is_empty(), "until the server confirms")
-	# A later manual delete reports once, with its own text.
+	# A later manual delete reports once, with its own text. First one that
+	# the server is reached for and refuses (503): it is owed, not lost.
 	_settings.call(&"set_play_data_age_ok", true)
 	await _open_settings()
 	_screen().call(&"select_tab", &"progress")
 	await _frames(2)
+	again_from = recorder.requests.size()
+	var number_before: String = _settings.call(&"get_tester_id")
+	(_find("DeletePlayDataButton") as Button).emit_signal(&"pressed")
+	await _frames(2)
+	(_find("ConfirmDeleteButton") as Button).emit_signal(&"pressed")
+	await _frames(2)
+	for request: Array in recorder.requests.slice(again_from):
+		recorder.on_done.call(int(request[0]), 503)
+	await _frames(2)
+	status = (_find("StatusLabel") as Label).text
+	_check(status == "The test server did not confirm the delete. You have a new tester number, and the delete is tried again the next time you play.",
+		"a refused delete says what is true (%s)" % status)
+	_check(String(_settings.call(&"get_tester_id")) != number_before and not telemetry.deletes_pending().is_empty(),
+		"and it is: a new number, and the delete still owed")
 	again_from = recorder.requests.size()
 	(_find("DeletePlayDataButton") as Button).emit_signal(&"pressed")
 	await _frames(2)
@@ -1060,7 +1129,18 @@ func _test_play_data() -> void:
 		recorder.on_done.call(int(request[0]), 204)
 	await _frames(2)
 	status = (_find("StatusLabel") as Label).text
-	_check(status.begins_with("Your play data was deleted"), "a manual delete after it reports its own result (%s)" % status)
+	_check(status.begins_with("This browser has no record of play data sent under a number") and telemetry.deletes_pending().is_empty(),
+		"a manual delete after it reports its own result: that number never sent anything (%s)" % status)
+	# A browser with no tester number at all: no request, and no "was deleted".
+	_settings.set(&"tester_id", "")
+	again_from = recorder.requests.size()
+	(_find("DeletePlayDataButton") as Button).emit_signal(&"pressed")
+	await _frames(2)
+	(_find("ConfirmDeleteButton") as Button).emit_signal(&"pressed")
+	await _frames(2)
+	status = (_find("StatusLabel") as Label).text
+	_check(recorder.requests.size() == again_from and status.begins_with("This browser has no record of play data sent under a number"),
+		"with no number nothing is asked of the server and nothing is called deleted (%s)" % status)
 	PlayTelemetry.web_override = -1
 	_settings.call(&"set_share_play_data", &"off")
 	_settings.call(&"set_play_data_asked", false)
@@ -1108,6 +1188,7 @@ func _test_portrait() -> void:
 	print("\n--- portrait (spec 15.25) ---")
 	await _set_scale_and_contrast(1.0, false)
 	await _open_settings()
+	await _measure_one_line_ends()
 	_screen().call(&"select_tab", &"sound")
 	await _frames(2)
 	await _resize(PORTRAIT_FRAMES[0])
@@ -1129,7 +1210,7 @@ func _test_portrait() -> void:
 					await _check_tabs_stay(where)
 		await _set_scale_and_contrast(1.0, false)
 		await _resize(PORTRAIT_FRAMES[0])
-		await _check_portrait_walk(String(language))
+		await _check_tab_row_keys("%s 390x664" % language, true)
 		await _check_portrait_flags(String(language))
 		await _check_portrait_confirmations(String(language))
 	_settings.call(&"set_language", &"en")
@@ -1146,6 +1227,18 @@ func _test_portrait() -> void:
 	await _resize(Vector2i(402, 679))
 	await _check_tabs_stay("touch 402x679")
 	await _resize(PORTRAIT_FRAMES[0])
+	# The five tabs are one row for the keys too. Actions, not keys: a real
+	# key would bring the Controls tab back (KeyHints).
+	for language: StringName in [&"en", &"he"]:
+		if language != &"en":
+			_settings.call(&"set_language", language)
+			await _frames(4)
+		await _check_tab_row_keys("touch %s 390x664" % language, false)
+		lines = _tab_lines()
+		_check(lines == [3, 2], "touch %s 390x664: the walk pressed no key, the tabs are still five (%s)" % [language, str(lines)])
+	_settings.call(&"set_language", &"en")
+	I18n.clear_cache()
+	await _frames(4)
 	KeyHints.touch_override = -1
 	(KeyHints.shared() as KeyHints).reset()
 	await _open_settings()
@@ -1498,22 +1591,133 @@ func _walk(from: String, keycode: Key, to: String, what: String) -> void:
 	_check(_focus_name() == to, "%s (%s)" % [what, _focus_name()])
 
 
-## The arrow keys on the two tab lines at 390x664, font scale 1.0.
-func _check_portrait_walk(where: String) -> void:
-	var rtl: bool = (_find("DisplayTab") as Control).is_layout_rtl()
-	var forward: Key = KEY_LEFT if rtl else KEY_RIGHT
-	var backward: Key = KEY_RIGHT if rtl else KEY_LEFT
-	await _walk("DisplayTab", KEY_DOWN, "ScreenReaderTab", "%s: Down from Display reaches Screen reader on the second line" % where)
-	await _walk("MotionTab", KEY_DOWN, "ControlsTab", "%s: Down from Motion & time reaches Controls" % where)
-	await _walk("ProgressTab", KEY_UP, "SoundTab", "%s: Up from Progress reaches Sound" % where)
-	await _walk("ScreenReaderTab", KEY_DOWN, "ScreenReaderToggle", "%s: Down from the second line enters the page" % where)
-	await _walk("ScreenReaderToggle", KEY_UP, "ScreenReaderTab", "%s: Up from the first setting returns to the tab" % where)
-	await _walk("SoundTab", KEY_UP, "BackButton", "%s: Up from the first line reaches Back" % where)
-	await _walk("BackButton", KEY_DOWN, "SoundTab", "%s: Down from Back reaches the selected tab" % where)
-	await _walk("DisplayTab", forward, "MotionTab", "%s: along the first line" % where)
-	await _walk("SoundTab", forward, "SoundTab", "%s: the first line ends at Sound" % where)
-	await _walk("ScreenReaderTab", backward, "ScreenReaderTab", "%s: the second line starts at Screen reader" % where)
-	await _walk("ControlsTab", backward, "ScreenReaderTab", "%s: back along the second line" % where)
+## The keys this test presses for an action when it presses real keys.
+const ACTION_KEYS: Dictionary[StringName, Key] = {
+	&"ui_left": KEY_LEFT, &"ui_right": KEY_RIGHT, &"ui_up": KEY_UP, &"ui_down": KEY_DOWN, &"ui_focus_next": KEY_TAB,
+}
+
+
+## One press of `action`: its real key, or (a touch phone, where a key would
+## bring the key hints and the Controls tab back) the action alone.
+func _key(action: StringName, real_keys: bool) -> void:
+	if real_keys:
+		await _press_key(ACTION_KEYS[action])
+	else:
+		await _tap(action)
+
+
+## THE ONE-LINE FORM (the settings open at 1280x720, left to right, six tabs
+## on one line): what Left does on the first tab and Right on the last. The
+## tab bar drawn in two lines is held against it (_check_tab_row_keys()).
+func _measure_one_line_ends() -> void:
+	var lines: Array = _tab_lines()
+	_check(lines == [6] and not (_find("DisplayTab") as Control).is_layout_rtl(), "the one-line form: six tabs on one line, left to right (%s)" % str(lines))
+	(_find("DisplayTab") as Control).grab_focus()
+	await _frames(2)
+	await _tap(&"ui_left")
+	_one_line_before_first = _focus_name()
+	(_find("ProgressTab") as Control).grab_focus()
+	await _frames(2)
+	await _tap(&"ui_right")
+	_one_line_after_last = _focus_name()
+	_check(TAB_NAMES.has(_one_line_before_first) and TAB_NAMES.has(_one_line_after_last),
+		"the one-line form: Left on the first tab reaches %s, Right on the last %s" % [_one_line_before_first, _one_line_after_last])
+
+
+## THE TAB BAR IS ONE ROW FOR THE KEYS however it is drawn (upright: two
+## lines), as every tab's spoken help says ("... move along the tabs. ... or
+## Tab enters the page."). On the open settings, at the current size and
+## language, with the tabs that are shown (six, or five while key hints are
+## hidden): the next-tab key (Right; Left right to left, so that Right is
+## always the tab drawn on the right) walks from the first tab to the last
+## across the end of the first line, the other key walks back, and each step
+## moves the focus and opens that tab; at the two ends they do what the
+## one-line form does (_measure_one_line_ends()); Down and Tab (and S, with
+## real keys) from a tab of either line enter its page at the first row, Up
+## from there returns to the tab, Up from the tab reaches Back, Down from
+## Back the selected tab.
+func _check_tab_row_keys(where: String, real_keys: bool) -> void:
+	var screen: Node = _screen()
+	var shown: PackedInt32Array = PackedInt32Array()
+	for i: int in TAB_NAMES.size():
+		if bool(screen.call(&"tab_shown", i)):
+			shown.append(i)
+	var count: int = shown.size()
+	var lines: Array = _tab_lines()
+	if not _check(lines.size() == 2 and count >= 4, "%s: the %d tabs are drawn in two lines (%s)" % [where, count, str(lines)]):
+		return
+	var first_line: int = int(lines[0])
+	var first: Control = _find(TAB_NAMES[shown[0]]) as Control
+	var last: Control = _find(TAB_NAMES[shown[count - 1]]) as Control
+	var rtl: bool = first.is_layout_rtl()
+	var second_x: float = (_find(TAB_NAMES[shown[1]]) as Control).get_global_rect().position.x
+	_check((second_x < first.get_global_rect().position.x) == rtl, "%s: a line of tabs runs the way the text does" % where)
+	var forward: StringName = &"ui_left" if rtl else &"ui_right"
+	var backward: StringName = &"ui_right" if rtl else &"ui_left"
+	var words: Dictionary[StringName, String] = {&"ui_left": "Left", &"ui_right": "Right"}
+	var keys: String = "%d tabs, %s" % [count, "keys" if real_keys else "actions"]
+
+	# Forward, first to last, across the end of the first line.
+	first.grab_focus()
+	await _frames(2)
+	for at: int in range(1, count):
+		await _key(forward, real_keys)
+		var want: int = shown[at]
+		_check(_focus_name() == TAB_NAMES[want] and int(screen.call(&"current_tab_index")) == want,
+			"%s (%s): %s from %s reaches %s%s and opens it (focus %s, tab %s)" % [where, keys, words[forward], TAB_TITLES[shown[at - 1]], TAB_TITLES[want],
+			", the first of the second line" if at == first_line else "", _focus_name(), _tab()])
+	await _key(forward, real_keys)
+	_check(_focus_name() == _one_line_after_last and int(screen.call(&"current_tab_index")) == TAB_NAMES.find(_one_line_after_last),
+		"%s (%s): %s on the last tab does what the one-line form does, reaches %s (focus %s, tab %s)" % [where, keys, words[forward], _one_line_after_last, _focus_name(), _tab()])
+
+	# Backward, last to first.
+	last.grab_focus()
+	await _frames(2)
+	for at: int in range(count - 2, -1, -1):
+		await _key(backward, real_keys)
+		var want: int = shown[at]
+		_check(_focus_name() == TAB_NAMES[want] and int(screen.call(&"current_tab_index")) == want,
+			"%s (%s): %s from %s reaches %s%s and opens it (focus %s, tab %s)" % [where, keys, words[backward], TAB_TITLES[shown[at + 1]], TAB_TITLES[want],
+			", the last of the first line" if at == first_line - 1 else "", _focus_name(), _tab()])
+	await _key(backward, real_keys)
+	_check(_focus_name() == _one_line_before_first and int(screen.call(&"current_tab_index")) == TAB_NAMES.find(_one_line_before_first),
+		"%s (%s): %s on the first tab does what the one-line form does, reaches %s (focus %s, tab %s)" % [where, keys, words[backward], _one_line_before_first, _focus_name(), _tab()])
+
+	# Down, Tab and Up from every tab, of either line.
+	for at: int in count:
+		var index: int = shown[at]
+		var line: String = "line %d" % (1 if at < first_line else 2)
+		var tab: Control = _find(TAB_NAMES[index]) as Control
+		var page: Control = _find(PAGE_NAMES[index]) as Control
+		screen.call(&"select_tab", index)
+		await _frames(2)
+		screen.call(&"focus_default")
+		await _frames(2)
+		var row: Control = root.gui_get_focus_owner()
+		if not _check(row != null and page.is_ancestor_of(row), "%s: the %s page has a first row (%s)" % [where, TAB_TITLES[index], _focus_name()]):
+			continue
+		var enters: Array[StringName] = [&"ui_down", &"ui_focus_next"]
+		for action: StringName in enters:
+			tab.grab_focus()
+			await _frames(2)
+			await _key(action, real_keys)
+			_check(root.gui_get_focus_owner() == row and int(screen.call(&"current_tab_index")) == index,
+				"%s (%s): %s from %s (%s) enters its page at the first row, %s (focus %s, tab %s)" % [where, keys, "Down" if action == &"ui_down" else "Tab",
+				TAB_TITLES[index], line, row.name, _focus_name(), _tab()])
+		if real_keys:
+			tab.grab_focus()
+			await _frames(2)
+			await _press_key(KEY_S)
+			_check(root.gui_get_focus_owner() == row, "%s (%s): S from %s (%s) enters its page at the first row (%s)" % [where, keys, TAB_TITLES[index], line, _focus_name()])
+		row.grab_focus()
+		await _frames(2)
+		await _key(&"ui_up", real_keys)
+		_check(_focus_name() == TAB_NAMES[index], "%s (%s): Up from the first row of %s returns to its tab (%s)" % [where, keys, TAB_TITLES[index], _focus_name()])
+		await _key(&"ui_up", real_keys)
+		_check(_focus_name() == "BackButton" and int(screen.call(&"current_tab_index")) == index,
+			"%s (%s): Up from %s (%s) reaches Back (focus %s, tab %s)" % [where, keys, TAB_TITLES[index], line, _focus_name(), _tab()])
+		await _key(&"ui_down", real_keys)
+		_check(_focus_name() == TAB_NAMES[index], "%s (%s): Down from Back reaches the selected tab, %s (%s)" % [where, keys, TAB_TITLES[index], _focus_name()])
 
 
 ## The Language row upright (390x664, font scale 1.0): seven flags do not
@@ -1730,6 +1934,325 @@ func _check_sideways_links(screen: Control, where: String) -> void:
 	if back.get_parent().name == "TabRow":
 		var toward_back: NodePath = first.focus_neighbor_right if first.is_layout_rtl() else first.focus_neighbor_left
 		_check(to.call(first, toward_back) == back, "%s: Back on the tab line, the first tab's side toward it reaches it" % where)
+
+
+## The sideways phones on whose tab line the two end keys are pressed
+## (_test_tab_line_ends()), and the font scales.
+const ENDS_FRAMES: Array[Vector2i] = [Vector2i(568, 270), Vector2i(752, 290), Vector2i(844, 390)]
+const ENDS_SCALES: Array[float] = [1.0, 2.0]
+
+
+## SIDEWAYS, THE TWO ENDS OF THE TAB LINE STOP. The tab bar is one row for
+## the keys in every form, and everywhere but here its ends wrap (the last
+## tab's forward key reaches the first tab). On a phone held sideways the
+## tabs stand on one drawn line, mostly with Back at its start: a key at an
+## end that jumped to the far end of the line would pass Back by and move the
+## open page from the last tab to the first. So at ENDS_FRAMES, font scale
+## 1.0 and 2.0, English and Hebrew, with the five tabs a touch phone shows
+## (actions, so that no key brings the Controls tab back) and with the six
+## after a real key has brought it back (real keys): _check_tab_line_ends().
+## Both places of Back must have been met: on the tab line and over it.
+func _test_tab_line_ends() -> void:
+	print("\n--- sideways: the two ends of the tab line stop ---")
+	var met: Dictionary[bool, int] = {true: 0, false: 0}
+	for language: StringName in [&"en", &"he"]:
+		if StringName(_settings.get(&"language")) != language:
+			_settings.call(&"set_language", language)
+			await _frames(4)
+		for frame: Vector2i in ENDS_FRAMES:
+			for scale: float in ENDS_SCALES:
+				SidewaysMenus.begin_touch()
+				await _resize(frame)
+				await _set_scale_and_contrast(scale, false)
+				await _open_settings()
+				await _frames(8)
+				var where: String = "sideways %dx%d font %.1f %s" % [frame.x, frame.y, scale, language]
+				_check(UiStyle.form() == UiStyle.FORM_SIDEWAYS and (_find("DisplayTab") as Control).is_layout_rtl() == (language == &"he"),
+					"%s: the sideways form, laid out %s" % [where, "right to left" if language == &"he" else "left to right"])
+				var on_line: int = await _check_tab_line_ends("%s, five tabs" % where, 5, false)
+				if on_line >= 0:
+					met[on_line == 1] += 1
+				# A real key brings the key hints back, and with them the
+				# Controls tab: Down from the first tab only enters the page.
+				(_find("DisplayTab") as Control).grab_focus()
+				await _frames(2)
+				await _press_key(KEY_DOWN)
+				await _frames(8)
+				on_line = await _check_tab_line_ends("%s, six tabs" % where, 6, true)
+				if on_line >= 0:
+					met[on_line == 1] += 1
+	_check(met[true] > 0 and met[false] > 0, "sideways: the ends were pressed with Back on the tab line (%d time(s)) and with Back over it (%d)" % [met[true], met[false]])
+	# The keys showed the key hints (KeyHints): a touch phone again.
+	SidewaysMenus.begin_touch()
+
+
+## The Change button says which key reaches Add, Clear and Reset: the key
+## named is the one whose arrow link goes to Add, the other is not named, and
+## the tooltip says the same.
+func _test_change_arrow() -> void:
+	print("\n--- controls: the arrow that Change names ---")
+	for language: StringName in [&"en", &"he"]:
+		_settings.call(&"set_language", language)
+		await _frames(4)
+		await _open_settings()
+		_screen().call(&"select_tab", &"controls")
+		await _frames(4)
+		var bindings: KeyBindings = _settings.get(&"key_bindings")
+		var rows: int = 0
+		var wrong: PackedStringArray = PackedStringArray()
+		for node: Node in _screen().find_children("Change_*", "Button", true, false):
+			var change: Button = node as Button
+			var add: Node = change.get_parent().get_child(change.get_index() + 1)
+			rows += 1
+			var reached: bool = false
+			for pair: Array in [[&"ui_left", KeyBindings.MOVE_LEFT], [&"ui_right", KeyBindings.MOVE_RIGHT]]:
+				var goes: bool = _arrow_link(change, pair[0]) == add
+				reached = reached or goes
+				if change.accessibility_description.contains(bindings.describe(pair[1])) != goes:
+					wrong.append("%s: %s, but %s %s" % [change.name, change.accessibility_description, pair[0], "goes to Add" if goes else "does not"])
+			if not reached or change.tooltip_text != change.accessibility_description:
+				wrong.append("%s: no arrow reaches Add, or the tooltip differs" % change.name)
+		_check(rows > 5 and wrong.is_empty(), "%s: every Change button names the arrow that reaches Add (%d rows, %d wrong: %s)" % [language, rows, wrong.size(), wrong[0] if not wrong.is_empty() else "none"])
+	_settings.call(&"set_language", &"en")
+	I18n.clear_cache()
+	await _frames(4)
+	_screen().call(&"select_tab", &"display")
+	await _open_settings()
+
+
+## The edge of the selected tab against its neighbours' (UiStyle.style_led_tab(),
+## and sideways _style_tabs()), at 1280x720, 390x664 and 752x290 (touch), in
+## high contrast. The drawn state is the box of "pressed" and "hover_pressed".
+func _test_tab_edge() -> void:
+	print("\n--- the selected tab's edge in high contrast ---")
+	for frame: Vector2i in [Vector2i(1280, 720), Vector2i(390, 664), Vector2i(752, 290)]:
+		if frame.y < 300:
+			SidewaysMenus.begin_touch()
+		await _resize(frame)
+		await _set_scale_and_contrast(1.0, true)
+		await _open_settings()
+		var tab: Button = _find("DisplayTab") as Button
+		var rest: ChamferStyleBox = tab.get_theme_stylebox(&"normal") as ChamferStyleBox
+		for state: StringName in [&"pressed", &"hover_pressed"]:
+			var lit: ChamferStyleBox = tab.get_theme_stylebox(state) as ChamferStyleBox
+			var where: String = "%dx%d %s" % [frame.x, frame.y, state]
+			_check(lit.border_width > rest.border_width, "%s: a heavier edge (%d px, the others %d)" % [where, lit.border_width, rest.border_width])
+			_check(UiStyle.contrast_ratio(lit.border_color, Color.BLACK) >= UiStyle.contrast_ratio(rest.border_color, Color.BLACK) - 0.01,
+				"%s: ... at least as bright (%s, the others %s)" % [where, lit.border_color.to_html(false), rest.border_color.to_html(false)])
+			_check(is_equal_approx(lit.cut, rest.cut) and lit.get_minimum_size() == rest.get_minimum_size(),
+				"%s: ... the same shape and size (cut %.1f, %.1f; %s, %s)" % [where, lit.cut, rest.cut, lit.get_minimum_size(), rest.get_minimum_size()])
+	await _set_scale_and_contrast(1.0, false)
+	await _resize(Vector2i(1280, 720))
+	SidewaysMenus.end_touch()
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
+	await _open_settings()
+
+
+## The sideways phones on which every tab is opened in every way
+## (_test_side_tabs()), and the font scales.
+const SIDE_TAB_FRAMES: Array[Vector2i] = [Vector2i(752, 290), Vector2i(844, 390), Vector2i(568, 270), Vector2i(667, 325)]
+const SIDE_TAB_SCALES: Array[float] = [1.0, 1.5]
+const SIDE_TABS: Array[StringName] = [&"display", &"motion", &"sound", &"screen_reader", &"progress"]
+
+
+## SIDEWAYS, ONE HEAD AND A WHOLE LINE ON EVERY TAB: at SIDE_TAB_FRAMES, both
+## looks, font scale 1.0 and 1.5, English and Hebrew, each of the five tabs is
+## opened by a tap, by the focus of a key, when Settings opens again on it and
+## (568x270) after a turn of the phone. In one window, look, font scale and
+## language the head is the same every time (head_form(), side_steps(), Back,
+## the tabs and the height of the head in the page); and the page's top is a
+## whole line (_top_problem()).
+##
+## A TAP comes between two frames, and the next `process_frame` can come
+## before the containers have sorted (it does where no physics step falls
+## between them, so by chance on every screen): then the rows of a page shown
+## for the first time are 136 px wide and over 1000 px high. The test sends
+## that early signal itself, after a tap and after Settings opens again.
+func _test_side_tabs() -> void:
+	print("\n--- sideways: one head and a whole line on every tab ---")
+	SidewaysMenus.begin_touch()
+	for language: StringName in [&"en", &"he"]:
+		_settings.call(&"set_language", language)
+		await _frames(4)
+		for frame: Vector2i in SIDE_TAB_FRAMES:
+			for hc: bool in [false, true]:
+				for scale: float in SIDE_TAB_SCALES:
+					await _resize(frame)
+					await _set_scale_and_contrast(scale, hc)
+					var where: String = "sideways %dx%d font %.1f %s%s" % [frame.x, frame.y, scale, language, " high contrast" if hc else ""]
+					var heads: Dictionary[String, String] = {}
+					var cut: PackedStringArray = PackedStringArray()
+					var ways: Array[String] = ["a tap", "a key", "opened again"]
+					if frame == Vector2i(568, 270):
+						ways.append("a turn")
+					for way: String in ways:
+						await _open_settings()
+						_screen().call(&"select_tab", &"progress")
+						await _open_settings()
+						await _frames(16)
+						for tab: StringName in SIDE_TABS:
+							match way:
+								"a tap":
+									_screen().call(&"select_tab", tab)
+									process_frame.emit()
+								"a key":
+									(_find(TAB_NAMES[_tab_index_of(tab)]) as Control).grab_focus()
+								"opened again":
+									_screen().call(&"select_tab", tab)
+									root.get_node("GameEvents").emit_signal(&"navigate", &"settings", {})
+									process_frame.emit()
+								"a turn":
+									_screen().call(&"select_tab", tab)
+									await _resize(Vector2i(360, 640))
+									await _resize(frame)
+							await _frames(16)
+							var at: String = "%s, %s" % [tab, way]
+							if _tab() != tab or UiStyle.form() != UiStyle.FORM_SIDEWAYS:
+								cut.append("%s: tab %s, form %s" % [at, _tab(), UiStyle.form()])
+							heads[_side_head()] = at
+							var problem: String = _top_problem()
+							if not problem.is_empty():
+								cut.append("%s: %s" % [at, problem])
+					_check(heads.size() == 1, "%s: the head is the same on every tab however it is opened (%s)" % [where, str(heads)])
+					_check(cut.is_empty(), "%s: every page opens with a whole line at its top (%s)" % [where, "; ".join(cut)])
+	_settings.call(&"set_language", &"en")
+	I18n.clear_cache()
+	await _frames(4)
+	await _test_side_status()
+	await _set_scale_and_contrast(1.0, false)
+	await _resize(Vector2i(1280, 720))
+	SidewaysMenus.end_touch()
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
+
+
+## SIDEWAYS: a switch pressed on a page that has just enough room to open at
+## its first row (Sound at 568x270) shows the status line under the page. The
+## page stays where it was, with a whole line at its top.
+func _test_side_status() -> void:
+	await _resize(Vector2i(568, 270))
+	for hc: bool in [false, true]:
+		await _set_scale_and_contrast(1.0, hc)
+		await _open_settings()
+		_screen().call(&"select_tab", &"sound")
+		await _frames(16)
+		var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+		var before: int = scroll.scroll_vertical
+		var mute: BaseButton = _find("MuteToggle") as BaseButton
+		mute.button_pressed = true
+		await _frames(16)
+		var said: Label = _screen().get(&"_status_label") as Label
+		_check(before > 0 and said.is_visible_in_tree() and scroll.scroll_vertical == before and _top_problem().is_empty(),
+			"sideways 568x270%s: the status line does not move the page (%d, then %d; %s)" % [" high contrast" if hc else "", before, scroll.scroll_vertical, _top_problem()])
+		mute.button_pressed = false
+		await _frames(4)
+
+
+func _tab_index_of(tab: StringName) -> int:
+	return [&"display", &"motion", &"sound", &"screen_reader", &"controls", &"progress"].find(tab)
+
+
+## What the head of the open settings screen is, as one text.
+func _side_head() -> String:
+	var screen: Node = _screen()
+	var line: String = "%s %s" % [screen.call(&"head_form"), str(screen.call(&"side_steps"))]
+	for part: String in ["BackButton", "Tabs"]:
+		line += " %s %s" % [part, (_find(part) as Control).get_global_rect()]
+	var in_page: Control = _find("PageHead") as Control
+	return line + (" in the page %.0f px" % in_page.size.y if in_page.visible else "")
+
+
+## What is cut at the top of the open page ("" when nothing is): the title's
+## line over the page ("PageHeadText") lies wholly in the page's view or
+## wholly out of it, and the first row stands whole at or under its top.
+func _top_problem() -> String:
+	var view: Rect2 = (_find("Scroll") as Control).get_global_rect()
+	var line: Control = _find("PageHeadText") as Control
+	if line.is_visible_in_tree():
+		var box: Rect2 = line.get_global_rect()
+		if box.end.y > view.position.y + 0.5 and box.position.y < view.position.y - 0.5:
+			return "the title's line %.0f to %.0f is cut by the page's top %.0f" % [box.position.y, box.end.y, view.position.y]
+	for page_name: String in PAGE_NAMES:
+		var page: Control = _find(page_name) as Control
+		if page == null or not page.is_visible_in_tree():
+			continue
+		for row: Node in page.get_children():
+			if row is PanelContainer and (row as Control).visible:
+				var top: float = (row as Control).get_global_rect().position.y
+				return "" if top >= view.position.y - 0.5 else "the first row starts at %.0f, over the page's top %.0f" % [top, view.position.y]
+	return "no row"
+
+
+## The control that `control`'s arrow link of `action` (ui_left / ui_right)
+## names, or null where it names none.
+func _arrow_link(control: Control, action: StringName) -> Node:
+	var path: NodePath = control.focus_neighbor_left if action == &"ui_left" else control.focus_neighbor_right
+	return control.get_node_or_null(path) if not path.is_empty() else null
+
+
+## One open settings screen held sideways with `count` tabs shown (see
+## _test_tab_line_ends()), by the links and by presses (`real_keys`: real key
+## events, else actions):
+##   - the key towards the end of the line (Right; Left right to left, where
+##     the line is drawn mirrored) on the last shown tab leaves the focus and
+##     the open page on it;
+##   - the key towards the start on the first shown tab reaches Back where
+##     Back stands on the tab line before that tab (told by where it is
+##     drawn), else leaves the focus on the tab; the open page stays;
+##   - neither lands on the tab at the other end.
+## Returns 1 where Back stands on the tab line, 0 where it does not, -1 where
+## the screen was not as expected and nothing was pressed.
+func _check_tab_line_ends(where: String, count: int, real_keys: bool) -> int:
+	var screen: Node = _screen()
+	var shown: PackedInt32Array = PackedInt32Array()
+	for i: int in TAB_NAMES.size():
+		if bool(screen.call(&"tab_shown", i)):
+			shown.append(i)
+	var lines: Array = _tab_lines()
+	if not _check(shown.size() == count and lines == [count] and (KeyHints.shared() as KeyHints).visible() == real_keys,
+			"%s: %d tabs are shown, on one line (%d shown, lines %s)" % [where, count, shown.size(), str(lines)]):
+		return -1
+	var first_index: int = shown[0]
+	var last_index: int = shown[count - 1]
+	var first: Control = _find(TAB_NAMES[first_index]) as Control
+	var last: Control = _find(TAB_NAMES[last_index]) as Control
+	var back: Control = _find("BackButton") as Control
+	var rtl: bool = first.is_layout_rtl()
+	var to_end: StringName = &"ui_left" if rtl else &"ui_right"
+	var to_start: StringName = &"ui_right" if rtl else &"ui_left"
+	var words: Dictionary[StringName, String] = {&"ui_left": "Left", &"ui_right": "Right"}
+	var keys: String = "keys" if real_keys else "actions"
+
+	# The end of the line: the last tab, drawn furthest along it.
+	last.grab_focus()
+	await _frames(8)
+	_check((last.get_global_rect().get_center().x < first.get_global_rect().get_center().x) == rtl,
+		"%s: %s is the tab drawn at the %s end of the line" % [where, TAB_TITLES[last_index], "left" if rtl else "right"])
+	var end_link: Node = _arrow_link(last, to_end)
+	_check(end_link == last, "%s: the link of %s on the last tab, %s, names the tab itself (%s)" % [where, words[to_end], TAB_TITLES[last_index], end_link.name if end_link != null else "none"])
+	await _key(to_end, real_keys)
+	_check(root.gui_get_focus_owner() == last and int(screen.call(&"current_tab_index")) == last_index,
+		"%s (%s): %s on the last tab, %s, leaves the focus and the page on it (focus %s, tab %s)" % [where, keys, words[to_end], TAB_TITLES[last_index], _focus_name(), _tab()])
+	_check(root.gui_get_focus_owner() != first and int(screen.call(&"current_tab_index")) != first_index and end_link != first,
+		"%s (%s): ... and never lands on the first tab, %s, at the other end" % [where, keys, TAB_TITLES[first_index]])
+
+	# The start of the line: the first tab, and Back where it stands before it.
+	first.grab_focus()
+	await _frames(8)
+	var back_box: Rect2 = back.get_global_rect()
+	var first_box: Rect2 = first.get_global_rect()
+	var on_line: bool = (back.is_visible_in_tree() and back_box.position.y < first_box.get_center().y and back_box.end.y > first_box.get_center().y
+		and (back_box.get_center().x > first_box.get_center().x) == rtl)
+	var want: Control = back if on_line else first
+	var start_link: Node = _arrow_link(first, to_start)
+	_check(start_link == want, "%s: Back stands %s; the link of %s on the first tab, %s, names %s (%s)" % [where, "on the tab line" if on_line else "over the tab line",
+		words[to_start], TAB_TITLES[first_index], want.name, start_link.name if start_link != null else "none"])
+	await _key(to_start, real_keys)
+	_check(root.gui_get_focus_owner() == want and int(screen.call(&"current_tab_index")) == first_index,
+		"%s (%s): %s on the first tab, %s, %s; the page stays (focus %s, tab %s)" % [where, keys, words[to_start], TAB_TITLES[first_index],
+		"reaches Back on the tab line" if on_line else "leaves the focus on it", _focus_name(), _tab()])
+	_check(root.gui_get_focus_owner() != last and int(screen.call(&"current_tab_index")) != last_index and start_link != last,
+		"%s (%s): ... and never lands on the last tab, %s, at the other end" % [where, keys, TAB_TITLES[last_index]])
+	return 1 if on_line else 0
 
 
 ## SIDEWAYS: a small resize within the form (a browser toolbar, 568x270 ->
@@ -2191,8 +2714,14 @@ func _test_sideways() -> void:
 			await _walk("DisplayTab", KEY_RIGHT, "MotionTab", "%s: Right along the tab line" % where)
 			await _walk("SoundTab", KEY_UP, "BackButton", "%s: Up from the tab line reaches Back" % where)
 			await _walk("DisplayTab", KEY_DOWN, "HighContrastToggle", "%s: Down from the tab line enters the page" % where)
+			# Those keys brought the Controls tab back: six tabs, still one
+			# line (sideways the tabs never stand in two).
+			await _frames(4)
+			lines = _tab_lines()
+			_check(lines == [6], "%s: with the Controls tab back the six tabs are one line (%s)" % [where, str(lines)])
 			# The keys showed the key hints (KeyHints): a touch phone again.
 			SidewaysMenus.begin_touch()
+	await _test_tab_line_ends()
 	if StringName(_settings.get(&"language")) != &"en":
 		_settings.call(&"set_language", &"en")
 		I18n.clear_cache()

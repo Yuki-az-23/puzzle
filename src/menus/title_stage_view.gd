@@ -72,12 +72,18 @@ extends Control
 ## that is still, dark or hidden.
 ##
 ## STILL (reduced motion, high contrast). One still picture: the beads of
-## TitleStage.still_cycle() half way into the step where the pulses cross
+## TitleStage.still_cycle() where the two pulses cross
 ## (TitleStage.beads_after() of the merged log at still_step() and
-## STILL_PART: at most MAX_BEADS, none in a pill's glass), each at its
+## still_part_of(lane): at most MAX_BEADS, a whole cell or more from every
+## pill, so none in a pill's glass), each at its
 ## simulation spot (cells apart), beads on one spot laid out on their
 ## travel line by StackLine (head on, each take on its own side), drawn
-## with Particle.draw_icon() at the board's radius for the look cell. The
+## with Particle.draw_icon() at the board's radius for the look cell.
+## THE NUMBERS are the board's (BeadNumbers, THE RULE: a number is readable
+## or it is not drawn): a bead carries its number only from
+## BeadNumbers.FITS_FROM px, and the beads of a line that are too small
+## share one small plate beside it (still_numbers(); never on a pill, a
+## label or a bead's own number, whole in the band). The
 ## pills that acted stand lit, as in the mock (THE STILL LIGHTS;
 ## OperatorView.set_still_light(); set at once on a fresh start(), a new
 ## lane or a new cell, else eased: up over UiStyle.LIGHT_EASE_MIN, down over
@@ -137,6 +143,9 @@ const StackLine := preload("res://src/particles/stack_line.gd")
 const LogReplay := preload("res://src/particles/log_replay.gd")
 const GridCell := preload("res://src/grid/grid_cell.gd")
 const GridGlass := preload("res://src/grid/grid_glass.gd")
+const BeadNumbers := preload("res://src/particles/bead_numbers.gd")
+const Plate := preload("res://src/ui/look/plate.gd")
+const LineMesh := preload("res://src/ui/look/line_mesh.gd")
 
 ## The slide's share of a step (the tutorial stage's).
 const MOVE_FRACTION: float = 0.6
@@ -245,6 +254,8 @@ var _meetings_added: int = 0
 var _living_alpha: float = 1.0
 var _still_alpha: float = 0.0
 var _still_beads: Array[Dictionary] = []
+# THE NUMBERS: the plates of the still picture's lines (the Still layer's px).
+var _still_plates: Array[Dictionary] = []
 
 
 func _init() -> void:
@@ -575,13 +586,24 @@ func still_alpha() -> float:
 
 
 ## The still picture's beads: [{at (this view's px), radius, type, density,
-## state, dir}].
+## state, dir, digit (it carries its own number)}].
 func still_beads() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for bead: Dictionary in _still_beads:
 		var copy: Dictionary = bead.duplicate()
 		copy["at"] = (bead["at"] as Vector2) + _still.position
 		out.append(copy)
+	return out
+
+
+## The still picture's number plates: [{rect (this view's px), text, px,
+## type}], one per line of beads too small to carry their own (THE NUMBERS).
+func still_numbers() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var px: int = _still_number_px()
+	for plate: Dictionary in _still_plates:
+		out.append({"rect": Rect2((plate["rect"] as Rect2).position + _still.position, (plate["rect"] as Rect2).size),
+			"text": plate["text"], "px": px, "type": plate["type"]})
 	return out
 
 
@@ -761,7 +783,7 @@ func _build_still() -> void:
 	var made: TitleStage.Cycle = TitleStage.still_cycle(_lane)
 	var spots: Array[Vector2] = []
 	var sharing: Dictionary[Vector2, Array] = {}
-	for bead: Dictionary in TitleStage.beads_after(TitleStage.merged(made), TitleStage.still_step(made), TitleStage.STILL_PART):
+	for bead: Dictionary in TitleStage.beads_after(TitleStage.merged(made), TitleStage.still_step(made), TitleStage.still_part_of(_lane)):
 		var spot: Vector2 = bead["at"]
 		if not sharing.has(spot):
 			var group_new: Array[Dictionary] = []
@@ -786,20 +808,88 @@ func _build_still() -> void:
 			var ghost: Dictionary = group[index]
 			var slot: Dictionary = slots[index]
 			var density: int = ghost["density"]
+			var radius: float = Particle.radius_for(density, _look) * fit
+			# THE NUMBERS: `text` is the number the line shows for this bead
+			# (a string of beads shows the lead's alone); `digit`, whether the
+			# bead itself has room to carry it.
+			var text: String = str(density) if bool(slot["digit"]) else ""
 			_still_beads.append({
 				"at": spot * _cell + (slot["offset"] as Vector2),
-				"radius": Particle.radius_for(density, _look) * fit,
+				"radius": radius,
 				"type": int(ghost["type"]), "density": density, "state": int(ghost["state"]),
-				"dir": ghost["dir"] as Vector2i, "digit": bool(slot["digit"]),
+				"dir": ghost["dir"] as Vector2i, "digit": not text.is_empty() and BeadNumbers.fits(radius),
+				"text": text, "lead": bool(slot["lead"]), "cell": Vector2i(floori(spot.x), floori(spot.y)),
 			})
+	# The beads that carry a number are drawn last: none lies over a number.
+	var plain: Array[Dictionary] = _still_beads.filter(func(bead: Dictionary) -> bool: return not bool(bead["digit"]))
+	var numbered: Array[Dictionary] = _still_beads.filter(func(bead: Dictionary) -> bool: return bool(bead["digit"]))
+	_still_beads.assign(plain + numbered)
+	_still_plates = _still_number_plates()
+
+
+# THE NUMBERS (header): the plate of each line of still beads too small to
+# carry their own number, in the Still layer's px. Where no free place is
+# left for one it is not drawn.
+func _still_number_plates() -> Array[Dictionary]:
+	var beads: Array[Dictionary] = []
+	var taken: Array[Rect2] = []
+	for bead: Dictionary in _still_beads:
+		if bool(bead["digit"]):
+			taken.append(Rect2(bead["at"] as Vector2, Vector2.ZERO).grow(float(bead["radius"]) + BeadNumbers.GAP))
+		else:
+			# Also the beads whose number the line does not show: the plate's
+			# place and edge are the whole line's, as on the board.
+			beads.append({
+				"at": bead["at"], "radius": bead["radius"], "dir": bead["dir"], "cell": bead["cell"], "text": bead["text"],
+				"alpha": 1.0, "type": bead["type"], "lead": bead["lead"],
+			})
+	if beads.is_empty():
+		return []
+	for pill: OperatorView in _pills:
+		var box: Rect2 = OperatorView.pill_box(Rect2(pill.position, pill.size), Vector2i.ZERO)
+		taken.append(Rect2(box.position - _still.position, box.size))
+	for label: Dictionary in labels():
+		var plate: Rect2 = label["rect"]
+		taken.append(Rect2(plate.position - _still.position, plate.size))
+	var face: Font = ThemePalette.mono_font(UiStyle.WEIGHT_BOLD)
+	var px: int = _still_number_px()
+	var width_of: Callable = func(text: String) -> float:
+		return face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
+	var is_free: Callable = func(rect: Rect2) -> bool:
+		for other: Rect2 in taken:
+			if other.intersects(rect):
+				return false
+		return true
+	var room: Rect2 = Rect2(-_still.position, size)
+	var out: Array[Dictionary] = []
+	for plate: Dictionary in BeadNumbers.plates(beads, px, room, width_of, is_free, taken):
+		if float(plate["alpha"]) > BeadNumbers.ALPHA_LEAST:
+			out.append(plate)
+	return out
+
+
+# The plates' text size: the particle layer's own (ParticleSpawner.number_px()).
+func _still_number_px() -> int:
+	return _spawner.number_px()
 
 
 func _draw_still() -> void:
 	for bead: Dictionary in _still_beads:
-		var density: int = bead["density"]
 		Particle.draw_icon(
 			_still, bead["at"], bead["radius"], bead["type"], bead["state"],
-			str(density) if bool(bead["digit"]) else "", 1.0, false, Vector2(bead["dir"] as Vector2i))
+			String(bead["text"]) if bool(bead["digit"]) else "", 1.0, false, Vector2(bead["dir"] as Vector2i))
+	if _still_plates.is_empty():
+		return
+	var high_contrast: bool = ThemePalette.high_contrast()
+	var mesh: LineMesh = LineMesh.new(LineMesh.feather_for(_still))
+	for plate: Dictionary in _still_plates:
+		Plate.add(mesh, plate["rect"], Plate.particle_edge(plate["type"], high_contrast), high_contrast, plate["alpha"])
+	mesh.draw(_still)
+	var face: Font = ThemePalette.mono_font(UiStyle.WEIGHT_BOLD)
+	var ink: Color = ThemePalette.text()
+	var px: int = _still_number_px()
+	for plate: Dictionary in _still_plates:
+		Plate.write(_still, face, plate["rect"], plate["text"], px, Color(ink, ink.a * float(plate["alpha"])))
 
 
 # ----------------------------------------------------------------------------

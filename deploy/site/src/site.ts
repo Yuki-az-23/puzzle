@@ -43,15 +43,18 @@
  * manifest's start_url, and /play/index.offline.html) are fetched from the
  * assets layer under their canonical paths (canonicalHtmlPath), so they
  * answer 200 instead of the 307 that html_handling "auto-trailing-slash"
- * gives. Godot's service worker caches both by those names; a cached
- * redirect is refused for a navigation, which broke the installed PWA's
- * start and the offline page. Every file
+ * gives: a redirect cannot answer the installed PWA's start. The rule was
+ * made for Godot's service worker, which stored both files by those names
+ * (a stored redirect is refused for a navigation). The game's worker is
+ * ours now (src/play-sw.js): it stores nothing and carries the offline page
+ * in its own file, so nothing of ours asks for /play/index.offline.html any
+ * more. The file is still deployed (the export writes it, and the build
+ * copies our page over it), so its address keeps the 200. Every file
  * under /play/ gets no-cache. The Godot export's file names are not hashed,
  * so any freshness lifetime would let a browser pair a new index.html with
- * an old index.js, .wasm or .pck, and Godot's PWA service worker would copy
- * that stale set into its new versioned cache on install and serve it from
- * there. With no-cache every load revalidates, which is a cheap 304 against
- * the ETag. HTML pages anywhere get no-cache too; other files get an hour.
+ * an old index.js, .wasm or .pck. With no-cache every load revalidates,
+ * which is a cheap 304 against the ETag. HTML pages anywhere get no-cache
+ * too; other files get an hour.
  *
  * Content-Security-Policy is chosen by path (contentSecurityPolicyFor):
  * only /play/ gets 'unsafe-eval' and 'wasm-unsafe-eval', which the engine

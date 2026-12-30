@@ -5,6 +5,7 @@ extends "res://tests/test_base.gd"
 ## the press after the last one hides it.
 
 const HintPlanner := preload("res://src/systems/hint_planner.gd")
+const LevelVerifier := preload("res://tests/level_verifier.gd")
 const Names := preload("res://src/systems/names.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
@@ -576,7 +577,7 @@ func test_what_counts_as_a_piece_that_is_there() -> void:
 		assert_ne(_of_a_piece_there(text), "", text)
 	for text: String in ["One Kin turns the stream right.", "Turn each 9 to the Observer.", "Put the Kin there, then tap it once more so it faces down.",
 			"Put the Kin there; next wave, move it to the new stream.", "When the other type comes, turn both.",
-			"Wave 3: take the Tide off, or Basis.", "On wave 2, move only the Kin.", "Take it away for the second, or the gauge sinks.",
+			"Wave 3: Tide off; too cold on the 6s.", "On wave 2, move only the Kin.", "Take it away for the second, or the gauge sinks.",
 			"In wave 3 it climbs that column: clear it.", "Decay comes last: move the Prism up."]:
 		assert_eq(_of_a_piece_there(text), "", text)
 
@@ -671,3 +672,18 @@ func test_an_own_hint_of_the_first_levels_stands_whole_on_a_phone() -> void:
 			if BalancedText.line_count(text, font, px, width) > LINES:
 				cut.append("level %d: %s" % [n, text])
 		assert_eq(cut, PackedStringArray(), "%s: every own hint of levels 1 to 32 stands in %d lines of %.0f points" % [code, LINES, width])
+
+
+## Level 43, wave 3: the Tide left where wave 2 had it brings no Basis (the
+## Observer ends short); back on the 6s, where wave 1 had it, it does. The
+## hint said "take the Tide off, or Basis".
+func test_level_43_says_where_the_tide_gets_too_cold() -> void:
+	var level: LevelData = _level(43)
+	var stored: Array = LevelVerifier.play(level, true)["arrangements"]
+	var left: Array = stored.duplicate(true)
+	left[2] = (stored[1] as Array).duplicate(true)
+	assert_eq(LevelVerifier.play_schedule(level, left)["outcome"], &"incomplete", "left in wave 2's place: short, no Basis")
+	var on_the_sixes: Array = stored.duplicate(true)
+	on_the_sixes[2] = (stored[2] as Array) + (stored[0] as Array)
+	assert_eq(LevelVerifier.play_schedule(level, on_the_sixes)["outcome"], &"stasis", "back on the 6s: Basis")
+	assert_true(level.hint.contains("Wave 3: Tide off; too cold on the 6s."), level.hint)

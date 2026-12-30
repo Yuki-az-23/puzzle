@@ -27,6 +27,13 @@ extends SceneTree
 ## failure whose pattern has no points (level 61 with its Tide moved early) shows no
 ## points line. No mistake row ever shares the pattern's pictogram, and no
 ## mistake row's advice is repeated in the pattern's accessible name.
+## A lost try that scored more than the best win (the same play of level 61:
+## 6,650 against the stored line's 6,450) writes its score alone, on either
+## tab, and nothing announced names a best score; a lost try under the best
+## win keeps both sentences (`-- --best` runs this pass alone).
+## The result of a pieces level, which stands alone, on wide windows and
+## landscape tablets: heading on one line and no scroll, at every text size and in
+## every language (`-- --pieces` runs this pass alone).
 ## The cards (spec 15.11): every mistake card and the pattern block are closed
 ## by default (advice hidden, a cue that says how to open it, at least 44 px
 ## tall), a click opens one (the back face: the advice in the place of what
@@ -99,6 +106,29 @@ extends SceneTree
 ## 960x540, 390x664 and 360x560, also after a resize that arranges the
 ## footer again; so has each on the title, the level list and Settings
 ## (`-- --aria` runs this pass alone).
+## Tab (KEYS, THE TAB RING; `-- --tab` runs this pass alone): with a stand-in
+## for godot-aria's focus manager, which on the web lets the keyboard leave
+## the game where its Tab order ends (FakeFocusExit), two laps of Tab and one
+## of Shift+Tab over a won level that stars by pieces (1, played on the real
+## board), a won score level (14) and a lost level with notes (12), at
+## 1280x720, 390x664 and 752x290 (a touch phone held sideways), and the lost
+## one in Hebrew: after every press a control has the focus, it is a button
+## with an accessible name or it announced itself, both laps of Tab take the
+## same stops and reach every control that takes the focus, Shift+Tab comes
+## round, the screen opens on its main button, and every stop names both its
+## Tab neighbours.
+## Tab on the other screens (`-- --tab` too): with the same stand-in, now
+## reading the addon's own switch as the addon does, and the game's
+## AriaSupport node, which sets it on the web: on the first screen, the title
+## (new and with a star), the level list, Settings and the board no press of
+## Tab or Shift+Tab leaves the game, and without the switch the title does
+## leave it (the fault). With the switch on the stand-in can count no exit, so
+## on each of those screens with more than one stop the walk is also held
+## against THE LAP RULES (lap_problems()): no press leaves the focus on the
+## control it was on, Tab meets its first stop again within as many presses
+## as it meets distinct stops, and Shift+Tab meets the same stops as Tab; a
+## title whose Settings button names itself as its Tab neighbour breaks all
+## three (the test of the rules themselves).
 ## A check also fails when the engine logs an error. Exit code = number of
 ## failed checks (max 100). Progress and settings go to scratch files; the
 ## player's files are never written.
@@ -121,6 +151,7 @@ const Finger := preload("res://tests/ui/finger.gd")
 const FingerScroll := preload("res://src/ui/finger_scroll.gd")
 const SidewaysMenus := preload("res://tests/ui/sideways_menus.gd")
 const TapGuard := preload("res://src/ui/tap_guard.gd")
+const AriaSupport := preload("res://src/ui/aria_support.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_result_tabs_save.cfg"
@@ -149,6 +180,12 @@ const FIT_FRAMES_MOST: int = 40
 ## Levels won with one idle piece more, so with 2 stars: the first note is
 ## the idle piece (14) or the end bonus, two lines (51, 62).
 const TWO_STAR_LEVELS: Array[int] = [14, 51, 62]
+
+
+## The windows the Tab ring is walked on: landscape, upright, and a phone
+## held sideways (on touch).
+const TAB_RING_FRAMES: Array[Vector2i] = [Vector2i(1280, 720), Vector2i(390, 664), Vector2i(752, 290)]
+const TAB_RING_SIDEWAYS: Vector2i = Vector2i(752, 290)
 
 
 ## Counts engine errors (not warnings) logged while the test runs.
@@ -180,6 +217,75 @@ class FakeAriaModule:
 		pass
 
 
+## Stands in for godot-aria's focus manager on the web (the addon's
+## focus_manager.gd and the _input() of godot_aria.gd, with the page's end
+## left out; the addon does nothing on the desktop). The addon lets the
+## keyboard leave the game where the game's Tab order ends, so that Tab can go
+## on to the rest of the page. A control that takes the focus decides it:
+## Tab is kept in the game when the control names its own neighbour
+## (focus_next / focus_previous), or when its neighbour is not the other end
+## of the list of all that takes the focus (`scene`'s shown FOCUS_ALL
+## controls in tree order). A Tab that is not kept is swallowed and the focus
+## given up: no control of the game has the focus then (`exits` counts
+## these), and the next Tab starts again at the list's first control
+## (Shift+Tab at its last). It is the root's first child, as the addon's
+## autoload stands before Main: _input() reaches it after the screen's.
+## `addon`: the node whose `application_mode` switch keeps every Tab in the
+## game, as the addon's own does (godot_aria.gd: "Enforce focus trap").
+class FakeFocusExit:
+	extends Node
+	var scene: Node = null
+	var addon: Node = null
+	var trap_next: bool = true
+	var trap_prev: bool = true
+	var exits: int = 0
+
+	func _ready() -> void:
+		get_viewport().gui_focus_changed.connect(_on_focus_changed)
+
+	func focus_list() -> Array[Control]:
+		var list: Array[Control] = []
+		if scene != null and is_instance_valid(scene):
+			_scan(scene, list)
+		return list
+
+	func _scan(node: Node, list: Array[Control]) -> void:
+		for child: Node in node.get_children():
+			var control: Control = child as Control
+			if control != null and control.is_visible_in_tree() and control.focus_mode == Control.FOCUS_ALL:
+				list.append(control)
+			if child.get_child_count() > 0:
+				_scan(child, list)
+
+	func _on_focus_changed(control: Control) -> void:
+		var list: Array[Control] = focus_list()
+		if control == null or list.is_empty():
+			trap_prev = control == null
+			trap_next = control == null
+			return
+		trap_prev = not control.focus_previous.is_empty() or control.find_prev_valid_focus() != list[list.size() - 1]
+		trap_next = not control.focus_next.is_empty() or control.find_next_valid_focus() != list[0]
+
+	func _input(event: InputEvent) -> void:
+		var view: Viewport = get_viewport()
+		var forward: bool = false
+		if event.is_action_pressed(&"ui_focus_prev", true):
+			forward = false
+		elif event.is_action_pressed(&"ui_focus_next", true):
+			forward = true
+		else:
+			return
+		if view.gui_get_focus_owner() == null:
+			var list: Array[Control] = focus_list()
+			if not list.is_empty():
+				list[0 if forward else list.size() - 1].grab_focus()
+			view.set_input_as_handled()
+		elif not (addon != null and addon.get(&"application_mode") == true) and not (trap_next if forward else trap_prev):
+			exits += 1
+			view.set_input_as_handled()
+			view.gui_release_focus()
+
+
 var _failures: int = 0
 var _checks: int = 0
 var _catcher: ErrorCatcher = null
@@ -197,6 +303,8 @@ var _compact: bool = false
 var _announced: String = ""
 ## Every text sent to GameEvents.announce, in order (cleared by the checks).
 var _announcements: PackedStringArray = PackedStringArray()
+## What the last walk of _tab_laps() broke of THE LAP RULES (lap_problems()).
+var _lap_faults: PackedStringArray = PackedStringArray()
 
 
 func _initialize() -> void:
@@ -294,9 +402,26 @@ func _run() -> void:
 		await _test_wide_summaries()
 		_finish()
 		return
+	if OS.get_cmdline_user_args().has("--pieces"):
+		# Only a pieces level's result on wide windows (-- --pieces).
+		await _test_pieces_wide()
+		_finish()
+		return
 	if OS.get_cmdline_user_args().has("--aria"):
 		# Only the godot-aria pass (-- --aria).
 		await _test_aria_one_node_each()
+		_finish()
+		return
+	if OS.get_cmdline_user_args().has("--tab"):
+		# Only the Tab ring (-- --tab).
+		await _test_tab_ring()
+		await _test_tab_stays_in_the_game()
+		_finish()
+		return
+	if OS.get_cmdline_user_args().has("--best"):
+		# Only a lost try that scored more than the best win (-- --best).
+		await _test_lost_try_above_best()
+		await _test_type_grows_back()
 		_finish()
 		return
 	await _test_failure_with_analysis()
@@ -313,6 +438,8 @@ func _run() -> void:
 	await _test_pieces_level()
 	await _test_pattern_without_operators()
 	await _test_other_pattern_kinds()
+	await _test_lost_try_above_best()
+	await _test_type_grows_back()
 	await _test_large_font_and_contrast()
 
 	# The compact layout (spec 15.16): the same screens on a 960x540 window.
@@ -340,6 +467,9 @@ func _run() -> void:
 	await _test_phones()
 	await _test_finger()
 	await _test_wide_summaries()
+	await _test_pieces_wide()
+	await _test_tab_ring()
+	await _test_tab_stays_in_the_game()
 	await _test_aria_one_node_each()
 	_finish()
 
@@ -2183,6 +2313,86 @@ func _test_other_pattern_kinds() -> void:
 		_check_fits(where)
 
 
+## The saved best is the best WIN, and a try that was not won can score more
+## (level 61 with its Tide moved early: 6,650 against the stored line's
+## 6,450). "Score 6,650. Best score 6,450." read as a new best that the line
+## beside it denied: there the best is not written, on either tab, and
+## nothing announced names it. A lost try under the best win keeps both
+## sentences. `-- --best` runs this pass alone.
+func _test_lost_try_above_best() -> void:
+	_section("a lost try that scored more than the best win")
+	var won: GameSession = _won_session(61)
+	var best: int = int(_saves.call(&"get_best_score", 61))
+	var early: GameSession = _tide_moved_early_session()
+	_check(best == won.score and early.outcome != GameTypes.OUTCOME_WIN and early.score > best,
+			"level 61: its win is saved with %d, the try with its Tide moved early is lost (%s) with %d" % [best, early.outcome, early.score])
+	var idle: GameSession = _failed_session(61)
+	_check(idle.outcome != GameTypes.OUTCOME_WIN and idle.score < best, "level 61 with nothing placed is lost with %d" % idle.score)
+	for session: GameSession in [early, idle]:
+		# What the board hands over: the saved best (the best win).
+		var params: Dictionary = _params(session, true)
+		params["best_score"] = best
+		_announcements.clear()
+		await _navigate(&"level_complete", params)
+		await _frames(3)
+		var screen: Control = _screen()
+		var score_label: Label = _find("Score") as Label
+		if screen == null or score_label == null:
+			_check(false, "the result of a lost try shows its score")
+			continue
+		var above: bool = session.score > best
+		var where: String = "lost with %d, best win %d" % [session.score, best]
+		var alone: String = "Score %s" % I18n.group_digits(session.score)
+		var both: String = "%s. Best score %s." % [alone, I18n.group_digits(best)]
+		_check(HeldText.whole(score_label).replace("\n", " ") == (alone if above else both), "%s: the line is '%s' (got '%s')" % [where, alone if above else both, HeldText.whole(score_label).replace("\n", " ")])
+		var texts: Array[String] = []
+		for tab: Variant in screen.call(&"tab_ids"):
+			screen.call(&"open_tab", tab)
+			await _frames(2)
+			_visible_texts(screen, texts)
+		var named: PackedStringArray = PackedStringArray()
+		for text: String in texts:
+			if text.contains("Best") and not named.has(text):
+				named.append(text)
+		_check(named.is_empty() == above, "%s: a best is written on %s tab (%s)" % [where, "no" if above else "a", " | ".join(named)])
+		var heard: PackedStringArray = PackedStringArray()
+		for text: String in _announcements:
+			if text.contains("Best") or text.contains(I18n.group_digits(best)):
+				heard.append(text)
+		_check(not _announcements.is_empty() and heard.is_empty(), "%s: the screen is announced (%d text(s)) and names no best score (%s)" % [where, _announcements.size(), " | ".join(heard)])
+		_check_fits(where)
+
+
+## A wrong measurement while the screen opens (seen once on a busy computer:
+## a short level's result with all its type at the last floor) does not leave
+## the type small. Part of `-- --best`.
+func _test_type_grows_back() -> void:
+	_section("the type grows back after a wrong first measurement")
+	SidewaysMenus.begin_touch()
+	for size: Vector2i in [Vector2i(390, 664), Vector2i(320, 460), Vector2i(568, 270), Vector2i(752, 290), Vector2i(844, 390)]:
+		await _resize(size)
+		for result: Array in [["a best win", _pieces_params(0)], ["a win with a piece too many", _pieces_params(1)],
+				["a score win", _params(_won_session(14), true)], ["a lost try", _params(_failed_session(35), true)]]:
+			var sizes: Array[int] = []
+			for wrong: bool in [false, true]:
+				await _navigate(&"level_complete", (result[1] as Dictionary).duplicate(true))
+				var screen: Control = _screen()
+				var heading: Label = _find("Heading") as Label
+				if wrong:
+					heading.custom_minimum_size.y = 900.0
+					screen.call(&"_queue_squeeze")
+					await _frames(8)
+					heading.custom_minimum_size.y = 0.0
+				var guard: int = 0
+				while guard < 60 and (guard < 4 or bool(screen.call(&"fit_pending"))):
+					guard += 1
+					await _frames(1)
+				sizes.append(heading.get_theme_font_size(&"font_size"))
+			_check(sizes[0] == sizes[1] and sizes[0] > 12, "%s, %s: the heading's type is the same after it (%s)" % [size, result[0], sizes])
+	SidewaysMenus.end_touch()
+	await _resize(Vector2i(1280, 720))
+
+
 func _test_large_font_and_contrast() -> void:
 	_section("font scale 2.0 and high contrast")
 	_settings.call(&"set_font_scale", 2.0)
@@ -2255,6 +2465,338 @@ func _test_large_font_and_contrast() -> void:
 func _resize(frame: Vector2i) -> void:
 	root.size = frame
 	await _frames(5)
+
+
+## THE TAB RING (KEYS in the screen's header; `-- --tab` runs this pass
+## alone): Tab and Shift+Tab never reach a stop that says nothing. On the web
+## godot-aria gives the focus up where the Tab order ends (FakeFocusExit),
+## and the screen then had one stop a lap with no focused control: nothing
+## announced, Enter did nothing.
+func _test_tab_ring() -> void:
+	_section("Tab walks a closed ring (no silent stop)")
+	_compact = false
+	_settings.call(&"set_font_scale", 1.0)
+	_settings.call(&"set_high_contrast", false)
+	await _resize(Vector2i(1280, 720))
+	var pieces: Dictionary = await _played_on_board(1)
+	_check(bool(pieces.get("by_pieces", false)) and pieces.get("outcome", &"") == GameTypes.OUTCOME_WIN, "level 1 is won on the board and stars by pieces")
+	var won: Dictionary = _params(_won_session(14), true)
+	var lost_session: GameSession = _failed_session(12)
+	var lost: Dictionary = _params(lost_session, true)
+	lost["attempt_record"] = lost_session.get_attempt_record()
+	var kinds: Array = [["a won pieces level (1)", pieces], ["a won score level (14)", won], ["a lost level with notes (12)", lost]]
+	var exit: FakeFocusExit = FakeFocusExit.new()
+	exit.name = "FakeFocusExit"
+	exit.scene = _main
+	root.add_child(exit)
+	root.move_child(exit, 0)
+	for frame: Vector2i in TAB_RING_FRAMES:
+		if frame == TAB_RING_SIDEWAYS:
+			SidewaysMenus.begin_touch()
+		await _resize(frame)
+		_check((UiStyle.form() == UiStyle.FORM_SIDEWAYS) == (frame == TAB_RING_SIDEWAYS) and UiStyle.portrait_form() == (frame.y > frame.x),
+				"%dx%d is laid out %s" % [frame.x, frame.y, UiStyle.form()])
+		for kind: Array in kinds:
+			await _check_tab_ring("%dx%d, %s" % [frame.x, frame.y, kind[0]], kind[1], exit)
+	await _resize(Vector2i(1280, 720))
+	SidewaysMenus.end_touch()
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
+	_settings.call(&"set_language", &"he")
+	await _frames(4)
+	await _check_tab_ring("1280x720 in Hebrew, a lost level with notes (12)", lost, exit)
+	_settings.call(&"set_language", &"en")
+	I18n.clear_cache()
+	await _frames(4)
+	exit.queue_free()
+	await _navigate(&"level_complete", lost)
+
+
+## THE WHOLE PAGE (AriaSupport): the result screen was not alone. The first
+## screen, the title and the level list name no Tab neighbours, so on the web
+## the addon gave the focus up at the end of each lap there too. The game is
+## all there is on its page, and AriaSupport sets the addon's own switch that
+## keeps Tab in it.
+func _test_tab_stays_in_the_game() -> void:
+	_section("Tab stays in the game on every screen")
+	await _resize(Vector2i(1280, 720))
+	var addon: Node = root.get_node_or_null(^"GodotARIA")
+	_check(addon != null and &"application_mode" in addon, "the addon's node is there and has the switch")
+	if addon == null:
+		return
+	var exit: FakeFocusExit = FakeFocusExit.new()
+	exit.name = "FakeFocusExit"
+	exit.scene = _main
+	exit.addon = addon
+	root.add_child(exit)
+	root.move_child(exit, 0)
+	_saves.call("reset_progress")
+	_saves.call("mark_all_tutorials_seen")
+	# Without the switch: the fault.
+	addon.set(&"application_mode", false)
+	var left: int = await _tab_laps("the title without the switch", &"title", {}, exit, false)
+	_check(left > 0, "without the switch the keyboard leaves the title at the end of a lap (%d time(s))" % left)
+	# The game's own node sets it, as on the web.
+	var support: Node = AriaSupport.new()
+	root.add_child(support)
+	await _frames(2)
+	_check(addon.get(&"application_mode") == true, "AriaSupport sets the addon's switch")
+	await _tab_laps("the first screen", &"splash", {}, exit, true)
+	await _tab_laps("the title of a new save", &"title", {}, exit, true)
+	_saves.call("record_result", 1, 100, 3)
+	await _tab_laps("the title with a star", &"title", {}, exit, true)
+	# THE LAP RULES can fail: a control that names itself as its Tab neighbour
+	# keeps the focus (the stand-in counts no exit and a control always has
+	# it, so the check above passes), and each of the three rules says so.
+	await _tab_laps("the title with a stuck control", &"title", {}, exit, false, _stick_settings_button)
+	var rules: Dictionary[String, bool] = {"left the focus on SettingsButton": false, "does not come round": false, "meets other stops": false}
+	for fault: String in _lap_faults:
+		for rule: String in rules:
+			rules[rule] = rules[rule] or fault.contains(rule)
+	_check(not rules.values().has(false), "a control that names itself as its Tab neighbour breaks each of the three lap rules (%d fault(s): %s)" % [_lap_faults.size(), str(rules)])
+	await _tab_laps("the level list", &"level_select", {}, exit, true)
+	await _tab_laps("Settings", &"settings", {}, exit, true)
+	await _tab_laps("the board of level 1", &"game", {"level_number": 1}, exit, true)
+	SidewaysMenus.begin_touch()
+	await _resize(TAB_RING_SIDEWAYS)
+	await _tab_laps("the title on a phone held sideways", &"title", {}, exit, true)
+	await _tab_laps("the level list on a phone held sideways", &"level_select", {}, exit, true)
+	await _resize(Vector2i(390, 664))
+	SidewaysMenus.end_touch()
+	await _tab_laps("the title upright", &"title", {}, exit, true)
+	await _resize(Vector2i(1280, 720))
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
+	support.queue_free()
+	exit.queue_free()
+	addon.set(&"application_mode", false)
+	_saves.call("reset_progress")
+	await _frames(2)
+
+
+## Two laps of Tab and one of Shift+Tab on `screen`. Returns how often the
+## keyboard left the game; with `checked` that, and a press after which no
+## control has the focus, fails. With the addon's switch on the stand-in can
+## count no exit any more, so "some control has the focus" alone would pass a
+## Tab that sticks on one control. So, where more than one control of the
+## screen takes the focus, `checked` also holds the walk against THE LAP
+## RULES (lap_problems()); `_lap_faults` keeps what the last walk broke.
+## `spoil`, when given, is called once the screen stands, before the first
+## press (a test of this check itself).
+func _tab_laps(where: String, screen: StringName, params: Dictionary, exit: FakeFocusExit, checked: bool, spoil: Callable = Callable()) -> int:
+	await _navigate(screen, params)
+	await _frames(8)
+	if spoil.is_valid():
+		spoil.call()
+	var stops: int = exit.focus_list().size()
+	exit.exits = 0
+	var none: int = 0
+	var names: Dictionary[int, String] = {}
+	var start: int = _focus_stop(names)
+	var forward: PackedInt64Array = PackedInt64Array()
+	for press: int in 2 * maxi(stops, 1) + 2:
+		await _tap(&"ui_focus_next")
+		forward.append(_focus_stop(names))
+	# A lap back is as long as the stops that Tab met, and one more.
+	var met: Dictionary[int, bool] = {}
+	for stop: int in PackedInt64Array([start]) + forward:
+		if stop != 0:
+			met[stop] = true
+	var backward: PackedInt64Array = PackedInt64Array()
+	for press: int in maxi(maxi(stops, 1), met.size()) + 1:
+		await _tap(&"ui_focus_prev")
+		backward.append(_focus_stop(names))
+	for stop: int in forward + backward:
+		if stop == 0:
+			none += 1
+	_lap_faults = lap_problems(start, forward, backward, names) if stops > 1 else PackedStringArray()
+	if checked:
+		var shown: StringName = _main.get(&"current_screen_id")
+		_check(shown == screen and stops >= 1 and exit.exits == 0 and none == 0,
+				"%s: %d stops, Tab and Shift+Tab never leave the game (left %d time(s), no control focused %d time(s), screen '%s')" % [where, stops, exit.exits, none, shown])
+		var back_met: Dictionary[int, bool] = {}
+		for stop: int in backward:
+			if stop != 0:
+				back_met[stop] = true
+		_check(_lap_faults.is_empty(), "%s: no press of Tab or Shift+Tab leaves the focus where it was, Tab comes round to its first stop, Shift+Tab meets the stops that Tab meets (%s)" %
+				[where, "Tab meets %d, Shift+Tab %d, %d fault(s)" % [met.size(), back_met.size(), _lap_faults.size()] if stops > 1 else "one stop: nothing to walk"])
+		for fault: String in _lap_faults:
+			print("        %s" % fault)
+	return exit.exits
+
+
+## Spoils the open title for the test of THE LAP RULES themselves: its
+## Settings button names itself as its Tab neighbour, so Tab sticks on it.
+func _stick_settings_button() -> void:
+	var button: Control = _find("SettingsButton") as Control
+	if button != null:
+		button.focus_next = button.get_path_to(button)
+
+
+## The control that has the focus now as a number (its instance id; 0 = no
+## control has it), with its name noted in `names`.
+func _focus_stop(names: Dictionary[int, String]) -> int:
+	var owner: Control = root.gui_get_focus_owner()
+	if owner == null:
+		return 0
+	var id: int = owner.get_instance_id()
+	if not names.has(id):
+		names[id] = str(owner.name)
+	return id
+
+
+## THE LAP RULES of a screen where more than one control takes the focus.
+## `start` is the stop that had the focus before the first press (0 = none),
+## `forward` the stop after each press of Tab, `backward` the stop after each
+## press of Shift+Tab that followed (stops as _focus_stop() gives them).
+## Returns what the walk broke, as readable lines (empty = all good):
+##   (a) no press leaves the focus on the control it was on;
+##   (b) Tab comes round: the first stop (`start`, or the stop of the first
+##       press where the screen opened with no focus) is met again within as
+##       many presses as Tab meets distinct stops;
+##   (c) Shift+Tab meets the same set of stops as Tab.
+static func lap_problems(start: int, forward: PackedInt64Array, backward: PackedInt64Array, names: Dictionary[int, String]) -> PackedStringArray:
+	var out: PackedStringArray = PackedStringArray()
+	var label: Callable = func(stop: int) -> String: return str(names.get(stop, "<none>"))
+	# (a)
+	var before: int = start
+	for i: int in forward.size():
+		if forward[i] != 0 and forward[i] == before:
+			out.append("press %d of Tab left the focus on %s" % [i + 1, label.call(before)])
+		before = forward[i]
+	for i: int in backward.size():
+		if backward[i] != 0 and backward[i] == before:
+			out.append("press %d of Shift+Tab left the focus on %s" % [i + 1, label.call(before)])
+		before = backward[i]
+	# (b)
+	var walk: PackedInt64Array = PackedInt64Array([start]) + forward if start != 0 else forward
+	var tab_stops: Array[int] = []
+	for stop: int in walk:
+		if stop != 0 and not tab_stops.has(stop):
+			tab_stops.append(stop)
+	var round_at: int = -1
+	for i: int in range(1, walk.size()):
+		if walk[i] == walk[0]:
+			round_at = i
+			break
+	if walk.is_empty() or walk[0] == 0 or round_at < 0 or round_at > tab_stops.size():
+		var line: PackedStringArray = PackedStringArray()
+		for stop: int in walk.slice(0, tab_stops.size() + 2):
+			line.append(label.call(stop))
+		out.append("Tab does not come round to its first stop within its %d stops (%s; the walk begins %s)" % [tab_stops.size(),
+				"met again after %d presses" % round_at if round_at > 0 else "never met again", ", ".join(line)])
+	# (c)
+	var back_stops: Array[int] = []
+	for stop: int in backward:
+		if stop != 0 and not back_stops.has(stop):
+			back_stops.append(stop)
+	var tab_only: PackedStringArray = PackedStringArray()
+	for stop: int in tab_stops:
+		if not back_stops.has(stop):
+			tab_only.append(label.call(stop))
+	var back_only: PackedStringArray = PackedStringArray()
+	for stop: int in back_stops:
+		if not tab_stops.has(stop):
+			back_only.append(label.call(stop))
+	if not tab_only.is_empty() or not back_only.is_empty():
+		out.append("Shift+Tab meets other stops than Tab (%d against %d; only Tab: %s; only Shift+Tab: %s)" % [back_stops.size(), tab_stops.size(),
+				", ".join(tab_only) if not tab_only.is_empty() else "none", ", ".join(back_only) if not back_only.is_empty() else "none"])
+	return out
+
+
+## One result screen's ring: see _test_tab_ring().
+func _check_tab_ring(where: String, params: Dictionary, exit: FakeFocusExit) -> void:
+	await _navigate(&"level_complete", params)
+	# The parts that never scroll fit themselves over a few frames.
+	await _frames(8)
+	var screen: Control = _screen()
+	if screen == null or not screen.has_method(&"primary_button"):
+		_check(false, "%s: the result screen is shown" % where)
+		return
+	var start: Control = root.gui_get_focus_owner()
+	_check(start != null and start == screen.call(&"primary_button"), "%s: the screen opens on its main button (%s)" % [where, _focus_name()])
+	var stops: Array[Control] = exit.focus_list()
+	var names: PackedStringArray = PackedStringArray()
+	for stop: Control in stops:
+		names.append(str(stop.name))
+	_check(stops.size() >= 3 and stops.has(start), "%s: %d controls take the focus (%s)" % [where, stops.size(), ", ".join(names)])
+	if start == null or stops.size() < 2:
+		return
+	exit.exits = 0
+	# Two laps of Tab.
+	var silent: PackedStringArray = PackedStringArray()
+	var laps: Array[PackedStringArray] = [PackedStringArray(), PackedStringArray()]
+	for lap: int in 2:
+		for i: int in stops.size():
+			laps[lap].append(await _tab_stop(&"ui_focus_next", silent))
+	_check(silent.is_empty(), "%s: no stop of Tab is silent in two laps (%s)" % [where, "; ".join(silent)])
+	var reached: bool = true
+	for stop: String in names:
+		reached = reached and laps[0].count(stop) == 1
+	_check(root.gui_get_focus_owner() == start and laps[0] == laps[1] and reached,
+			"%s: both laps of Tab take every stop once and come round to %s (%s | %s)" % [where, start.name, ", ".join(laps[0]), ", ".join(laps[1])])
+	# One lap of Shift+Tab: it ends where it began.
+	silent = PackedStringArray()
+	var back: PackedStringArray = PackedStringArray()
+	for i: int in stops.size():
+		back.append(await _tab_stop(&"ui_focus_prev", silent))
+		if root.gui_get_focus_owner() == start:
+			break
+	_check(silent.is_empty(), "%s: no stop of Shift+Tab is silent (%s)" % [where, "; ".join(silent)])
+	var once: bool = true
+	for stop: String in back:
+		once = once and back.count(stop) == 1 and names.has(stop)
+	_check(root.gui_get_focus_owner() == start and once, "%s: Shift+Tab comes round to %s (%s)" % [where, start.name, ", ".join(back)])
+	_check(exit.exits == 0, "%s: the keyboard never left the game (%d time(s))" % [where, exit.exits])
+	# Every stop names both neighbours, so no end of the order is left open.
+	var open_ends: PackedStringArray = PackedStringArray()
+	for stop: Control in exit.focus_list():
+		for side: StringName in [&"focus_next", &"focus_previous"]:
+			var path: NodePath = stop.get(side)
+			var to: Control = stop.get_node_or_null(path) as Control if not path.is_empty() else null
+			if to == null or not to.is_visible_in_tree() or to.focus_mode != Control.FOCUS_ALL:
+				open_ends.append("%s.%s" % [stop.name, side])
+	_check(open_ends.is_empty(), "%s: every stop names a shown control before and after it (%s)" % [where, ", ".join(open_ends)])
+
+
+## One press of `action` (Tab or Shift+Tab). Returns the name of the control
+## that has the focus then ("<none>" when none has); a stop that says nothing
+## (no focused control, or one that is neither a button with an accessible
+## name nor announced on taking the focus) goes into `silent`.
+func _tab_stop(action: StringName, silent: PackedStringArray) -> String:
+	var from: String = _focus_name()
+	_announcements.clear()
+	await _tap(action)
+	var now: Control = root.gui_get_focus_owner()
+	if now == null:
+		silent.append("no control has the focus after %s" % from)
+		return "<none>"
+	var named: bool = now is BaseButton and not str(now.accessibility_name).strip_edges().is_empty()
+	var announced: bool = false
+	for text: String in _announcements:
+		announced = announced or not text.strip_edges().is_empty()
+	if not named and not announced:
+		silent.append("%s (%s) says nothing" % [now.name, now.get_class()])
+	return str(now.name)
+
+
+## The result params the real board gives for `level_number` won with its
+## stored solution.
+func _played_on_board(level_number: int) -> Dictionary:
+	_saves.call("reset_progress")
+	_saves.call("mark_all_tutorials_seen")
+	await _navigate(&"game", {"level_number": level_number})
+	var board: Control = _screen()
+	if board == null or not board.has_method(&"play_solution_step"):
+		_check(false, "the board of level %d is shown" % level_number)
+		return {}
+	var session: GameSession = _events.get("current_session") as GameSession
+	var guard: int = 0
+	while session != null and not session.is_finished and guard < 20:
+		board.call("play_solution_step")
+		board.call("start_pulse")
+		board.call("skip_replay")
+		session = _events.get("current_session") as GameSession
+		guard += 1
+	return board.call("level_complete_params")
 
 
 ## godot-aria (header): each Button, Range and Label of a menu screen
@@ -2586,6 +3128,15 @@ func _test_phones() -> void:
 	for frame: Vector2i in [PHONES_UP[0], PHONES_SIDE[0]]:
 		await _resize(frame)
 		await _check_combo_row("%dx%d in Hebrew" % [frame.x, frame.y])
+	for code: StringName in [&"he", &"ru"]:
+		_settings.call(&"set_language", code)
+		for frame: Vector2i in [Vector2i(390, 664), Vector2i(360, 560)]:
+			await _resize(frame)
+			for scale: float in [1.0, 1.5, 2.0]:
+				_settings.call(&"set_font_scale", scale)
+				await _frames(2)
+				await _check_full_summary("%dx%d font %.1f in %s" % [frame.x, frame.y, scale, code])
+	_settings.call(&"set_font_scale", 1.0)
 	_settings.call(&"set_language", &"en")
 	I18n.clear_cache()
 	await _frames(4)
@@ -2654,6 +3205,41 @@ func _check_full_summary(where: String) -> void:
 				var rect: Rect2 = (label as Control).get_global_rect()
 				if rect.position.x < page.position.x - 0.5 or rect.end.x > page.end.x + 0.5:
 					_check(false, "%s: '%s' keeps to the page (%s in %s)" % [at, (label as Label).text, rect, page])
+		_check_value_columns(at)
+
+
+## The tables of the Summary are one table to the eye: where every row of
+## all of them stands on one line with the widest label in front, their
+## values begin at one place. Where that has no room, no table gives up a
+## line for it: each is laid out by itself.
+func _check_value_columns(at: String) -> void:
+	var starts: PackedFloat32Array = PackedFloat32Array()
+	var keys: float = 0.0
+	var values: float = 0.0
+	var room: float = INF
+	var broken: PackedStringArray = PackedStringArray()
+	for grid_name: String in ["Points", "Breakdown", "WaveTimes"]:
+		var grid: GridContainer = _find(grid_name) as GridContainer
+		if grid == null:
+			continue
+		# The width without the scroll bar, which may come and go.
+		room = minf(room, minf(grid.size.x, float(_screen().call(&"_page_width"))))
+		var value: Rect2 = (grid.get_child(1) as Control).get_global_rect()
+		starts.append(value.end.x if grid.is_layout_rtl() else value.position.x)
+		for i: int in grid.get_child_count():
+			var label: Label = grid.get_child(i) as Label
+			var width: float = LevelComplete._text_width(label, HeldText.whole(label))
+			if i % 2 == 0:
+				keys = maxf(keys, width)
+			else:
+				values = maxf(values, width)
+			if label.get_line_count() > 1:
+				broken.append(HeldText.whole(label))
+	if keys + LevelComplete.VALUE_GRID_GAP + values > room - 1.0:
+		return
+	_check(broken.is_empty(), "%s: every row of the tables is one line %s" % [at, str(broken)])
+	for start: float in starts:
+		_check(absf(start - starts[0]) < 1.0, "%s: the values of the tables begin at one place %s" % [at, str(starts)])
 
 
 ## The whole Summary, with its points, combos and times, on windows that are
@@ -2678,6 +3264,64 @@ func _test_wide_summaries() -> void:
 	_settings.call(&"set_high_contrast", false)
 	_settings.call(&"set_font_scale", 1.0)
 	await _resize(Vector2i(1280, 720))
+
+
+## A pieces level's result stands alone, so on a wide window it has the whole
+## panel: at every text size, in both contrast modes and in every language
+## the heading stands on one line and nothing scrolls ("Level / complete" and
+## a line under the fold at 960x540, font 1.5, before). `-- --pieces` runs
+## this pass alone.
+func _test_pieces_wide() -> void:
+	_section("a pieces level's result on wide windows")
+	_compact = false
+	for frame: Vector2i in WIDE_FRAMES:
+		if frame.y > frame.x:
+			continue  # Upright: _test_phones().
+		await _resize(frame)
+		for contrast: bool in [false, true]:
+			_settings.call(&"set_high_contrast", contrast)
+			for scale: float in [0.8, 1.0, 1.5, 2.0]:
+				_settings.call(&"set_font_scale", scale)
+				await _frames(2)
+				var where: String = "%dx%d font %.1f%s" % [frame.x, frame.y, scale, " high contrast" if contrast else ""]
+				for idle: int in [0, 1]:
+					await _navigate(&"level_complete", _pieces_params(idle))
+					await _frames(8)
+					if scale >= 1.0:
+						_check_pieces_result(where, PIECES_TWO_STAR_LINES if idle > 0 else PackedStringArray(["1 piece: that is the best."]))
+					_check_alone_whole(where)
+					_check_fits(where)
+				if contrast:
+					continue
+				for code: StringName in [&"nl", &"he", &"ru", &"pl", &"uk", &"rm"]:
+					_settings.call(&"set_language", code)
+					await _navigate(&"level_complete", _pieces_params(1))
+					await _frames(8)
+					_check_alone_whole("%s in %s" % [where, code])
+					# Every level with a best over 1 writes the longer plurals.
+					var plural: Dictionary = _pieces_params(1)
+					plural["par"] = {"used": 3, "best": 2}
+					await _navigate(&"level_complete", plural)
+					await _frames(8)
+					_check_alone_whole("%s in %s, 3 pieces of 2" % [where, code])
+				_settings.call(&"set_language", &"en")
+				I18n.clear_cache()
+	_settings.call(&"set_high_contrast", false)
+	_settings.call(&"set_font_scale", 1.0)
+	await _resize(Vector2i(1280, 720))
+
+
+## The outcome that stands alone: its heading is one line, and the whole of it
+## shows with no scroll bar.
+func _check_alone_whole(where: String) -> void:
+	var heading: Label = _find("Heading") as Label
+	var scroll: ScrollContainer = _find("OutcomeScroll") as ScrollContainer
+	if heading == null or scroll == null:
+		_check(false, "%s: the outcome is there" % where)
+		return
+	_check(heading.get_line_count() == 1, "%s: '%s' is one line (%d)" % [where, heading.text, heading.get_line_count()])
+	var needs: float = (_find("Outcome") as Control).get_combined_minimum_size().y
+	_check(needs <= scroll.size.y + 0.5 and not scroll.get_v_scroll_bar().visible, "%s: the outcome does not scroll (%.0f px in %.0f)" % [where, needs, scroll.size.y])
 
 
 ## With motion on the score counts up from 0, and "Score 11,550" is the

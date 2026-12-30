@@ -58,7 +58,7 @@ extends Control
 ## reader users too. Answering restores them. A "No" to the age question
 ## from a player who shared asks the server to delete what this browser
 ## sent; the card is gone when the answer comes, so the title says it when
-## that delete did not reach the server (PlayDataConsent.AGE_DELETE_FAILED;
+## the server did not confirm that delete (PlayDataConsent.AGE_DELETE_FAILED;
 ## PlayTelemetry sends it again by itself). While a card is open the stage
 ## does not run (stage_running()): no new take starts, not even in the lead
 ## of dark, and the QUIET pills do not light (pills_turning()).

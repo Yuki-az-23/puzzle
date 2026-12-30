@@ -29,7 +29,19 @@ extends SceneTree
 ## (marks, need), and back to wave 1 none.
 ## Part 2, refusals: on wave 1, during the replay, after the end, under a
 ## dialog, with no stamina, and "to wave 1" with 1 stamina; each changes
-## nothing and says why.
+## nothing and says why. No wave follows the last pulse
+## (_test_no_wave_follows(), on a phone held upright with the largest type,
+## where the line has room for a short form only): a rewind refused while the
+## last wave's pulse plays is the whole sentence in every length, never "Wait
+## for the pulse to end.", and under the end banner it is only announced, so
+## the line that says how the try ended stays; by the key, the disabled
+## button and rewind(), each one rewind_refuse in the action log.
+## The way back (_test_way_back(), levels 30, 31 and 34 with waves sent from
+## an empty board): a try that can't be won names Rewind, and lights it, only
+## where the wave before could still be won (wave 2); where that one was lost
+## as well (wave 3) the line, the wave's spoken end and the hint name Restart
+## and light it. A rewind from there lands on wave 2, whose line names Rewind
+## again while it can be paid for.
 ## Part 3, stamina: the costs, the furthest-wave recovery (announced), that
 ## rewinding and replaying a wave gives nothing back, that a restart and a
 ## trip to another level and back give nothing either (the mark is kept per
@@ -96,6 +108,8 @@ const DebugCommands := preload("res://src/debug/debug_commands.gd")
 const LevelComplete := preload("res://src/menus/level_complete.gd")
 const StageLight := preload("res://src/ui/stage_light.gd")
 const TapGuard := preload("res://src/ui/tap_guard.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
+const LitMark := preload("res://src/ui/lit_mark.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const MAIN_SCENE: String = "res://src/main/main.tscn"
@@ -248,6 +262,8 @@ func _run() -> void:
 	if asked.is_empty() or asked.has("--rules"):
 		await _test_waiting_marks()
 		await _test_refusals()
+		await _test_no_wave_follows()
+		await _test_way_back()
 		await _test_stamina()
 		await _test_wave_two_cost()
 		await _test_hint_state()
@@ -796,6 +812,149 @@ func _test_refusals() -> void:
 	_refused(board, true, RewindStamina.REASON_NOT_PLANNING, "after the end, to wave 1")
 	_check_no_errors("in the refusals")
 	await _free_board(board)
+
+
+## A rewind asked for in one of the three ways a player or a tool has: the
+## rewind key, a click on the Rewind button (disabled here), rewind().
+func _ask_rewind(board: Control, way: String) -> void:
+	match way:
+		"key":
+			_key(true)
+			_key(false)
+		"button":
+			var at: Vector2 = _control_of(board).rewind_button.get_global_rect().get_center()
+			_mouse_button(at, true)
+			_mouse_button(at, false)
+		_:
+			board.call("rewind", false)
+
+
+## The action log's events since `from`: true when they are one rewind_refuse
+## {why: not_planning}.
+func _one_refusal(board: Control, from: int) -> bool:
+	var added: Array = _log_events(board).slice(from)
+	return added.size() == 1 and (added[0] as Dictionary).get("k") == "rewind_refuse" and (added[0] as Dictionary).get("why") == "not_planning"
+
+
+## NO WAVE FOLLOWS: after the last wave's pulse nothing can be rewound, so a
+## rewind refused there never tells the player to wait for the pulse's end,
+## in any length of the line, and under the end banner it is only announced:
+## the line that says how the try ended stays. On a phone held upright with
+## the largest type, where the line has room for a short form only.
+func _test_no_wave_follows() -> void:
+	_section("refusals: no wave follows the last pulse")
+	_fresh_stamina()
+	var whole: String = "Rewind works only while you plan a wave."
+	var wait: String = "Wait for the pulse to end."
+	UiStyle.set_form(UiStyle.FORM_UPRIGHT)
+	_settings.call("set_font_scale", 2.0)
+	var board: Control = await _make_board(LEVEL_PLAIN, Vector2(390.0, 664.0))
+	_check(_control_of(board).rewind_button.is_visible_in_tree(), "level %d shows Rewind" % LEVEL_PLAIN)
+	_plan_and_pulse(board)
+
+	# Wave 2 of 3: another wave follows this pulse, so its end is worth the wait.
+	board.call("play_solution_step")
+	board.call("_process", 10.0)
+	board.call("start_pulse")
+	_key(true)
+	_key(false)
+	await _frames(1)
+	_check(bool(board.call("is_replaying")) and not _session_of(board).is_finished and _status_of(board) == wait,
+		"wave 2 of 3 plays: the line has room for the short form only, and a wave follows ('%s')" % _status_of(board))
+	board.call("skip_replay")
+
+	# Wave 3 of 3, the board held as wave 2 left it: the try ends, not won.
+	board.call("_process", 10.0)
+	board.call("start_pulse")
+	var session: GameSession = _session_of(board)
+	_check(bool(board.call("is_replaying")) and session.is_finished and not bool(board.call("is_ending")),
+		"the last wave's pulse plays: the session has ended, the end banner has not come")
+	for way: String in ["key", "button", "call"]:
+		board.call("_set_status", "")
+		var from: int = _announced.size()
+		var logged: int = _log_events(board).size()
+		_ask_rewind(board, way)
+		await _frames(1)
+		var line: Array = board.get("_line_last")
+		_check(_status_of(board) == whole, "the last pulse plays, by %s: the line is the whole sentence ('%s')" % [way, _status_of(board)])
+		_check(not line.has(wait), "by %s: no form of the line says to wait for the pulse (%s)" % [way, line])
+		_check(_said(whole, from) and _one_refusal(board, logged), "by %s: it is announced, and one rewind_refuse {why: not_planning} is logged (%s)" % [way, _log_events(board).slice(logged)])
+	_check(bool(board.call("is_replaying")) and _session_of(board) == session, "nothing was rewound, and the pulse still plays")
+
+	board.call("skip_replay")
+	await _frames(1)
+	var outcome: String = _status_of(board)
+	_check(bool(board.call("is_ending")) and session.outcome != GameTypes.OUTCOME_WIN and not outcome.is_empty() and outcome != whole and outcome != wait,
+		"the end banner stands, and the line says how the try ended ('%s')" % outcome)
+	for way: String in ["key", "button", "call"]:
+		var from: int = _announced.size()
+		var logged: int = _log_events(board).size()
+		_ask_rewind(board, way)
+		await _frames(1)
+		_check(_status_of(board) == outcome, "under the end banner, by %s: the line still says how the try ended ('%s')" % [way, _status_of(board)])
+		_check(_said(whole, from) and _one_refusal(board, logged), "by %s: the refusal is announced, and one rewind_refuse {why: not_planning} is logged (%s)" % [way, _log_events(board).slice(logged)])
+	_check(bool(board.call("is_ending")) and _session_of(board) == session, "nothing was rewound, and the banner still stands")
+	await _free_board(board)
+	_settings.call("set_font_scale", 1.0)
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
+	_check_no_errors("where no wave follows")
+
+
+## True while `button` wears the lit mark (Hud.set_way_back()).
+func _is_lit(button: Button) -> bool:
+	return (LitMark.of(button) as LitMark).lit
+
+
+## THE WAY BACK: a try that can't be won any more names Rewind, and lights
+## it, only where the wave before this one could still be won. Where that one
+## was lost as well, a rewind costs stamina and lands on the same line: the
+## board names Restart there. The audit's case: waves sent from an empty
+## board.
+func _test_way_back() -> void:
+	_section("the way back from a try that can't be won")
+	var rewind_line: String = "This try can't be won any more. Rewind a wave."
+	var restart_line: String = "This try can't be won any more. Tap Restart."
+	for n: int in [LEVEL_PLAIN, 31, 34]:
+		_fresh_stamina()
+		var board: Control = await _make_board(n)
+		var rewind_button: Button = _control_of(board).rewind_button
+		var restart_button: Button = _hud_of(board).get("restart_button") as Button
+		_plan_and_pulse(board, false)
+		_check(_session_of(board).turn_index == 1 and bool(board.call("_try_is_lost")), "level %d: wave 1 went out from an empty board, and the try can't be won" % n)
+		_check(_status_of(board) == rewind_line and _is_lit(rewind_button) and not _is_lit(restart_button),
+			"level %d, wave 2: wave 1 could still be won, so the line names Rewind and lights it ('%s')" % [n, _status_of(board)])
+		var from: int = _announced.size()
+		_plan_and_pulse(board, false)
+		_check(_session_of(board).turn_index == 2 and bool(board.call("_try_is_lost")) and bool(board.call("can_rewind", false)),
+			"level %d: wave 2 went out the same way; a rewind can be paid for (%d of 3)" % [n, _stamina.stamina])
+		_check(_status_of(board) == restart_line, "level %d, wave 3: wave 2 was lost as well, so the line names Restart ('%s')" % [n, _status_of(board)])
+		_check(_is_lit(restart_button) and not _is_lit(rewind_button), "level %d: Restart is lit, not Rewind" % n)
+		_check(_said(restart_line, from) and not _said("Rewind a wave.", from), "level %d: the wave's spoken end names Restart too ('%s')" % [n, _last_announcement().right(60)])
+		if n == LEVEL_PLAIN:
+			# The hint says the same of a lost try.
+			var tier: int = int(board.call("show_hint"))
+			await _frames(1)
+			_check(tier == HintPlanner.TIER_LOST and _status_of(board) == restart_line and _is_lit(restart_button) and not _is_lit(rewind_button),
+				"the hint names Restart there as well ('%s')" % _status_of(board))
+			_check(_last_announcement().contains("Restart the level") and not _last_announcement().contains("Rewind"), "and says so ('%s')" % _last_announcement())
+			board.call("show_hint")
+			# The rewind is not taken away: it lands on wave 2, and from there
+			# wave 1 is one more wave back.
+			from = _announced.size()
+			_check(bool(board.call("rewind", false)) and _session_of(board).turn_index == 1 and bool(board.call("_try_is_lost")), "a rewind still works; it lands on wave 2, lost as before")
+			_check(_status_of(board) == "Back at wave 2 of 3. " + rewind_line and _is_lit(rewind_button) and not _is_lit(restart_button),
+				"wave 2 again: the line after the rewind names Rewind, which leads to wave 1 ('%s')" % _status_of(board))
+			_check(_said("Rewound to wave 2 of 3.", from) and _said(rewind_line, from) and not _said("Tap Restart.", from), "and so does its announcement")
+			# Without the stamina for it the way back is Restart, as it was.
+			var left: int = _stamina.stamina
+			_stamina.set_stamina(0)
+			_check((board.call("_plan_forms") as PackedStringArray)[0] == restart_line, "with no stamina left the line names Restart")
+			_stamina.set_stamina(left)
+			_check(bool(board.call("rewind", false)) and _session_of(board).turn_index == 0 and not bool(board.call("_try_is_lost")), "one more rewind: wave 1, which can be won")
+			_check(not _is_lit(rewind_button) and not _is_lit(restart_button) and _status_of(board).begins_with("Back at wave 1 of 3. Change the board"),
+				"no way back is named or lit there ('%s')" % _status_of(board))
+		await _free_board(board)
+	_check_no_errors("on the way back")
 
 
 # ----------------------------------------------------------------------------

@@ -29,7 +29,9 @@ extends Control
 ##                  SettingsManager.language; Main reopens this screen in the
 ##                  new language and calls focus_language_picker().
 ##   display        also "ShowAllControlsToggle" (SettingsManager.show_all_controls,
-##                  simpler start): every HUD button from level 1.
+##                  simpler start): the HUD controls that come by level
+##                  (HudReveal.BY_LEVEL: Rewind, the score, ...) early;
+##                  never Pulse and the others that follow the level's data.
 ##   motion         Reduced motion; Graphics (look port design section 5):
 ##                  "GraphicsOption" chooses Full (the default) or Light
 ##                  (SettingsManager.graphics, LookLevel.GRAPHICS_LEVELS);
@@ -100,7 +102,9 @@ extends Control
 ##                  Confirming empties the queue and asks the server to delete
 ##                  the attempts of every tester id this browser sent
 ##                  (PlayTelemetry.delete_my_data(); the status line reports
-##                  the answer and says that sharing goes on as chosen, and
+##                  the answer, or that this browser has no record of data
+##                  sent under a number (PlayTelemetry.deleted_sent_data()),
+##                  and says that sharing goes on as chosen, and
 ##                  focus moves to the Share option). Both rows show on every
 ##                  platform; off the web they say that only the web version
 ##                  collects play data, and the delete button is disabled.
@@ -118,7 +122,7 @@ extends Control
 ##                  the option back (a player who was at Results only or
 ##                  Detailed is moved to Level counts only, and what this
 ##                  browser sent is deleted: SettingsManager, PlayTelemetry;
-##                  when that delete does not reach the server the status
+##                  when the server does not confirm that delete the status
 ##                  line says so and that it is tried again,
 ##                  PlayDataConsent.AGE_DELETE_FAILED). Escape is "No", as
 ##                  on the title's card (spec 15.28, 4.4); only another tab
@@ -186,9 +190,15 @@ extends Control
 ## longest word is wider than the header gets a smaller font, as far as the
 ## word needs, never below MIN_TEXT_PX, _fit_header_portrait()). The tab bar is a
 ## grid of PORTRAIT_TAB_COLUMNS (two lines of three; five tabs on a touch
-## phone) linked with Main.link_lines(): Left/Right along a line, stopping at
-## its ends; Up/Down to the nearest tab of the other line; Up from the first
-## line reaches Back, Down from the second enters the page. Past a third of
+## phone: three and two). That is only how it is drawn: for the keys it is
+## ONE ROW, as in landscape and as every tab's spoken help says (Keys, below;
+## _link_focus()). Left/Right go to the previous / next tab across the end of
+## a drawn line and wrap at the two ends as on one line (right to left the
+## lines are mirrored, so Right is always the tab drawn on the right, and
+## Left from the leftmost tab of the first line goes on to the rightmost of
+## the second); Down from any tab, of either line, enters the page, and Up
+## from any tab reaches Back. Nothing of this changes what is drawn or what
+## a finger does. Past a third of
 ## the view the tabs' text gets smaller until each word fits
 ## (_fit_tab_font()). A row whose control does not fit beside its text
 ## (_fit_row(): PORTRAIT_TEXT_MIN for the text plus the control's one-line
@@ -220,8 +230,12 @@ extends Control
 ## HEAD_TITLE, all of it, without the readout (the lit tab says it);
 ## HEAD_TABS, Back and the tabs, the title and the readout one small line
 ## over the page ("PageHead"), which opens at its first row (page_top(), the
-## scroll bar shows that something is above); HEAD_TWO_LINES, Back, the
-## title and the readout on a line of their own over the tabs. Up from the
+## scroll bar shows that something is above; a page that scrolls by less
+## than that line gets empty room at its end, _fill_page(), and one that
+## shows whole shows the line too); HEAD_TWO_LINES, Back, the
+## title and the readout on a line of their own over the tabs. In every one
+## of them the shown tabs stand on one line (_tab_columns), a row for the keys
+## whose two ends stop: Left/Right walk it and do not wrap, Up from the
 ## tabs reaches Back, Down enters the page, and on the head line the first
 ## tab's side toward Back reaches it (mirrored right to left, _link_focus()).
 ## The rows: the status line takes no room while it says nothing; a control
@@ -269,8 +283,11 @@ extends Control
 ## Tab / Shift+Tab: the tab bar is a single stop (the selected tab), then
 ## every control of the open page, then Back, so Tab alone reaches every
 ## setting of the chosen page.
-## On the tab bar Left/Right move along the tabs (wrapping) and select the
-## focused tab; Down enters the page and Up reaches Back. In a page Up/Down
+## THE TAB BAR IS ONE ROW FOR THE KEYS, however it is drawn (one line, or
+## upright two): what a tab's accessibility description says is the
+## contract. Left/Right move along the tabs in their order (wrapping; not
+## sideways, see THE HEAD LINE) and select the focused tab; Down from any
+## tab enters the page and Up from any tab reaches Back. In a page Up/Down
 ## move between the settings (Up from the first one returns to the tab bar,
 ## Down from the last one reaches Back), Left/Right change a slider or move
 ## along the buttons of a controls row, Enter or Space toggles or opens,
@@ -295,6 +312,9 @@ const Shell := preload("res://src/main/main.gd")
 ## The most of the header's width the tab readout ("03 / 06  SOUND") takes
 ## before it is cut with "..." (_fit_header()).
 const HEADER_READOUT_SHARE: float = 0.45
+## caption_place(): a line this wide, in heights of the caption's type (some 22
+## letters), is enough by itself.
+const CAPTION_LINE_EMS: float = 13.0
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
@@ -516,6 +536,11 @@ var _key_hint_caps: RichTextLabel = null
 ## Where the key hint sits at normal text sizes (the footer), and where it
 ## moves at large ones (the end of the scrolled pages).
 var _footer: VBoxContainer = null
+## caption_place(): what it was found for, what was
+## found ([the place, its lines]) and the lines of the last one asked for.
+var _caption_key: int = 0
+var _caption_found: Array = [Rect2(), 2]
+var _caption_lines: int = 2
 var _pages_stack: VBoxContainer = null
 var _reset_keys_button: Button = null
 ## True after the first press of "Reset all controls" (the second confirms).
@@ -546,10 +571,8 @@ var _head_form: StringName = &""
 ## the shown tabs sideways (_shown_tab_count()).
 var _tab_columns: int = PORTRAIT_TAB_COLUMNS
 ## The tab bar: an HFlowContainer, or in portrait a GridContainer of
-## _tab_columns columns.
+## _tab_columns columns (how it is drawn; the keys take it as one row).
 var _tabs_bar: Container = null
-## A _link_focus() is queued for after the tab bar's layout (portrait).
-var _relink_queued: bool = false
 ## SIDEWAYS, ONE FULL ROW: the steps taken (SIDEWAYS_STEPS), and the parts
 ## that THE HEAD LINE and the steps move.
 var _give: GiveWay = null
@@ -570,6 +593,8 @@ var _deck: VBoxContainer = null
 var _tab_row: HBoxContainer = null
 var _page_head: VBoxContainer = null
 var _head_text: HFlowContainer = null
+## The margins round the pages (_fill_page() gives it its lower one).
+var _page_margin: MarginContainer = null
 
 
 func setup(params: Dictionary) -> void:
@@ -585,6 +610,8 @@ func setup(params: Dictionary) -> void:
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# SRAnnouncer.PLACE_GROUP: caption_place().
+	add_to_group(&"caption_place")
 	_tab = clampi(_remembered_tab, 0, TABS.size() - 1)
 	if not tab_shown(_tab):
 		_tab = TAB_DISPLAY
@@ -617,6 +644,113 @@ func _ready() -> void:
 	_open_in_place()
 	focus_default()
 	Shell.announce(I18n.t("Settings. %s %s") % [_tab_announcement(_tab), key_hint_text()])
+
+
+## Where a caption lies on this screen, in the window's coordinates
+## (SRAnnouncer, A PLACE OF ITS OWN): on the footer, whose status line writes
+## what the caption says; a box at the window's end lay half over it. Where that
+## box would reach a control over the footer (most phones: the footer is lower
+## than a caption, or has no height), on the text of a row (_free_text()), else
+## on the best place where nothing is pressed (SRAnnouncer.free_place()), for
+## caption_lines() lines.
+func caption_place() -> Rect2:
+	_caption_lines = Shell.SrAnnouncer.CAPTION_LINES
+	if _footer == null or not _footer.is_visible_in_tree():
+		return Rect2()
+	var taken: Array[Rect2] = _pressed_places()
+	if _status_label.is_visible_in_tree() and not _status_label.text.is_empty():
+		# Not half over the status line either.
+		taken.append(_status_label.get_global_rect())
+	var view: Vector2 = get_viewport_rect().size
+	var heights: Array[float] = [Shell.SrAnnouncer.box_height_most(1), Shell.SrAnnouncer.box_height_most()]
+	var key: int = hash([taken, view, heights, _scroll.scroll_vertical, _tab, is_layout_rtl()])
+	if key != _caption_key:
+		_caption_key = key
+		_caption_found = _find_caption_place(taken, view, heights)
+	_caption_lines = _caption_found[1]
+	return _caption_found[0]
+
+
+## The lines a caption has on caption_place() (SRAnnouncer): one where two
+## would reach a control.
+func caption_lines() -> int:
+	return _caption_lines
+
+
+## caption_place(), looked for: [the place, its lines].
+func _find_caption_place(taken: Array[Rect2], view: Vector2, heights: Array[float]) -> Array:
+	var line: Rect2 = _footer.get_global_rect()
+	var text: Rect2 = _free_text()
+	var page: Rect2 = _scroll.get_global_rect()
+	var area: Rect2 = Rect2(page.position.x, Shell.SrAnnouncer.CAPTION_TOP, page.size.x, view.y - 2.0 * Shell.SrAnnouncer.CAPTION_TOP)
+	var pressed: Array[Rect2] = _pressed_places()
+	# On the footer one line is enough where it holds a few words; in larger type
+	# two lines anywhere come before one, which has two or three words.
+	if not _caption_fits(line, heights[-1], pressed, view) and line.size.x >= CAPTION_LINE_EMS * UiStyle.type_px(Shell.SrAnnouncer.CAPTION_TYPE) \
+			and _caption_fits(line, heights[0], pressed, view):
+		return [line, 1]
+	for lines: int in range(heights.size(), 0, -1):
+		# On the footer it covers the status line whole, which says the same.
+		if _caption_fits(line, heights[lines - 1], pressed, view):
+			return [line, lines]
+		if _caption_fits(text, heights[lines - 1], taken, view):
+			return [text, lines]
+		var free: Array = Shell.SrAnnouncer.free_place(area, taken, heights, false, lines)
+		if (free[0] as Rect2).has_area():
+			return free
+	return [Rect2(), heights.size()]
+
+
+## A caption `high` px high on `place` touches none of `taken`.
+func _caption_fits(place: Rect2, high: float, taken: Array[Rect2], view: Vector2) -> bool:
+	var box: Rect2 = Shell.SrAnnouncer.box_on_place(place, high, view)
+	return Shell.SrAnnouncer.is_place(place) and not taken.any(func(other: Rect2) -> bool: return other.intersects(box))
+
+
+## The widest text column of a row of the open tab that is whole on screen, from
+## the row's edge to its control, the lowest of equals; where a caption is higher
+## than the row it stays inside the page, off the tabs over it, and keeps clear of
+## the controls of the rows beside it as well.
+## Where no row is whole (large type on a low phone) the part that
+## shows counts. Rect2() where every row has its control under its text.
+func _free_text() -> Rect2:
+	var page: Rect2 = _scroll.get_global_rect()
+	var pressed: Array[Rect2] = _pressed_places()
+	var shown: Array[PanelContainer] = _rows.filter(func(row: PanelContainer) -> bool: return row.is_visible_in_tree() and row.get_global_rect().intersects(page))
+	var whole: Array[PanelContainer] = shown.filter(func(row: PanelContainer) -> bool: return page.grow(1.0).encloses(row.get_global_rect()))
+	var best: Rect2 = Rect2()
+	for row: PanelContainer in shown if whole.is_empty() else whole:
+		var free: Rect2 = row.get_global_rect().intersection(page)
+		var texts: Rect2 = (row.find_child("RowTitle", true, false).get_parent() as Control).get_global_rect()
+		var over: float = maxf(0.0, (Shell.SrAnnouncer.box_height_most() - free.size.y) * 0.5)
+		free.position.y = clampf(free.position.y, page.position.y + over, maxf(page.position.y + over, page.end.y - free.size.y - over))
+		var left: float = texts.position.x if is_layout_rtl() else free.position.x
+		var right: float = free.end.x if is_layout_rtl() else texts.end.x
+		for other: Rect2 in pressed:
+			if other.intersects(free.grow_individual(0.0, over, 0.0, over)):
+				if is_layout_rtl():
+					left = maxf(left, other.end.x)
+				else:
+					right = minf(right, other.position.x)
+		if right - left >= best.size.x - 0.5:
+			best = Rect2(left, free.position.y, maxf(0.0, right - left), free.size.y)
+	return best
+
+
+## Where the screen is pressed, as far as it shows: the open tab's controls, the
+## tabs and Back.
+func _pressed_places() -> Array[Rect2]:
+	var page: Rect2 = _scroll.get_global_rect()
+	var pressed: Array[Rect2] = []
+	for control: Control in _pages[_tab].find_children("*", "Control", true, false) + (_tab_buttons as Array) + [_back_button]:
+		if control.focus_mode == Control.FOCUS_NONE or not control.is_visible_in_tree():
+			continue
+		var shown: Rect2 = control.get_global_rect()
+		if _scroll.is_ancestor_of(control):
+			shown = shown.intersection(page)
+		if shown.has_area():
+			pressed.append(shown)
+	return pressed
 
 
 ## The screen's default focus: the first setting of the open tab, else its
@@ -874,7 +1008,7 @@ func _show_page(index: int) -> void:
 	_update_processing()
 	if _sideways:
 		# Another tab's first row may need more of the page (ONE FULL ROW).
-		_give.measure()
+		_give.measure_new_page()
 
 
 ## Frames are needed by the breathing LED, unless it holds still, and by a
@@ -1229,13 +1363,13 @@ func _build() -> void:
 	layout.add_child(deck)
 	_deck = deck
 
-	# Upright: two lines of three (a grid), linked by line (_link_tab_lines()).
+	# Upright: two lines of three (a grid). Only drawn so: the keys take
+	# the tabs as one row (_link_focus()).
 	var tabs: Container = null
 	if _portrait:
 		var grid: GridContainer = GridContainer.new()
 		grid.columns = _tab_columns
 		tabs = grid
-		tabs.sort_children.connect(_queue_relink)
 	else:
 		tabs = HFlowContainer.new()
 	tabs.name = "Tabs"
@@ -1291,6 +1425,7 @@ func _build() -> void:
 	scroll_margin.add_theme_constant_override(&"margin_top", UiStyle.SPACE_1 if _sideways else UiStyle.SPACE_2)
 	scroll_margin.add_theme_constant_override(&"margin_bottom", UiStyle.SPACE_3)
 	_scroll.add_child(scroll_margin)
+	_page_margin = scroll_margin
 
 	var stack: VBoxContainer = VBoxContainer.new()
 	stack.name = "Pages"
@@ -1299,6 +1434,8 @@ func _build() -> void:
 	scroll_margin.add_child(stack)
 	_pages_stack = stack
 	if _sideways:
+		stack.minimum_size_changed.connect(_fill_page)
+		_scroll.resized.connect(_fill_page)
 		# The title and the readout where THE HEAD LINE has no room for them,
 		# and the whole head at page_scrolls, stand here, over the pages.
 		_page_head = VBoxContainer.new()
@@ -1309,6 +1446,9 @@ func _build() -> void:
 		_head_text = HFlowContainer.new()
 		_head_text.name = "PageHeadText"
 		_head_text.add_theme_constant_override(&"h_separation", UiStyle.SPACE_3)
+		# Fitted before it had its width, it stood on two lines until another
+		# tab was opened.
+		_head_text.resized.connect(_fit_header)
 		_page_head.add_child(_head_text)
 	for i: int in TABS.size():
 		var page: VBoxContainer = VBoxContainer.new()
@@ -1403,7 +1543,7 @@ func _build_display(page: VBoxContainer) -> void:
 	_show_all = _make_toggle("ShowAllControlsToggle", I18n.t("Show all controls"))
 	_show_all.toggled.connect(_on_show_all_toggled)
 	_add_row(page, "ShowAllControlsRow", I18n.t("Show all controls"),
-		I18n.t("Show every button from the first level."), _show_all, _show_all)
+		I18n.t("Shows Rewind and some others early, not Pulse."), _show_all, _show_all)
 
 	_build_language_row(page)
 
@@ -2368,7 +2508,8 @@ func _style_tabs() -> void:
 				# One height in every state: the thicker edge of the selected
 				# tab and its cut take no more than the padding does (else the
 				# line, and the page under it, moved 2 px from tab to tab).
-				box.cut = clampf(float(UiStyle.SPACE_1 * 2 - box.border_width * 2 - box.bottom_edge), 0.0, box.cut)
+				var edge: int = box.border_width if box.sized_border < 0 else box.sized_border
+				box.cut = clampf(float(UiStyle.SPACE_1 * 2 - edge * 2 - box.bottom_edge), 0.0, box.cut)
 	if _sideways:
 		# Back stands on the tabs' line (THE HEAD LINE): no higher than they.
 		for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled"]:
@@ -2452,48 +2593,13 @@ func _first_control(index: int) -> Control:
 	return shown[0] if not shown.is_empty() else null
 
 
-## Portrait: the tab bar was laid out; its line links read global rects,
-## so link again once per frame (deferred).
-func _queue_relink() -> void:
-	if _relink_queued:
-		return
-	_relink_queued = true
-	_relink.call_deferred()
-
-
-func _relink() -> void:
-	_relink_queued = false
-	if is_inside_tree():
-		_link_focus()
-
-
-## Portrait: the shown tabs as visual lines of _tab_columns
-## (Main.link_lines(): Left/Right along a line, Up/Down to the nearest tab
-## of the line above / below). Up from the first line reaches Back, Down
-## from the last enters the page (`first`).
-func _link_tab_lines(first: Control) -> void:
-	var lines: Array = []
-	var line: Array[Control] = []
-	for button: Button in _tab_buttons:
-		if not button.visible:
-			continue
-		line.append(button)
-		if line.size() == _tab_columns:
-			lines.append(line)
-			line = []
-	if not line.is_empty():
-		lines.append(line)
-	if lines.is_empty():
-		return
-	Shell.link_lines(lines)
-	for button: Control in lines[0]:
-		button.focus_neighbor_top = button.get_path_to(_back_button)
-	for button: Control in lines[lines.size() - 1]:
-		button.focus_neighbor_bottom = button.get_path_to(first)
-
-
-## Focus order. The tab bar: Left/Right along the tabs (wrapping), Up to
-## Back, Down into the page. The page: Up/Down through its settings, Up from
+## Focus order. The tab bar is ONE ROW in every form, also where it is drawn
+## in two lines (upright): Left/Right along the shown tabs in their order
+## (Main.link_row(): mirrored right to left; wrapping, but not sideways,
+## where the row's ends stop and Back may stand at its start), Up from any
+## tab to Back, Down from any tab into the page. The links read no place on
+## screen, so a new layout of the tab bar needs no new links.
+## The page: Up/Down through its settings, Up from
 ## the first to the tab bar, Down from the last to Back. Back: Down to the tab
 ## bar, Up to the last setting. The two buttons of an open confirmation sit
 ## side by side below the button that opened it (upright stacked, Confirm
@@ -2511,7 +2617,7 @@ func _link_focus() -> void:
 	for button: Button in _tab_buttons:
 		if button.visible:
 			tab_controls.append(button)
-	Shell.link_row(tab_controls, true)
+	Shell.link_row(tab_controls, not _sideways)
 	# The tab bar follows Back: to its right, or to its left right to left.
 	var tabs_side_right: bool = not _back_button.is_layout_rtl()
 	_back_button.focus_neighbor_left = _back_button.get_path_to(_back_button if tabs_side_right else tab_button)
@@ -2523,13 +2629,11 @@ func _link_focus() -> void:
 	for button: Button in _tab_buttons:
 		button.focus_neighbor_top = button.get_path_to(_back_button)
 		button.focus_neighbor_bottom = button.get_path_to(first)
-	if _portrait:
-		_link_tab_lines(first)
 	if _tab_row != null and _back_button.get_parent() == _tab_row and not tab_controls.is_empty():
 		# SIDEWAYS, THE HEAD LINE: Back at the start of the tab bar's line,
 		# so the first tab's toward-Back side reaches it (one visual line,
 		# mirrored right to left), and Back's other side has nothing.
-		# After _link_tab_lines(), which links the tabs among themselves.
+		# After link_row(), which links the tabs among themselves.
 		var first_tab: Control = tab_controls[0]
 		if tabs_side_right:
 			first_tab.focus_neighbor_left = first_tab.get_path_to(_back_button)
@@ -2940,8 +3044,10 @@ func _update_binding_texts() -> void:
 		var default_text: String = KeyBindings.join_labels(defaults)
 
 		entry.change.accessibility_name = I18n.t("%s: %s. Change key") % [action_name, summary]
+		# Add stands after Change: on its right, or on its left right to left.
+		var toward_add: StringName = KeyBindings.MOVE_LEFT if entry.change.is_layout_rtl() else KeyBindings.MOVE_RIGHT
 		entry.change.accessibility_description = I18n.t("Press %s, then press the new key. It replaces the keys you set.%s Escape cancels. %s reaches Add, Clear and Reset.") % [
-			bindings.describe(KeyBindings.ACCEPT), keeps, bindings.describe(KeyBindings.MOVE_RIGHT)]
+			bindings.describe(KeyBindings.ACCEPT), keeps, bindings.describe(toward_add)]
 		entry.add.accessibility_name = I18n.t("Add a key for %s") % action_name
 		entry.add.accessibility_description = I18n.tn("Press it, then press the extra key. Up to %d key of your own. Escape cancels.", "Press it, then press the extra key. Up to %d keys of your own. Escape cancels.", KeyBindings.MAX_KEYS) % KeyBindings.MAX_KEYS
 		entry.clear.accessibility_name = I18n.t("Clear the keys of %s") % action_name
@@ -3196,6 +3302,7 @@ func _place_head() -> void:
 	_page_head.move_child(_head_text, _page_head.get_child_count() - 1)
 	_page_head.visible = in_page or _head_form == HEAD_TABS
 	_pages_stack.move_child(_page_head, 0)
+	_fill_page()
 	var tabs: Dictionary = fit["tabs"]
 	var widths: PackedFloat32Array = tabs["widths"]
 	var at: int = 0
@@ -3251,6 +3358,25 @@ func _head_offset() -> int:
 	if not _sideways or _page_head == null or not _page_head.visible:
 		return 0
 	return int(ceilf(_page_head.size.y + float(_pages_stack.get_theme_constant(&"separation"))))
+
+
+## SIDEWAYS, HEAD_TABS: a page that scrolls, but by less than the title's line
+## over it, could not open at its first row and stood with that line cut
+## through (Sound at 568x270). It gets the missing height as empty room under
+## its last row. A page that shows whole needs none: the line shows too.
+## While the status line comes, the page is 0 px high for a moment; the room
+## taken away then let the page slip back over the title's line.
+func _fill_page() -> void:
+	if _page_margin == null or _scroll == null or _scroll.size.y < 1.0:
+		return
+	var least: int = UiStyle.SPACE_3
+	var spare: float = _scroll.size.y - _pages_stack.get_combined_minimum_size().y \
+			- float(_page_margin.get_theme_constant(&"margin_top") + least)
+	var room: int = least
+	if _head_form == HEAD_TABS and spare < 0.0:
+		room += maxi(0, ceili(float(page_top()) + spare))
+	if _page_margin.get_theme_constant(&"margin_bottom") != room:
+		_page_margin.add_theme_constant_override(&"margin_bottom", room)
 
 
 ## The fit has settled: a page just opened (entry, another tab) stands where
@@ -3360,7 +3486,7 @@ func _on_show_all_toggled(on: bool) -> void:
 	if settings_node != null:
 		settings_node.set_show_all_controls(on)
 	_sync()
-	_report(I18n.t("All controls shown.") if on else I18n.t("Controls follow the level."))
+	_report(I18n.t("Later controls shown early.") if on else I18n.t("Controls follow the level."))
 
 
 func _on_color_blind_selected(index: int) -> void:
@@ -3573,7 +3699,7 @@ func _on_font_scale_changed(value: float) -> void:
 	if settings_node != null:
 		settings_node.set_font_scale(value)
 	_sync()
-	_slider_feedback(I18n.t("Font scale %s.") % _spoken_percent(_font_slider.value * 100.0))
+	_slider_feedback(I18n.t("Font scale %s.") % _spoken_percent(_font_slider.value * 100.0), &"font_scale")
 
 
 func _on_mute_toggled(on: bool) -> void:
@@ -3588,7 +3714,7 @@ func _on_sfx_changed(value: float) -> void:
 	Shell.set_volume(&"sfx", linear)
 	_store_audio(Shell.AUDIO_KEY_SFX, linear)
 	_update_texts()
-	_slider_feedback(I18n.t("Sound effects volume %s.") % _spoken_percent(value))
+	_slider_feedback(I18n.t("Sound effects volume %s.") % _spoken_percent(value), &"sfx_volume")
 
 
 func _on_music_changed(value: float) -> void:
@@ -3596,7 +3722,7 @@ func _on_music_changed(value: float) -> void:
 	Shell.set_volume(&"music", linear)
 	_store_audio(Shell.AUDIO_KEY_MUSIC, linear)
 	_update_texts()
-	_slider_feedback(I18n.t("Music volume %s.") % _spoken_percent(value))
+	_slider_feedback(I18n.t("Music volume %s.") % _spoken_percent(value), &"music_volume")
 
 
 func _store_audio(key: String, value: Variant) -> void:
@@ -3607,13 +3733,17 @@ func _store_audio(key: String, value: Variant) -> void:
 
 ## A slider changed. While it is dragged only the status line follows; the
 ## announcement and the click come once, when the drag ends. A keyboard step
-## gets both at once.
-func _slider_feedback(text: String) -> void:
+## gets both at once, and its caption takes the place of the step's before it
+## (SRAnnouncer, A NEWER VALUE; `slider`: which value it is).
+func _slider_feedback(text: String, slider: StringName) -> void:
 	_status_label.text = text
 	_status_room()
 	if _dragging:
 		return
 	Shell.notify_pressed()
+	var announcer: Shell.SrAnnouncer = _announcer()
+	if announcer != null:
+		announcer.newest_of(slider)
 	Shell.announce(text)
 
 
@@ -3705,13 +3835,17 @@ func _on_delete_confirmed() -> void:
 
 
 func _on_delete_finished(ok: bool) -> void:
+	var driver: PlayTelemetry = _telemetry()
 	if ok:
-		_report("%s %s %s" % [I18n.t("Your play data was deleted. You have a new tester number. Sharing is still: %s.") % _share_label(),
-			I18n.t("Level counts stay, because they carry no number."), I18n.t(DELETE_RELINK)])
+		if driver != null and not driver.deleted_sent_data():
+			_report(I18n.t("This browser has no record of play data sent under a number, so there is nothing it can delete. Sharing is still: %s.") % _share_label())
+		else:
+			_report("%s %s %s" % [I18n.t("Your play data was deleted. You have a new tester number. Sharing is still: %s.") % _share_label(),
+				I18n.t("Level counts stay, because they carry no number."), I18n.t(DELETE_RELINK)])
 		if _tab == TAB_PROGRESS:
 			Shell.focus_silently(_share_option)
 	else:
-		_report(I18n.t("Could not reach the test server. Nothing new was sent; please try again later."))
+		_report(I18n.t("The test server did not confirm the delete. You have a new tester number, and the delete is tried again the next time you play."))
 
 
 func _close_confirmation(confirmation: Confirmation, message: String) -> void:

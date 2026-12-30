@@ -535,7 +535,10 @@ describe("static files", () => {
   });
 
   it("serves the game's HTML files by name with 200, not the assets layer's redirect", async () => {
-    // The assets layer (html_handling auto-trailing-slash) redirects *.html.
+    // The assets layer (html_handling auto-trailing-slash) redirects *.html,
+    // and a redirect cannot answer the installed PWA's start. The offline
+    // page's file is still deployed and keeps its 200, though the game's
+    // service worker no longer asks for it (it carries the page itself).
     const assetCalls: string[] = [];
     const assets = {
       fetch: vi.fn(async (req: Request) => {

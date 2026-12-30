@@ -4,12 +4,25 @@ extends "res://tests/test_base.gd"
 ## note cost, and the sums of the Summary's times.
 
 const LevelComplete := preload("res://src/menus/level_complete.gd")
+const WaveClock := preload("res://src/systems/wave_clock.gd")
 
 
 func test_a_best_score_of_zero_is_left_out() -> void:
 	assert_eq(LevelComplete.fail_score_text(0, 0), "Score 0", "it teaches nothing")
 	assert_eq(LevelComplete.fail_score_text(0, 280), "Score 0. Best score 280.")
 	assert_eq(LevelComplete.fail_score_text(60, 1400), "Score 60. Best score 1,400.")
+
+
+## The saved best is the best WIN (the board records a score only when the
+## level is won), and a try that was not won can score more: on level 61 a
+## lost try scores 9,600 where the stored line wins with 6,450. "Score 250.
+## Best score 200." read as a new best that the line beside it denied.
+func test_a_best_score_below_a_lost_try_is_left_out() -> void:
+	assert_eq(LevelComplete.fail_score_text(250, 200), "Score 250", "the best win is below this try")
+	assert_eq(LevelComplete.fail_score_text(9600, 6450), "Score 9,600")
+	assert_eq(LevelComplete.fail_score_text(201, 200), "Score 201", "one point over")
+	assert_eq(LevelComplete.fail_score_text(200, 200), "Score 200. Best score 200.", "as high as the best win: nothing is denied")
+	assert_eq(LevelComplete.fail_score_text(199, 200), "Score 199. Best score 200.")
 
 
 func test_a_narrow_score_line_breaks_between_its_sentences() -> void:
@@ -61,6 +74,37 @@ func test_a_time_is_a_sum_on_one_line() -> void:
 	assert_eq(LevelComplete.time_sum(timing, 1), "\u20661:05\u00a0+\u00a00:03\u00a0=\u00a01:08\u2069 (auto-pulse)", "only the note may go to a line of its own")
 	assert_eq(LevelComplete.time_sum(timing, 2), "\u20661:17\u00a0+\u00a00:07\u00a0=\u00a01:24\u2069", "after the waves, the total")
 	assert_eq(LevelComplete.time_sum(timing, 0, false), "\u20660:12 + 0:04 = 0:16\u2069", "type too large for one line")
+
+
+## Level 11's Summary showed "0:17 + 0:01 = 0:19" twice and the total "0:35 +
+## 0:03 = 0:38": each number was rounded down by itself. A sum on the page is
+## the sum of the numbers beside it, and the total is the real time of the try
+## in whole seconds (WaveClock.shown_times()).
+func test_a_sum_of_times_adds_up() -> void:
+	var timing: Dictionary = WaveClock.clean_summary({"waves": [{"wave": 1, "plan": 17.6, "replay": 1.7}, {"wave": 2, "plan": 17.6, "replay": 1.7, "auto": true}]})
+	assert_near(float(timing["total"]), 38.6, "the page is given the real times")
+	assert_eq(LevelComplete.time_sum(timing, 0, false), "\u20660:17 + 0:02 = 0:19\u2069")
+	assert_eq(LevelComplete.time_sum(timing, 1, false), "\u20660:17 + 0:02 = 0:19\u2069 (auto-pulse)")
+	assert_eq(LevelComplete.time_sum(timing, 2, false), "\u20660:34 + 0:04 = 0:38\u2069", "the total: the sum of the rows above it")
+	var carry: Dictionary = WaveClock.clean_summary({"waves": [{"plan": 59.9, "replay": 0.9}, {"plan": 0.6, "replay": 0.6}, {"plan": 119.5, "replay": 59.7}]})
+	assert_eq(LevelComplete.time_sum(carry, 2, false), "\u20661:59 + 1:00 = 2:59\u2069")
+	assert_eq(LevelComplete.time_sum(carry, 3, false), "\u20662:59 + 1:02 = 4:01\u2069", "241.2 seconds")
+	assert_eq(LevelComplete.time_sum({}, 0, false), "\u20660:00 + 0:00 = 0:00\u2069", "no times")
+
+
+## The total is what a stopwatch shows: 17.6 + 1.7 and 17.9 + 1.9 are 39.1
+## seconds. Parts rounded down by themselves gave "0:34 + 0:02 = 0:36".
+func test_the_total_of_the_times_does_not_fall_behind() -> void:
+	var timing: Dictionary = WaveClock.clean_summary({"waves": [{"plan": 17.6, "replay": 1.7}, {"plan": 17.9, "replay": 1.9, "auto": true}]})
+	assert_near(float(timing["total"]), 39.1, "the real time")
+	assert_eq(LevelComplete.time_sum(timing, 0, false), "\u20660:17 + 0:02 = 0:19\u2069")
+	assert_eq(LevelComplete.time_sum(timing, 1, false), "\u20660:18 + 0:02 = 0:20\u2069 (auto-pulse)")
+	assert_eq(LevelComplete.time_sum(timing, 2, false), "\u20660:35 + 0:04 = 0:39\u2069")
+	# Each row is the row a screen reader hears.
+	var heard: Array[PackedStringArray] = WaveClock.result_rows(timing)
+	assert_eq(heard[0][1], "0:17 planning + 0:02 replay = 0:19")
+	assert_eq(heard[1][1], "0:18 planning + 0:02 replay = 0:20 (auto-pulse)")
+	assert_eq(heard[2][1], "0:39 (planning 0:35, replay 0:04)")
 
 
 ## "[+] Kin" in a Hebrew sentence: the name and its sign are drawn as the tray

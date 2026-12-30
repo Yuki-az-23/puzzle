@@ -4,7 +4,8 @@ extends "res://tests/test_base.gd"
 ## lead's level when the save has one (first world design Part L:
 ## SaveManager.first_stretch_lead() above 0 wins), else the title. The save
 ## shapes below go through a real SaveManager on a scratch file, never the
-## player's save.
+## player's save. What Continue says about itself (its description and its
+## tooltip) follows the same route: route_level() and continue_hint().
 
 const CreatorSplash := preload("res://src/menus/creator_splash.gd")
 const SaveManagerScript := preload("res://src/levels/save_manager.gd")
@@ -68,6 +69,52 @@ func test_route() -> void:
 	assert_eq(CreatorSplash.route_target(1, true), &"title", "one star: the title")
 	assert_eq(CreatorSplash.route_target(0, false), &"title", "no level 1 file: the title")
 	assert_eq(CreatorSplash.route_target(5, false), &"title", "stars and no file: the title")
+
+
+## The level Continue opens, 0 for the title: the one number that the
+## route, the navigation and the button's description are all read from.
+func test_route_level() -> void:
+	assert_eq(CreatorSplash.route_level(0, true), 1, "no star and a level 1 file: level 1")
+	assert_eq(CreatorSplash.route_level(1, true), 0, "one star: the title")
+	assert_eq(CreatorSplash.route_level(0, false), 0, "no level 1 file: the title")
+	assert_eq(CreatorSplash.route_level(7, true, 4), 4, "a lead wins over the stars")
+	assert_eq(CreatorSplash.route_level(0, true, 2), 2, "and over level 1")
+	assert_eq(CreatorSplash.route_level(3, false, 2), 2)
+	assert_eq(CreatorSplash.route_level(3, true, -1), 0, "a lead below 0 is none")
+	for stars: int in [0, 1, 9]:
+		for has_one: bool in [true, false]:
+			for lead: int in [-1, 0, 2, GameTypes.FIRST_STRETCH_LAST]:
+				var level: int = CreatorSplash.route_level(stars, has_one, lead)
+				assert_eq(CreatorSplash.route_target(stars, has_one, lead), &"game" if level > 0 else &"title",
+					"stars %d, level 1 %s, lead %d: the screen is the level's board or the title" % [stars, has_one, lead])
+
+
+## Continue said "Opens the title screen." wherever it led. It says where it
+## leads, in the words of the title's Play button.
+func test_continue_says_where_it_leads() -> void:
+	assert_eq(CreatorSplash.continue_hint(1, "First Pulse"), "Starts level 1, First Pulse.")
+	assert_eq(CreatorSplash.continue_hint(2, "Downstream"), "Starts level 2, Downstream.")
+	assert_eq(CreatorSplash.continue_hint(0, ""), "Opens the title screen.")
+	assert_eq(CreatorSplash.continue_hint(0, "First Pulse"), "Opens the title screen.", "no level: the name is not read")
+
+
+## The saves of test_migrated_save... and test_saves_without_a_lead...: the
+## hint names the level the route opens.
+func test_the_hint_follows_the_save() -> void:
+	var fresh: Node = _manager()
+	var level: int = CreatorSplash.route_level(fresh.total_stars(), true, fresh.first_stretch_lead(Callable(self, "_all")))
+	assert_eq(CreatorSplash.continue_hint(level, "First Pulse"), "Starts level 1, First Pulse.", "a fresh save")
+	fresh.record_result(1, 100, 1)
+	level = CreatorSplash.route_level(fresh.total_stars(), true, fresh.first_stretch_lead(Callable(self, "_all")))
+	assert_eq(CreatorSplash.continue_hint(level, "First Pulse"), "Opens the title screen.", "a save with a star")
+	_managers.erase(fresh)
+	fresh.free()
+	_delete_file()
+	_seed_save(4, {"stars_1": 2, "stars_5": 1, "best_5": 400})
+	var returning: Node = _manager()
+	level = CreatorSplash.route_level(returning.total_stars(), true, returning.first_stretch_lead(Callable(self, "_all")))
+	assert_eq(level, 2)
+	assert_eq(CreatorSplash.continue_hint(level, "Downstream"), "Starts level 2, Downstream.", "a returning save with a lead")
 
 
 ## A lead of 0 (or below, never written) routes exactly as before the lead.

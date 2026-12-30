@@ -3,7 +3,10 @@
 #   dist/index.html   the landing page (docs/landing/index.html in a document skeleton)
 #   dist/404.html     the not-found page
 #   dist/favicon.png  the site icon (the export's icon; also as favicon.ico)
-#   dist/play/        the Godot web export ("Web" preset in export_presets.cfg)
+#   dist/play/        the Godot web export ("Web" preset in export_presets.cfg),
+#                     with our service worker, which carries our offline page
+#                     (src/play-sw.js, src/play-offline.html, put there by
+#                     scripts/offline-page.mjs)
 #
 # Usage: bash deploy/site/scripts/build-site.sh   (from anywhere)
 #   GODOT=/path/to/Godot   overrides the Godot binary
@@ -96,18 +99,31 @@ else
   node "$SITE_DIR/scripts/pack.mjs" "$DIST/play/index.wasm" "$DIST/play/index.pck"
 fi
 
-# ---- the game's service worker ---------------------------------------------------
+# ---- the game's service worker and its offline page ------------------------------
 # Replace the worker the export writes with src/play-sw.js (it leaves the game
 # files to the HTTP cache, takes over at once and clears the caches of Godot's
 # cache-first worker, which kept phones on their first copy of the game). Its
-# header says why. The
-# engine registers it by this name, so the export must still write one (the
-# PWA option in export_presets.cfg).
+# header says why. The engine registers it by this name, so the export must
+# still write one (the PWA option in export_presets.cfg).
+# The worker shows the offline page when the start page cannot be fetched. The
+# engine's page says the game needs a connection "to run for the first time",
+# and this game needs one each time it starts, so the page is ours
+# (src/play-offline.html). offline-page.mjs writes the page's text into the
+# worker, so the worker fetches and stores no page and a browser that has the
+# worker has the page; a worker that fetched it could miss the one request and
+# keep an old page for good. It also copies our page over the export's
+# index.offline.html, which nothing asks for any more but which is deployed.
+# It fails (and so does this build) unless the worker has the page's
+# placeholder exactly once and the worker it built is whole.
 if [[ ! -s "$DIST/play/index.service.worker.js" ]]; then
   echo "build-site: the export wrote no play/index.service.worker.js (is the PWA option off?)" >&2
   exit 1
 fi
-cp "$SITE_DIR/src/play-sw.js" "$DIST/play/index.service.worker.js"
+if [[ ! -s "$DIST/play/index.offline.html" ]]; then
+  echo "build-site: the export wrote no play/index.offline.html (is the PWA option off?)" >&2
+  exit 1
+fi
+node "$SITE_DIR/scripts/offline-page.mjs" "$DIST/play"
 
 # Cloudflare refuses a static file over 25 MiB: fail here, not at deploy.
 LIMIT=$((25 * 1024 * 1024))

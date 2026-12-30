@@ -788,7 +788,7 @@ func _visit_hints() -> void:
 		_begin("game_hint_nudge")
 		await _play_wave(board, true)
 		var line: String = (board.find_child("Status", true, false) as Label).text
-		if not line.contains(OPEN + "This wave needs a change." + CLOSE):
+		if not line.contains(OPEN + "The hint has a change." + CLOSE):
 			_missed("game_hint_nudge", "game_hint_nudge | - | hint | the line does not point at the hint: %s" % line)
 		_scan()
 

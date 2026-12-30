@@ -558,6 +558,10 @@ func _test_a_caption() -> void:
 	var plate: Control = announcer.find_child("Toast", true, false)
 	announcer.set("toast_enabled", true)
 	await _level(14)
+	# The board keeps captions off its buttons (caption_place()); a lesson's box
+	# still lies on one, as this one does without the board's place.
+	_screen().remove_from_group(&"caption_place")
+	announcer.call("drop_captions")
 	var settings: Control = _screen().find_child("SettingsButton", true, false)
 	for which: String in ["", " that has just gone by itself", " that has gone and come back"]:
 		_events.emit_signal("announce", "Observer for Amplitude, row 4, column 7, needs 18 in total.")
@@ -599,6 +603,10 @@ func _test_fingers_on_a_caption() -> void:
 	var plate: Control = announcer.find_child("Toast", true, false)
 	announcer.set("toast_enabled", true)
 	await _level(5)
+	# A board in its wings keeps captions off its cells (SRAnnouncer, A PLACE
+	# OF ITS OWN). The fingers' rules must hold wherever a box does lie on one,
+	# so this board names no place and the box stands over its first row.
+	_screen().remove_from_group(&"caption_place")
 	for slides: bool in [true, false]:
 		announcer.call("drop_captions")
 		_events.emit_signal("announce", "Observer for Amplitude, row 4, column 7, needs 18 in total. ".repeat(4))

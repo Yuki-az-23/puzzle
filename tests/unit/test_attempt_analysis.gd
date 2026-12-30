@@ -262,6 +262,60 @@ func test_density_cap_that_cost_the_win_comes_first() -> void:
 	assert_true(str(short["try"]).contains("A Kin keeps at most 9, and 3 were lost there: let fewer particles meet at one Kin."), str(short["try"]))
 
 
+## "This cost the win." stands under a Kin's note only where the try could have
+## been won without that loss: what was lost at the Kins covers all that was
+## short, and nothing else kept the try from being won.
+func test_a_cap_smaller_than_what_was_short_did_not_cost_the_win() -> void:
+	var red: int = GameTypes.ParticleType.RED
+	var blue: int = GameTypes.ParticleType.BLUE
+	var one: LevelData = make_level({"collection_zones": [collector([6, 3], ["red"], 20)]})
+	var two: LevelData = make_level({
+		"sources": [source([0, 3], "red", "right", [1]), source([0, 5], "blue", "right", [1])],
+		"collection_zones": [collector([6, 3], ["red"], 9), collector([6, 5], ["red", "blue"], 9)],
+	})
+	var combo: LevelData = make_level({"collection_zones": [collector([6, 3], ["red"], 20)], "required_combos": ["perfect_loop"]})
+	var cases: Array = [
+		# [what, level, [[type, lost at a Kin]], [short of each Observer], cost the win]
+		["1 lost, 11 short", one, [[red, 1]], [11], false],
+		["3 lost, 3 short", one, [[red, 3]], [3], true],
+		["2 and 2 lost, 3 short", one, [[red, 2], [red, 2]], [3], true],
+		["3 lost, 3 short of each of two", two, [[red, 3]], [3, 3], false],
+		["6 lost, 3 short of each of two", two, [[red, 6]], [3, 3], true],
+		["blue cannot fill a red Observer", two, [[red, 1], [blue, 5]], [3, 0], false],
+		["blue fills the second, too little red for the first", two, [[red, 2], [blue, 5]], [3, 1], false],
+		["red for the first, blue for the second", two, [[red, 3], [blue, 1]], [3, 1], true],
+		["enough, but a combo is missing as well", combo, [[red, 3]], [3], false],
+	]
+	for case: Array in cases:
+		var level: LevelData = case[1]
+		var capped: Array = []
+		for lost: Array in case[2]:
+			capped.append({"cell": [3, 1 + capped.size()], "units": lost[1], "type": lost[0], "merges": 1})
+		var zones: Array = []
+		for index: int in (case[3] as Array).size():
+			var need: int = level.collectors[index].required
+			zones.append({"zone_index": index, "pos": [6, 3 + 2 * index], "delivered": need - int(case[3][index]), "required": need, "waiting": 0, "need": need})
+		var analysis: Dictionary = AttemptAnalysis.analyse(level, _attempt([_record(0, {"capped": capped})], {"zones": zones}))
+		var cap: Dictionary = _find(analysis, "cap")
+		assert_eq(cap.get("cost_text"), "This cost the win." if case[4] else "", str(case[0]))
+		assert_eq(cap.get("costs"), AttemptAnalysis.COST_WIN if case[4] else &"", str(case[0]))
+
+
+## Only the board at a pulse is known: a player who placed the piece and took
+## it back before the pulse is not told that they never placed it.
+func test_a_piece_taken_back_before_the_pulse_was_placed() -> void:
+	var level: LevelData = make_level({
+		"sources": [source([0, 3], "red", "right", [2])], "collection_zones": [collector([3, 5], ["red"], 2)],
+		"solution": [{"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [3, 3], "dir": "down"}]}]})
+	var session: GameSession = GameSession.create(level)
+	assert_true(session.place_operator(GameTypes.OpType.ADDER, Vector2i(2, 2), GameTypes.DIR_RIGHT) and session.remove_operator(Vector2i(2, 2)))
+	while not session.is_finished:
+		session.resolve_pulse()
+	var used: Dictionary = AttemptAnalysis.analyse_session(session)
+	var note: Dictionary = _find(used, "unused")
+	assert_eq(note.get("title", "" if note.is_empty() else "?"), "No Kin [+] stood on the board at a pulse. The best play uses it.")
+
+
 func test_density_cap_carries_the_perfect_bonus_it_spoiled() -> void:
 	# Collected, nothing lost, in band: only the cap spoiled the perfect turn.
 	var spoiled: Dictionary = _record(0, {"perfect": false, "perfect_bonus": 0,

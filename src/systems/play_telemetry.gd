@@ -91,15 +91,17 @@ extends Node
 ##     unlinked id (_separate_from_results()).
 ##   - delete_my_data(): empties the queue and gives the player a new tester
 ##     id at once (so a level finished meanwhile goes under the new id), then
-##     sends DELETE /api/testers/<id> for every remembered id. An id leaves
-##     the list on 2xx or 404; a failed one stays for the next try. When a
+##     sends DELETE /api/testers/<id> for every remembered id, every id still
+##     owed (below) and the one it had until now. An id leaves
+##     the list on 2xx alone (the server answers 204 for an id it does not
+##     know, so a 404 is not its answer); a failed one stays for the next try. When a
 ##     request for a deleted id (attempts or link) answers or times out after
 ##     that, the DELETE is sent again, so a batch that was on its way cannot
 ##     bring the tester back. It emits delete_finished(ok) once all answered
 ##     (a DELETE with no answer after REQUEST_TIMEOUT_MSEC counts as failed).
 ##   - A DELETE THAT FAILED IS OWED. The ids delete_my_data() asked the
 ##     server to delete are kept in the queue file ("delete_pending") until
-##     the server answers 2xx or 404 for each. retry_deletes() sends DELETE
+##     the server answers 2xx for each. retry_deletes() sends DELETE
 ##     again for every id still owed: at each launch (_ready()) and at each
 ##     start of a level, whatever the sharing level and the age answer, with
 ##     nobody pressing anything. So a "No" to the age question given offline
@@ -148,8 +150,9 @@ extends Node
 ##
 ## The node finds itself for others through the group GROUP ("telemetry").
 
-## delete_my_data() ended: `ok` is false when the server could not be reached
-## or refused, true when the data is gone (or there was none).
+## delete_my_data() ended: `ok` is false when the server did not confirm
+## every delete (not reached, or refused), true when the data is gone (or
+## there was none: deleted_sent_data()).
 signal delete_finished(ok: bool)
 
 const PlayReport := preload("res://src/systems/play_report.gd")
@@ -256,6 +259,8 @@ var _delete_pending: Array[String] = []
 var events_reads: int = 0
 ## Client ids of a refused batch, sent again one at a time.
 var _solo: Dictionary[String, bool] = {}
+## Whether the last delete_my_data() knew of a tester id sent before it.
+var _deleted_sent: bool = false
 ## DELETE answers still awaited by delete_my_data(), and whether all were ok.
 var _delete_left: int = 0
 var _delete_ok: bool = true
@@ -507,10 +512,12 @@ func delete_my_data() -> bool:
 	var manager: Node = _settings()
 	var current: String = str(manager.get(&"tester_id")) if manager != null else ""
 	var targets: Array[String] = _sent_testers.duplicate()
-	if PlayReport.is_uuid(current) and current not in targets:
-		targets.append(current)
-	# Kept until the server confirms, so a failed one is tried again.
-	_sent_testers = targets.duplicate()
+	_deleted_sent = not targets.is_empty()
+	# Asked for too, but not data this browser is known to have sent: the
+	# deletes still owed and the current id.
+	for tester: String in _delete_pending + ([current] as Array[String]):
+		if PlayReport.is_uuid(tester) and tester not in targets:
+			targets.append(tester)
 	# From now on new attempts go under a new id; the old ones are deleted.
 	if manager != null:
 		manager.call(&"renew_tester_id")
@@ -537,6 +544,13 @@ func delete_my_data() -> bool:
 		delete_finished.emit(false)
 		return false
 	return true
+
+
+## Whether the last delete_my_data() had anything to delete: this browser
+## remembered a tester id that it had sent (an id never sent is asked for too,
+## also a second time when its delete failed, but is no data). Settings words its answer by it.
+func deleted_sent_data() -> bool:
+	return _deleted_sent
 
 
 ## Sends DELETE again for every tester id whose delete the server has not
@@ -662,7 +676,9 @@ func _on_done(id: int, status: int) -> void:
 				_linked_tester = tester
 				_save_queue()
 		KIND_DELETE:
-			var ok: bool = status == 404 or (status >= 200 and status < 300)
+			# Only a 2xx: the server answers 204 for an unknown id too, so a 404
+			# comes from something else on the way, and nothing was deleted.
+			var ok: bool = status >= 200 and status < 300
 			if ok:
 				_sent_testers.erase(tester)
 				_delete_pending.erase(tester)

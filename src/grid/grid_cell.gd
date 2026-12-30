@@ -1719,18 +1719,10 @@ func _draw_source(canvas: CanvasItem, center: Vector2, extent: float) -> void:
 	mesh.arrow(tip + facing * rim, facing, length + rim * 2.5, width + rim * 3.0, Color(0.0, 0.0, 0.0, 0.8))
 	mesh.arrow(tip, facing, length, width, Color.WHITE)
 	mesh.draw(canvas)
-	# The particle it emits. A density digit that would be under the text
-	# floor is drawn here at the floor (SMALL CELLS in the header), not by
-	# the icon.
-	var digit_size: int = labels[&"digit_size"] as int
-	var icon_at: Vector2 = origin + (labels[&"icon_at"] as Vector2)
+	# The particle it emits, with its number.
 	Particle.draw_icon(
-		canvas, icon_at, labels[&"icon_radius"] as float, source_type,
-		GameTypes.ParticleState.DRIFTING, str(source_density) if (labels[&"digit_shown"] as bool) and digit_size == 0 else "")
-	if digit_size > 0:
-		ThemePalette.draw_text_centered(
-			canvas, icon_at, str(source_density), digit_size,
-			Particle.DIGIT_COLOR, maxi(3, digit_size / 4), Particle.DIGIT_OUTLINE)
+		canvas, origin + (labels[&"icon_at"] as Vector2), labels[&"icon_radius"] as float, source_type,
+		GameTypes.ParticleState.DRIFTING, icon_label(labels, source_density))
 	# How many particles the upcoming turn emits, behind the arrow and off
 	# the orb; "x0" (dim) when it is silent this wave, so a waiting Emitter
 	# is told apart from a firing one.
@@ -1739,6 +1731,14 @@ func _draw_source(canvas: CanvasItem, center: Vector2, extent: float) -> void:
 	if count_rect.has_area():
 		var count_color: Color = ThemePalette.text() if source_next_count > 0 else ThemePalette.text_dim()
 		ThemePalette.draw_text_centered(canvas, origin + count_rect.get_center(), _emitter_count(extent), corner_size, count_color, text_rim())
+
+
+## The number an Emitter's particle writes ("" for none), from its
+## emitter_labels(). The icon writes it itself at every size (never under the
+## text floor, BeadNumbers.text_px()), so that the high contrast drawing
+## leaves out its core and its pattern under it. Pure.
+static func icon_label(labels: Dictionary, density: int) -> String:
+	return str(density) if (labels[&"digit_shown"] as bool) else ""
 
 
 ## The dark rim of a count or a tag in a cell's corner (px): in high contrast
@@ -1790,8 +1790,8 @@ func _emitter_layout(extent: float) -> Dictionary:
 ##                down) or under it
 ##   digit_size, digit_rect, digit_shown
 ##                the density digit's size at the floor and its glyph box on
-##                the bead; the size is 0 where the icon draws its own digit
-##                (a roomy cell). Not shown for density 1, nor where it would
+##                the bead; the size is 0 where the digit follows the bead's
+##                size (a roomy cell). The icon writes it (icon_label()). Not shown for density 1, nor where it would
 ##                lie on the count (a cell under 20 px, a small phone held
 ##                sideways): the count is the one a player plans with
 static func emitter_labels(extent: float, facing: Vector2, count_text: String, density: int = 1) -> Dictionary:

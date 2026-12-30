@@ -3,12 +3,12 @@
   "number": 57,
   "name": "Hot and Cold",
   "world": 4,
-  "intro": "An Observer you leave waiting asks for one more.",
+  "intro": "A waiting Observer you skip asks for one more.",
   "hint": "Both gauge ends are close: Echo heats, Tide cools, a Prism turns particles too small to break. Feed the waiting Amplitude Observer. When many Amplitude come, move the Echo onto Frequency; when few come, move it back.",
-  "cue": "New: a skipped Observer asks for more.",
+  "cue": "New: one Observer asks more if skipped.",
   "tutorial": [
     {
-      "caption": "Skip an [collector:Observer]: | it asks for one more",
+      "caption": "Skip a waiting [collector:Observer]: | it asks for one more",
       "cue": "collect",
       "demo": {
         "grid_size": [5, 3],

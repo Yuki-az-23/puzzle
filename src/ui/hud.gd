@@ -187,6 +187,9 @@ extends Control
 ##   wrapped one (every phone's, 2026-12-24: the stars stood 30 px left of the
 ##   title) the line stays on the plan's rect, which has the room for it
 ##   (_count_line_of()), and the parts of that row move inside it.
+##   A row without the score needs no move: its parts are no wider than what
+##   they show, the wave readout too (WaveIndicator CENTRED), so the flow
+##   centres them.
 ##   The wings stay as planned.
 ##
 ## REVEAL (simpler start, src/systems/hud_reveal.gd): the board calls
@@ -357,7 +360,9 @@ extends Control
 ## with no key is left out; Restart is not on it). It follows refresh_key_hints() (bindings, key
 ## hints coming or going), apply_reveal(), the language and the theme. It
 ## is hidden while key hints are (a touch phone), and it is the first part
-## to give way (BoardLayout's key_line step).
+## to give way (BoardLayout's key_line step). While a lesson is open
+## (set_lesson_open()) it keeps its room and is not drawn: its keys do
+## nothing then, and the bottoms of its caps looked out under the card.
 ## refresh_key_hints() reads the keys from KeyBindings. It runs when the
 ## HUD is built and whenever the mode changes; call it after the bindings
 ## change and when key hints come back (the board does both). While key
@@ -573,6 +578,8 @@ var rewind_control: RewindControl = null
 ## controls, written as words with caps; hidden while key hints are.
 var key_line: RichTextLabel = null
 var _key_line_wanted: bool = false
+## The board's lesson is open (set_lesson_open()).
+var _lesson_open: bool = false
 var _button_row: HFlowContainer = null
 ## The replay face shows its sign without "Skip" (PULSE WORD).
 var _skip_bare: bool = false
@@ -780,11 +787,45 @@ func arrangement() -> StringName:
 	return StringName(layout_plan().get(&"arrangement", &""))
 
 
+## The head of the leading wing in the window's coordinates (WINGS): the row
+## of Levels and the level's name, as wide as the wing; Rect2() while the board
+## is stacked. A caption lies there (GameBoard.caption_place(); SRAnnouncer, A
+## PLACE OF ITS OWN): every other end of a window in wings is cells or what is
+## pressed.
+func wing_head() -> Rect2:
+	var plan: Dictionary = layout_plan()
+	if StringName(plan.get(&"arrangement", &"")) != BoardLayout.WINGS:
+		return Rect2()
+	var parts: Dictionary = plan.get(&"wing_parts", {}) as Dictionary
+	var wing: Rect2 = (plan.get(&"rects", {}) as Dictionary).get(&"wing_left", Rect2())
+	if not parts.has(&"levels") or not wing.has_area():
+		return Rect2()
+	var row: Rect2 = parts[&"levels"]
+	if parts.has(&"level_line"):
+		row = row.merge(parts[&"level_line"] as Rect2)
+	return get_global_transform() * Rect2(wing.position.x, row.position.y, wing.size.x, row.size.y)
+
+
 ## The help sentence (the board's status line, "Status"; THE HELP SENTENCE in
 ## the header): above the board on its axis, or under the level's name in the
 ## leading wing; its tooltip and accessible name are always the whole line.
 func help_label() -> Label:
 	return _status_label
+
+
+## Where the help sentence's lines are drawn, in the window's coordinates;
+## Rect2() while it says nothing.
+func help_lines() -> Rect2:
+	if _status_label.text.is_empty() or not _status_label.is_visible_in_tree():
+		return Rect2()
+	var drawn: Rect2 = _status_label.get_global_rect()
+	var high: float = 0.0
+	for line: int in _status_label.get_visible_line_count():
+		high += _status_label.get_line_height(line)
+	if _status_label.vertical_alignment == VERTICAL_ALIGNMENT_CENTER:
+		drawn.position.y += (drawn.size.y - high) * 0.5
+	drawn.size.y = high
+	return drawn
 
 
 ## "Level 7: The Perfect Loop", written whole in whatever room there is
@@ -1295,7 +1336,7 @@ func refresh_key_hints() -> void:
 	_show_pulse_face()
 	# The hint's marks are on the board and its words in the help sentence
 	# (GameBoard._hint_words()); the level's own hint text is part of this
-	# description too, through set_hint_note().
+	# description while the first press would write it (set_hint_note()).
 	var hint_note: String = "" if _hint_note.is_empty() else " %s" % _hint_note
 	var hint_text: String = I18n.t("Shows a hint on the board; each press shows more. Hints are free.")
 	hint_button.accessibility_description = hint_text + shortcut_text(KeyBindings.HINT) + hint_note
@@ -1508,6 +1549,18 @@ func _refresh_key_line() -> void:
 		key_line.visible = false
 
 
+## KEY LINE: the board says when its lesson opens and closes. Nothing is laid
+## out again: the line stands where the last plan put it.
+func set_lesson_open(open: bool) -> void:
+	if _lesson_open == open:
+		return
+	_lesson_open = open
+	if key_line != null:
+		var lined: bool = StringName(_plan.get(&"arrangement", &"")) != BoardLayout.WINGS \
+				and _key_line_wanted and (_plan.get(&"rects", {}) as Dictionary).has(&"key_line")
+		key_line.visible = lined and not open
+
+
 ## REVEAL: whether the control with node name `id` is shown by the last
 ## apply_reveal() (true for every id before it, and for ids it does not
 ## manage).
@@ -1703,6 +1756,7 @@ func _build() -> void:
 	_count_line = _header_flow("CountLine")
 	wave_indicator = WaveIndicator.new()
 	wave_indicator.name = "WaveIndicator"
+	wave_indicator.centred = not _wings
 	wave_indicator.total_changed.connect(_queue_relayout)
 	_count_line.add_child(wave_indicator)
 	observers_readout = ObserversReadout.new()
@@ -2665,8 +2719,9 @@ func _apply_plan(plan: Dictionary, view: Vector2, form: StringName, fs: float) -
 	_fit_help_text()
 	_place_controls(plan, rects, view, form)
 	_fit_pulse(rects.get(&"pulse"), float(plan.get(&"control_scale", fs)))
-	key_line.visible = not wings and _key_line_wanted and rects.has(&"key_line")
-	if key_line.visible:
+	var lined: bool = not wings and _key_line_wanted and rects.has(&"key_line")
+	key_line.visible = lined and not _lesson_open
+	if lined:
 		_put(key_line, rects[&"key_line"])
 
 
@@ -3097,6 +3152,8 @@ func _align_header() -> void:
 	for line: HFlowContainer in [_count_line, _combo_line]:
 		if line != null:
 			line.alignment = flow
+	if wave_indicator != null:
+		wave_indicator.centred = not _wings
 
 
 ## HEADER TEXT, THE SCORE'S ROOM (pure): how far a centred one-line count

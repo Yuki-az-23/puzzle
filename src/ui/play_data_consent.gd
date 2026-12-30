@@ -55,8 +55,8 @@ extends Control
 ##     (mode_to_ask()). "No" moves the player to Level counts only
 ##     (SettingsManager), PlayTelemetry deletes what this browser sent (the
 ##     "Delete my play data" path), and the card says both ("Play data:
-##     Level counts only." then AGE_NO_DELETES). When that delete cannot
-##     reach the server, AGE_DELETE_FAILED is said instead of AGE_NO_DELETES
+##     Level counts only." then AGE_NO_DELETES). When the server does
+##     not confirm that delete, AGE_DELETE_FAILED is said instead of AGE_NO_DELETES
 ##     (the request could not even start) or by the title screen when the
 ##     answer comes (title_screen.gd; the card is gone by then).
 ##     PlayTelemetry sends that delete again by itself.
@@ -220,8 +220,9 @@ const AGE_ONLY: String = "For players aged 16 and over"
 const AGE_ONLY_NOTE: String = "Results only and Detailed are for players aged 16 and over."
 ## Said after "No" from a player who was at Results only or Detailed.
 const AGE_NO_DELETES: String = "What this browser sent before is being deleted."
-## Said when the delete after such a "No" did not reach the server.
-const AGE_DELETE_FAILED: String = "Could not reach the test server. The delete is tried again the next time you play."
+## Said when the server did not confirm the delete after such a "No" (it was
+## not reached, or it refused).
+const AGE_DELETE_FAILED: String = "The test server did not confirm the delete. The delete is tried again the next time you play."
 ## The terms card (the second question).
 const TERMS_TITLE: String = "New in Detailed"
 const TERMS_BODY: String = "New in Detailed: every action on the board with its time, and your language and display settings."
@@ -1012,6 +1013,10 @@ func _fit_body(view: Vector2, inner: float, pad: float, gap: float, gutter: floa
 		shown = maxf(float(BODY_LINES), floorf((room + 0.5) / line)) * line
 	_body_scroll.custom_minimum_size = Vector2(0.0, shown)
 	_set_body_scrolls(scrolls)
+	# Room to spare: the title, the text and the buttons stand further apart,
+	# so the ring of the focused first button is clear of the text's last line.
+	if _body_scroll.visible and room - shown >= 2.0 * float(UiStyle.SPACE_4):
+		_column.add_theme_constant_override(&"separation", int(gap) + UiStyle.SPACE_4)
 	# _set_text_width() keeps each label's height of its last width, which
 	# can be taller than the text now needs: the column gives them their
 	# own heights again, so no text's box lies over the next one.

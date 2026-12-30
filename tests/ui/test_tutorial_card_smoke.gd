@@ -4,7 +4,7 @@ extends SceneTree
 ## card alone (no board; test_hud_layout_smoke.gd opens it on the board).
 ##
 ##   godot --headless --path . --script res://tests/ui/test_tutorial_card_smoke.gd
-##   ... -- row | cells | large | languages | wide | control | shown    (one pass)
+##   ... -- row | cells | large | languages | wide | control | answer | keys | shown    (one pass)
 ##
 ## A step is right when TutorialCard.problems() (tests/tutorial_card.gd) is
 ## empty: the card inside the window; every part whole on the card and none
@@ -25,6 +25,9 @@ extends SceneTree
 ##              step is open; a window that changes its size
 ##   ANSWER     a tap on the control a step frames goes on, and closes the
 ##              lesson after its last step
+##   KEYS       on the board, at 1280x720 and 960x540: the board's key line is
+##              not drawn while the lesson is open and is back, at its place,
+##              by every way it closes
 ##   SHOWN      the frame goes round what a control shows, not round the
 ##              room it keeps free for a longer score
 ##
@@ -44,6 +47,8 @@ const KeyHints := preload("res://src/ui/key_hints.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 
 const SCRATCH_SETTINGS: String = "user://test_tutorial_card_settings.cfg"
+const SCRATCH_SAVE: String = "user://test_tutorial_card_save.cfg"
+const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const TWO_WINDOWS: Array[Vector2] = [Vector2(360.0, 640.0), Vector2(752.0, 290.0)]
 const TOUCH: float = 44.0
 
@@ -95,7 +100,7 @@ func _run() -> void:
 	var only: PackedStringArray = OS.get_cmdline_user_args()
 	var passes: Dictionary[String, Callable] = {
 		"row": _test_row, "cells": _test_cells, "large": _test_large, "languages": _test_languages,
-		"wide": _test_wide, "control": _test_control, "answer": _test_answer, "shown": _test_shown,
+		"wide": _test_wide, "control": _test_control, "answer": _test_answer, "keys": _test_keys, "shown": _test_shown,
 	}
 	for pass_name: String in passes:
 		if only.is_empty() or only.has(pass_name):
@@ -458,6 +463,78 @@ func _test_answer() -> void:
 		pulse.queue_free()
 		await _frames(2)
 		_check_no_errors(where)
+
+
+## The keys of the board's last line do nothing while a lesson is open, and the
+## bottoms of its caps looked out under the card: it is not drawn then. It
+## keeps its room (the plan does not change) and comes back with every way out.
+func _test_keys() -> void:
+	_touch(false)
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
+	var saves: Node = root.get_node(^"SaveManager")
+	var real_path: String = saves.get(&"save_path")
+	saves.set(&"save_path", SCRATCH_SAVE)
+	saves.call(&"load_from_disk")
+	saves.call(&"mark_all_tutorials_seen")
+	for view: Vector2 in [Vector2(1280.0, 720.0), Vector2(960.0, 540.0)]:
+		_holder.size = view
+		# 29: a card over the whole board; 14: one beside Pulse, answered there.
+		for number: int in [29, 14]:
+			var board: Control = (load(BOARD_SCENE) as PackedScene).instantiate() as Control
+			board.call(&"setup", {"level_number": number})
+			_holder.add_child(board)
+			await _frames(5)
+			var hud: Control = board.find_child("HUD", true, false) as Control
+			var line: Control = hud.get(&"key_line")
+			var player: TutorialPlayer = board.call(&"get_tutorial")
+			var where: String = "%.0fx%.0f level %d" % [view.x, view.y, number]
+			var kept: bool = ((hud.call(&"layout_plan") as Dictionary)[&"rects"] as Dictionary).has(&"key_line")
+			var before: Rect2 = line.get_global_rect()
+			_check(line.is_visible_in_tree() == kept and (kept or view.x < 1280.0), "%s: with no lesson the key line shows where the plan keeps it (%s)" % [where, kept])
+			for way: String in ["skip", "last", "escape", "back", "tap"]:
+				_check(board.call(&"open_tutorial"), "%s: the lesson opens (%s)" % [where, way])
+				player.finish_animation()
+				await _frames(3)
+				_check(not line.is_visible_in_tree(), "%s: no key line while the lesson is open" % where)
+				_check(((hud.call(&"layout_plan") as Dictionary)[&"rects"] as Dictionary).has(&"key_line") == kept, "%s: the plan is the same" % where)
+				# What lays the HUD out again must not bring it back.
+				hud.call(&"refresh_key_hints")
+				await _frames(3)
+				_check(not line.is_visible_in_tree(), "%s: nor after the HUD was laid out again" % where)
+				match way:
+					"skip":
+						(player.find_child("SkipButton", true, false) as Button).pressed.emit()
+					"last":
+						for step: int in player.step_count():
+							player.finish_animation()
+							(player.find_child("NextButton", true, false) as Button).pressed.emit()
+					"escape":
+						var key: InputEventKey = InputEventKey.new()
+						key.keycode = KEY_ESCAPE
+						key.physical_keycode = KEY_ESCAPE
+						key.pressed = true
+						root.push_input(key, true)
+					"back":
+						board.call(&"handle_back")
+					"tap":
+						if number != 14:
+							board.call(&"close_dialog")
+						for step: int in player.step_count() if number == 14 else 0:
+							player.finish_animation()
+							var at: Vector2 = player.control_frame().get_center()
+							_finger(at, at)
+							await _frames(2)
+				await _frames(3)
+				_check(not player.is_open(), "%s: the lesson closes (%s)" % [where, way])
+				_check(line.is_visible_in_tree() == kept and line.get_global_rect().is_equal_approx(before), "%s: the key line is as before (%s)" % [where, way])
+			board.queue_free()
+			await _frames(2)
+			_check_no_errors(where)
+	saves.call(&"flush")
+	saves.set(&"save_path", real_path)
+	saves.call(&"load_from_disk")
+	if FileAccess.file_exists(SCRATCH_SAVE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SCRATCH_SAVE))
 
 
 ## A press at `from`, lifted at `to`, in the window's own pixels.

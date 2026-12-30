@@ -82,8 +82,11 @@ extends ColorRect
 ##
 ## Settings (ThemePalette): reduced motion freezes the animation and makes
 ## set_chaos() jump, so it is a still image of the current value; high
-## contrast mutes it (STRENGTH_HIGH_CONTRAST, desaturated); a colour-blind
-## mode desaturates the tints and thickens the pattern lines.
+## contrast shows none of it (STRENGTH_HIGH_CONTRAST is 0): the setting
+## promises "a plain dark background", and since the HUD has no panels the
+## readouts stand on this ground itself. The gauge and the spoken texts say
+## the chaos there. A colour-blind mode desaturates the tints and thickens
+## the pattern lines.
 ##
 ## PER-FRAME WORK. `_process` (and `step(delta)`, which tests call with
 ## set_process(false)) runs only while there is something to move: the
@@ -111,7 +114,9 @@ const FLOW_PER_SEC: float = 0.12
 ## One breath of the balance rings, in seconds.
 const BREATH_SECONDS: float = 6.0
 const STRENGTH_NORMAL: float = 1.0
-const STRENGTH_HIGH_CONTRAST: float = 0.45
+## High contrast: no pattern at all (it was 0.45, about six grey levels of
+## rings and contour lines behind the readouts of the wings).
+const STRENGTH_HIGH_CONTRAST: float = 0.0
 ## floor_y while no floor is set: far below any screen.
 const NO_FLOOR: float = 1.0e6
 ## The stage shader's pill slots (u_pill[8]).

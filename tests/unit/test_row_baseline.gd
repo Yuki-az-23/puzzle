@@ -99,3 +99,49 @@ func test_parts_know_the_baseline_of_a_line_of_their_own() -> void:
 	wave.size = Vector2(200.0, 24.0)
 	assert_near(wave.text_baseline(), wave.own_baseline(), "the wave readout alone", 0.001)
 	wave.free()
+
+
+## The wave's pips stand on the middle of the text they follow: the middle of
+## the digits' height on the baseline the text is drawn on, in a taller row
+## (the stars beside it) as on a line of its own, and for a try that ended
+## early (the stop square is cut into its pip's middle).
+func test_the_waves_pips_follow_their_text() -> void:
+	var face: Font = _face()
+	for row_baseline: float in [-1.0, 17.0, 23.0, 26.0] as Array[float]:
+		for ended: bool in [false, true] as Array[bool]:
+			var wave: WaveIndicator = WaveIndicator.new()
+			wave.set_waves(1, 4, false, ended)
+			wave.size = Vector2(320.0, 39.0)
+			wave.row_baseline = row_baseline
+			var plan: Dictionary = wave._layout(wave.size.x)
+			var middle: float = RowBaseline.middle(wave.text_baseline(), face, int(plan[&"px"]))
+			var pips: Array[Rect2] = []
+			pips.assign(plan[&"pips"])
+			assert_eq(pips.size(), 4)
+			for pip: Rect2 in pips:
+				assert_near(pip.get_center().y, middle, "row baseline %.0f, ended %s: the pip %s on the text's middle %.1f" % [row_baseline, ended, pip, middle], 0.5)
+			var tall: float = wave.strip_size(1000.0).y
+			wave.row_baseline = -1.0
+			assert_near(wave.strip_size(1000.0).y, tall, "the readout asks for the same height", 0.001)
+			wave.free()
+
+
+## A readout whose pips stand under its text fills its line: centred it puts
+## that block in the middle, in a wing it leads.
+func test_the_waves_two_lines_are_centred_as_one_block() -> void:
+	for rtl: bool in [false, true] as Array[bool]:
+		var wave: WaveIndicator = WaveIndicator.new()
+		wave.layout_direction = Control.LAYOUT_DIRECTION_RTL if rtl else Control.LAYOUT_DIRECTION_LTR
+		tree.root.add_child(wave)
+		wave.set_waves(0, 12)
+		wave.size = Vector2(230.0, 60.0)
+		assert_eq(wave.narrow_form(230.0), &"under", "the pips stand under the text")
+		var led: Rect2 = wave.drawn_rect()
+		assert_near(led.end.x if rtl else led.position.x, 230.0 if rtl else 0.0, "in a wing it leads", 0.001)
+		wave.set(&"centred", true)
+		var drawn: Rect2 = wave.drawn_rect()
+		assert_near(drawn.get_center().x, 115.0, "right to left %s: %s in the middle" % [rtl, drawn], 2.0)
+		assert_near(drawn.size.x, led.size.x, "as wide as before", 1.0)
+		for pip: Rect2 in wave._layout(230.0)[&"pips"] as Array:
+			assert_true(drawn.grow(0.5).encloses(pip), "the pip %s is inside %s" % [pip, drawn])
+		wave.free()

@@ -199,7 +199,8 @@ static func _side_for(home: Rect2, sideways: bool, size: Vector2, room: Rect2, t
 		if room.has_area() and not room.encloses(rect):
 			faults += 4
 		for other: Rect2 in taken:
-			if other.intersects(rect):
+			# With a gap: a 6 and a 2 whose plates touch read "62".
+			if other.grow(GAP).intersects(rect):
 				faults += 2
 				break
 		if is_free.is_valid() and not is_free.call(rect):

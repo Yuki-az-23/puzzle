@@ -418,3 +418,66 @@ Independent AI reviewers then went through the repaired build six times, with se
 | Wrong or unclear wordings in Russian, Ukrainian, Dutch and Romansh | Corrected; a native speaker has not read them yet |
 
 Still open: the drawn readouts above the board (score, waves, Observers, gauge, best count) are heard when they change, but a listener cannot go to them and read them again. And nobody has listened with a real screen reader yet: VoiceOver on a Mac or an iPhone, or NVDA on Windows, would be the next proof.
+
+## 11. Build 0.43.3: every line true, every picture whole
+
+Prepared from 26 to 30 December 2026. First came your "Repair them" to the small faults that three AI testers had found in the published 0.43.2. Then came your goal: finish, and audit the whole design for honesty and for appearance. So two audits followed: one read every written and spoken line and held it against what the game does; the other looked at pictures of every screen, on phones, tablets and computers, in both looks. Each repair was then attacked by a second reviewer. No rule, score, star or saved progress changes, and the server stays as it is. **It is not published.**
+
+**The faults of the testers**
+
+| What was wrong | What happens now |
+|---|---|
+| In Settings the keys did not move along the tabs as the spoken help says | They do: the tabs are one row, left and right move along it |
+| On the result screen Tab came to a place that says nothing | Tab goes round through everything that can be pressed |
+| Times did not add up ("0:17 + 0:01 = 0:19") | Every total is the sum of what is shown, and the last one is the real time |
+| Continue on the first screen did not say where it leads | "Starts level 1, First Pulse." |
+| Without a connection the installed game promised that it works offline | The page says that the game cannot be reached |
+| R and X could turn or take away a piece that nothing on screen marked | They act only on a marked piece, else they say why not |
+| The text for announcements lay on buttons | It lies where it covers nothing that is pressed, where there is such a place |
+| Tab left the game for the browser's own buttons | It stays in the game |
+
+**The audit of what is said**
+
+| What was not true | What it says now |
+|---|---|
+| "This wave needs a change." on waves that could be won without one | "The hint has a change.", and only where the board does not win as it stands |
+| A lost try sent you back one wave although that wave could not be won either | It names Restart there |
+| "This cost the win." for a loss that did not decide it | Only where it did |
+| "best 2" beside a win with one piece | Only your own number |
+| "You never placed a Prism." to a player who had placed one and taken it back | "No Prism [/] stood on the board at a pulse. The best play uses it." |
+| The rule of a perfect wave was told in part | The whole rule |
+| The Hint button's description gave the hint of another wave | Only the hint that a press would give |
+| "Show all controls" promised every control on every level | It says what it brings |
+| Play data was called deleted where none had been sent under a number, or where the server had not confirmed it | It says which of the two it is |
+| Levels 10, 43 and 57 taught something not quite right | Corrected |
+| Four translations said less about your data than the English | They say the same; native readers have not checked them |
+
+**The audit of what is shown**
+
+| What looked wrong | How it is now |
+|---|---|
+| High contrast had a pattern behind the board | Plain ground |
+| In high contrast numbers on particles stood on a pattern, and small broken-off pieces were black | Plain colour under a number; small pieces show their colour |
+| The white frame round the board ran through the gauge on phones, and had room on some levels only | No level has it: every cell has its own white outline |
+| The selected tab was the weakest box in high contrast | It has the strongest edge |
+| The wave line stood left of the middle, its dots above the middle of the text | Both are centred |
+| The key's number was larger than the piece in a tile, and touched it | The piece comes first; a number only where it fits clear of it |
+| The help for keys shone through an open lesson | It is hidden during a lesson |
+| The frame round a control in a lesson lay on the window's edge | It keeps clear of the edge and of the words |
+| The list of levels opened on half a row | It opens on a whole line, also on the last world |
+| In Settings on a phone held sideways the head changed from tab to tab, and a page opened a few points off | One head (in very large type on the smallest phones it can still differ), and a whole line at the top |
+| A result was squeezed in a wide window, its tables did not line up | It uses the width; the columns line up where they fit |
+| The picture on the title had numbers under other particles | The numbers lie on top |
+| With a keyboard, a stream's count ("x3") covered the arrow of the piece about to be placed | The count moves on along its stream, where it has another place |
+| On phones the text of a result could, rarely, stay tiny after a wrong first measurement | It grows back (at the normal text size) |
+| An announcement on screen (Settings, Screen reader) lay on a control in Settings on most phones held sideways while the status line spoke, on many upright ones, and over the board on Levels and Settings | It stands where nothing is pressed: checked on every Settings tab and every level, in three text sizes |
+
+**Left as it is, and why**
+
+- With the board between its two wings (phones held sideways) an announcement still lies on the Levels button for a few seconds: every other place there is a cell or another button. In a lesson it lies on the row over the card. Any tap takes it away.
+- In a tray of four pieces in the narrow 960 x 540 window the tiles show no key numbers; the line above the board names the keys.
+- With text larger than normal, the rare tiny text of a result on a phone is not caught; it was never seen there.
+- The label "Show all controls" still promises a little more than the text under it.
+- Hebrew, Russian, Ukrainian, Polish, Dutch and Romansh wait for native readers.
+- The landing page's words are unchanged. Cloudflare's visitor counter is still blocked by the site's own rules; that is your decision.
+

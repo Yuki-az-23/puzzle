@@ -19,6 +19,14 @@ extends SceneTree
 ## Part 2, the timing metric on level 60: planning and replay time, held while
 ## the hint, the tutorial or a test hold is up, the resume state, and the
 ## free of the pacer with the board.
+## A sum adds up (_test_sums(); alone with -- --sums): level 11 played with
+## 17.6 s of planning and 1.7 s of replay, then 17.9 s and 1.9 s. What is
+## heard after each wave, the readout's "Planning time" before each pulse and
+## its "Total time" at the end, and the result screen's rows, shown and
+## spoken, are sums of the whole seconds beside them, and the total is the
+## real time of the try in whole seconds (17 + 2 = 19, 18 + 2 = 20, 39;
+## never 36), while the "timing" of level_finished, the navigation and the
+## play report keep the real times (35.5 + 3.6 = 39.1).
 ## Part 1 also checks that every level from 14 on counts down to an
 ## auto-pulse and 1-13 do not (spec 15.36, Task 28; first world Part A).
 ## Part 3, auto-pulse, injected into level 60's loaded LevelData with a short
@@ -77,6 +85,7 @@ const LookLevel := preload("res://src/ui/look/look_level.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const TapGuard := preload("res://src/ui/tap_guard.gd")
+const PlayReport := preload("res://src/systems/play_report.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const MAIN_SCENE: String = "res://src/main/main.tscn"
@@ -219,9 +228,14 @@ func _run() -> void:
 	_events.connect("navigate", func(screen: StringName, params: Dictionary) -> void:
 		_navigations.append({"screen": screen, "params": params}))
 
+	if OS.get_cmdline_user_args().has("--sums"):
+		await _test_sums()
+		_finish()
+		return
 	await _test_every_level()
 	await _test_ended_early()
 	await _test_timing_metric()
+	await _test_sums()
 	await _test_cue_holds_nothing()
 	await _test_auto_pulse_fires()
 	await _test_last_moment_and_early_pulse()
@@ -545,6 +559,99 @@ func _test_timing_metric() -> void:
 # Part 3: auto-pulse
 # ----------------------------------------------------------------------------
 
+## THE TIMES AS SHOWN (WaveClock) on the real board: testers heard "Wave 1
+## took 19 seconds: 17 seconds planning, 1 second replay." on level 11 and
+## read "Total time 0:38 (planning 0:35, replay 0:03)" under two rows of
+## 0:17 + 0:01. Every number is a whole second of the try's own stopwatch:
+## the sums add up and the total does not fall behind the real time.
+func _test_sums() -> void:
+	_section("a time that is a sum adds up")
+	_reset_saves()
+	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_STANDARD)
+	var finished: Array[Dictionary] = []
+	var on_finished: Callable = func(summary: Dictionary) -> void: finished.append(summary)
+	_events.connect("level_finished", on_finished)
+	var board: Control = await _make_board({"level_number": 11})
+	var session: GameSession = _session_of(board)
+	var indicator: WaveIndicator = _indicator_of(board)
+	var pacer: WavePacer = _ready_to_plan(board)
+	_check(session.turns_total == 2 and not pacer.clock.is_auto(), "level 11 has two waves and no countdown (%d)" % session.turns_total)
+	_navigations.clear()
+	var said_from: int = _announced.size()
+	var heard: PackedStringArray = PackedStringArray()
+	var planning: PackedStringArray = PackedStringArray()
+	var times: Array = [[17.6, 1.7], [17.9, 1.9]]
+	for wave: int in 2:
+		board.call("play_solution_step")
+		pacer.step(float(times[wave][0]))
+		planning.append(indicator.accessibility_name)
+		board.call("start_pulse")
+		pacer.step(float(times[wave][1]))
+		board.call("skip_replay")
+		var line: String = ""
+		for index: int in range(said_from, _announced.size()):
+			if _announced[index].contains("Wave %d took" % (wave + 1)):
+				line = _announced[index]
+		heard.append(line)
+		said_from = _announced.size()
+	var records: Array[Dictionary] = pacer.clock.records
+	_check(records.size() == 2 and is_equal_approx(float(records[0]["plan"]), 17.6) and is_equal_approx(float(records[0]["replay"]), 1.7)
+		and is_equal_approx(float(records[1]["plan"]), 17.9) and is_equal_approx(float(records[1]["replay"]), 1.9),
+		"both waves are recorded with their real times: %s" % str(records))
+	_check(heard[0].contains("Wave 1 took 19 seconds: 17 seconds planning, 2 seconds replay. Total so far 19 seconds."),
+		"wave 1 is heard as the sum of its parts, 19.3 s in whole seconds: '%s'" % heard[0])
+	_check(heard[1].contains("Wave 2 took 20 seconds: 18 seconds planning, 2 seconds replay. Total so far 39 seconds."),
+		"wave 2, and the total so far is the sum of the waves and the real 39.1 s in whole seconds: '%s'" % heard[1])
+	_check(planning[0].contains("Planning time 17 seconds.") and planning[1].contains("Planning time 18 seconds."),
+		"the readout's planning time at each pulse is the number the wave's line then names ('%s', '%s')" % [planning[0], planning[1]])
+	_check(session.is_finished and indicator.accessibility_name.contains("Total time 39 seconds."),
+		"the readout's total at the end is that sum too ('%s')" % indicator.accessibility_name)
+	# What is sent and saved keeps the real times.
+	board.call("skip_replay")
+	await _frames(1)
+	var sent: Dictionary = finished[0] if finished.size() == 1 else {}
+	var timing: Dictionary = sent.get("timing", {}) if sent.get("timing") is Dictionary else {}
+	_check(finished.size() == 1 and is_equal_approx(float(timing.get("plan_total", 0.0)), 35.5) and is_equal_approx(float(timing.get("replay_total", 0.0)), 3.6)
+		and is_equal_approx(float(timing.get("total", 0.0)), 39.1) and timing.get("waves") == records,
+		"level_finished carries the real times (%s)" % str(timing))
+	var report: Dictionary = PlayReport.attempt(sent, PlayReport.DETAIL_DETAILED, "00000000-0000-4000-8000-000000000000", "2026-12-26T10:00:00Z", PlayReport.TERMS_VERSION)
+	var report_waves: Array = report.get("waves", [])
+	_check(is_equal_approx(float(report.get("time_total", 0.0)), 39.1) and is_equal_approx(float(report.get("time_plan", 0.0)), 35.5)
+		and is_equal_approx(float(report.get("time_replay", 0.0)), 3.6) and report_waves.size() == 2
+		and is_equal_approx(float((report_waves[0] as Dictionary)["plan"]), 17.6) and is_equal_approx(float((report_waves[0] as Dictionary)["replay"]), 1.7)
+		and is_equal_approx(float((report_waves[1] as Dictionary)["plan"]), 17.9) and is_equal_approx(float((report_waves[1] as Dictionary)["replay"]), 1.9),
+		"the play report sends them: total %s, plan %s, replay %s, waves %s" % [str(report.get("time_total")), str(report.get("time_plan")), str(report.get("time_replay")), str(report_waves)])
+	var params: Dictionary = {}
+	for nav: Dictionary in _navigations:
+		if nav["screen"] == &"level_complete":
+			params = nav["params"]
+	var passed: Dictionary = params.get("timing", {}) if params.get("timing") is Dictionary else {}
+	_check(is_equal_approx(float(passed.get("total", 0.0)), 39.1) and passed.get("waves") == records, "the result screen is given the real times (%s)" % str(passed))
+	await _free(board)
+	_events.disconnect("level_finished", on_finished)
+	# The result screen of that try.
+	var packed: PackedScene = load(COMPLETE_SCENE) as PackedScene
+	var screen: Control = packed.instantiate() as Control
+	screen.call("setup", params)
+	root.add_child(screen)
+	await _frames(2)
+	var grid: GridContainer = screen.find_child("WaveTimes", true, false) as GridContainer
+	var texts: PackedStringArray = PackedStringArray()
+	var spoken: PackedStringArray = PackedStringArray()
+	if grid != null:
+		for child: Node in grid.get_children():
+			if child is Label:
+				texts.append((child as Label).text.replace("\u2066", "").replace("\u2069", "").replace("\u00a0", " "))
+				spoken.append((child as Label).accessibility_name)
+	_check(texts == PackedStringArray(["Wave 1", "0:17 + 0:02 = 0:19", "Wave 2", "0:18 + 0:02 = 0:20", "Total", "0:35 + 0:04 = 0:39"]),
+		"the Summary's time rows add up to the real 39.1 s in whole seconds, and say what was heard: %s" % str(texts))
+	_check(spoken == PackedStringArray(["Wave 1", "0:17 planning + 0:02 replay = 0:19", "Wave 2", "0:18 planning + 0:02 replay = 0:20",
+		"Total time", "0:39 (planning 0:35, replay 0:04)"]), "and so do the rows a screen reader hears: %s" % str(spoken))
+	await _free(screen)
+	_reset_saves()
+	_check_no_errors("on a try whose times have fractions")
+
+
 func _test_auto_pulse_fires() -> void:
 	_section("auto-pulse fires at zero")
 	var board: Control = await _make_board({"level_number": TIMED_LEVEL})
@@ -571,9 +678,9 @@ func _test_auto_pulse_fires() -> void:
 	pacer.step(0.5)  # the first frame: 19.5 s left, shown as 20
 	var starts: int = 0
 	for line: String in _announced:
-		if line.contains("Auto-pulse in"):
+		if line.contains("This wave's countdown is"):
 			starts += 1
-	_check(pacer.clock.phase == WaveClock.PHASE_PLAN and starts == 1 and _last_announcement().contains("Auto-pulse in 20 seconds"),
+	_check(pacer.clock.phase == WaveClock.PHASE_PLAN and starts == 1 and _last_announcement().begins_with("This wave's countdown is 20 seconds long. Pulse earlier"),
 		"the countdown starts and is announced once on the first frame ('%s')" % _last_announcement())
 	face.refresh()
 	_check(face.time_line_text() == "0:20" and not bool(face.current_state()[&"warn"]), "Pulse shows '%s'" % face.time_line_text())
@@ -845,9 +952,9 @@ func _test_countdown_step() -> void:
 	pacer.step(0.5)
 	var start: String = ""
 	for line: String in _announced:
-		if line.contains("Auto-pulse in"):
+		if line.contains("This wave's countdown is"):
 			start = line
-	_check(start.contains("Auto-pulse in 1 minute") or start.contains("Auto-pulse in 60 seconds"),
+	_check(start.contains("This wave's countdown is 1 minute long.") or start.contains("This wave's countdown is 60 seconds long."),
 		"the countdown's start is announced ('%s')" % start)
 	_check(start.ends_with(SETTINGS_LINE) and start.count(SETTINGS_LINE) == 1,
 		"the first countdown of a save adds the Settings sentence once ('%s')" % start)
@@ -868,7 +975,7 @@ func _test_countdown_step() -> void:
 	pacer.step(0.5)
 	var second: String = ""
 	for line: String in _announced:
-		if line.contains("Auto-pulse in"):
+		if line.contains("This wave's countdown is"):
 			second = line
 	_check(not second.is_empty() and not second.contains(SETTINGS_LINE),
 		"the second countdown has no Settings sentence ('%s')" % second)

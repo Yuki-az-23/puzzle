@@ -418,6 +418,13 @@ test("four pill buttons, one active, each with its words and its rule", () => {
   expect(ops.match(/aria-pressed="true"/g)).toHaveLength(1);
 });
 
+test("a pill's rule leaves no last word alone on a line", () => {
+  // At 1280 wide "…that arrive / together." and "…the large / ones." stood
+  // with one word on the second line. The browser balances the two lines.
+  const rule = /\.rule-text\s*{([^}]*)}/.exec(page());
+  expect(rule?.[1] ?? "").toMatch(/text-wrap:\s*balance/);
+});
+
 test("the active pill's rule is in a polite live region", () => {
   expect(openTag("rule")).toMatch(/aria-live="polite"/);
   expect(sectionText("rule")).toBe(`${OPERATORS[0].name} ${OPERATORS[0].sign} ${OPERATORS[0].rule}`);

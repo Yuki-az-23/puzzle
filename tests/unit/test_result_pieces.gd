@@ -10,7 +10,8 @@ const ScoreManager := preload("res://src/systems/score_manager.gd")
 func test_a_score_level_says_pieces() -> void:
 	assert_eq(ParCount.result_text(2, 2), "You used 2 pieces. The best is 2.")
 	assert_eq(ParCount.result_text(3, 2), "You used 3 pieces. The best is 2.")
-	assert_eq(ParCount.result_text(1, 2), "You used 1 piece. The best is 2.", "one piece has its own form")
+	assert_eq(ParCount.result_text(1, 1), "You used 1 piece. The best is 1.", "one piece has its own form")
+	assert_eq(ParCount.result_text(1, 2), "", "fewer than the stored line: 2 is not the best")
 
 
 func test_a_pieces_level_says_what_was_used_and_the_best() -> void:

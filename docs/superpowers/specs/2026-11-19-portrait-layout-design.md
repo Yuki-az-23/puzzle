@@ -192,8 +192,10 @@ Sketch at 390x664 (an iPhone 14's page area in Safari, both bars shown):
   walk the visual rows inside a world and then into the next world; Left/Right
   as today; right to left mirrored.
 - **Settings:** side margins 16; a row that does not fit puts its control
-  under its text, full width; the tab bar wraps to two lines of three, and
-  Up/Down move between its lines; confirmations stack their two buttons
+  under its text, full width; the tab bar wraps to two lines of three
+  (amended 2026-12-29: for the keys it is one row however it is drawn, as its
+  spoken help says: Left/Right walk all the tabs, Down enters the page, Up
+  reaches Back); confirmations stack their two buttons
   (Confirm on top). The Controls tab is hidden on touch phones already.
 - **Result screen:** stacked: the outcome (heading, stars, score) on top,
   never scrolling; the tabs and their scrolling page under it; the buttons

@@ -17,7 +17,10 @@ extends Control
 ##                         15.14). With it, the Summary tab has a "Time"
 ##                         section with the planning + replay time of every
 ##                         wave and the total as sums (grid "WaveTimes",
-##                         time_sum(); spoken: WaveClock.result_rows());
+##                         time_sum(); spoken: WaveClock.result_rows();
+##                         every sum is the sum of the whole seconds written
+##                         beside it, and the total is the real time of the
+##                         try in whole seconds, WaveClock.shown_times());
 ##                         never on a level that stars by pieces.
 ##   rewinds_used: int     rewinds of this attempt (spec 15.19); optional.
 ##                         Above 0 the Breakdown gets the row "Rewinds used"
@@ -65,7 +68,9 @@ extends Control
 ##     never wider than the column, _fit_landscape_stars()),
 ##     the score ("Score", mono, on one line of the column,
 ##     _fit_landscape_score()), the best score ("Best") and the next-star
-##     hint; on a failure the plain-language lead ("Lead") and "Score".
+##     hint; on a failure the plain-language lead ("Lead") and "Score" (with
+##     the best score after it only where a win holds one that this try did
+##     not pass, fail_score_text()).
 ##   - Right, the tabs ("Tabs", buttons with the ButtonTab look) over one
 ##     sunken page ("TabPanel"), each page its own scroll region:
 ##       "Summary" (SummaryScroll / SummaryBody): "Nothing to note." on a 3-star
@@ -230,7 +235,8 @@ extends Control
 ## end in "..." (full name in the tooltip and the accessible name;
 ## _fit_outcome_column()). In every layout the [label, value] grids never break a
 ## word or number: their labels wrap first, and at a large font scale beside
-## the outcome a value goes under its label (_fit_value_grid()).
+## the outcome a value goes under its label (_fit_value_grid()). Where every
+## row fits on one line the grids of a page share one label column.
 ##
 ## UPRIGHT (spec 15.25, UiStyle.portrait_form(), read once when the screen
 ## is built; Main reopens it when the form changes and calls
@@ -335,7 +341,9 @@ extends Control
 ## The best is 2." or "2 pieces: that is the best." ("Par",
 ## ParCount.stars_text()) and what brings the next star ("StarHint": "Win with
 ## 2 pieces for the next star."). Each line is as narrow as keeps its number
-## of lines (_fit_alone()), so no word stands alone on the last one. With
+## of lines (_fit_alone()), so no word stands alone on the last one. In
+## landscape the lines have the panel's width, up to ALONE_WIDTH times the
+## font scale, and the stars get smaller before anything scrolls. With
 ## something to say on Summary (the ending, a locked next level) the tabs are
 ## there as always.
 ##
@@ -353,6 +361,22 @@ extends Control
 ##   Confirm on a focused card turns it over to its advice and back (see
 ##   CARDS). Any key, also one of these, brings back the key hints that the
 ##   pointer dissolved, and does its own job as well (see KEY HINTS).
+##   THE TAB RING: Tab and Shift+Tab walk every shown control that takes the
+##   focus (the tabs, the open page's cards, the buttons), in the order of
+##   the tree, the order Godot walks them by itself, and the last leads to
+##   the first: every stop names both its neighbours (focus_next /
+##   focus_previous; tab_stops(), _link_tab_ring(), written again with the
+##   arrows' neighbours whenever a tab opens or the footer is arranged).
+##   An order with open ends had one silent stop a lap on the web: where a
+##   control's neighbour is the other end of the order and it names none
+##   itself, godot-aria swallows the Tab and gives the focus up, so that the
+##   browser can go on to the rest of the page; the game's page has nothing
+##   there, so no control had the focus, nothing was announced and Enter did
+##   nothing until the next Tab. (Settings, the board and the lessons name
+##   their neighbours too, each for its own order.) A control added to this
+##   screen that takes the focus is in the ring by itself; one that is no
+##   button announces its name when it gets the focus, as the cards do
+##   (test_result_tabs_smoke, `-- --tab`).
 ## Screen readers: each tab's accessible name is "What happened, tab 2 of
 ## 2, selected"; switching tabs is announced; the screen announcement on
 ## arrival is the result (heading, level, score or reasons, the titles of
@@ -439,6 +463,11 @@ const STAR_BASE: float = 56.0
 const PORTRAIT_STAR_MAX: float = 40.0
 ## The same for a result that stands alone upright (ALONE in the header).
 const ALONE_STAR_MAX: float = 60.0
+## Landscape, a result that stands alone: the width of its lines at font
+## scale 1.0 (never past the panel), and the least star size its stars give
+## way to where the window is too low for the lines (_fit_landscape_stars()).
+const ALONE_WIDTH: float = 560.0
+const ALONE_STAR_MIN: float = 20.0
 ## Upright: how much of their type the parts that never scroll give up per
 ## step when the screen does not fit (_squeeze_upright()).
 const SQUEEZE_STEP_MAX: float = 0.5
@@ -588,6 +617,8 @@ var _squeeze: float = 1.0
 ## Upright: frames _squeeze_upright() still looks after the screen fits, as
 ## wrapped text settles its height a frame after its width.
 var _squeeze_checks: int = 0
+## Phones: the type has been given back once in this fit (GROWS BACK).
+var _regrown: bool = false
 ## Sideways: how often this fit followed the tab area (REFITS_MOST).
 var _refits: int = 0
 ## How many of RESCUE_STEPS are taken (phones).
@@ -1137,6 +1168,7 @@ func _build() -> void:
 	add_child(margin)
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_page = margin
+	_page.minimum_size_changed.connect(_on_page_size_asked)
 
 	_panel = PanelContainer.new()
 	_panel.name = "Panel"
@@ -1159,6 +1191,7 @@ func _build() -> void:
 	_columns = columns
 
 	_outcome_box = VBoxContainer.new()
+	_outcome_box.minimum_size_changed.connect(_on_page_size_asked)
 	_outcome_box.name = "Outcome"
 	_outcome_box.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
 	if _portrait and not _sideways:
@@ -1265,6 +1298,8 @@ func _stand_alone() -> void:
 	if _outcome_scroll != null:
 		_outcome_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_outcome_box.size_flags_horizontal = Control.SIZE_EXPAND | Control.SIZE_SHRINK_CENTER
+		_outcome_scroll.resized.connect(_fit_landscape_stars, CONNECT_DEFERRED)
+		_outcome_box.minimum_size_changed.connect(_fit_landscape_stars, CONNECT_DEFERRED)
 	else:
 		_outcome_box.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_CENTER
 		_outcome_box.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
@@ -1529,9 +1564,12 @@ func _build_failure(mistakes_body: VBoxContainer, failure: Dictionary) -> void:
 
 
 ## The score line of a try that was not won. A best score of 0 is left out:
-## it teaches nothing.
+## it teaches nothing. So is one below this try's score: the saved best is
+## the best WIN (the board records a score only for a win), a lost try can
+## score more, and "Score 250. Best score 200." would read as a new best
+## that the line itself denies.
 static func fail_score_text(p_score: int, p_best: int) -> String:
-	if p_best <= 0:
+	if p_best <= 0 or p_score > p_best:
 		return _score_text(p_score)
 	return I18n.t("%s. Best score %s.") % [_score_text(p_score), Shell.format_score(p_best)]
 
@@ -2407,19 +2445,24 @@ func _build_timing(body: VBoxContainer) -> void:
 
 ## The sum of the wave record `index` of `p_timing` (WaveClock.clean_summary()),
 ## past the last one of the whole try: "0:12 + 0:04 = 0:16", " (auto-pulse)"
-## when the countdown fired the wave. Left to right in every language. A sum
-## holds together (no-break spaces) unless `whole` is false.
+## when the countdown fired the wave. Every number is one of
+## WaveClock.shown_times(): a wave's time is the sum of the two written before
+## it, the total's planning and replay are the sums of the rows above it, and
+## the total itself is the real time of the try in whole seconds (each time
+## rounded down by itself gave "0:17 + 0:01 = 0:19"). Left to right in every
+## language. A sum holds together (no-break spaces) unless `whole` is false.
 static func time_sum(p_timing: Dictionary, index: int, whole: bool = true) -> String:
-	var waves: Array = p_timing.get("waves", [])
-	var plan: float = _number(p_timing, "plan_total", 0.0)
-	var replay: float = _number(p_timing, "replay_total", 0.0)
+	var shown: Dictionary = WaveClock.shown_times(p_timing)
+	var waves: Array = shown["waves"]
+	var plan: int = int(shown["plan"])
+	var replay: int = int(shown["replay"])
 	var auto: bool = false
-	if index < waves.size():
+	if index >= 0 and index < waves.size():
 		var record: Dictionary = waves[index]
-		plan = _number(record, "plan", 0.0)
-		replay = _number(record, "replay", 0.0)
-		auto = bool(record.get("auto", false))
-	var sum: String = "%s + %s = %s" % [WaveClock.clock_text(plan), WaveClock.clock_text(replay), WaveClock.clock_text(plan + replay)]
+		plan = int(record["plan"])
+		replay = int(record["replay"])
+		auto = bool(record["auto"])
+	var sum: String = "%s + %s = %s" % [WaveClock.clock_text(float(plan)), WaveClock.clock_text(float(replay)), WaveClock.clock_text(float(plan + replay))]
 	sum = LTR_ISOLATE + (sum.replace(" ", NO_BREAK_SPACE) if whole else sum) + POP_ISOLATE
 	return I18n.t("%s (auto-pulse)") % sum if auto else sum
 
@@ -2458,8 +2501,9 @@ func _fit_value_grids() -> void:
 ## labels stay on one line while every row fits; else the gap between the
 ## columns gives way first (VALUE_GRID_GAP_SMALL), then the labels wrap (as
 ## wide as the values leave them, never narrower than their longest word),
-## and last each value goes under its label; a value is never narrower than its
-## longest word, so "370", "5 of 5" or a sum of times never break inside.
+## and last each value goes under its label. Where every row of the page's
+## grids fits, they share one label column (_shared_key_width()). A value is
+## never narrower than its longest word, so "370", "5 of 5" or a sum of times never break inside.
 func _fit_value_grid(grid: GridContainer) -> void:
 	if not is_instance_valid(grid) or grid.size.x <= 0.0:
 		return
@@ -2494,11 +2538,32 @@ func _fit_value_grid(grid: GridContainer) -> void:
 	grid.columns = 1 if stacked else 2
 	if stacked:
 		key_width = room
+	var key_least: float = ceilf(minf(key_width, room)) if wrap_keys else _shared_key_width(grid, room)
 	for i: int in range(0, labels.size() - 1, 2):
 		var key_label: Label = labels[i] as Label
 		key_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if wrap_keys else TextServer.AUTOWRAP_OFF
-		key_label.custom_minimum_size.x = ceilf(minf(key_width, room)) if wrap_keys else 0.0
+		key_label.custom_minimum_size.x = key_least
 		HeldText.hold(key_label)
+
+
+## The label column that `grid` shares with the other [label, value] grids of
+## its page, so that the values of all of them begin at one place: the widest
+## label of them all; 0 (each grid its own) where a row of any of them would
+## not stand on one line of `room` with it.
+func _shared_key_width(grid: GridContainer, room: float) -> float:
+	var keys: float = 0.0
+	var values: float = 0.0
+	for other: Node in grid.get_parent().get_children():
+		if not other is GridContainer:
+			continue
+		for i: int in other.get_child_count():
+			var label: Label = other.get_child(i) as Label
+			var width: float = _text_width(label, HeldText.whole(label))
+			if i % 2 == 0:
+				keys = maxf(keys, width)
+			else:
+				values = maxf(values, width)
+	return ceilf(keys) if ceilf(keys) + VALUE_GRID_GAP + values <= room else 0.0
 
 
 ## The width the window leaves the tabs and their page: on a phone
@@ -2922,7 +2987,8 @@ func _button_order() -> Array[Control]:
 ## there to the main button; Up from the main row reaches the last row of
 ## the open page, else the open tab; the rows form a column between the open
 ## tab (above the first) and the main button (below the last); the tabs form
-## a wrapping row whose Down enters the page.
+## a wrapping row whose Down enters the page. Tab and Shift+Tab: THE TAB
+## RING (_link_tab_ring()).
 func _link_focus() -> void:
 	if _primary_button == null or (_left_slot == null and _lines_box == null):
 		return
@@ -2975,6 +3041,40 @@ func _link_focus() -> void:
 	for tab: Button in _tabs:
 		tab.focus_neighbor_top = tab.get_path_to(tab)
 		tab.focus_neighbor_bottom = tab.get_path_to(rows[0] if not rows.is_empty() else _primary_button)
+	_link_tab_ring()
+
+
+## THE TAB RING (KEYS in the header): the controls Tab stops at, in its
+## order: every shown control of this screen that takes the focus
+## (FOCUS_ALL), a parent before its children, in the order of the tree. That
+## is the walk of Control.find_next_valid_focus() for a control that names
+## no neighbour: through shown Controls only, none that is set as top level.
+func tab_stops() -> Array[Control]:
+	var stops: Array[Control] = []
+	_collect_tab_stops(self, stops)
+	return stops
+
+
+func _collect_tab_stops(from: Control, stops: Array[Control]) -> void:
+	for child: Node in from.get_children(true):
+		var control: Control = child as Control
+		if control == null or not control.visible or control.is_set_as_top_level():
+			continue
+		if control.focus_mode == Control.FOCUS_ALL:
+			stops.append(control)
+		_collect_tab_stops(control, stops)
+
+
+## THE TAB RING: every stop names the stop after it and the stop before it,
+## and the last and the first name each other, so the order has no end. The
+## order itself is not changed.
+func _link_tab_ring() -> void:
+	var stops: Array[Control] = tab_stops()
+	var count: int = stops.size()
+	for i: int in count:
+		var stop: Control = stops[i]
+		stop.focus_next = stop.get_path_to(stops[(i + 1) % count])
+		stop.focus_previous = stop.get_path_to(stops[(i - 1 + count) % count])
 
 
 # ----------------------------------------------------------------------------
@@ -3028,7 +3128,10 @@ static func _portrait_star_base(scale: float, inner: float, most: float = PORTRA
 ## the column less the scroll bar's room); then they shrink to it, as they do
 ## upright (_portrait_star_base()'s rule). Without it the stars at font scale
 ## 2.0 (385 px) pushed the column past its width by the scroll bar's 8 px
-## (screens/shots.gd -- --size 1024x768, result_win3).
+## (screens/shots.gd -- --size 1024x768, result_win3). A result that stands
+## alone (ALONE) also gives up star size, down to ALONE_STAR_MIN, where its
+## lines would not fit the height; the height the window leaves it does not
+## depend on the stars, so the size is found at once.
 func _fit_landscape_stars() -> void:
 	if _star_row == null or _portrait:
 		return
@@ -3037,6 +3140,9 @@ func _fit_landscape_stars() -> void:
 	var base: float = STAR_BASE
 	if width > 0.0:
 		base = maxf(8.0, minf(STAR_BASE, floorf(width / (3.0 + 2.0 * 0.22) / maxf(scale, 0.1))))
+	if _alone and _outcome_scroll.size.y >= 1.0:
+		var lines: float = _outcome_box.get_combined_minimum_size().y - _star_row.get_combined_minimum_size().y
+		base = clampf(floorf((_outcome_scroll.size.y - lines) / maxf(scale, 0.1)), minf(ALONE_STAR_MIN, base), base)
 	if not is_equal_approx(_star_row.base_size, base):
 		_star_row.base_size = base
 		_star_row.refresh(scale, UiStyle.high_contrast())
@@ -3323,7 +3429,8 @@ func _set_score_stacked(on: bool) -> void:
 ## 1.0 (_squeeze from 1.0 to 1 / scale). At font scale 1.0 nothing changes:
 ## the screen fits as it is. It measures once a frame, after the containers
 ## sorted, and SQUEEZE_SETTLE_FRAMES more times once it fits, because
-## wrapped text settles its height a frame after its width.
+## wrapped text settles its height a frame after its width. A type that was
+## squeezed for a wrong first measurement grows back (GROWS BACK).
 func _squeeze_upright() -> void:
 	if not _portrait or not is_inside_tree() or _page == null:
 		return
@@ -3394,6 +3501,21 @@ func _squeeze_upright() -> void:
 		if _squeeze_checks > 0:
 			_squeeze_checks -= 1
 			_queue_squeeze()
+		elif fits and _squeeze < 1.0 and not _regrown and Shell.font_scale() <= 1.0:
+			# GROWS BACK: a measurement while the screen was still being laid
+			# out was too large. Tried once in a fit, so it cannot go to and
+			# fro: a type that has no room is squeezed again. Not in large type:
+			# there the squeeze is the rule and its measure is close.
+			_regrown = true
+			_squeeze = 1.0
+			if _rescue != 0:
+				_rescue = 0
+				_apply_rescue()
+			_refits = 0
+			_squeeze_checks = SQUEEZE_SETTLE_FRAMES
+			_apply_upright_type()
+			_arrange_portrait()
+			_queue_squeeze()
 		return
 	var short: float = maxf(maxf(need.x / view.x, need.y / view.y), outcome_ratio)
 	var step: float = clampf(_squeeze * (1.0 - 1.0 / short), SQUEEZE_STEP_MIN, SQUEEZE_STEP_MAX)
@@ -3402,6 +3524,13 @@ func _squeeze_upright() -> void:
 	_apply_upright_type()
 	_arrange_portrait()
 	_queue_squeeze()
+
+
+## GROWS BACK: the screen, or the outcome column that scrolls by itself, asks
+## for another size after the fit has ended with a smaller type: it looks again.
+func _on_page_size_asked() -> void:
+	if _portrait and _squeeze < 1.0 and not _regrown:
+		_queue_squeeze()
 
 
 ## Sideways (SIDEWAYS in the header), each frame of the fit: the outcome
@@ -3609,6 +3738,7 @@ func _widest_tab_word(face: Font, px: int) -> float:
 func _restyle() -> void:
 	var scale: float = Shell.font_scale()
 	_squeeze = 1.0
+	_regrown = false
 	_refits = 0
 	_squeeze_checks = SQUEEZE_SETTLE_FRAMES
 	if _rescue != 0:
@@ -3640,6 +3770,11 @@ func _restyle() -> void:
 		# A fixed text width, with room for the scroll bar: the text wraps the
 		# same whether or not the bar shows, so the layout cannot flip-flop.
 		_outcome_box.custom_minimum_size = Vector2(column - float(UiStyle.SPACE_4), 0.0)
+		if _alone:
+			# Nothing beside it: a measure that grows with the type, as far
+			# as the panel goes (ALONE).
+			_outcome_scroll.custom_minimum_size = Vector2.ZERO
+			_outcome_box.custom_minimum_size = Vector2(minf(ALONE_WIDTH * maxf(scale, 1.0), inner) - float(UiStyle.SPACE_4), 0.0)
 	_heading.theme_type_variation = UiStyle.HEADER_DISPLAY if scale <= DISPLAY_MAX_SCALE and not compact else UiStyle.HEADER_TITLE
 	_heading.add_theme_color_override(&"font_color", UiStyle.color(_outcome_token()))
 	if _score_label != null:

@@ -60,8 +60,13 @@ extends Control
 ## height follows the width it is given (the pips wrap). STRIP: the HUD's
 ## count line gives it the width of strip_size() (the same all level long;
 ## total_changed tells the HUD when it changes).
+## CENTRED (`centred`, set by the HUD while its header is centred): in the
+## &"under" form, whose width is the whole row's, text and pips stand as one
+## block in the middle of it; the block is as wide as the level's widest, so
+## a replay does not move it.
 ## BASELINE: in the count line the heading and the readout are drawn on the
-## row's baseline (row_baseline, set by the HUD), see text_baseline().
+## row's baseline (row_baseline, set by the HUD), see text_baseline(), and
+## the pips on the middle of that text.
 ## Every text (heading, readout, speech) is in the active language (I18n,
 ## spec 15.22); `extra_speech` is read as given, so pass it translated. The
 ## drawn "Next wave" is a key of its own (next_caption()), so a language with
@@ -128,6 +133,13 @@ var row_baseline: float = -1.0:
 		row_baseline = value
 		queue_redraw()
 
+## CENTRED in the header.
+var centred: bool = false:
+	set(value):
+		if centred != value:
+			centred = value
+			queue_redraw()
+
 var _layout_width: float = -1.0
 ## The wave the description reads (set_wave_particles()).
 var _wave_entries: Array[Dictionary] = []
@@ -138,7 +150,9 @@ var _wave_empty_text: String = EMPTY_TEXT
 func _init() -> void:
 	focus_mode = Control.FOCUS_ALL
 	mouse_filter = Control.MOUSE_FILTER_PASS
-	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# No wider than its strip_size(): alone on a row of the count line it is
+	# centred there (HEADER TEXT in hud.gd).
+	size_flags_horizontal = Control.SIZE_FILL
 	focus_entered.connect(queue_redraw)
 	focus_exited.connect(queue_redraw)
 
@@ -449,8 +463,9 @@ static func _text_width(face: Font, text: String, px: int) -> float:
 
 ## Lays the line out for width `width`: {line_h, px (the readout's type),
 ## heading_w (0 when the readout carries its word itself), text (the
-## readout), text_x, text_w, pips: [Rect2], height, form} (NARROW in the
-## header: the pips follow the text on its line, or all go under it).
+## readout), inset (CENTRED: what stays free before the heading), text_x,
+## text_w, pips: [Rect2], height, form} (NARROW in the header: the pips
+## follow the text on its line, on its middle (BASELINE), or all go under it).
 func _layout(width: float) -> Dictionary:
 	var face: Font = _number_face()
 	var fit: Dictionary = _fit(width)
@@ -485,13 +500,23 @@ func _layout(width: float) -> Dictionary:
 		pips.append(Rect2(x, y, w, side))
 		bottom = maxf(bottom, y + side)
 		x += w + gap
+	var inset: float = 0.0
+	if centred and form == &"under":
+		var block: float = _under_width(px)
+		for pip: Rect2 in pips:
+			block = maxf(block, pip.end.x)
+		inset = maxf(0.0, floorf((width - block) * 0.5))
+	# The pips go where the text goes.
+	var lower: Vector2 = Vector2(inset, text_baseline() - own_baseline())
+	for index: int in pips.size():
+		pips[index].position += lower
 	if is_layout_rtl():
 		# Right to left (Hebrew): heading at the right, the pips run leftwards.
 		for index: int in pips.size():
 			var rect: Rect2 = pips[index]
 			rect.position.x = width - rect.end.x
 			pips[index] = rect
-	return {"line_h": line_h, "px": px, "heading_w": heading_w, "text": text, "text_x": text_x, "text_w": text_w, "pips": pips, "height": bottom + 2.0, "form": form}
+	return {"line_h": line_h, "px": px, "heading_w": heading_w, "text": text, "inset": inset, "text_x": inset + text_x, "text_w": text_w, "pips": pips, "height": bottom + 2.0, "form": form}
 
 
 func _update_min_size() -> void:
@@ -530,8 +555,8 @@ static func _number_face() -> Font:
 
 
 ## The baseline the heading and the readout are drawn on (ROW BASELINE):
-## the row's, or centred on the indicator's own first line. The pips keep
-## their place on that line.
+## the row's, or centred on the indicator's own first line. The pips stand
+## on the middle of the text.
 func text_baseline() -> float:
 	var face: Font = _number_face()
 	var font_px: int = _fit(size.x)["px"]
@@ -557,7 +582,8 @@ func drawn_rect() -> Rect2:
 	for pip: Rect2 in pips:
 		wide = maxf(wide, size.x - pip.position.x if is_layout_rtl() else pip.end.x)
 	wide = minf(wide + 2.0, size.x)
-	return Rect2(size.x - wide if is_layout_rtl() else 0.0, 0.0, wide, size.y)
+	var inset: float = layout["inset"]
+	return Rect2(size.x - wide if is_layout_rtl() else inset, 0.0, wide - inset, size.y)
 
 
 func _draw() -> void:
@@ -567,10 +593,10 @@ func _draw() -> void:
 	var baseline: float = text_baseline()
 	# Heading (mono capitals, "section" step, text.secondary), then the readout.
 	var heading_w: float = float(layout["heading_w"])
-	var heading_x: float = 0.0
+	var heading_x: float = float(layout["inset"])
 	var text_x: float = float(layout["text_x"])
 	if is_layout_rtl():
-		heading_x = size.x - heading_w
+		heading_x = size.x - heading_x - heading_w
 		text_x = maxf(0.0, size.x - text_x - float(layout["text_w"]))
 	if heading_w > 0.0:
 		draw_string(_heading_face(), Vector2(heading_x, baseline), caption_text().to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _heading_px(font_px), ThemePalette.text_dim())

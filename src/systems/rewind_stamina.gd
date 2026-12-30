@@ -207,11 +207,16 @@ func refusal_text(reason: StringName, to_first: bool, wave_index: int = -1) -> S
 ## refusal_text() for the status line, as [whole, short, tiny] (the HUD
 ## writes the longest that fits): what is wrong in everyday words, without
 ## the prices, which the button's description and the spoken text keep.
-static func refusal_forms(reason: StringName) -> PackedStringArray:
+## `wave_follows`: REASON_NOT_PLANNING's short forms send the player to wait
+## for the pulse's end, which helps only while another wave follows that
+## pulse. After the last one nothing can be rewound (false): the whole
+## sentence stands in every length.
+static func refusal_forms(reason: StringName, wave_follows: bool = true) -> PackedStringArray:
 	match reason:
 		REASON_NOT_PLANNING:
-			var wait: String = I18n.t("Wait for the pulse to end.")
-			return PackedStringArray([I18n.t("Rewind works only while you plan a wave."), wait, wait])
+			var whole: String = I18n.t("Rewind works only while you plan a wave.")
+			var wait: String = I18n.t("Wait for the pulse to end.") if wave_follows else whole
+			return PackedStringArray([whole, wait, wait])
 		REASON_FIRST_WAVE:
 			var first: String = I18n.t("This is the first wave.")
 			return PackedStringArray([I18n.t("This is wave 1: there is no earlier wave to rewind to."), first, first])

@@ -126,6 +126,9 @@ const WIDE_WORDS: float = 640.0
 ## card this far off the frame.
 const FRAME_ROOM: float = 4.0
 const FRAME_GAP: float = 10.0
+## The frame keeps this far off the window's edges. Not more: a readout stands
+## 8 px from the edge, and a wide line in high contrast would run into it.
+const FRAME_EDGE: float = 2.0
 ## The small picture of a control: free points above and below it, and the
 ## least and greatest width of its column sideways.
 const CONTROL_ROOM: float = 8.0
@@ -173,13 +176,15 @@ static func plan(ask: Dictionary) -> Dictionary:
 
 
 ## The frame round the control at `target` in a window of `view` px: whole
-## and inside the window. Empty when the control is not, or not whole, on
-## the screen.
+## and inside the window, FRAME_EDGE off its edges (a phone's round corners cut
+## what lies there): where the control stands close to one, the frame hugs it
+## tighter on that side. It never cuts into the control. Empty when the
+## control is not, or not whole, on the screen.
 static func frame_of(target: Rect2, view: Vector2) -> Rect2:
 	var window: Rect2 = Rect2(Vector2.ZERO, view)
 	if not target.has_area() or not window.grow(0.5).encloses(target):
 		return Rect2()
-	return target.grow(FRAME_ROOM).intersection(window)
+	return target.grow(FRAME_ROOM).intersection(window.grow(-FRAME_EDGE)).merge(target.intersection(window))
 
 
 ## The small picture of a control as the picture of a card: it has no cells

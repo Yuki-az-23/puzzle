@@ -58,6 +58,7 @@ const I18n := preload("res://src/systems/i18n.gd")
 const TitleStage := preload("res://src/systems/title_stage.gd")
 const TitleStageView := preload("res://src/menus/title_stage_view.gd")
 const LookLevel := preload("res://src/ui/look/look_level.gd")
+const BeadNumbers := preload("res://src/particles/bead_numbers.gd")
 const StageLight := preload("res://src/ui/stage_light.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
 const TurnResult := preload("res://src/systems/turn_result.gd")
@@ -899,6 +900,88 @@ func _check_still(view: TitleStageView, where: String) -> void:
 				overlaps.append("%d and %d %.1f apart" % [i, j, apart])
 	_check(sized.is_empty(), "%s: every still bead has the board's size for the row's cell %s" % [where, str(sized)])
 	_check(overlaps.is_empty(), "%s: no two still beads of different spots overlap %s" % [where, str(overlaps)])
+	# NONE ON A PILL, and THE NUMBERS (BeadNumbers, THE RULE: a number is
+	# readable or it is not drawn): a bead carries its number only where it
+	# has room for it, the beads of a line that have none share one plate,
+	# and no number lies on another number, on a bead's own number, on a
+	# pill, on a label or outside the band.
+	var pill_boxes: Array[Rect2] = []
+	for pill: OperatorView in view.pills():
+		pill_boxes.append(OperatorView.pill_box(Rect2(pill.position, pill.size), Vector2i.ZERO))
+	var on_pill: Array[String] = []
+	var unreadable: Array[String] = []
+	var carried: Array[Rect2] = []
+	var needs_plate: bool = false
+	for bead: Dictionary in beads:
+		var box: Rect2 = Rect2(bead["at"] as Vector2, Vector2.ZERO).grow(float(bead["radius"]))
+		for pill_box: Rect2 in pill_boxes:
+			if pill_box.intersects(box):
+				on_pill.append("the %d at x %.1f (radius %.1f)" % [int(bead["density"]), box.get_center().x, float(bead["radius"])])
+		if bool(bead["digit"]):
+			if not BeadNumbers.fits(float(bead["radius"])):
+				unreadable.append("a %d on a bead of %.1f px" % [int(bead["density"]), float(bead["radius"])])
+			carried.append(box)
+		else:
+			needs_plate = true
+	_check(on_pill.is_empty(), "%s: no still bead lies on a pill %s" % [where, str(on_pill)])
+	_check(unreadable.is_empty(), "%s: a still bead carries its number only where it has room for it %s" % [where, str(unreadable)])
+	var plates: Array[Dictionary] = view.still_numbers()
+	_check(not needs_plate or not plates.is_empty(), "%s: the beads too small for a number share a plate (%d)" % [where, plates.size()])
+	var misplaced: Array[String] = []
+	var label_boxes: Array[Rect2] = []
+	for label: Dictionary in view.labels():
+		label_boxes.append(label["rect"] as Rect2)
+	for i: int in plates.size():
+		var rect: Rect2 = plates[i]["rect"]
+		var text: String = plates[i]["text"]
+		if text.is_empty() or int(plates[i]["px"]) < UiStyle.MIN_TEXT_PX:
+			misplaced.append("plate %d says \"%s\" at %d px" % [i, text, int(plates[i]["px"])])
+		if not band.encloses(rect):
+			misplaced.append("\"%s\" %s leaves the band" % [text, str(rect)])
+		for other: Rect2 in pill_boxes + carried + label_boxes:
+			if other.intersects(rect):
+				misplaced.append("\"%s\" %s lies on %s" % [text, str(rect), str(other)])
+		for j: int in range(i + 1, plates.size()):
+			if (plates[j]["rect"] as Rect2).intersects(rect):
+				misplaced.append("\"%s\" lies on \"%s\"" % [text, str(plates[j]["text"])])
+	_check(misplaced.is_empty(), "%s: every number plate of the still picture stands free in the band %s" % [where, str(misplaced)])
+	# A bead that carries a number lies over the ones that do not, and a plate
+	# for beads of different types has no type's edge (the board's own rule).
+	var number_seen: bool = false
+	var covered: bool = false
+	var small_types: Dictionary = {}
+	for bead: Dictionary in view.still_beads():
+		if bool(bead["digit"]):
+			number_seen = true
+		else:
+			covered = covered or number_seen
+			var line: Vector2i = bead["dir"] as Vector2i
+			if not small_types.has(line):
+				small_types[line] = {}
+			(small_types[line] as Dictionary)[int(bead["type"])] = true
+	_check(not covered, "%s: no still bead is drawn over one that carries a number" % where)
+	var one_type: bool = small_types.values().any(func(kinds: Dictionary) -> bool: return kinds.size() == 1)
+	for plate: Dictionary in view.still_numbers():
+		_check(one_type or int(plate["type"]) < 0, "%s: the plate of a mixed line has no type's edge (type %d)" % [where, int(plate["type"])])
+
+
+# The still picture on the lane this window gives (the narrow lane at
+# 960x540 and 390x664): reduced motion on, the fades driven by hand.
+func _check_still_here(where: String) -> void:
+	await _set_setting(&"reduced_motion", &"reduced_motion", true)
+	await _frames(2)
+	var view: TitleStageView = _view()
+	if view == null or not view.is_visible_in_tree():
+		_check(false, "%s: the stage shows for the still picture" % where)
+	else:
+		_take_over(view)
+		for i: int in int(ceil(3.0 / FRAME)):
+			view.step(FRAME)
+		_check(view.kind() == LookLevel.TITLE_STILL and view.settled(), "%s: the still picture stands (%s lane)" % [where, view.lane()])
+		_check_still(view, "%s, still" % where)
+		view.self_clocked = true
+	await _set_setting(&"reduced_motion", &"reduced_motion", false)
+	await _frames(2)
 
 
 func _test_high_contrast() -> void:
@@ -949,6 +1032,7 @@ func _test_labels_at(size: Vector2i, where: String) -> void:
 	_check(view.size.x > 0.0 and view.size.y > 0.0 and view.is_visible_in_tree(), "%s: the stage shows on its band (%s)" % [where, str(view.size)])
 	_check_static_layout(view, where)
 	_check(view.find_children("*", "Label", true, false).is_empty(), "%s: no Label node in the stage" % where)
+	await _check_still_here(where)
 
 
 func _test_hebrew() -> void:

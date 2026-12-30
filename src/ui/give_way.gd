@@ -20,6 +20,14 @@ extends RefCounted
 ## a fresh fit may need fewer steps. `settled` (optional) is called once the
 ## fit has had SETTLE_FRAMES more measures with nothing short.
 ##
+## A NEW PAGE WAITS FOR ITS LAYOUT. Containers sort when the engine flushes its
+## queue: in a physics step, or in a frame after `process_frame`. A tap comes
+## between two frames, so where no physics step follows it the next
+## `process_frame` comes before the sort, and the rows of a page shown for the
+## first time still stand 136 px wide and over 1000 px high; a step taken for
+## them stayed (Settings had another head on each tab). measure_new_page() lets
+## one `process_frame` pass; after it a flush has run for certain.
+##
 ## fit_px() is the one routine the menus use to shrink a type until a text
 ## fits a line (and a height): from `px` down, never under MIN_TEXT_PX.
 
@@ -41,6 +49,8 @@ var _short: Callable
 var _apply: Callable
 var _settled: Callable
 var _checks: int = 0
+## A NEW PAGE WAITS FOR ITS LAYOUT: the next `process_frame` measures nothing.
+var _unsorted: bool = false
 
 
 func _init(owner: Node, step_list: Array[StringName], short: Callable, apply: Callable, settled: Callable = Callable()) -> void:
@@ -86,6 +96,12 @@ func measure() -> void:
 	_queue()
 
 
+## measure() for a page that has just been shown and is not laid out yet.
+func measure_new_page() -> void:
+	_unsorted = true
+	measure()
+
+
 func _queue() -> void:
 	if _owner != null and is_instance_valid(_owner) and _owner.is_inside_tree() \
 			and not _owner.get_tree().process_frame.is_connected(_fit):
@@ -94,6 +110,10 @@ func _queue() -> void:
 
 func _fit() -> void:
 	if _owner == null or not is_instance_valid(_owner) or not _owner.is_inside_tree():
+		return
+	if _unsorted:
+		_unsorted = false
+		_queue()
 		return
 	if taken < steps.size() and bool(_short.call()):
 		taken += 1

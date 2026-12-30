@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Can't reach the game · Equilibrium</title>
+<style>
+html { background: #030304; color: #fff4e0; color-scheme: dark; }
+body { margin: 0; font: 1rem/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 26rem; margin: 0 auto; padding: 3rem 1.25rem; text-align: center; }
+h1 { margin: 0 0 1rem; font-size: 1.5rem; line-height: 1.25; }
+p { margin: 0 0 0.5rem; }
+button { min-height: 48px; margin-top: 1.5rem; padding: 0 2rem; border: 2px solid transparent; border-radius: 24px; background: #fff4e0; color: #030304; font: inherit; font-weight: 600; cursor: pointer; }
+button:focus-visible { outline: 3px solid #fff4e0; outline-offset: 3px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Can't reach the game</h1>
+<p>Equilibrium needs an Internet connection each time it starts.</p>
+<p>Check your connection, then press Reload.</p>
+<button type="button">Reload</button>
+</main>
+<script>
+document.querySelector("button").addEventListener("click", function () {
+  window.location.reload();
+});
+</script>
+</body>
+</html>

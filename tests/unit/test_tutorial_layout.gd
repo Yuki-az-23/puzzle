@@ -296,6 +296,19 @@ func test_the_card_stands_aside() -> void:
 		assert_false((plan["picture"] as Rect2).has_area(), "%s: no picture of its own" % where)
 
 
+## The frame keeps FRAME_EDGE to every edge of the window (round corners of a
+## phone cut what lies there) and hugs the control tighter on that side; on
+## the others it stands as far out as ever. It never cuts into the control.
+func test_the_frame_keeps_off_the_window_s_edges() -> void:
+	var view: Vector2 = Vector2(752.0, 290.0)
+	# The gauge at the bottom left (level 35), with the air of a readout.
+	assert_eq(TutorialLayout.frame_of(Rect2(5.0, 241.0, 241.0, 44.0), view), Rect2(2.0, 237.0, 248.0, 51.0), "bottom left")
+	assert_eq(TutorialLayout.frame_of(Rect2(600.0, 6.0, 146.0, 40.0), view), Rect2(596.0, 2.0, 154.0, 48.0), "top right")
+	assert_eq(TutorialLayout.frame_of(Rect2(300.0, 100.0, 80.0, 40.0), view), Rect2(296.0, 96.0, 88.0, 48.0), "in the middle: as before")
+	var flush: Rect2 = Rect2(0.0, 100.0, 80.0, 40.0)
+	assert_true(TutorialLayout.frame_of(flush, view).encloses(flush), "a control on the edge is still whole in its frame")
+
+
 ## No room beside the control: no frame, and a small picture on the card.
 func test_no_room_aside_shows_a_small_picture() -> void:
 	var view: Vector2 = Vector2(320.0, 460.0)

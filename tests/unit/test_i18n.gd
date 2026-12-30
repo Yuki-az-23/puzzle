@@ -267,3 +267,35 @@ func _has_word(text: String, word: String) -> bool:
 	var rx: RegEx = RegEx.new()
 	rx.compile("(?<![A-Za-z])%s(?![A-Za-z])" % word)
 	return rx.search(text) != null
+
+
+## The play data texts say in every language what the English says (audit of
+## 0.43.3): a status line that sends the player to a button quotes the words
+## on it, and "Results only" names the durations and the moment a level ended
+## as two things, and never a sign-up.
+func test_the_play_data_texts_say_what_the_english_says() -> void:
+	var button: String = "Delete my play data"
+	var results_only: String = "tries, hints, rewinds, times, when you finished, the game version"
+	var says: Dictionary[StringName, String] = {
+		&"ru": "длительность и время окончания,", &"uk": "тривалість і час завершення,", &"pl": "czasy, datę i godzinę ukończenia,",
+	}
+	var never: Dictionary[StringName, String] = {
+		&"ru": "никогда не связанным с регистрацией", &"uk": "ніколи не пов'язаним з реєстрацією",
+	}
+	for code: StringName in I18n.LANGUAGES:
+		if code == I18n.ENGLISH:
+			continue
+		var catalog: Dictionary = I18n.catalog(code)
+		var found: int = 0
+		for key: String in catalog:
+			if key.contains("; %s removes it." % button):
+				assert_true(str(catalog[key]).contains(str(catalog[button])), "%s: the line quotes the button's own words: %s" % [code, catalog[key]])
+				assert_false(str(catalog[key]).contains("Stizzar mias datas da gieu"), "%s: and no word more: %s" % [code, catalog[key]])
+			if not key.contains(results_only):
+				continue
+			found += 1
+			if says.has(code):
+				assert_true(str(catalog[key]).contains(says[code]), "%s: durations and the moment of the end: %s" % [code, str(catalog[key]).left(420)])
+			if never.has(code) and key.contains("never linked to a sign-up"):
+				assert_true(str(catalog[key]).contains(never[code]), "%s: never linked to a sign-up" % code)
+		assert_eq(found, 2, "%s: the card's description and the Settings help" % code)

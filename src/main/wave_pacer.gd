@@ -432,7 +432,11 @@ func _handle(event: Dictionary) -> void:
 	match kind:
 		WaveClock.EVENT_START:
 			if clock.wave == 0:
-				var text: String = I18n.t("Auto-pulse in %s. Pulse earlier when you are ready.") % WaveClock.spoken_time(float(seconds))
+				# A length, for as a caption it waits behind the level's name and
+				# its cue; what is left only where a part of it has gone (a board
+				# that opens again).
+				var form: String = I18n.t("This wave's countdown is %s long. Pulse earlier when you are ready.") if float(seconds) >= clock.limit else I18n.t("Auto-pulse in %s. Pulse earlier when you are ready.")
+				var text: String = form % WaveClock.spoken_time(float(seconds))
 				var saves: Node = _autoload(&"SaveManager")
 				if saves != null and saves.has_method(&"timer_explained") and not bool(saves.call(&"timer_explained")):
 					text += " " + I18n.t("Settings can give more time.")
@@ -541,14 +545,20 @@ func _refresh_views(waves_changed: bool) -> void:
 
 
 ## The timer as a sentence, whole seconds only (it is part of the wave
-## indicator's accessible text, which changes at most once a second).
+## indicator's accessible text, which changes at most once a second). Both
+## times of the try are WaveClock's THE TIMES AS SHOWN: the planning time is
+## the number this wave's row will have when it is pulsed now
+## (shown_plan()), and at the end the total is the real time of the try in
+## whole seconds, the sum of the waves as each was spoken (shown_total()).
 func speech_text() -> String:
 	match clock.phase:
 		WaveClock.PHASE_ENDED:
-			return I18n.t("Total time %s.") % WaveClock.spoken_time(float(clock.totals()["total"]))
+			return I18n.t("Total time %s.") % WaveClock.spoken_time(float(clock.shown_total()))
 		WaveClock.PHASE_REPLAY:
 			return I18n.t("Replay running.")
-	var text: String = I18n.t("Planning time %s.") % WaveClock.spoken_time(clock.plan_elapsed)
+	# Not plan_elapsed rounded down by itself: after the pulse the wave's
+	# line could name a second more.
+	var text: String = I18n.t("Planning time %s.") % WaveClock.spoken_time(float(clock.shown_plan()))
 	if clock.is_auto():
 		if clock.phase == WaveClock.PHASE_BREAK:
 			text += " " + I18n.t("The countdown starts in %s.") % WaveClock.spoken_time(float(maxi(1, clock.break_seconds_left())))

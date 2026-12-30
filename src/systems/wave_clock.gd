@@ -51,6 +51,30 @@ extends RefCounted
 ## A large delta that crosses several marks returns only the last one, and
 ## nothing but EVENT_FIRE once time is up.
 ##
+## THE TIMES AS SHOWN. A shown number is a whole second of the try's own
+## stopwatch: the real times are added in the order they happened (wave 1's
+## planning, its replay, wave 2's planning, ...), and a part is shown as the
+## whole seconds of that sum after it less the whole seconds before it
+## (whole_seconds(): rounded down). So every part is its real time rounded
+## down or up, less than a second off and never under 0; a wave's time is its
+## planning plus its replay, the totals are the sums of their columns, and
+## the Total is the real time of the try rounded down, what a stopwatch
+## shows. The numbers of a wave do not change when later waves are added, so
+## what was spoken after wave 1 still stands on the result screen. (Each part
+## rounded down by itself gave "0:17 planning + 0:01 replay = 0:19"; the
+## parts rounded down first and then added left the Total up to two seconds
+## a wave behind the real time.) A part that is missing, negative or not a
+## number counts 0.
+## shown_times() is that table, and every text that names a time of a try
+## reads it: wave_text(), spoken_wave(), result_rows(), the clock's
+## shown_total() and shown_plan() (the readout's "Total time" and "Planning
+## time", WavePacer.speech_text()) and the result screen's
+## LevelComplete.time_sum(). No text takes one wave's record and rounds it by
+## itself: from zero it could say a second less than the wave's row. The
+## records, totals(), summary(), clean_summary() and to_data() keep the real
+## times: they are what is saved in the resume state and sent as play data
+## (PlayReport), and no text may round them.
+##
 ## RECORDS. Every pulsed wave leaves {wave: int (1-based), plan: float,
 ## replay: float, auto: bool} in `records`; summary() adds the totals and is
 ## what travels to the wave's announcement and the result screen. to_data() /
@@ -370,7 +394,8 @@ func is_counting() -> bool:
 	return is_auto() and (phase == PHASE_PLAN or phase == PHASE_BREAK) and not _fired
 
 
-## Plan and replay totals over `records`: {plan, replay, total}.
+## Plan and replay totals over `records`: {plan, replay, total}, the real
+## times (for a text use shown_total() or shown_times()).
 func totals() -> Dictionary:
 	var plan: float = 0.0
 	var replay: float = 0.0
@@ -380,9 +405,25 @@ func totals() -> Dictionary:
 	return {"plan": plan, "replay": replay, "total": plan + replay}
 
 
-## Plain data for the wave's announcement and the result screen: {waves: records
-## copy, plan_total, replay_total, total, turns_total, auto_pulse_seconds
-## (the level's Standard time), timer (setting), limit (seconds, 0 = none)}.
+## The whole try's time as it is shown and spoken: the real time of the
+## records so far in whole seconds, which is shown_times()'s total.
+func shown_total() -> int:
+	return whole_seconds(_time_of(records, records.size()))
+
+
+## The planning time of the current wave so far as it is spoken while the
+## wave is planned: the number its row of shown_times() has when it is pulsed
+## now (THE TIMES AS SHOWN), not plan_elapsed rounded down by itself.
+func shown_plan() -> int:
+	var before: float = _time_of(records, mini(wave, records.size()))
+	return whole_seconds(before + maxf(0.0, plan_elapsed)) - whole_seconds(before)
+
+
+## Plain data for the wave's announcement, the result screen and the play
+## report: {waves: records copy, plan_total, replay_total, total, turns_total,
+## auto_pulse_seconds (the level's Standard time), timer (setting), limit
+## (seconds, 0 = none)}. The times are the real ones, fractions and all; a
+## text reads them through shown_times() (THE TIMES AS SHOWN).
 func summary() -> Dictionary:
 	var sums: Dictionary = totals()
 	return {
@@ -482,15 +523,87 @@ static func timer_label(mode: StringName) -> String:
 	return I18n.t(str(TIMER_LABELS[TIMER_STANDARD]))
 
 
+## A time as it is shown and spoken: whole seconds, rounded down, never under
+## 0 (0 for a time that is not a number). A time of a try is not rounded with
+## this by itself: it is read from shown_times().
+static func whole_seconds(seconds: float) -> int:
+	return maxi(0, floori(seconds + 0.0001)) if is_finite(seconds) else 0
+
+
+## THE TIMES AS SHOWN of a summary() or clean_summary() (or of anything with
+## "waves"): {waves: one {wave: int (from 1), plan: int, replay: int, total:
+## int, auto: bool} per record, plan: int, replay: int, total: int}, all in
+## whole seconds. The real times are added in the order they happened; plan
+## and replay of a wave are the whole seconds of that sum after the part less
+## those before it (a part that is missing, negative or not a number adds
+## 0), its total is their sum, and the three totals are the sums of their
+## columns, so total = plan + replay as well and total is the whole seconds
+## of the real time of all waves. The rows of the first waves are the same
+## in the table of a longer try. Entries that are not Dictionaries are left
+## out; the summary's own plan_total / replay_total / total are not read, and
+## nothing is written.
+static func shown_times(p_summary: Dictionary) -> Dictionary:
+	var shown: Array[Dictionary] = []
+	var plan_sum: int = 0
+	var replay_sum: int = 0
+	# The real time so far, and its whole seconds. _time_of() adds in the
+	# same order, so both come to the same number to the last bit.
+	var real: float = 0.0
+	var whole: int = 0
+	var waves: Variant = p_summary.get("waves", [])
+	if waves is Array:
+		var list: Array = waves
+		for entry: Variant in list:
+			if not (entry is Dictionary):
+				continue
+			var data: Dictionary = entry
+			real += _part(data, "plan")
+			var after_plan: int = whole_seconds(real)
+			real += _part(data, "replay")
+			var after_replay: int = whole_seconds(real)
+			var plan: int = after_plan - whole
+			var replay: int = after_replay - after_plan
+			whole = after_replay
+			shown.append({
+				"wave": int(_number(data, "wave", float(shown.size() + 1))),
+				"plan": plan,
+				"replay": replay,
+				"total": plan + replay,
+				"auto": bool(data.get("auto", false)),
+			})
+			plan_sum += plan
+			replay_sum += replay
+	return {"waves": shown, "plan": plan_sum, "replay": replay_sum, "total": plan_sum + replay_sum}
+
+
+# The real time of the first `count` wave records of `list`, added in the
+# order it happened, as shown_times() adds it.
+static func _time_of(list: Array, count: int) -> float:
+	var real: float = 0.0
+	for index: int in mini(count, list.size()):
+		var entry: Variant = list[index]
+		if entry is Dictionary:
+			var data: Dictionary = entry
+			real += _part(data, "plan")
+			real += _part(data, "replay")
+	return real
+
+
+# One real time of a wave record ("plan" or "replay") as it counts for THE
+# TIMES AS SHOWN: 0 when it is missing, negative or not a number.
+static func _part(record: Dictionary, key: String) -> float:
+	return maxf(0.0, _number(record, key, 0.0))
+
+
 ## "0:07", "1:05", "12:30": whole seconds, rounded down.
 static func clock_text(seconds: float) -> String:
-	var whole: int = maxi(0, floori(seconds + 0.0001)) if is_finite(seconds) else 0
+	var whole: int = whole_seconds(seconds)
 	return "%d:%02d" % [whole / 60, whole % 60]
 
 
 ## "7 seconds", "1 second", "1 minute 5 seconds", "2 minutes".
 static func spoken_time(seconds: float) -> String:
-	var whole: int = maxi(0, floori(seconds + 0.0001)) if is_finite(seconds) else 0
+	var whole: int = whole_seconds(seconds)
 	var minutes: int = whole / 60
 	var rest: int = whole % 60
 	var parts: PackedStringArray = PackedStringArray()
@@ -501,48 +614,63 @@ static func spoken_time(seconds: float) -> String:
 	return " ".join(parts)
 
 
-## One wave record as a line: "0:12 planning + 0:04 replay = 0:16", with
-## " (auto-pulse)" when the countdown fired it.
-static func wave_text(entry: Dictionary) -> String:
-	var plan: float = _number(entry, "plan", 0.0)
-	var replay: float = _number(entry, "replay", 0.0)
-	var text: String = I18n.t("%s planning + %s replay = %s") % [clock_text(plan), clock_text(replay), clock_text(plan + replay)]
-	if bool(entry.get("auto", false)):
+## Wave `index` (from 0) of a summary() or clean_summary() as a line: "0:12
+## planning + 0:04 replay = 0:16", with " (auto-pulse)" when the countdown
+## fired it; "" where there is no such wave. It takes the whole try, never
+## one record: the wave's numbers are its row of shown_times(), so the last
+## time is the sum of the two before it as they are written (THE TIMES AS
+## SHOWN).
+static func wave_text(p_summary: Dictionary, index: int) -> String:
+	var waves: Array = shown_times(p_summary)["waves"]
+	if index < 0 or index >= waves.size():
+		return ""
+	return _row_text(waves[index])
+
+
+# One wave of shown_times() as wave_text() writes it.
+static func _row_text(row: Dictionary) -> String:
+	var plan: int = int(row["plan"])
+	var replay: int = int(row["replay"])
+	var text: String = I18n.t("%s planning + %s replay = %s") % [clock_text(float(plan)), clock_text(float(replay)), clock_text(float(plan + replay))]
+	if bool(row["auto"]):
 		text = I18n.t("%s (auto-pulse)") % text
 	return text
 
 
 ## The last wave's time for screen readers: "Wave 2 took 16 seconds: 12
-## planning, 4 replay. Total so far 31 seconds." Empty without records.
+## seconds planning, 4 seconds replay. Total so far 31 seconds." What it took
+## is the sum of its two parts as spoken, and the total so far the sum of what
+## the waves so far took, the real time so far in whole seconds
+## (shown_times()). Empty without records.
 static func spoken_wave(p_summary: Dictionary) -> String:
-	var waves: Array = p_summary.get("waves", [])
-	if waves.is_empty() or not (waves[waves.size() - 1] is Dictionary):
+	var shown: Dictionary = shown_times(p_summary)
+	var waves: Array = shown["waves"]
+	if waves.is_empty():
 		return ""
 	var last: Dictionary = waves[waves.size() - 1]
-	var plan: float = _number(last, "plan", 0.0)
-	var replay: float = _number(last, "replay", 0.0)
 	var template: String = I18n.t("Wave %d took %s: %s planning, %s replay. Total so far %s.")
-	if bool(last.get("auto", false)):
+	if bool(last["auto"]):
 		template = I18n.t("Wave %d took %s: %s planning, %s replay, fired by the auto-pulse. Total so far %s.")
 	return template % [
-		int(_number(last, "wave", float(waves.size()))), spoken_time(plan + replay), spoken_time(plan), spoken_time(replay),
-		spoken_time(_number(p_summary, "total", 0.0))]
+		int(last["wave"]), spoken_time(float(last["total"])), spoken_time(float(last["plan"])), spoken_time(float(last["replay"])),
+		spoken_time(float(shown["total"]))]
 
 
-## [label, value] rows for the result screen: one per wave, then the total.
-## Empty for an empty summary.
+## [label, value] rows for the result screen: one per wave, then the total,
+## which is the sum of the rows above it (shown_times()): its planning the sum
+## of the plannings written there, its replay the sum of the replays, and the
+## time itself the real time of the try in whole seconds. Empty for an empty
+## summary.
 static func result_rows(p_summary: Dictionary) -> Array[PackedStringArray]:
 	var rows: Array[PackedStringArray] = []
-	var waves: Array = p_summary.get("waves", [])
+	var shown: Dictionary = shown_times(p_summary)
+	var waves: Array = shown["waves"]
 	if waves.is_empty():
 		return rows
-	for entry: Variant in waves:
-		if entry is Dictionary:
-			var data: Dictionary = entry
-			rows.append(PackedStringArray([I18n.t("Wave %d") % int(_number(data, "wave", float(rows.size() + 1))), wave_text(data)]))
+	for entry: Dictionary in waves:
+		rows.append(PackedStringArray([I18n.t("Wave %d") % int(entry["wave"]), _row_text(entry)]))
 	rows.append(PackedStringArray([I18n.t("Total time"), I18n.t("%s (planning %s, replay %s)") % [
-		clock_text(_number(p_summary, "total", 0.0)), clock_text(_number(p_summary, "plan_total", 0.0)),
-		clock_text(_number(p_summary, "replay_total", 0.0))]]))
+		clock_text(float(shown["total"])), clock_text(float(shown["plan"])), clock_text(float(shown["replay"]))]]))
 	return rows
 
 

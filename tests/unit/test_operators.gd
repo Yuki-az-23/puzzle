@@ -1,5 +1,6 @@
 extends "res://tests/test_base.gd"
-## Operator rules (spec 15.2) with boundary densities.
+## Operator rules (spec 15.2) with boundary densities, and the tray's one
+## line on the Echo held against its rule (OperatorTray.OPERATOR_HELP).
 
 const OperatorBase := preload("res://src/operators/operator_base.gd")
 const OperatorFactory := preload("res://src/operators/operator_factory.gd")
@@ -7,6 +8,7 @@ const Adder := preload("res://src/operators/adder.gd")
 const Subtractor := preload("res://src/operators/subtractor.gd")
 const Multiplier := preload("res://src/operators/multiplier.gd")
 const Divider := preload("res://src/operators/divider.gd")
+const OperatorTray := preload("res://src/ui/operator_tray.gd")
 
 const OP_POS: Vector2i = Vector2i(3, 2)
 
@@ -317,6 +319,33 @@ func test_multiplier_processes_each_particle() -> void:
 	assert_eq(result.outputs[4].id, 14)
 	assert_eq(result.entropy_events, {&"multiplier_extra": 3})
 	assert_eq(result.removed, PackedInt32Array([1, 2]))
+
+
+## The tray's one line on the Echo (its tile's tooltip and description) says
+## what the rule does to every particle. It said "Duplicates a particle into
+## fast copies.", which is true of a 1 alone: a 9 comes out as 3, 3 and 3.
+func test_the_tray_s_line_on_the_echo_is_true_of_every_particle() -> void:
+	var help: String = OperatorTray.OPERATOR_HELP[MULTIPLIER]
+	var doubled: Array[int] = []
+	for density: int in range(1, GameTypes.MAX_DENSITY + 1):
+		var shares: PackedInt32Array = Multiplier.output_densities(density)
+		assert_true(shares.size() >= 2, "a %d comes out as two parts or more" % density)
+		var total: int = 0
+		var same: bool = true
+		for share: int in shares:
+			total += share
+			same = same and share == density
+		if same:
+			doubled.append(density)
+		else:
+			assert_eq(total, density, "the parts of a %d share its number" % density)
+	assert_eq(doubled, [1] as Array[int], "only a 1 comes out as itself, twice")
+	assert_eq(Array(Multiplier.output_densities(1)), [1, 1], "a 1 becomes two 1s")
+	for word: String in ["cop", "duplicat", "double"]:
+		assert_false(help.to_lower().contains(word),
+			"only a 1 is copied, so the line calls no part a copy ('%s' in: %s)" % [word, help])
+	assert_true(help.contains("a 1 becomes two 1s"), "the line names the one case that gains: %s" % help)
+	assert_true(help.contains("fast"), "every part leaves fast (Excited), and the line says so: %s" % help)
 
 
 # --- Divider -----------------------------------------------------------------

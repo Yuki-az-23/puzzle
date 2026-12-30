@@ -137,6 +137,23 @@ func test_no_word_covers_anything_over_every_demo() -> void:
 	assert_true(left_out.size() <= 4, "words left out at 44 px: %s" % [left_out])
 
 
+## The strokes of a cross reach a pixel out of its arms, and "lost" under it
+## touched them (level 5 step 1): 2 px stay clear between the two.
+func test_every_word_keeps_clear_of_a_cross() -> void:
+	var problems: PackedStringArray = PackedStringArray()
+	var crosses: int = 0
+	for cell: float in CELLS:
+		for entry: Dictionary in all_plans(cell):
+			var plan: Dictionary = entry["plan"]
+			for lost: Dictionary in plan["lost"]:
+				crosses += 1
+				var ink: Rect2 = _circle_rect(lost["at"], float(lost["arm"]) + 1.0)
+				for label: Dictionary in plan["labels"]:
+					_note(problems, _overlap(ink.grow(2.0), label["rect"]), "%s: '%s' at %s, the cross %s", [entry["where"], label["text"], label["rect"], ink])
+	assert_true(crosses > 50, "the demos have crosses (%d)" % crosses)
+	_assert_none(problems, "words nearer than 2 px to a cross")
+
+
 ## Fault 39 (level 22): "merge" stood by the wrong Kin.
 func test_a_word_stands_by_its_own_operator() -> void:
 	var problems: PackedStringArray = PackedStringArray()

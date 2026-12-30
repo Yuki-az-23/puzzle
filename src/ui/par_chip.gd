@@ -39,6 +39,8 @@ extends Control
 ## It sits before the stars and score, which close the line (never
 ## before the wave readout). set_form() sets the form.
 ## The accessible name and the tooltip stay the full sentence in both forms.
+## Once a try is won with fewer pieces than the stored line, both forms are
+## the count alone, "Used 1" (ParCount, BEATEN).
 ##
 ## BASELINE. In a row taller than one line the text is drawn on the row's
 ## baseline (row_baseline, set by the HUD), not on the middle
@@ -77,6 +79,7 @@ var _used: int = 0
 var _best: int = 0
 var _most: int = 0
 var _has_par: bool = false
+var _beaten: bool = false
 var _reserve_fresh: bool = false
 var _form: int = FORM_FULL
 
@@ -91,10 +94,11 @@ func _init() -> void:
 ## The chip's counts: `used` the count so far, `best` the solution's, `most`
 ## the largest count the level can show (its whole stock; it sets the
 ## reserved width). The first argument is no longer drawn: the count's word
-## is "Used" on every level.
-func set_par(_unused_label: String, used: int, best: int, most: int = 0) -> void:
+## is "Used" on every level. `won`: the try is over and won.
+func set_par(_unused_label: String, used: int, best: int, most: int = 0, won: bool = false) -> void:
 	_used = maxi(0, used)
 	_best = maxi(0, best)
+	_beaten = won and ParCount.beaten(_used, _best)
 	if _reserve_fresh:
 		_reserve_fresh = false
 		_most = 0
@@ -120,6 +124,8 @@ func best() -> int:
 
 ## The text drawn in the form shown now ("" before set_par()).
 func shown_text() -> String:
+	if _has_par and _beaten:
+		return ParCount.beaten_text(_used)
 	return form_text(_form, _used, _best) if _has_par else ""
 
 
@@ -199,7 +205,9 @@ func _get_minimum_size() -> Vector2:
 
 
 func _refresh() -> void:
-	accessibility_name = ParCount.spoken_text(_used, _best) if _has_par else ""
+	accessibility_name = ""
+	if _has_par:
+		accessibility_name = ParCount.beaten_spoken(_used) if _beaten else ParCount.spoken_text(_used, _best)
 	tooltip_text = accessibility_name
 	update_minimum_size()
 	queue_redraw()

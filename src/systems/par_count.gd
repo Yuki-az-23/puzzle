@@ -33,6 +33,12 @@ extends RefCounted
 ## pieces. The best is 2.", at the best "2 pieces: that is the best.") and
 ## next_star_text() ("Win with 2 pieces for the next star."). None of them
 ## names a cell, place or direction of the solution.
+##
+## BEATEN (0.43.3): on a score level the stored line is the best by score, and
+## a try can win with fewer pieces (beaten()). Its count is then never called
+## the best: the chip says beaten_text() ("Used 1"), is heard as
+## beaten_spoken(), and result_text() is "". On levels 1-10 the stored line is
+## proven to be the fewest, so it cannot be beaten there.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
@@ -107,13 +113,31 @@ static func chip_text(used: int, best: int) -> String:
 	return I18n.t("Used %d · best %d") % [used, best]
 
 
+## True when `used` is fewer than the stored line's count (BEATEN).
+static func beaten(used: int, best: int) -> bool:
+	return used < best
+
+
+## The chip once a try was won with fewer pieces than the stored line.
+static func beaten_text(used: int) -> String:
+	return I18n.t("Used %d") % used
+
+
+## Its accessible name and tooltip then.
+static func beaten_spoken(used: int) -> String:
+	return I18n.tn("%d piece used.", "%d pieces used.", used) % used
+
+
 ## The chip's accessible name and tooltip.
 static func spoken_text(used: int, best: int) -> String:
 	return I18n.tn("%d piece used; the best solution uses %d.", "%d pieces used; the best solution uses %d.", used) % [used, best]
 
 
-## The result screen's Summary line on a score level.
+## The result screen's Summary line on a score level; "" with fewer pieces than
+## the stored line (BEATEN).
 static func result_text(used: int, best: int) -> String:
+	if beaten(used, best):
+		return ""
 	return I18n.tn("You used %d piece. The best is %d.", "You used %d pieces. The best is %d.", used) % [used, best]
 
 

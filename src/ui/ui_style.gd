@@ -511,6 +511,8 @@ const BORDER_SUBTLE: int = 1
 const BORDER_CONTROL: int = 2
 const BORDER_FOCUS: int = 3
 const BORDER_FOCUS_HIGH_CONTRAST: int = 4
+## The selected LED tab in high contrast (style_led_tab()).
+const BORDER_TAB_SELECTED_HIGH_CONTRAST: int = 4
 const FOCUS_GAP: int = 2
 ## The cut corners of a card's back face (panel_box(&"row_back")): top right
 ## and bottom left, where a front face cuts all four.
@@ -1037,7 +1039,9 @@ static func tab_led_space() -> float:
 
 ## A tab button (ButtonTab look) with an LED at the left of its text: the
 ## LED is lit on the selected tab, a hollow socket on the others, so the
-## selected tab never differs by colour alone (WCAG 1.4.1). Sets the box
+## selected tab never differs by colour alone (WCAG 1.4.1). In high contrast
+## its edge is the white of the others and heavier, inside the same size (in
+## the accent it was the weakest box of the row). Sets the box
 ## overrides and the text colours (selected primary, others secondary) and
 ## connects the drawing once; `lit` is called on every draw. Call it again
 ## after a settings change.
@@ -1047,6 +1051,11 @@ static func style_led_tab(button: Button, lit: Callable) -> void:
 		var tab_box: ChamferStyleBox = button_box(&"tab", state)
 		tab_box.content_margin_left += space
 		tab_box.content_margin_right += float(SPACE_1)
+		if high_contrast() and (state == &"pressed" or state == &"hover_pressed"):
+			# Drawn inside the tab: sized_border keeps its size.
+			tab_box.sized_border = tab_box.border_width
+			tab_box.border_width = BORDER_TAB_SELECTED_HIGH_CONTRAST
+			tab_box.border_color = color(&"line.control")
 		button.add_theme_stylebox_override(state, tab_box)
 	button.add_theme_stylebox_override(&"focus", button_box(&"tab", &"focus"))
 	button.add_theme_color_override(&"font_color", color(&"text.secondary"))

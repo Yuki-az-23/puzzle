@@ -53,7 +53,13 @@ extends Control
 ## one world to the next. 64 cards do not fit one screen at any size (they did
 ## when there were 25): the world list scrolls in every form and follows the
 ## focus, and on entry the focused card (the level the screen was opened for,
-## else the highest open level) is scrolled into view (_reveal_focus()). At
+## else the highest open level) is scrolled into view (_reveal_focus()).
+## WHERE IT OPENS: with that card whole in view, ring included, the list's top
+## edge is the top of a heading or of a row of cards, never a cut line: the
+## first such place, from the list's start, that shows the card (opening_stop()).
+## It stays right while the page still settles, until the player moves the
+## list. Near the list's end, where the list does not scroll that far, it gets
+## the missing room under its last row (_tail, less than one row). At
 ## larger font scales the cards stack their lines and grow. The arrow keys walk
 ## the visual rows in every form (_link_rows(), Main.link_lines()): Up/Down to
 ## the nearest card of the row above / below, also across a world's end; Up from
@@ -180,6 +186,8 @@ const ROW_COLUMNS: int = 5
 ## Frames over which the focused card is scrolled into view on entry
 ## (_reveal_on_entry()).
 const ENTRY_REVEAL_FRAMES: int = 3
+## WHERE IT OPENS: the least free px over the first row of cards shown.
+const ROW_AIR: float = 2.0
 ## Sideways (see the header): narrowest a card gets when five share a row.
 const SIDEWAYS_CARD_MIN: float = 96.0
 ## Space inside a card at its left and right, normal and compact layout.
@@ -242,6 +250,13 @@ var _fill: Vector2i = Vector2i.ZERO
 var _fill_queued: bool = false
 ## Entry reveals still to come (_reveal_on_entry()).
 var _entry_reveals: int = 0
+## WHERE IT OPENS: the screen is just opening, and the scroll offset
+## _reveal_focus() last gave the list (-1: none).
+var _entering: bool = false
+var _opened_at: int = -1
+## WHERE IT OPENS: the free px added under the last row.
+var _tail: int = 0
+var _list_margin: MarginContainer = null
 ## Built in the portrait form (UiStyle.portrait_form() at _ready()).
 var _portrait: bool = false
 ## Built in the sideways phone form (UiStyle.form() at _ready()).
@@ -282,6 +297,8 @@ func setup(params: Dictionary) -> void:
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# SRAnnouncer.PLACE_GROUP: caption_place().
+	add_to_group(&"caption_place")
 	_portrait = UiStyle.portrait_form()
 	_sideways = UiStyle.form() == UiStyle.FORM_SIDEWAYS
 	_narrow = _portrait or _sideways
@@ -328,6 +345,16 @@ func _process(_delta: float) -> void:
 
 func _draw() -> void:
 	UiStyle.draw_scanlines(self, Rect2(Vector2.ZERO, size))
+
+
+## Where a caption lies on this screen, in the window's coordinates
+## (SRAnnouncer, A PLACE OF ITS OWN): on the readout, which writes what the
+## caption says of the focused level; a box at the window's end lay half over
+## it.
+func caption_place() -> Rect2:
+	if _readout == null or not _readout.is_visible_in_tree():
+		return Rect2()
+	return _readout.get_global_rect()
 
 
 ## The default focus (Main, after a layout flip): the card the screen opened
@@ -628,6 +655,8 @@ func _build() -> void:
 	scroll_margin.add_theme_constant_override(&"margin_top", ring)
 	scroll_margin.add_theme_constant_override(&"margin_bottom", ring)
 	_scroll.add_child(scroll_margin)
+	_list_margin = scroll_margin
+	_tail = 0
 
 	var worlds_box: VBoxContainer = VBoxContainer.new()
 	worlds_box.name = "Worlds"
@@ -1274,7 +1303,7 @@ func _apply_fill() -> void:
 		rows += int(ceilf(float(count) / float(maxi(1, grid.columns))))
 	var gaps: int = _grids.size() - 1
 	var list: Control = _worlds_box.get_parent() as Control
-	var needed: float = list.get_combined_minimum_size().y - float(_fill.x * rows + _fill.y * gaps)
+	var needed: float = list.get_combined_minimum_size().y - float(_fill.x * rows + _fill.y * gaps) - float(_tail if list == _list_margin else 0)
 	var extra: Vector2i = fill_spare(_scroll.size.y - needed, rows, gaps, _card_base)
 	if extra == _fill:
 		return
@@ -1381,6 +1410,7 @@ func _show_detail(n: int) -> void:
 ## the highest open level is often far down; Layout in the header).
 func _reveal_on_entry() -> void:
 	_entry_reveals = ENTRY_REVEAL_FRAMES
+	_entering = true
 	var tree: SceneTree = get_tree()
 	if tree != null and not tree.process_frame.is_connected(_on_entry_frame):
 		# Bound to this screen: freed with it, never called on a freed screen.
@@ -1394,38 +1424,87 @@ func _on_entry_frame() -> void:
 	if _entry_reveals <= 0 or not is_inside_tree():
 		get_tree().process_frame.disconnect(_on_entry_frame)
 		if is_inside_tree():
-			get_tree().create_timer(0.05).timeout.connect(_reveal_focus)
+			get_tree().create_timer(0.05).timeout.connect(_end_entry)
+
+
+func _end_entry() -> void:
+	_reveal_focus()
+	_entering = false
 
 
 func _reveal_focus() -> void:
 	var focused: Control = get_viewport().gui_get_focus_owner() if is_inside_tree() else null
-	if focused != null and _scroll.is_ancestor_of(focused):
-		_scroll.ensure_control_visible(focused)
-		# The focus ring too (ONE FULL ROW; in every form, since the list
-		# always scrolls): a card shown whole with its ring, not cut at
-		# the list's edge.
-		# Measured in the list's own coordinates: the new scroll reaches
-		# the children's positions only at the next sort.
-		var content: Control = focused
-		while content != null and content.get_parent() != _scroll:
-			content = content.get_parent() as Control
-		if content != null:
-			var ring: float = float(_ring_px())
-			var top: float = focused.get_global_rect().position.y - content.get_global_rect().position.y
-			var bottom: float = top + focused.size.y
-			# A card in its world's first row brings the world's heading
-			# with it, where both fit: the list reads world by world.
-			var grid: GridContainer = focused.get_parent() as GridContainer
-			var section: Control = grid.get_parent() as Control if grid != null else null
-			if section != null and focused.get_index() < grid.columns:
-				var head: float = section.get_global_rect().position.y - content.get_global_rect().position.y
-				if bottom + ring - head <= _scroll.size.y:
-					top = head + ring
-			var view_top: float = float(_scroll.scroll_vertical)
-			if bottom + ring > view_top + _scroll.size.y:
-				_scroll.scroll_vertical = int(ceilf(bottom + ring - _scroll.size.y))
-			elif top - ring < view_top:
-				_scroll.scroll_vertical = maxi(0, int(floorf(top - ring)))
+	if focused == null or not _scroll.is_ancestor_of(focused):
+		return
+	# Measured in the list's own coordinates: the new scroll reaches the
+	# children's positions only at the next sort.
+	var content: Control = _scroll.get_child(0) as Control
+	var from: float = content.get_global_rect().position.y
+	var ring: float = float(_ring_px())
+	var top: float = focused.get_global_rect().position.y - from
+	var bottom: float = top + focused.size.y
+	# WHERE IT OPENS (see the header): on entry, and as long as the list still
+	# stands where this put it.
+	if focused is Button and (_entering or _scroll.scroll_vertical == _opened_at):
+		var stop: int = opening_stop(_stops(from, focused), top - ring, bottom + ring - _scroll.size.y)
+		if stop >= 0:
+			# As far as the list scrolls without the tail it has now.
+			_set_tail(stop - int(floorf(content.size.y - float(_tail) - _scroll.size.y)))
+			_scroll.scroll_vertical = stop
+			_opened_at = _scroll.scroll_vertical
+			return
+	_scroll.ensure_control_visible(focused)
+	# The focus ring too (ONE FULL ROW; in every form, since the list
+	# always scrolls): a card shown whole with its ring, not cut at
+	# the list's edge.
+	var view_top: float = float(_scroll.scroll_vertical)
+	if bottom + ring > view_top + _scroll.size.y:
+		_scroll.scroll_vertical = int(ceilf(bottom + ring - _scroll.size.y))
+	elif top - ring < view_top:
+		_scroll.scroll_vertical = maxi(0, int(floorf(top - ring)))
+
+
+func _set_tail(px: int) -> void:
+	var tail: int = maxi(0, px)
+	if tail == _tail:
+		return
+	_tail = tail
+	_list_margin.add_theme_constant_override(&"margin_bottom", _ring_px() + tail)
+	# The engine measures the bar's range only with the list's own least size,
+	# which a longer page does not change: asked for here.
+	_scroll.update_minimum_size()
+	_scroll.queue_sort()
+
+
+## The places where the list's top edge cuts nothing, in the list's own
+## coordinates, downwards: its start, each world's heading, each row of cards
+## (x: with its focus ring's room over it, y: with ROW_AIR). `from`: the list's
+## top on the screen now. The ring's room is more than the gap between a
+## heading and its world's first row, so that row is a place only for a card of
+## its own (`focused`) that does not fit together with the heading: the last few
+## px of the heading's line then show, mostly empty.
+func _stops(from: float, focused: Control) -> PackedVector2Array:
+	var out: PackedVector2Array = PackedVector2Array([Vector2.ZERO])
+	for grid: GridContainer in _grids:
+		var head: float = (grid.get_parent() as Control).get_global_rect().position.y - from
+		out.append(Vector2(head, head))
+		var columns: int = maxi(1, grid.columns)
+		var own: bool = focused.get_parent() == grid and focused.get_index() < columns
+		for index: int in range(0 if own else columns, grid.get_child_count(), columns):
+			var row: float = (grid.get_child(index) as Control).get_global_rect().position.y - from
+			out.append(Vector2(row - float(_ring_px()), row - ROW_AIR))
+	return out
+
+
+## WHERE IT OPENS: the first of `stops` from which the focused card shows
+## whole: not under `least` (its bottom would be cut), nor over `most` (its
+## top). A stop is a stretch, from x (the better one) to y. -1: none does. Pure.
+static func opening_stop(stops: PackedVector2Array, most: float, least: float) -> int:
+	for stop: Vector2 in stops:
+		var at: float = ceilf(maxf(stop.x, least) - 0.5)
+		if at <= maxf(stop.x, stop.y) + 0.5 and at <= most + 0.5:
+			return maxi(0, int(at))
+	return -1
 
 
 func _on_card_pressed(n: int) -> void:

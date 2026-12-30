@@ -488,7 +488,7 @@ func _ready_on(picked: LevelData) -> void:
 	await _pulse(board)
 	_check(not session.is_finished and session.turn_index == 1, "the second wave is being planned")
 	_check(not bool(board.call("is_hint_visible")) and _pips_of(board) == Vector2i.ZERO, "the pulse hid the hint")
-	_check(_status_text(board).begins_with("This wave needs a change."), "the status line says that this wave needs a change ('%s')" % _status_text(board))
+	_check(_status_text(board).begins_with("The hint has a change."), "the status line says that this wave needs a change ('%s')" % _status_text(board))
 	tier = int(board.call("show_hint"))
 	await _frames(1)
 	var plan: Dictionary = board.call("get_hint")["plan"]

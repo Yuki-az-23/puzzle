@@ -184,7 +184,7 @@ static func find(level: LevelData, attempt: Dictionary) -> Dictionary:
 		if int(candidate["points"]) > 0:
 			scoring.append(candidate)
 	if scoring.is_empty():
-		var fallback: Dictionary = fallback_pattern(reference, attempt)
+		var fallback: Dictionary = fallback_pattern(reference, attempt, level.stock_of(GameTypes.OpType.ADDER) > 0)
 		if not fallback.is_empty():
 			return _finish(fallback, cap)
 		if candidates.is_empty() and not bool(attempt.get("won", false)):
@@ -319,8 +319,8 @@ static func unplayed_text(pattern: Dictionary) -> String:
 
 ## The first fallback (see FALLBACKS) of `attempt` against `reference`
 ## (reference_patterns()), with its `change` text but without points_text
-## and text; {} when none applies.
-static func fallback_pattern(reference: Dictionary, attempt: Dictionary) -> Dictionary:
+## and text; {} when none applies. `kins`: the level gives a Kin.
+static func fallback_pattern(reference: Dictionary, attempt: Dictionary, kins: bool = true) -> Dictionary:
 	var reference_turns: Array = reference.get("turns", [])
 	var attempt_turns: Array = attempt.get("turns", [])
 	var perfect_turns: Array[int] = []
@@ -361,7 +361,7 @@ static func fallback_pattern(reference: Dictionary, attempt: Dictionary) -> Dict
 			attempt_density += int(record.get("collected_points", 0)) / GameTypes.POINTS_PER_DENSITY
 	if not perfect_turns.is_empty():
 		var pattern: Dictionary = _fallback(KIND_PERFECT, I18n.t(NAME_PERFECT), perfect_points, perfect_turns, reference_perfect, attempt_perfect)
-		pattern["change"] = perfect_text(perfect_turns, reasons, bool(attempt.get("entropy_enabled", true)))
+		pattern["change"] = perfect_text(perfect_turns, reasons, bool(attempt.get("entropy_enabled", true)), kins)
 		return pattern
 	if not value_turns.is_empty() and not zones_full(attempt):
 		var pattern: Dictionary = _fallback(KIND_VALUE, I18n.t(NAME_VALUE), value_points, value_turns, reference_density, attempt_density)
@@ -403,19 +403,28 @@ static func zones_full(attempt: Dictionary) -> bool:
 	return false
 
 
-## "Make wave 3 perfect: bring every particle to an Observer and end with chaos
-## in the Equilibrium zone. A perfect wave earns 100 points. Some particles
-## were lost." (the chaos part only with entropy on; `reasons` are whole
-## sentences, why the wave was not perfect).
-static func perfect_text(turns: Array, reasons: Array[String], entropy_on: bool) -> String:
-	var text: String = ""
-	if entropy_on:
-		text = I18n.t("Make %s perfect: bring every particle to an %s and end with chaos in the %s zone. A perfect wave earns %d points.") % [
-			waves_text(turns), Names.OBSERVER, Names.EQUILIBRIUM, GameTypes.PERFECT_TURN_BONUS]
-	else:
-		text = I18n.t("Make %s perfect: bring every particle to an %s. A perfect wave earns %d points.") % [
-			waves_text(turns), Names.OBSERVER, GameTypes.PERFECT_TURN_BONUS]
-	return " ".join(PackedStringArray([text]) + PackedStringArray(reasons))
+## "Make wave 3 perfect. A wave is perfect when ... It earns 100 points. Some
+## particles were lost." (perfect_rule(); `reasons` are whole sentences, why
+## the wave was not perfect).
+static func perfect_text(turns: Array, reasons: Array[String], entropy_on: bool, kins: bool = true) -> String:
+	var parts: PackedStringArray = PackedStringArray([I18n.t("Make %s perfect.") % waves_text(turns), perfect_rule(entropy_on, kins)])
+	return " ".join(parts + PackedStringArray(reasons))
+
+
+## What makes a wave perfect, the whole rule of GameSession._simulate() (the
+## note of the same kind in AttemptAnalysis says it in these words too).
+## `chaos_counts`: on a level with a gauge. `kins`: the level gives a Kin;
+## every level without a gauge does (test_missed_pattern).
+static func perfect_rule(chaos_counts: bool, kins: bool) -> String:
+	var kin: String = Names.operator(GameTypes.OpType.ADDER)
+	if not chaos_counts:
+		return I18n.t("A wave is perfect when something reaches an %s, no particle is lost and no %s is given more than %d. It earns %d points.") % [
+			Names.OBSERVER, kin, GameTypes.MAX_DENSITY, GameTypes.PERFECT_TURN_BONUS]
+	if not kins:
+		return I18n.t("A wave is perfect when something reaches an %s, no particle is lost and chaos ends in the %s zone. It earns %d points.") % [
+			Names.OBSERVER, Names.EQUILIBRIUM, GameTypes.PERFECT_TURN_BONUS]
+	return I18n.t("A wave is perfect when something reaches an %s, no particle is lost, no %s is given more than %d and chaos ends in the %s zone. It earns %d points.") % [
+		Names.OBSERVER, kin, GameTypes.MAX_DENSITY, Names.EQUILIBRIUM, GameTypes.PERFECT_TURN_BONUS]
 
 
 ## "On wave 3 the best play brings particles worth 18 to the Observers; this

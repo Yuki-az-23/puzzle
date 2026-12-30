@@ -1075,7 +1075,8 @@ static func _places(box: Vector2, home: Rect2, cell: float, grid: Rect2, sides_f
 
 ## The place of "lost" at a cross: beside it where the particle left through
 ## the top or the bottom (one line of room), under or over it at the sides,
-## beside the cell it came from at a Barrier.
+## beside the cell it came from at a Barrier. GAP free pixels from its arms,
+## whose strokes reach one of them out.
 static func _lost_word(box: Vector2, mark: Dictionary, cell: float, grid: Rect2, taken: Array[Rect2], streams: Array[Rect2]) -> Rect2:
 	var at: Vector2 = mark["at"]
 	var arm: float = mark["arm"]
@@ -1095,8 +1096,8 @@ static func _lost_word(box: Vector2, mark: Dictionary, cell: float, grid: Rect2,
 			x = maxf(x, grid.end.x + RIM + 1.0)
 		else:
 			x = minf(x, grid.position.x - RIM - 1.0 - box.x)
-		places.append(Rect2(Vector2(x, at.y + arm + 1.0), box))
-		places.append(Rect2(Vector2(x, at.y - arm - 1.0 - box.y), box))
+		places.append(Rect2(Vector2(x, at.y + arm + GAP), box))
+		places.append(Rect2(Vector2(x, at.y - arm - GAP - box.y), box))
 	else:
 		places = _places(box, _centred(at, Vector2(arm, arm) * 2.0), cell, grid)
 	for clear_of_ways: bool in [true, false]:

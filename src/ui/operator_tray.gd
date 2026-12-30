@@ -15,7 +15,7 @@ extends GridContainer
 ##
 ## LOOK (Dark Stage Phase 2, game look spec section 8): each button is a
 ## black-glass pill (UiStyle.pill_button_box() with PILL_PAD padding, a
-## rounded rectangle of PILL_RADIUS, so the corner keycap, inset KEY_INSET,
+## rounded rectangle of PILL_RADIUS, so the corner keycap, inset CAP_INSET,
 ## stays inside the pill's edge at its heaviest, BORDER_CONTROL) with
 ## the board's operator glass pill on it (OperatorView.draw_operator()):
 ## the same pill as on the board, no operator-tinted box. The armed type's
@@ -64,6 +64,15 @@ extends GridContainer
 ## tile's edge. The tiles of one tray share one face
 ## (tray_style(), worked out for the widest count): the same place, the same
 ## type and the same sign in every tile.
+## THE KEY GIVES WAY: the piece is what the player picks, the key only a hint.
+## The cap has the largest letters, from the key text's size down to 12 px,
+## with which the sign keeps SIGN_LEAST, the cap is no longer than CAP_SHARE of
+## the pill, and both stand CAP_INSET off the tile's sides, 3 px clear of the
+## outline at its heaviest, with the line round the chosen piece clear of both
+## too. Where none do (a tile under 56 px wide, a key with a long name) no cap is drawn and the tile looks as with
+## no key; where another tile of the tray has its cap, the piece keeps the
+## place it has there. The key works, and the tooltip and the spoken
+## description name it.
 ##
 ## TAKE IT ALONG: a press that slides DRAG_LEAST away from where it went down
 ## takes a piece of the type along (drag_moved, drag_ended); the release then
@@ -102,20 +111,25 @@ const FingerScroll := preload("res://src/ui/finger_scroll.gd")
 const OPERATOR_HELP: Array[String] = [
 	"Merges particles of the same type that arrive together.",
 	"Shatters 1s and 2s, refines 3s and 4s, halves 5 and up.",
-	"Duplicates a particle into fast copies.",
+	"Splits a particle into fast parts; a 1 becomes two 1s.",
 	"Breaks a particle into 2s; every second part changes type.",
 ]
 
 ## How far a press slides before it takes a piece along: as far as on the
 ## board (GameBoard.DRAG_THRESHOLD), so a finger that only trembles presses.
 const DRAG_LEAST: float = 20.0
-## Inset of the corner keycap from the button's corner.
+## The corner point that PILL_RADIUS keeps inside the edge, and the inset of
+## the sign (with the chosen piece's line) from the tile's trailing side.
 const KEY_INSET: float = 4.0
+## THE KEY GIVES WAY: the cap's (and beside it the pill's) least distance from
+## the tile's sides, and its most of the pill's length.
+const CAP_INSET: float = UiStyle.BORDER_CONTROL + 3.0
+const CAP_SHARE: float = 0.75
 ## The tray pill's padding (content margins; the button's size is its own
 ## custom_minimum_size).
 const PILL_PAD: float = 3.0
-## The tray pill's corner radius: the largest that keeps the keycap's corner
-## (KEY_INSET, KEY_INSET) inside the inner outline of the heaviest edge
+## The tray pill's corner radius: the largest that keeps the point
+## (KEY_INSET, KEY_INSET), and so the keycap's corner, inside the inner outline of the heaviest edge
 ## (BORDER_CONTROL, a pressed button or high contrast), so the cap never
 ## covers the edge.
 const PILL_RADIUS: float = (KEY_INSET - UiStyle.BORDER_CONTROL) * 2.0 + 1.41421356 * (KEY_INSET - UiStyle.BORDER_CONTROL) + UiStyle.BORDER_CONTROL
@@ -337,8 +351,10 @@ static func shortcut_key(op_type: int) -> String:
 	return KeyBindings.label(KeyBindings.SELECT_OPS[op_type])
 
 
-## The key drawn on the button of `op_type`: shortcut_key(), or "" while key
-## hints are hidden (a touch phone, KeyHints, spec 15.23).
+## The key the button of `op_type` shows: shortcut_key(), or "" while key
+## hints are hidden (a touch phone, KeyHints, spec 15.23). The tooltip names
+## it; the tile draws it where it has room (THE KEY GIVES WAY,
+## last_drawn_key()).
 static func drawn_key(op_type: int) -> String:
 	return shortcut_key(op_type) if Keycap.hints_shown() else ""
 
@@ -479,44 +495,88 @@ func _light_of(op_type: int) -> float:
 
 ## The face the tiles of one tray share (pure, A TILE'S FACE in the header),
 ## for tiles `area` large that write `texts`, with these `keys` ("" for none):
-## &"beside" (the count beside the sign), &"count_px" (its type) and &"text"
-## (the widest of the texts, whose room every tile keeps).
+## &"beside" (the count beside the sign), &"count_px" (its type), &"text"
+## (the widest of the texts, whose room every tile keeps), and THE KEY GIVES
+## WAY: &"cap" (the room every tile keeps for its cap, zero for none) and
+## &"key_px" (its letters).
 static func tray_style(area: Vector2, texts: Array[String], count_px: int, keys: Array[String], key_px: int) -> Dictionary:
 	var font: Font = ThemePalette.font()
 	var widest: String = ""
 	for text: String in texts:
 		if widest.is_empty() or font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, count_px).x > font.get_string_size(widest, HORIZONTAL_ALIGNMENT_LEFT, -1.0, count_px).x:
 			widest = text
-	var cap: Vector2 = Vector2.ZERO
+	var bare: Dictionary = _style_for(area, widest, count_px, Vector2.ZERO)
+	# A key that has no room by itself takes no other tile's cap away.
+	var fitting: Array[String] = []
 	for key: String in keys:
-		cap = cap.max(_cap_size(area, key, key_px))
+		if not key.is_empty() and _cap_fits(area, _style_for(area, widest, count_px, Keycap.cap_size(key, UiStyle.MIN_TEXT_PX))):
+			fitting.append(key)
+	if fitting.is_empty():
+		return bare
+	for px: int in range(maxi(key_px, UiStyle.MIN_TEXT_PX), UiStyle.MIN_TEXT_PX - 1, -1):
+		var cap: Vector2 = Vector2.ZERO
+		for key: String in fitting:
+			cap = cap.max(Keycap.cap_size(key, px))
+		var style: Dictionary = _style_for(area, widest, count_px, cap)
+		style[&"key_px"] = px
+		# The count gives way only to the smallest cap.
+		if _cap_fits(area, style) and (px == UiStyle.MIN_TEXT_PX or int(style[&"count_px"]) >= int(bare[&"count_px"])):
+			return style
+	return bare
+
+
+## The shared face of tiles that write `widest`, with room for `cap`.
+static func _style_for(area: Vector2, widest: String, count_px: int, cap: Vector2) -> Dictionary:
 	var over: Dictionary = _face_over(area, widest, count_px, cap)
 	var beside: Dictionary = _face_beside(area, widest, widest, count_px, cap)
 	var sign: float = (over[&"tile"] as Rect2).size.x
 	var side_by_side: bool = not over[&"clear"] or sign <= (beside[&"tile"] as Rect2).size.x
 	if over[&"clear"] and sign >= SIGN_LEAST:
 		side_by_side = area.y < area.x + TILE_TALLER - 1.0 and float(over[&"count_px"]) < float(beside[&"count_px"]) * COUNT_SHARE
-	return {&"beside": side_by_side, &"count_px": int((beside if side_by_side else over)[&"count_px"]), &"text": widest}
+	return {&"beside": side_by_side, &"count_px": int((beside if side_by_side else over)[&"count_px"]), &"text": widest, &"cap": cap, &"key_px": UiStyle.MIN_TEXT_PX}
+
+
+## THE KEY GIVES WAY: whether a tile of this `style` has room for its cap.
+static func _cap_fits(area: Vector2, style: Dictionary) -> bool:
+	var parts: Dictionary = _face_of(area, style[&"text"], style)
+	var pill: Rect2 = OperatorView.pill_box(parts[&"tile"], Vector2i.ZERO)
+	var cap: Rect2 = parts[&"cap"]
+	var clear: Rect2 = Rect2(Vector2.ZERO, area).grow(0.01 - CAP_INSET)
+	# The line round the chosen piece is clear of the cap and of the outline.
+	var line: Rect2 = pill.grow(OperatorView.edge_width((parts[&"tile"] as Rect2).size.x, true) * 0.5)
+	return (parts[&"tile"] as Rect2).size.x >= SIGN_LEAST - 0.1 and cap.size.y <= pill.size.y * CAP_SHARE \
+		and clear.encloses(cap) and clear.encloses(pill) \
+		and not line.grow(LINE_CLEAR - 0.05).intersects(cap) \
+		and Rect2(Vector2.ZERO, area).grow(-(UiStyle.BORDER_CONTROL + LINE_INSIDE)).encloses(line)
 
 
 ## Where a tile `area` large draws its parts (pure, A TILE'S FACE in the
 ## header): &"tile" (the square the sign's pill is drawn in), &"count" (the
 ## count's box) with &"count_px", &"cap" (the keycap, Rect2() for an empty
-## `key`) and &"beside", whether the count stands beside the sign. `style`
-## (tray_style()) is the tray's; without one the tile stands alone.
+## `key` and for one without room) with &"key_px", and &"beside", whether the
+## count stands beside the sign. `style` (tray_style()) is the tray's; without
+## one the tile stands alone.
 static func face(area: Vector2, count_text: String, count_px: int, key: String, key_px: int, style: Dictionary = {}) -> Dictionary:
 	var shared: Dictionary = style if not style.is_empty() else tray_style(area, [count_text], count_px, [key], key_px)
-	var cap: Vector2 = _cap_size(area, key, key_px)
-	if shared[&"beside"]:
-		return _face_beside(area, count_text, shared[&"text"], int(shared[&"count_px"]), cap)
-	return _face_over(area, count_text, int(shared[&"count_px"]), cap)
+	var parts: Dictionary = _face_of(area, count_text, shared)
+	parts[&"key_px"] = int(shared[&"key_px"])
+	var room: Rect2 = parts[&"cap"]
+	if room.has_area():
+		var cap: Vector2 = Keycap.cap_size(key, int(shared[&"key_px"])) if not key.is_empty() else Vector2.ZERO
+		if cap.x <= 0.0 or cap.x > room.size.x:
+			parts[&"cap"] = Rect2()
+		elif shared[&"beside"]:
+			parts[&"cap"] = Rect2((room.position + Vector2((room.size.x - cap.x) * 0.5, 0.0)).floor(), cap)
+		else:
+			parts[&"cap"] = Rect2(room.position, cap)
+	return parts
 
 
-static func _cap_size(area: Vector2, key: String, key_px: int) -> Vector2:
-	if key.is_empty():
-		return Vector2.ZERO
-	var cap: Vector2 = Keycap.cap_size(key, key_px)
-	return Vector2(minf(cap.x, area.x - 2.0 * KEY_INSET), cap.y)
+## face() with the cap as large as the room the tray keeps for it.
+static func _face_of(area: Vector2, count_text: String, style: Dictionary) -> Dictionary:
+	if style[&"beside"]:
+		return _face_beside(area, count_text, style[&"text"], int(style[&"count_px"]), style[&"cap"])
+	return _face_over(area, count_text, int(style[&"count_px"]), style[&"cap"])
 
 
 ## The sign over the count, the cap in the leading top corner. The pill
@@ -531,14 +591,18 @@ static func _face_over(area: Vector2, count_text: String, count_px: int, cap: Ve
 	var clear: bool = true
 	if cap.x > 0.0:
 		var edge: float = OperatorView.edge_width(side, true)
-		var clear_from: float = KEY_INSET + cap.x + 2.0
+		var clear_from: float = CAP_INSET + cap.x + 2.0
 		var room: float = area.x - KEY_INSET - clear_from
 		var pill_w: float = side * OperatorView.PILL_WIDTH + edge
 		if pill_w > room:
-			var fitted: float = (room - edge) / OperatorView.PILL_WIDTH
+			# The chosen piece's line gets thinner with its pill.
+			var fitted: float = side
+			for pass_no: int in 5:
+				fitted = maxf(1.0, (room - OperatorView.edge_width(fitted, true)) / OperatorView.PILL_WIDTH)
+			fitted -= 0.02
 			if fitted >= side * 0.67:
 				side = fitted
-				pill_w = side * OperatorView.PILL_WIDTH + edge
+				pill_w = side * OperatorView.PILL_WIDTH + OperatorView.edge_width(side, true)
 		clear = pill_w <= room + 0.001
 		if clear:
 			centre_x = clampf(clear_from + pill_w * 0.5, area.x * 0.5, area.x - KEY_INSET - pill_w * 0.5)
@@ -546,7 +610,7 @@ static func _face_over(area: Vector2, count_text: String, count_px: int, cap: Ve
 	var width: float = font.get_string_size(count_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
 	var tall: float = font.get_ascent(px) + font.get_descent(px)
 	return {&"tile": Rect2(centre_x - side * 0.5, 4.0, side, side), &"count": Rect2((area.x - width) * 0.5, area.y - 5.0 - tall, width, tall), &"count_px": px,
-		&"cap": Rect2(Vector2(KEY_INSET, KEY_INSET), cap) if cap.x > 0.0 else Rect2(), &"beside": false, &"clear": clear}
+		&"cap": Rect2(Vector2(CAP_INSET, CAP_INSET), cap) if cap.x > 0.0 else Rect2(), &"beside": false, &"clear": clear}
 
 
 ## The sign at the left, the count beside it with the cap under it, so the
@@ -562,27 +626,42 @@ static func _face_beside(area: Vector2, count_text: String, widest: String, coun
 	var side: float = 0.0
 	var pad: float = clampf(PILL_PAD + (area.x - ThemePalette.MIN_TOUCH_TARGET) * 0.5, PILL_PAD, SIDE_PAD)
 	var under: float = cap.y + 2.0 if cap.y > 0.0 else 0.0
+	# Count and cap: the cap CAP_INSET off the lower edge, the count's box,
+	# which has air over its digits, 1 px off the upper one.
+	var high: float = area.y - (CAP_INSET + 1.0 if cap.y > 0.0 else 4.0)
 	while true:
 		tall = font.get_ascent(px) + font.get_descent(px)
 		column = maxf(font.get_string_size(widest, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x, cap.x)
 		side = minf(area.y - 8.0, _sign_beside(area.x - column, pad, 1.0))
-		if px <= UiStyle.MIN_TEXT_PX or (side >= SIGN_LEAST and tall + under <= area.y - 4.0):
+		if px <= UiStyle.MIN_TEXT_PX or (side >= SIGN_LEAST and tall + under <= high):
 			break
 		px -= 1
 	var gaps: float = 1.0
 	while side < SIGN_LEAST and gaps > 0.4 and side < area.y - 8.0:
 		gaps -= 0.1
 		side = minf(minf(SIGN_LEAST, area.y - 8.0), _sign_beside(area.x - column, pad, gaps))
+	# With a cap the line round the chosen piece keeps clear of the outline.
+	var inside: float = UiStyle.BORDER_CONTROL + LINE_INSIDE + 0.05
+	if cap.x > 0.0:
+		var most: float = side
+		for pass_no: int in 5:
+			most = (area.x - inside - OperatorView.edge_width(most, true) - LINE_CLEAR - column - CAP_INSET) / OperatorView.PILL_WIDTH
+		side = maxf(minf(side, SIGN_LEAST), minf(side, most))
 	var width: float = font.get_string_size(count_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
 	var pill_w: float = side * OperatorView.PILL_WIDTH
 	var line: float = OperatorView.edge_width(side, true) * 0.5
 	# Sign, gap and column as one block in the tile's middle.
 	var between: float = line + LINE_CLEAR * gaps
 	var left: float = maxf(line + maxf(LINE_INSIDE, pad - line) * gaps, (area.x - pill_w - between - column) * 0.5)
+	if cap.x > 0.0:
+		left = maxf(left, line + inside)
 	var column_x: float = left + pill_w + between
-	var top: float = maxf(1.0, (area.y - tall - under) * 0.5)
+	var top: float = (area.y - tall - under) * 0.5
+	if cap.y > 0.0:
+		top = minf(top, area.y - CAP_INSET - under - tall)
+	top = maxf(1.0, top)
 	return {&"tile": Rect2(left + (pill_w - side) * 0.5, (area.y - side) * 0.5, side, side), &"count": Rect2(column_x + (column - width) * 0.5, top, width, tall), &"count_px": px,
-		&"cap": Rect2(Vector2(column_x + (column - cap.x) * 0.5, top + tall + 2.0).floor(), cap) if cap.x > 0.0 else Rect2(), &"beside": true, &"clear": true}
+		&"cap": Rect2(Vector2(column_x + (column - cap.x) * 0.5, top + tall + 2.0).ceil(), cap) if cap.x > 0.0 else Rect2(), &"beside": true, &"clear": true}
 
 
 ## The largest sign whose pill, with the line round the chosen one, fits
@@ -614,7 +693,6 @@ func _draw_button(button: Button, op_type: int) -> void:
 	var available: bool = left > 0 and not _locked
 	var key_size: int = ThemePalette.font_size(10)
 	var key: String = drawn_key(op_type)
-	_drawn[op_type] = key
 	var text: String = "x%d" % left
 	var parts: Dictionary = face(button.size, text, ThemePalette.font_size(COUNT_PX), key, key_size, _style(button.size, key_size))
 	if op_type == _wanted and _wanted_level > 0.0:
@@ -625,7 +703,8 @@ func _draw_button(button: Button, op_type: int) -> void:
 	var font: Font = ThemePalette.font()
 	button.draw_string(font, Vector2(count.position.x, count.position.y + font.get_ascent(count_px)).round(), text,
 		HORIZONTAL_ALIGNMENT_LEFT, -1.0, count_px, ThemePalette.text() if left > 0 else ThemePalette.danger())
-	# Keyboard shortcut, as a keycap.
+	# Keyboard shortcut, as a keycap, where the tile has room for it.
 	var cap: Rect2 = parts[&"cap"]
+	_drawn[op_type] = key if cap.has_area() else ""
 	if cap.has_area():
-		Keycap.draw_cap(button.get_canvas_item(), cap, key, key_size, Color(1.0, 1.0, 1.0, 1.0 if not _locked else 0.5))
+		Keycap.draw_cap(button.get_canvas_item(), cap, key, int(parts[&"key_px"]), Color(1.0, 1.0, 1.0, 1.0 if not _locked else 0.5))

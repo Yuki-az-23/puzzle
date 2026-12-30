@@ -181,8 +181,13 @@ const CROSS_X: float = 5.5
 const WIDE_CROSS_X: float = 8.0
 ## Meeting pairs per cycle (the particle layer's cap at Full).
 const MEETINGS_MAX: int = 6
-## How far into the step after still_step() the still picture is.
-const STILL_PART: float = 0.5
+## How far into the step after still_step() the still picture is: where the
+## lane's two fronts pass (CROSS_X, WIDE_CROSS_X; still_part_of()). The
+## narrow lane's fronts pass in the middle of column 5, at the step's end;
+## the wide lane's on the edge between two columns, half way. Half way on
+## the narrow lane the view laid a line of beads over the next pill.
+const STILL_PART: float = 1.0
+const WIDE_STILL_PART: float = 0.5
 ## Draws of a pairing before still_cycle() plays instead.
 const PAIR_TRIES: int = 32
 ## Added to the left take's particle ids in the merged log.
@@ -442,6 +447,12 @@ static func pill_columns_of(p_lane: StringName) -> Array[int]:
 ## Where the lane's two fronts pass (CROSS_X, WIDE_CROSS_X).
 static func cross_x_of(p_lane: StringName) -> float:
 	return WIDE_CROSS_X if p_lane == LANE_WIDE else CROSS_X
+
+
+## How far into the step after still_step() the lane's still picture is
+## (STILL_PART, WIDE_STILL_PART): where its two fronts pass, cross_x_of().
+static func still_part_of(p_lane: StringName) -> float:
+	return WIDE_STILL_PART if p_lane == LANE_WIDE else STILL_PART
 
 
 ## The column of the Emitter of the take travelling `direction`.
@@ -823,9 +834,10 @@ static func beads_after(log: TurnResult, last: int, part: float = 0.0) -> Array[
 
 
 ## The step the still picture shows: the one before the first meeting of
-## `made`, or the middle of its log. The picture is STILL_PART of the way
-## into the next step (beads_after(log, still_step(made), STILL_PART)): the
-## two pulses about to cross between two pills, none in a pill's glass.
+## `made`, or the middle of its log. The picture is still_part_of(lane) of
+## the way into the next step (beads_after(log, still_step(made),
+## still_part_of(lane))): the two pulses where they pass between two pills,
+## a whole cell or more from each, so none in a pill's glass.
 static func still_step(made: Cycle) -> int:
 	var meetings: Array[Dictionary] = merged_meetings(made)
 	if not meetings.is_empty():

@@ -38,7 +38,10 @@ The Worker (`src/worker.ts` is the entry, the rules are in `src/site.ts`):
 - Answers `/play/index.html` (the PWA's start page) and
   `/play/index.offline.html` with 200 from their canonical asset paths
   (`/play/`, `/play/index.offline`) instead of the assets layer's 307, because
-  a redirect cannot answer the PWA's start or a stored offline page.
+  a redirect cannot answer the PWA's start. The offline page's file is still
+  deployed (the export writes it, and the build copies ours over it), so its
+  address keeps the 200; the game's service worker no longer asks for it (it
+  carries the page, see below).
 - Serves everything else from `dist/`. It sets the cache and security headers
   (Content-Security-Policy, nosniff, Referrer-Policy).
 - Every file under `/play/` gets `no-cache`. The export's file names are not
@@ -57,17 +60,42 @@ The Worker (`src/worker.ts` is the entry, the rules are in `src/site.ts`):
   25 MiB limit for one static file, and Cloudflare does not compress a `.pck`
   by itself.
 
-The game's service worker is ours, not Godot's: `build-site.sh` copies
+The game's service worker is ours, not Godot's: `build-site.sh` writes
 `src/play-sw.js` over the `play/index.service.worker.js` the export writes.
 Godot's worker answered cache first and only took over once every tab of the
 site was closed, so phones (which keep tabs for weeks) stayed on the first copy
 they had loaded, whatever was deployed later. Ours takes over at once, stores
-only the offline page and answers only a navigation to the start page (from
-the network, or with the offline page when that fails); the game's files go
-through the browser's HTTP cache and its `no-cache` revalidation, so a phone
-can never start a mix of two builds. On its first activation it deletes
-Godot's caches, turns off navigation preload, and then reloads the open game
-tabs once. `test/play-sw.test.ts` runs it against fakes of the worker globals.
+nothing and answers only a navigation to the start page (from the network, or
+with the offline page when that fails); the game's files go through the
+browser's HTTP cache and its `no-cache` revalidation, so a phone can never
+start a mix of two builds. On activation it deletes Godot's caches and the
+cache of its own earlier builds (`Equilibrium-play`), turns off navigation
+preload, and, when it found caches of Godot's, reloads the open game tabs
+once. `test/play-sw.test.ts` runs the built worker against fakes of the worker
+globals.
+
+The offline page is ours as well (`src/play-offline.html`), and the worker
+carries it: `scripts/offline-page.mjs` (run by `build-site.sh`) writes the
+page's whole text into the copied worker, in place of the placeholder
+`'__OFFLINE_PAGE__'`, as a JavaScript string of plain ASCII (everything else
+as `\uXXXX`). The worker answers with that string (200, `text/html`,
+`no-store`) when the start page cannot be fetched. So the page needs no
+request and no storage: a browser that has the worker has the page, and a
+changed page is a changed worker, which a browser installs again. Builds
+0.43.0 to 0.43.2 fetched the page once, when the worker was installed, and
+stored it; a worker like that can miss its one request (the network drops, a
+5xx, a full storage), still takes over, and then shows whatever page was
+stored before for good, because a browser never installs the same worker file
+twice. What those builds stored was the engine's page, which said the game
+needs a connection "to run for the first time"; ours says it cannot be reached
+and needs a connection each time it starts, which is the truth here. The same
+step copies our page over the export's `play/index.offline.html`, so the
+engine's sentence is not served under any address. The build stops, and writes
+nothing, when the export wrote no offline page or no worker, when our page is
+empty or not UTF-8, when `src/play-sw.js` does not carry the quoted placeholder
+exactly once, or when the worker it built still contains the placeholder or is
+not pure ASCII. `test/play-offline.test.ts` pins the page's words and runs the
+step.
 
 ## Build and test
 
@@ -171,5 +199,8 @@ To update the game or the page later, repeat steps 3 and 5.
   reloaded. Only the switch away from Godot's old worker reloads open tabs
   (once, as the old game starts and registers the worker, so almost always on
   the splash or the title); later deploys reach a player on their next load.
-- The game does not play offline: without a network a phone sees the offline
-  page.
+- The game does not play offline: when its start page cannot be fetched a
+  phone sees the offline page (`src/play-offline.html`), which says that the
+  game cannot be reached, that it needs a connection each time it starts, and
+  offers Reload. A phone that has never opened the game has no worker yet and
+  sees the browser's own error.

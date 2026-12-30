@@ -16,8 +16,6 @@ extends Control
 ##   |                  order patterns on an entropy level (entropy_backdrop.gd;
 ##   |                  _feed_stage() gives it the pills, _layout() the floor
 ##   |                  just under the grid's bottom edge)
-##   |- BoardFrame      under the grid: empty in the normal look, the board's
-##   |                  edge in high contrast (see LOOK)
 ##   |- GridContainer   one GridCell per cell (glass squares, Emitter orbs,
 ##   |                  Observer rings; grid_cell.gd); also catches pointer
 ##   |                  input. It draws every cell's ground and glass (or
@@ -50,7 +48,7 @@ extends Control
 ##   When the HUD's layout plan gives way down to its last step
 ##   (BoardLayout's page_scroll: the parts and the grid at its cell floor do
 ##   not fit the height), a PageScroll (ScrollContainer, its child Control
-##   "Page") holds BoardFrame, GridContainer, the layers up to Overlay, the
+##   "Page") holds GridContainer, the layers up to Overlay, the
 ##   HUD and Banner, and the board screen scrolls as one page. It exists
 ##   only then (_update_page(), Hud.page_min_height()).
 ##   |- Tutorial        tutorial_player.gd: the animated tutorial (spec 15.10)
@@ -67,10 +65,10 @@ extends Control
 ##   The board stays the hero: cells, operators and particles keep their own
 ##   colours and shapes. The cells are the Dark Stage's glass squares on
 ##   board.bg (GridCell: Emitters breathe, Observers keep the light they
-##   collect); there is no plate and no tick marks, and in high contrast
-##   BoardFrame draws a 2 px line.board rectangle round the grid so its edge
-##   still reads. The keyboard cursor is a rounded focus.ring ring inside the
-##   cell's glass square with a soft light.solus halo that eases in and out
+##   collect); there is no plate, no tick marks and no frame round the grid:
+##   in high contrast every cell has its own white outline, the same on every
+##   level (a frame had room on some boards only). The keyboard cursor is a
+##   rounded focus.ring ring inside the cell's glass square with a soft light.solus halo that eases in and out
 ##   over LIGHT_EASE_MIN (none in high contrast, under reduced motion or in
 ##   wireframe). PathLayer draws a faint "+" socket mark where four cells
 ##   meet, and the wave banner
@@ -501,13 +499,16 @@ extends Control
 ##   line it is given, except a refusal, which stands until the next action.
 ##   When the hint goes the board's own line comes back. The first press
 ##   writes the level's "hint" text where that text is about this wave
-##   (HintPlanner.text_is_for()); the HUD's Hint button description has it on
-##   every wave. Each press is announced with its row and column
-##   (HintPlanner.describe()).
+##   (HintPlanner.text_is_for()); the HUD's Hint button description has it only
+##   while a first press would write it (_hint_note_text()). Each press is
+##   announced with its row and column (HintPlanner.describe()).
 ##   LOST names the way back and lights its button (Hud.set_way_back()):
-##   Rewind where the level shows it and a wave back is possible, else
-##   Restart (_way_back()). A turn that starts after the player used a hint,
-##   and that needs a change, says so on the status line (_hint_nudge()).
+##   Rewind where the level shows it, a wave back can be paid for and the
+##   try could still be won there, else Restart (_way_back()). A turn that
+##   starts after the player used a hint, and whose board as it stands leads
+##   to no win that the board can see, says on the status line that the hint
+##   has a change for it (_hint_nudge(); never that a change is needed: on
+##   levels 38 and 60 another layout one wave later wins as well).
 ##   Editing recomputes the hint; a pulse, a rewind, the tutorial, Settings
 ##   or the end of the level hide it. A board reopened because the phone was
 ##   turned or the language changed shows it again as it was, at the same
@@ -654,10 +655,15 @@ extends Control
 ##   the rewind key (the same tap and hold; KeyBindings.REWIND, rebindable).
 ##   A refused rewind says why on the status line and to the screen reader,
 ##   also when a DISABLED rewind button is clicked or tapped (the control's
-##   `refused`). A hold never runs on by itself: when the window or the
-##   application loses focus the board cancels it (_notification), and the
-##   control drops a key press whose action is no longer pressed. Every
-##   rewind is
+##   `refused`). NO WAVE FOLLOWS: the line's short forms say "Wait for the
+##   pulse to end." only while another wave follows that pulse; while the
+##   last wave's pulse plays the whole sentence stands in every length
+##   (RewindStamina.refusal_forms()), and under the end banner the refusal is
+##   only announced, so the line that says how the try ended stays
+##   (_say_rewind_refused()). A hold never runs on by itself: when the
+##   window or the application loses focus the board cancels it
+##   (_notification), and the control drops a key press whose action is no
+##   longer pressed. Every rewind is
 ##   announced ("Rewound to wave 2 of 5. Stamina 1 of 3."; written "Back at
 ##   wave 2 of 5. Change the board, then press Pulse."), and so is stamina
 ##   that comes back (with the wave's result).
@@ -688,14 +694,37 @@ extends Control
 ##             is no select step and no "pick" event: the tapped piece is the
 ##             current one (_selected). R wraps from up to right and never
 ##             clears.
-##   THE KEYS' PIECE (_edit_target()): R and X act on the piece the keys
-##             moved the cursor onto (its description says so), press after
-##             press, until the player acts on something else
-##             (_stays_on_walk()), taps or clicks another cell
-##             (_pointer_press()) or leaves the board; else on the one the
-##             now frame stands on, which the line names ("tap the framed Kin
-##             or press R until it faces up."), whichever was touched last;
-##             else on the current one. X again on the cell it has just emptied
+##   THE KEYS' PIECE (_edit_target()): R and X act only on a piece that
+##             is marked on screen for the keys, in this order: the one on
+##             the cell the keys moved the cursor onto (its description says
+##             so), press after press, until the player acts on something
+##             else (_stays_on_walk()), taps or clicks another cell
+##             (_pointer_press()) or leaves the board; else the one the now
+##             frame stands on, which the line names ("tap the framed Kin or
+##             press R until it faces up."); else the one on the cell of the
+##             board that has the focus. Nothing else (0.43.3; testers on
+##             the live game: X on a ready Observer took a Kin two cells
+##             away): never the piece touched last on another cell, so a
+##             cursor on a cell with no piece, by the arrows or by a click,
+##             and a focus off the board leave the keys nothing to act on
+##             but a framed piece, and they say why they do nothing
+##             (_refuse_key()), whatever the player did before. The walk
+##             (_cursor_walked) only orders the cursor's piece before the
+##             framed one. A POINTER KEEPS ITS PIECE: the cursor and the
+##             focus go where a click places a piece, a drag drops one and
+##             a slide from the tray places one (_cursor_goes_to(); no
+##             walk), so R turns that piece next. THE LINES STAY TRUE: a
+##             line, written or spoken, names the turn or the remove key
+##             for a piece only while the key acts on that piece
+##             (_plan_facts(), _follow_guide()); when the cursor or the
+##             focus goes elsewhere the plan line is written again without
+##             a word said (_keep_line_true()), and again with the keys
+##             when the cursor comes back to the piece. WHICH PIECE: a plan
+##             line speaks of the current piece ("Tap the Kin to turn it.")
+##             only while that one is marked on the board or is the only one
+##             there (_current_is_clear()); else it is the line for a board
+##             with no current piece.
+##             X again on the cell it has just emptied
 ##             takes no other piece, unless the step on screen asks for the
 ##             framed one to leave its cell: to go, or to move, which keys do
 ##             with X there and Enter on the other cell.
@@ -762,7 +791,8 @@ extends Control
 ##             H shows the hint (again: more of it, and after the last of
 ##             it, off); B rewinds one wave
 ##             (held: to wave 1, spec 15.19); T opens the tutorial (spec
-##             15.30); F5 restarts; Escape
+##             15.30); F5 restarts, also during a pulse and under the
+##             end banner, as the Restart button does; Escape
 ##             closes a dialog, hides the hint, disarms
 ##             / deselects, and otherwise goes back to the level select
 ##             screen. These are the DEFAULT keys: the player can rebind them
@@ -784,7 +814,8 @@ extends Control
 ##             observer_pulse_sentence() ("Tap it or press Enter to pulse.",
 ##             the key from KeyBindings, kept on a touch phone too: a
 ##             spoken text; "Tap it to pulse." only while Confirm has no
-##             key). On a ready follow board (follow_ready()) every
+##             key), where that pulse is taken (not on RETRY's empty
+##             board). On a ready follow board (follow_ready()) every
 ##             Observer gets Pulse's ready halo (Hud.observer_ready_halo(),
 ##             eased by Hud.pulse_ready_step(); none in high contrast or
 ##             under reduced motion; observer_ready_level()) round its
@@ -888,7 +919,8 @@ extends Control
 ##   for tests): the number the HUD's wave readout gives, at the place it
 ##   will happen. A badge never touches an Emitter, an Observer, a Barrier,
 ##   a follow mark or another badge; it moves on along the stream to the
-##   first free edge, or is left out. The Emitter shows the same count
+##   first free edge, or is left out; it makes room for the keyboard
+##   cursor's cell too, where it has another edge. The Emitter shows the same count
 ##   itself, and "x0" when it emits nothing this wave; on a small cell only
 ##   where its stream carries no badge (GridCell.stream_plate). The badges
 ##   are drawn with the path lines only (not in a replay, at the end, or
@@ -1031,7 +1063,8 @@ extends Control
 ##   of a wave with the pieces kept), "0 of 2 delivered" otherwise; and every
 ##   name has the row and column, a ready Observer's too, which ends "Ready:
 ##   tap or press Enter to pulse." (_cell_name(), written again when
-##   board_ready() flips).
+##   board_ready() flips). While a pulse plays and once the level is over no
+##   cell says what the keys do while planning.
 ##   THE GOAL: a level that opens says what each Observer needs and where it
 ##   stands, the combo it requires and the zone chaos must end in
 ##   (goal_text()), once: after its name, its cue and its countdown
@@ -1039,7 +1072,8 @@ extends Control
 ##   the intro panel opens first, as that goes, by a restart or a pulse too (a
 ##   page's click reaches the buttons behind it). Once it is said, a restart
 ##   and a board that goes on do not say it again (_goal_due), unless a turn of
-##   the window cut its caption short (_goal_unread()). What is said of a pulse
+##   the window or a change of language cut its caption short (_goal_unread(),
+##   asked with the words that were said, _goal_said). What is said of a pulse
 ##   is PulseWords'; a wave that has lost the try says that and the way back, as
 ##   the help sentence does (THE OUTLOOK in plan_lines.gd); so do a rewind to a
 ##   wave where it is lost all the same and a board that opens again there, and
@@ -1201,6 +1235,7 @@ const HintOverlay := preload("res://src/ui/hint_overlay.gd")
 const HintStream := preload("res://src/ui/hint_stream.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const BoardLayout := preload("res://src/ui/board_layout.gd")
+const SrAnnouncer := preload("res://src/ui/sr_announcer.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const CrystalField := preload("res://src/ui/crystal_field.gd")
 const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
@@ -1396,6 +1431,11 @@ var _crystal: CrystalField = null
 var _skipping: bool = false
 var _overlay: Control = null
 var _hud: Hud = null
+## _stacked_caption_place(): what it was found for, what was found ([the place,
+## its lines]) and the lines of the last one asked for.
+var _caption_key: int = 0
+var _caption_found: Array = [Rect2(), 0]
+var _caption_lines: int = 0
 ## The stage behind everything: always shown (spec 15.13 entropy patterns
 ## only on levels with entropy, see EntropyBackdrop.is_active()).
 var _backdrop: EntropyBackdrop = null
@@ -1422,9 +1462,6 @@ var _stage_keys: PackedInt32Array = PackedInt32Array()
 var _stage_scroll: int = -1
 ## The room under the grid's bottom edge (_layout(), floor_room()).
 var _floor_room: float = 0.0
-## Under the grid (drawn by _draw_frame()): nothing in the normal look, the
-## board's edge in high contrast.
-var _frame: Control = null
 ## The keyboard cursor's soft light.solus halo: an additive Node2D behind
 ## the Overlay's drawing, and how far it has eased in (0..1).
 var _cursor_halo: Node2D = null
@@ -1497,6 +1534,10 @@ var _status_tiny: String = ""
 ## THE HELP SENTENCE: a line of _write_plan_line() is on the status line, so
 ## it may name Pulse and is written again when Pulse's word comes or goes.
 var _plan_shown: bool = false
+## THE LINES STAY TRUE: the piece the line on the status line may name the
+## turn and the remove key for (_keys_of_line() when it was written), NO_CELL
+## for none; _keep_line_true() compares.
+var _line_keys: Vector2i = NO_CELL
 ## A REFUSAL: its line is on the status line; the cell whose red edge belongs
 ## to it (NO_CELL: none); true only while _reject() writes.
 var _refusal_shown: bool = false
@@ -1560,7 +1601,8 @@ var _cycle_type: int = -1
 ## moved); NO_CELL for none.
 var _selected: Vector2i = NO_CELL
 ## THE KEYS' PIECE: the keys have moved the cursor since the player last acted
-## on something else (_stays_on_walk()) or the wave began.
+## on something else (_stays_on_walk()) or the wave began. Its one job: the
+## piece under such a cursor comes before the framed one (_edit_target()).
 var _cursor_walked: bool = false
 ## THE KEYS' PIECE: the cursor's cell when the remove key has just emptied it;
 ## NO_CELL once the cursor or the player went on.
@@ -1613,6 +1655,14 @@ var _show_paths: bool = true
 var _show_heatmap: bool = false
 var _wireframe: bool = false
 var _preview_dirty: bool = false
+## The Hint button's description is to be asked again (_refresh_hint_note()).
+var _hint_note_due: bool = false
+## For so long nothing may have changed before it is asked, in seconds: one
+## hint plan takes up to 50 ms on a computer (levels 45 and later) and longer
+## on a phone, so it waits there until the player's hand rests. The page's
+## copy of a description is about a second late anyway (AriaSupport).
+var hint_note_quiet: float = 0.4 if OS.has_feature("web") else 0.0
+var _hint_note_wait: float = 0.0
 ## READY (board_ready(), forecast()): what the planned board's forecast says,
 ## computed once per preview in _update_preview().
 var _forecast: Array[Dictionary] = []
@@ -1687,6 +1737,10 @@ var _writing_cue: bool = false
 ## yet (_say_goal()). Carried in the resume state as "goal_due": Settings may be
 ## opened over the lesson that comes first.
 var _goal_due: bool = false
+## THE GOAL: the words this board said it in ("" before it did), as the
+## announcer shows them. _goal_unread() asks about these: after a change of
+## language goal_text() has other words than the caption that was cut.
+var _goal_said: String = ""
 ## UPRIGHT LINE: it was shown on this visit; it is on the status line now;
 ## true only while _show_upright_line() writes it.
 var _upright_said: bool = false
@@ -1848,6 +1902,8 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	focus_mode = Control.FOCUS_NONE
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	# SRAnnouncer.PLACE_GROUP: caption_place().
+	add_to_group(&"caption_place")
 	# The UiStyle Theme (Main gives it too; this keeps the board's look the
 	# same when it runs without Main, as in the smoke tests).
 	theme = UiStyle.theme()
@@ -1860,6 +1916,7 @@ func _ready() -> void:
 	_bindings = KeyBindings.active()
 	_bindings.changed.connect(_on_key_bindings_changed)
 	(KeyHints.shared() as KeyHints).changed.connect(_on_key_hints_changed)
+	get_viewport().gui_focus_changed.connect(_on_focus_changed)
 	_refresh_key_texts()
 	var events: GameEventsScript = _events()
 	if events != null:
@@ -1887,6 +1944,8 @@ func _exit_tree() -> void:
 	var hints: KeyHints = KeyHints.shared() as KeyHints
 	if hints.changed.is_connected(_on_key_hints_changed):
 		hints.changed.disconnect(_on_key_hints_changed)
+	if get_viewport().gui_focus_changed.is_connected(_on_focus_changed):
+		get_viewport().gui_focus_changed.disconnect(_on_focus_changed)
 	var events: GameEventsScript = _events()
 	if events != null:
 		if events.current_board == self:
@@ -1966,6 +2025,9 @@ func handle_back() -> bool:
 func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> bool:
 	# THE GOAL: a restart from inside the lesson that came before it.
 	var goal_unsaid: bool = _goal_due and n == level_number
+	if n != level_number:
+		# Another level: what was said of the last one is not this one's goal.
+		_goal_said = ""
 	_log_level_change(n)
 	_stop_everything()
 	_clear_grid()
@@ -2054,11 +2116,11 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	_refresh_rewind(true)
 	_hud.set_mistakes_available(not _mistakes.is_empty(), _show_mistakes)
 	_hud.set_tutorial_available(has_tutorial_content())
-	_refresh_hint_note()
 	# TAB ORDER: the whole chain, now that the stock, the reveal, Notes and
 	# the Tutorial pill are set (the grid was built before them).
 	_link_tab_order()
 	_mark_preview_dirty()
+	_refresh_hint_note()
 	# Before the cell texts, so they say "Press Enter to place" for it.
 	_arm_silently()
 	_update_all_cell_a11y()
@@ -2157,13 +2219,20 @@ func _say_goal() -> void:
 	if not _goal_due:
 		return
 	_goal_due = false
-	_announce(goal_text())
+	var goal: String = goal_text()
+	_goal_said = Names.spoken_text(goal)
+	_announce(goal)
 
 
-## True while the goal is not read to its end as a caption (SrAnnouncer).
+## True while the goal this board said is not read to its end as a caption
+## (SrAnnouncer.is_unread()). Asked while the board is given up (the resume
+## state's "goal_due"), when the language may be another already: so with the
+## words that were said, not with goal_text().
 func _goal_unread() -> bool:
+	if _goal_said.is_empty():
+		return false
 	var announcer: Node = get_tree().get_first_node_in_group(&"sr_announcer") if is_inside_tree() else null
-	return announcer != null and announcer.call(&"is_unread", goal_text()) == true
+	return announcer != null and announcer.call(&"is_unread", _goal_said) == true
 
 
 ## What the level asks for, for screen readers: "Goal: Observer for Amplitude,
@@ -2338,6 +2407,94 @@ func cue_short_text() -> String:
 	if not cue_has_suffix(level.number):
 		return cue
 	return I18n.t("%s Tap Tutorial.") % cue
+
+
+## Where a caption lies on this screen, in the window's coordinates
+## (SRAnnouncer, A PLACE OF ITS OWN): in the wings the head of the leading
+## wing (Hud.wing_head()), for a box at either end of that window lay on the
+## board's first or last row and took the taps meant for its cells. On a
+## stacked board the highest place off the cells, the buttons, the banner and,
+## where there is one, the gauge and the help sentence: the level's name and the readouts
+## (_stacked_caption_place()). Rect2(), the announcer's own rule, where there is
+## none and while a dialog or the lesson is open: its card lies over both.
+func caption_place() -> Rect2:
+	_caption_lines = 0
+	if _hud == null or is_dialog_open():
+		return Rect2()
+	if _hud.arrangement() == BoardLayout.WINGS:
+		return _hud.wing_head()
+	return _stacked_caption_place()
+
+
+## The lines a caption has on caption_place() (SRAnnouncer); 0: its own rule.
+func caption_lines() -> int:
+	return _caption_lines
+
+
+func _stacked_caption_place() -> Rect2:
+	var to_window: Transform2D = _path_layer.get_global_transform()
+	var parts: Array[Rect2] = _hud_rects()
+	var taken: Array[Rect2] = [to_window * Rect2(Vector2.ZERO, Vector2(_grid_size) * _cell_size)]
+	for button: Control in _hud.find_children("*", "BaseButton", true, false):
+		if button.is_visible_in_tree():
+			taken.append(button.get_global_rect())
+	# The wave's banner stands over the same lines, for a moment only.
+	if _banner_holder.visible:
+		taken.append(_banner_holder.get_global_rect())
+	# The gauge is read, and a tap on it writes its numbers.
+	var gauge: Rect2 = _hud.entropy_gauge.get_global_rect() if _hud.entropy_gauge.is_visible_in_tree() else Rect2()
+	var view: Vector2 = get_viewport_rect().size
+	var heights: Array[float] = [SrAnnouncer.box_height_most(1), SrAnnouncer.box_height_most()]
+	var key: int = hash([parts, taken, gauge, view, heights, caption_keeps()])
+	if key == _caption_key:
+		_caption_lines = _caption_found[1]
+		return _caption_found[0]
+	_caption_key = key
+	var width: float = minf(SrAnnouncer.CAPTION_WIDTH + 2.0 * SrAnnouncer.CAPTION_MARGIN, view.x - 2.0 * SrAnnouncer.CAPTION_TOP)
+	var area: Rect2 = Rect2((view.x - width) * 0.5, SrAnnouncer.CAPTION_TOP, width, view.y - 2.0 * SrAnnouncer.CAPTION_TOP)
+	var help: Rect2 = caption_keeps()
+	var off_gauge: Array[Rect2] = taken + ([gauge] as Array[Rect2])
+	var off_help: Array[Rect2] = off_gauge + ([help] as Array[Rect2])
+	# As wide as the window has room, two lines before one: large type has two or
+	# three words on a line. Above the normal type it may cover the help sentence.
+	var large: bool = UiStyle.font_scale() > 1.0
+	var free: Array = [Rect2(), heights.size()]
+	for lines: int in range(heights.size(), 0, -1):
+		for off: Array[Rect2] in [off_help, off_gauge] if large else [off_help]:
+			if not (free[0] as Rect2).has_area():
+				free = SrAnnouncer.free_place(area, off, heights, true, lines, width * 0.9)
+	if not (free[0] as Rect2).has_area():
+		for off: Array[Rect2] in [off_help, off_gauge, taken]:
+			if not (free[0] as Rect2).has_area():
+				free = SrAnnouncer.free_place(area, off, heights, true)
+	var place: Rect2 = free[0]
+	for kept: Rect2 in [help, gauge]:
+		if not place.intersects(kept):
+			taken.append(kept)
+	# No line of the readouts is left half under it: it reaches to that line's
+	# ends, or as far as nothing is in the way.
+	for part: Rect2 in parts:
+		var line: Rect2 = to_window * part
+		if not place.has_area() or not line.intersects(place):
+			continue
+		var top: float = minf(place.position.y, line.position.y)
+		var bottom: float = maxf(place.end.y, line.end.y)
+		for other: Rect2 in taken:
+			if other.position.x < place.end.x and other.end.x > place.position.x:
+				if other.end.y <= place.position.y + 0.5:
+					top = maxf(top, minf(other.end.y, place.position.y))
+				elif other.position.y >= place.end.y - 0.5:
+					bottom = minf(bottom, maxf(other.position.y, place.end.y))
+		place = Rect2(place.position.x, top, place.size.x, bottom - top)
+	_caption_found = [place, free[1]]
+	_caption_lines = free[1]
+	return place
+
+
+## The text near caption_place() that a caption covers whole or not at all
+## (SRAnnouncer, WHOLE OR NOT AT ALL): the lines of the help sentence.
+func caption_keeps() -> Rect2:
+	return _hud.help_lines() if _hud != null else Rect2()
 
 
 ## True while the animated tutorial is open (is_dialog_open() is true too).
@@ -3044,7 +3201,9 @@ func _follow_first_cell() -> Vector2i:
 
 
 ## FOLLOW ME: what the demo's start says: "Follow me." and one whole
-## sentence per step (a move that is then turned has two).
+## sentence per step (a move that is then turned has two). Only the first
+## step's names the remove key: the key acts on the framed piece, which is
+## that step's (THE LINES STAY TRUE).
 func _follow_spoken() -> String:
 	var parts: PackedStringArray = PackedStringArray([I18n.t("Follow me.")])
 	for step: Dictionary in _follow_steps:
@@ -3060,7 +3219,7 @@ func _follow_spoken() -> String:
 			if int(step["taps"]) > 0:
 				parts.append(I18n.t("Turn the %s on %s to face %s.") % [op_name, _where(pos), GameTypes.dir_word(dir)])
 		elif kind == FollowPlan.KIND_REMOVE:
-			parts.append(_follow_remove_sentence(op_name, pos))
+			parts.append(_follow_remove_sentence(op_name, pos, parts.size() == 1))
 		else:
 			parts.append(I18n.t("Turn the %s on %s to face %s.") % [op_name, _where(pos), GameTypes.dir_word(dir)])
 	return " ".join(parts)
@@ -3069,9 +3228,10 @@ func _follow_spoken() -> String:
 ## FOLLOW ME: the spoken sentence of a removal step: the gesture (THE TAP
 ## CYCLE: tap it until it is gone) and, where the remove action has a key,
 ## that key (spoken texts keep it, spec 15.23; the written form is
-## _follow_guide()'s).
-func _follow_remove_sentence(op_name: String, pos: Vector2i) -> String:
-	if _key_remove.is_empty():
+## _follow_guide()'s). `with_key` false: the key would not act on that piece
+## now (THE LINES STAY TRUE), so the sentence leaves it out.
+func _follow_remove_sentence(op_name: String, pos: Vector2i, with_key: bool = true) -> String:
+	if _key_remove.is_empty() or not with_key:
 		return I18n.t("Remove the %s on %s: tap it until it is gone.") % [op_name, _where(pos)]
 	return I18n.t("Remove the %s on %s: tap it until it is gone, or press %s.") % [op_name, _where(pos), _key_remove]
 
@@ -3100,12 +3260,14 @@ func _follow_next_step() -> Dictionary:
 ## "ringed": the Emitters and Observers are drawn as rings; the now frame is
 ## the one solid, lit rounded frame on the board (the later steps' marks are
 ## dim and dashed). `form` is FORM_WHOLE (with "Follow me:", and the rotate
-## key of a turn that does not cross up while key hints show, spec 15.23),
+## key of a turn that does not cross up while key hints show, spec 15.23, and
+## while that key acts on the framed piece, THE LINES STAY TRUE),
 ## FORM_SHORT (no "Follow me:", no
 ## key) or FORM_TINY (the fewest words that still say where: "Tap the
 ## frame.", "Drag from the frame."; the frame says which
 ## cell and which operator). `written` false: the spoken form, "Follow me." and the step's
-## whole sentence with the cell named and the key kept.
+## whole sentence with the cell named and the key kept (while it acts on the
+## framed piece).
 func _follow_guide(written: bool = true, form: int = FORM_WHOLE) -> String:
 	var step: Dictionary = _follow_next_step()
 	if step.is_empty():
@@ -3115,6 +3277,9 @@ func _follow_guide(written: bool = true, form: int = FORM_WHOLE) -> String:
 	var from: Vector2i = step["from"]
 	var dir: Vector2i = step["dir"]
 	var op_type: int = int(step["type"])
+	# THE LINES STAY TRUE: a key is named for the framed piece only while it
+	# acts on that one: not from another piece the keys have walked to.
+	var keys_act: bool = _edit_target() == from
 	if not written:
 		var op_name: String = GameTypes.op_name(op_type)
 		var said: String = ""
@@ -3123,9 +3288,9 @@ func _follow_guide(written: bool = true, form: int = FORM_WHOLE) -> String:
 		elif kind == FollowPlan.KIND_MOVE:
 			said = I18n.t("Take the %s from %s and place it on %s.") % [op_name, _where(from), _where(pos)]
 		elif kind == FollowPlan.KIND_REMOVE:
-			said = _follow_remove_sentence(op_name, pos)
+			said = _follow_remove_sentence(op_name, pos, keys_act)
 		else:
-			said = I18n.t("Turn the %s on %s to face %s.") % [op_name, _where(pos), GameTypes.dir_word(dir)] + " " + _tap_to_turn(_key_rotate)
+			said = I18n.t("Turn the %s on %s to face %s.") % [op_name, _where(pos), GameTypes.dir_word(dir)] + " " + _tap_to_turn(_key_rotate if keys_act else "")
 		return I18n.t("Follow me.") + " " + said
 	# ONE WORD: the name and its sign never part at the end of a line
 	# ("Kin" / "[+]." in Hebrew): a no-break space joins them in the written
@@ -3170,7 +3335,7 @@ func _follow_guide(written: bool = true, form: int = FORM_WHOLE) -> String:
 		# instead, another count, so the written line names the taps only
 		# (the spoken line keeps the key, which reaches the facing too).
 		var through_up: bool = FollowPlan.crosses_up(step["dir_from"], dir)
-		var rotate_key: String = "" if through_up else _shown_key(_key_rotate)
+		var rotate_key: String = "" if through_up or not keys_act else _shown_key(_key_rotate)
 		if rotate_key.is_empty():
 			return I18n.t("Follow me: tap the framed %s until it faces %s.") % [signed, facing]
 		return I18n.t("Follow me: tap the framed %s or press %s until it faces %s.") % [signed, rotate_key, facing]
@@ -3683,8 +3848,8 @@ func _tap_to_turn(rotate_key: String) -> String:
 ## wraps to right (R never clears: only THE TAP CYCLE does,
 ## _activate_cell()). `by_tap`: the turn is the tap cycle's, announced as
 ## "Kin facing down." (the piece under the finger or the cursor); R names
-## the cell ("Kin on row 1, column 3 now faces down."), since it acts on the
-## current piece wherever the cursor is.
+## the cell ("Kin on row 1, column 3 now faces down."), since it may act on
+## a piece the cursor is not on (THE KEYS' PIECE: the framed one).
 func rotate_operator_at(pos: Vector2i, by_tap: bool = false) -> bool:
 	if not _can_edit():
 		_log_refuse("rotate", _log_edit_block(), pos)
@@ -4138,12 +4303,6 @@ func _build_ui() -> void:
 	_warm_light_textures()
 	_backdrop = EntropyBackdrop.new()  # first child: drawn behind everything
 	add_child(_backdrop)
-	_frame = Control.new()
-	_frame.name = "BoardFrame"
-	_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_frame.draw.connect(_draw_frame)
-	add_child(_frame)
-	_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	_grid = GridContainer.new()
 	_grid.name = "GridContainer"
@@ -4319,6 +4478,8 @@ func _build_ui() -> void:
 	_tutorial.name = "Tutorial"
 	add_child(_tutorial)
 	_tutorial.closed.connect(_on_tutorial_closed)
+	# Every way it opens or closes: the HUD's key line is not drawn meanwhile.
+	_tutorial.visibility_changed.connect(func() -> void: _hud.set_lesson_open(_tutorial.is_open()))
 
 
 func _make_layer(layer_name: String) -> Control:
@@ -4612,7 +4773,6 @@ func _layout() -> void:
 	# Not while it falls (RETRY): it stays where it was read.
 	if _flash.visible and _flash_fall < 0.0:
 		_place_flash_label()
-	_frame.queue_redraw()
 	var bottom: float = _origin.y + pixels.y
 	_floor_room = floor_room(rects, bottom, area.end.y)
 	# The floor and its reflection belong to the landscape stage.
@@ -4713,7 +4873,7 @@ func _update_page() -> void:
 		_page_scroll.follow_focus = true
 		_page_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
 		add_child(_page_scroll)
-		move_child(_page_scroll, _frame.get_index())
+		move_child(_page_scroll, _grid.get_index())
 		_page_scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_page = Control.new()
 		_page.name = "Page"
@@ -4745,7 +4905,7 @@ func _page_held() -> bool:
 
 ## The nodes the page holds, in their drawing order.
 func _page_nodes() -> Array[Node]:
-	return [_frame, _grid, _path_layer, _wave_layer, _operator_layer, _particle_layer, _rewind_fx, _film, _overlay, _hud, _banner_holder]
+	return [_grid, _path_layer, _wave_layer, _operator_layer, _particle_layer, _rewind_fx, _film, _overlay, _hud, _banner_holder]
 
 
 ## Moves the page's nodes under `home`, keeping their order and the focus
@@ -4756,7 +4916,6 @@ func _move_page_nodes(home: Control) -> void:
 	var drawn: bool = focused != null and focused.has_focus(true)
 	for node: Node in _page_nodes():
 		AriaSupport.move_subtree(node, home, false)
-	_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_film.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if focused is GridCell:
@@ -4817,19 +4976,6 @@ func _cell_at_local(local: Vector2) -> Vector2i:
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), ThemePalette.background(), true)
-
-
-## BoardFrame, under the grid. The Dark Stage has no plate and no ticks:
-## the glass cells stand on the stage. In high contrast a 2 px line.board
-## rectangle round the grid keeps the board's edge readable.
-func _draw_frame() -> void:
-	if _grid_size.x <= 0 or _grid_size.y <= 0 or _cell_size <= 0.0:
-		return
-	if not UiStyle.high_contrast():
-		return
-	var pixels: Vector2 = Vector2(_grid_size) * _cell_size
-	# The line lies just outside the grid, 2 px wide.
-	_frame.draw_rect(Rect2(_origin, pixels).grow(1.0), UiStyle.color(&"line.board"), false, 2.0)
 
 
 ## The faint "+" socket marks where four cells meet (PathLayer, under the
@@ -4920,6 +5066,7 @@ func _set_status(text: String, is_error: bool = false, spoken: String = "") -> v
 	var bare: String = cue_bare_text() if _writing_cue else _status_bare
 	_line_last = [text, is_error, spoken, _writing_cue, cue_short_text() if _writing_cue else "", bare, "" if _writing_cue else _status_tiny, own_hint]
 	_line_lent = false
+	_line_keys = _keys_of_line()
 	if _hud != null:
 		_hud.callv(&"set_status", _line_last)
 	_status_bare = ""
@@ -4943,6 +5090,40 @@ func _return_line() -> void:
 	_line_lent = false
 	if _hud != null and not _line_last.is_empty():
 		_hud.callv(&"set_status", _line_last)
+	# The keys may have gone to another piece under the lent words.
+	_keep_line_true()
+
+
+## THE LINES STAY TRUE (THE KEYS' PIECE): the piece a plan line names the
+## turn and the remove key for: the one the line speaks of (follow me's framed
+## one, else the current one) while the keys act on it; NO_CELL while they act
+## on another piece or on none.
+func _keys_of_line() -> Vector2i:
+	var target: Vector2i = _edit_target()
+	if target == NO_CELL:
+		return NO_CELL
+	var step: Dictionary = _follow_next_step()
+	var meant: Vector2i = _selected
+	if not step.is_empty():
+		meant = step["from"]
+	return target if target == meant else NO_CELL
+
+
+## THE LINES STAY TRUE: the line on screen names the turn and the remove key
+## for a piece they no longer act on: the plan status is written again
+## without them. `both_ways` (the keyboard cursor came to a cell, or the focus
+## left the board, where the keys act on the framed piece): also where
+## they act on the line's piece again, and the line names them once more.
+## Nothing is said aloud: the line was said when its act was. Only over a plan
+## line: never over a cue, a refusal, a note, a lent line or a hint's words,
+## which name no such key.
+func _keep_line_true(both_ways: bool = false) -> void:
+	if not _plan_shown or _line_lent or hint_visible or not _can_edit():
+		return
+	var now: Vector2i = _keys_of_line()
+	if now == _line_keys or (_line_keys == NO_CELL and not both_ways):
+		return
+	_set_plan_status()
 
 
 ## Puts the level's cue on the status line (spec 15.30); `announce` also
@@ -5264,8 +5445,14 @@ func _find_stamina() -> RewindStamina:
 	return RewindStamina.new()
 
 
+## A refused rewind says why, on the status line and to the screen reader.
+## NO WAVE FOLLOWS (REWIND AND STAMINA in the header): once the last wave's
+## pulse is out no form of the line says to wait for its end, and under the
+## end banner the refusal is only announced, as request_tutorial() does
+## there: the line says how the try ended.
 func _say_rewind_refused(reason: StringName, to_first: bool) -> void:
-	var forms: PackedStringArray = RewindStamina.refusal_forms(reason)
+	var wave_follows: bool = session != null and not session.is_finished and not _ending
+	var forms: PackedStringArray = RewindStamina.refusal_forms(reason, wave_follows)
 	var text: String = ""
 	if session != null and session.turns_total == 1:
 		forms = RewindStamina.one_wave_forms()
@@ -5274,7 +5461,8 @@ func _say_rewind_refused(reason: StringName, to_first: bool) -> void:
 		text = _stamina.refusal_text(reason, to_first, session.turn_index if session != null else -1)
 	if text.is_empty():
 		return
-	_write_line(forms, text, true)
+	if not _ending:
+		_write_line(forms, text, true)
 	_announce(text)
 
 
@@ -5458,11 +5646,14 @@ func _in_stock(op_type: int) -> bool:
 ## touch phone it reads as if the keys were unbound) and names Pulse only
 ## where Pulse shows its word; false for the spoken form, which keeps every
 ## key and names Pulse wherever the level has it (its accessible name).
+## Neither form names the turn or the remove key while it would not act on
+## the current piece (THE KEYS' PIECE, THE LINES STAY TRUE), and both speak of
+## a current piece only while the player can see which one that is (WHICH PIECE).
 func _plan_facts(written: bool = true) -> PlanLines.Facts:
 	var facts: PlanLines.Facts = PlanLines.Facts.new()
 	facts.placed = session.grid.operator_count()
 	var op: OperatorBase = session.get_operator(_selected) if _selected != NO_CELL else null
-	if op != null:
+	if op != null and _current_is_clear():
 		facts.current = op.type
 		facts.current_dir = op.dir
 	if _armed_in_stock():
@@ -5476,13 +5667,25 @@ func _plan_facts(written: bool = true) -> PlanLines.Facts:
 	facts.observers = session.grid.collectors.size()
 	facts.streams = _streams_sent()
 	facts.pulse = not _pulse_hidden() and (not written or _hud == null or _hud.pulse_word_shown())
-	facts.rotate_key = _shown_key(_key_rotate) if written else _key_rotate
-	facts.remove_key = _shown_key(_key_remove) if written else _key_remove
+	# THE LINES STAY TRUE: the lines that name these keys speak of the current
+	# piece, so they name them only while the keys act on that one.
+	var keys_act: bool = _selected != NO_CELL and _edit_target() == _selected
+	var rotate_key: String = _key_rotate if keys_act else ""
+	var remove_key: String = _key_remove if keys_act else ""
+	facts.rotate_key = _shown_key(rotate_key) if written else rotate_key
+	facts.remove_key = _shown_key(remove_key) if written else remove_key
 	var keys: String = _select_keys()
 	facts.select_keys = _shown_key(keys) if written else keys
 	facts.spoken = not written
 	_fill_outlook(facts)
 	return facts
+
+
+## WHICH PIECE (THE KEYS' PIECE): "the Kin" and "it" can only mean the current
+## piece: it is the only one on the board, it has an outline (its own, the now
+## frame or the cursor's ring), or the finger is on it.
+func _current_is_clear() -> bool:
+	return session.grid.operator_count() <= 1 or _pointer_down and _press_cell == _selected or cell_outline(_selected) != BoardMarks.OUTLINE_NONE
 
 
 ## The keys of the pieces the player can still take: "2, 3 or 4" ("" where they
@@ -6034,11 +6237,12 @@ func par_best() -> int:
 	return session.par_best if session != null else ParCount.of_solution(level)
 
 
-## PAR: writes the HUD's par chip again (HudReveal shows it from level 14).
+## PAR: writes the HUD's par chip again (HudReveal: from level 15 on score levels).
 func _refresh_par() -> void:
 	if _hud == null or _hud.par_chip == null or level == null:
 		return
-	_hud.par_chip.set_par(ParCount.label_for(level), par_used(), par_best(), level.total_stock())
+	_hud.par_chip.set_par(ParCount.label_for(level), par_used(), par_best(), level.total_stock(),
+		session != null and session.outcome == GameTypes.OUTCOME_WIN)
 
 
 ## Everything in the HUD from the session's current state.
@@ -6085,6 +6289,9 @@ func _update_cell_a11y(pos: Vector2i) -> void:
 		return
 	var name_text: String = ""
 	var description: String = ""
+	# A pulse plays or the level is over: Confirm only skips, the other keys
+	# do nothing, so no cell says what they do while planning.
+	var planned: bool = not (_replaying or _ending or session.is_finished)
 	var particles: Array[Particle] = []
 	if _replaying:
 		particles = _particle_layer.particles_in_cell(pos)
@@ -6114,7 +6321,9 @@ func _update_cell_a11y(pos: Vector2i) -> void:
 		# keys are named where they act on this piece (THE KEYS' PIECE): not
 		# under a cursor that stands here while they act on another.
 		var not_here: bool = pos == _cursor and _edit_target() != pos
-		if not_here or _key_rotate.is_empty() and _key_remove.is_empty():
+		if not planned:
+			pass
+		elif not_here or _key_rotate.is_empty() and _key_remove.is_empty():
 			description += I18n.t("%s turns it, and takes it away after up.") % _key_accept
 		elif _key_remove.is_empty():
 			description += I18n.t("%s turns it, and takes it away after up. %s rotates it.") % [_key_accept, _key_rotate]
@@ -6123,16 +6332,17 @@ func _update_cell_a11y(pos: Vector2i) -> void:
 		else:
 			description += I18n.t("%s turns it, and takes it away after up. %s rotates it, %s removes it.") % [_key_accept, _key_rotate, _key_remove]
 		var cap_loss: int = _cap_marks.get(pos, 0)
-		if cap_loss > 0 and not _replaying and not _ending and not session.is_finished:
+		if cap_loss > 0 and planned:
 			description += " " + I18n.t("This pulse would destroy %d here: a particle holds at most %d.") % [cap_loss, GameTypes.MAX_DENSITY]
 	else:
 		name_text = _cell_name(cell)
 		description = cell.describe_role()
-		if cell.kind == GameTypes.CellKind.COLLECTOR and not session.is_finished and not board_ready():
+		if cell.kind == GameTypes.CellKind.COLLECTOR and planned and not board_ready() and _place_first_line().is_empty():
 			# OBSERVER TAP: the Observer is a Pulse button too. (A ready one's
-			# name says so already, _cell_name().)
+			# name says so already, _cell_name(); RETRY: not on an empty board
+			# that refuses the pulse.)
 			description = (description + " " + observer_pulse_sentence()).strip_edges()
-		if cell.kind == GameTypes.CellKind.EMPTY:
+		if cell.kind == GameTypes.CellKind.EMPTY and planned:
 			var type: int = placing_type_at(pos)
 			if _in_stock(type):
 				description = I18n.t("Press %s to place the %s facing %s.") % [_key_accept, GameTypes.op_name(type), GameTypes.dir_word(place_facing())]
@@ -6162,14 +6372,19 @@ func _update_cell_a11y(pos: Vector2i) -> void:
 # Plan-phase interaction
 # ----------------------------------------------------------------------------
 
-## THE KEYS' PIECE: the one the turn and remove keys act on: under the cursor
-## once the keys have moved it there and while the board has the focus, else in
-## the now frame, else the current one, else whatever is under the cursor.
+## THE KEYS' PIECE: the cell of the piece the turn and remove keys act on,
+## NO_CELL for none. Only a piece that is marked on screen for the keys: the one
+## on the cell they walked the cursor onto, else the one in the now frame, else
+## the one on the cell of the board that has the focus. Never the piece touched
+## last on another cell, and none at all while the focus is off the board and
+## no frame stands on a piece (the tester's case: X on a ready Observer took a
+## Kin two cells away).
 func _edit_target() -> Vector2i:
 	if session == null:
 		return NO_CELL
-	var walked_to: Vector2i = _cursor if _cursor_walked and _focused_cell() == _cursor else NO_CELL
-	for pos: Vector2i in [walked_to, follow_frame_cell(), _selected, _cursor] as Array[Vector2i]:
+	var on: Vector2i = _focused_cell()
+	var walked_to: Vector2i = on if _cursor_walked and on == _cursor else NO_CELL
+	for pos: Vector2i in [walked_to, follow_frame_cell(), on] as Array[Vector2i]:
 		if pos != NO_CELL and session.get_operator(pos) != null:
 			return pos
 	return NO_CELL
@@ -6403,10 +6618,13 @@ func _on_cell_focus_entered(pos: Vector2i) -> void:
 	_update_cell_a11y(pos)
 	_link_tab_order()
 	_overlay.queue_redraw()
+	_path_layer.queue_redraw()
 	if not _silent_focus:
 		# A REFUSAL ends when the keyboard cursor goes on to another cell.
 		if pos != _refused_cell:
 			_end_refusal()
+		# THE LINES STAY TRUE: here the keys act on another piece, or on none.
+		_keep_line_true(true)
 		var events: GameEventsScript = _events()
 		if events != null:
 			events.ui_focus_moved.emit()
@@ -6447,6 +6665,26 @@ func _on_cell_focus_exited() -> void:
 	# another cell asks again (focus_entered comes after this).
 	_cursor_speech.cancel()
 	_overlay.queue_redraw()
+	_path_layer.queue_redraw()
+	_on_focus_released.call_deferred()
+
+
+## THE KEYS' PIECE: a cell lost the focus. Where nothing took it (the web addon
+## releases it when Tab leaves the page) gui_focus_changed does not come.
+func _on_focus_released() -> void:
+	if is_inside_tree() and get_viewport().gui_get_focus_owner() == null:
+		_on_focus_changed(null)
+
+
+## THE KEYS' PIECE: the focus went to `to` (null: nowhere). Off the board the keys act on no
+## piece but a framed one: what the cursor's piece says of them and the line
+## on screen follow (THE LINES STAY TRUE). A cell of the board says so itself
+## (_on_cell_focus_entered()).
+func _on_focus_changed(to: Control) -> void:
+	if not _built or session == null or (to is GridCell and to.get_parent() == _grid):
+		return
+	_update_cell_a11y(_cursor)
+	_keep_line_true(true)
 
 
 func _on_hud_focus_entered() -> void:
@@ -6613,6 +6851,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		elif _action(event, KeyBindings.TUTORIAL):
 			# Refused with the gentle line (spec 15.30).
 			request_tutorial(&"key")
+			get_viewport().set_input_as_handled()
+		elif _action(event, &"restart_level"):
+			# As the Restart button, which works here too.
+			_restart_by_player()
 			get_viewport().set_input_as_handled()
 		return
 	if session == null:
@@ -6829,6 +7071,10 @@ func _pointer_release(local: Vector2, canceled: bool) -> void:
 		_end_drag_line()
 		var target: Vector2i = _cell_at_local(local)
 		if not canceled and target != NO_CELL and target != from:
+			# A POINTER KEEPS ITS PIECE: the cursor goes where the piece goes
+			# (before the move, whose line and descriptions are about it).
+			if _can_edit() and session.get_operator(from) != null and session.move_code(from, target) == GameSession.GridManager.CODE_NONE:
+				_cursor_goes_to(target)
 			move_operator_to(from, target)
 		elif not canceled and target == NO_CELL:
 			_write_line(PlanLines.drop(), "", true)
@@ -6838,7 +7084,24 @@ func _pointer_release(local: Vector2, canceled: bool) -> void:
 		# A finger that rolls a little over the cell's edge still tapped it.
 		if _cell_at_local(local) == from or local.distance_to(_press_pos) <= TAP_SLOP:
 			_tap_cell(from)
+	# A press that came to nothing may have taken the cursor off the keys' piece.
+	_keep_line_true()
 	_overlay.queue_redraw()
+
+
+## A POINTER KEEPS ITS PIECE (THE KEYS' PIECE): the cursor and the focus go to
+## `pos`, where the pointer is about to put its piece down, so the keys act on
+## that piece next. No walk, and no place line: a pointer's owner knows where
+## it is.
+func _cursor_goes_to(pos: Vector2i) -> void:
+	if not _cells.has(pos):
+		return
+	if pos != _cursor:
+		_cursor = pos
+		_cursor_walked = false
+		_key_emptied = NO_CELL
+	if _focused_cell() != _cursor:
+		_focus_cursor(false)
 
 
 func _pointer_secondary(local: Vector2) -> void:
@@ -6917,6 +7180,11 @@ func _on_tray_drag_ended(op_type: int, at: Vector2) -> void:
 		return
 	if _armed != op_type:
 		arm_operator(op_type)
+	# A POINTER KEEPS ITS PIECE: the cursor goes where the piece goes (before
+	# the placement, whose line names the turn key for it). Not where it is
+	# refused.
+	if session.placement_code(op_type, cell) == GameSession.GridManager.CODE_NONE:
+		_cursor_goes_to(cell)
 	place_operator_at(cell, op_type)
 
 
@@ -7143,6 +7411,8 @@ func _on_dialog_gui_input(event: InputEvent) -> void:
 
 func _mark_preview_dirty() -> void:
 	_preview_dirty = true
+	_hint_note_due = true
+	_hint_note_wait = hint_note_quiet
 	if _path_layer != null:
 		_path_layer.queue_redraw()
 	if _overlay != null:
@@ -7389,8 +7659,8 @@ func _add_cross(mesh: LineMesh, box: Rect2) -> void:
 
 
 ## THE STREAM, LOST MARKS, CAP LOSS (header): everything the plan draws over
-## the cells, placed again only when the plan, the follow marks, the cell
-## size, the look or the HUD's own parts changed (its rectangles are read
+## the cells, placed again only when the plan, the follow marks, the keyboard
+## cursor, the cell size, the look or the HUD's own parts changed (its rectangles are read
 ## live): `lines` [{ends: two points, types, arrow: its head's middle or
 ## Vector2.INF}], `crosses` [their boxes], `over` [those of them that reach
 ## over a piece, drawn on the Overlay], `discs` [the boxes of the dark
@@ -7403,7 +7673,7 @@ func _path_marks() -> Dictionary:
 	_ensure_preview()
 	var hud: Array[Rect2] = _hud_rects()
 	var key: Array = [_preview_count, _cell_size, _grid_size, get_global_rect(), hud, _follow_keep_off().keys(), _follow_open_cells().keys(),
-		_follow_marked_cells().keys(), _note_cells().keys(), follow_frame_cell(), ThemePalette.high_contrast(), ThemePalette.font_size(12), I18n.language()]
+		_follow_marked_cells().keys(), _note_cells().keys(), follow_frame_cell(), _cursor_ring_cell(_focused_cell()), ThemePalette.high_contrast(), ThemePalette.font_size(12), I18n.language()]
 	if key != _marks_key or _marks.is_empty():
 		_marks_key = key
 		# The Observers' forecast first: what is drawn up to one keeps off the
@@ -8179,7 +8449,17 @@ func _place_stream_plates(sides: Array[Vector2], keep_off: Dictionary[Vector2i, 
 		widest = widest.max(Plate.size_of(face, "x%d" % int(entry.get("count", 0)), px))
 	var out: Array[Dictionary] = []
 	var board: Vector2 = Vector2(_grid_size) * _cell_size
-	for badge: Dictionary in stream_badges(wave, _path_segments, operators, keep_off, pieces, widest / _cell_size, shifts):
+	var badges: Array[Dictionary] = stream_badges(wave, _path_segments, operators, keep_off, pieces, widest / _cell_size, shifts)
+	# The keyboard cursor's cell, where a piece to place shows its arrow: a
+	# count makes room for it, unless that would cost a count.
+	var cursor: Vector2i = _cursor_ring_cell(_focused_cell())
+	if cursor != NO_CELL and not keep_off.has(cursor):
+		var roomy: Dictionary[Vector2i, bool] = keep_off.duplicate()
+		roomy[cursor] = true
+		var clear: Array[Dictionary] = stream_badges(wave, _path_segments, operators, roomy, pieces, widest / _cell_size, shifts)
+		if clear.size() == badges.size():
+			badges = clear
+	for badge: Dictionary in badges:
 		var text: String = "x%d" % (badge["count"] as int)
 		var plate: Vector2 = Plate.size_of(face, text, px)
 		var middle: Vector2 = (badge["at"] as Vector2) * _cell_size
@@ -8752,6 +9032,7 @@ func _begin_replay(result: TurnResult) -> void:
 	_selected = NO_CELL
 	_hover = NO_CELL
 	_refresh_selection()
+	_refresh_hint_note(false)
 	_hud.set_mode(Hud.MODE_REPLAY)
 	_hud.score_display.set_multiplier(1)
 	_hud.score_display.clear_gain()
@@ -8772,6 +9053,7 @@ func _begin_replay(result: TurnResult) -> void:
 	_looks.begin(_effect_plan, _particle_layer, MOVE_FRACTION)
 	_path_layer.queue_redraw()
 	_overlay.queue_redraw()
+	_update_all_cell_a11y()
 	_start_step(0)
 
 
@@ -9572,6 +9854,7 @@ func _begin_ending() -> void:
 	_overlay.queue_redraw()
 	var won: bool = session.outcome == GameTypes.OUTCOME_WIN
 	_hud.score_display.set_won(won)
+	_refresh_par()
 	var saves: SaveScript = _saves()
 	var attempt_no: int = 0
 	# Read before record_result() changes the stars (the play count's first_win).
@@ -10031,8 +10314,10 @@ func _level_complete_params() -> Dictionary:
 		# The score is hidden and the stars count pieces (Task 5.3).
 		"by_pieces": _by_pieces(),
 	}
-	# PAR (spec 15.38): only where the chip shows (HudReveal from level 14).
-	if HudReveal.shown(&"ParChip", level, _show_all_controls(), false, _won_before()):
+	# PAR (spec 15.38): only where the chip shows (HudReveal), and
+	# on a score level not with fewer pieces than the best (ParCount, BEATEN).
+	if HudReveal.shown(&"ParChip", level, _show_all_controls(), false, _won_before()) \
+			and (_by_pieces() or not ParCount.beaten(par_used(), par_best())):
 		params["par"] = {"used": par_used(), "best": par_best()}
 	return params
 
@@ -10372,6 +10657,10 @@ func _process(delta: float) -> void:
 		_rewind_key_down = false
 	if _preview_dirty and not _replaying:
 		_update_preview()
+	if _hint_note_due and not _replaying:
+		_hint_note_wait -= delta
+		if _hint_note_wait <= 0.0:
+			_refresh_hint_note(false)
 	_feed_observer_cells()
 	if _banner_holder.visible:
 		_banner_left -= delta
@@ -10411,7 +10700,6 @@ func _on_setting_changed(key: StringName, _value: Variant) -> void:
 	ThemePalette.restyle_tree(_dialog)
 	_fill_dialog_caps()
 	ThemePalette.restyle_tree(_banner_holder)
-	_frame.queue_redraw()
 	_path_layer.queue_redraw()
 	if _flash.visible:
 		_place_flash_label()
@@ -10871,6 +11159,9 @@ func _set_hint_tier(tier: int) -> void:
 		_update_all_cell_a11y()
 	if hint_visible != showing:
 		hint_visible = showing
+		# The now frame changes with it, and so what the cursor's piece says
+		# of the keys (THE KEYS' PIECE).
+		_update_cell_a11y(_cursor)
 		hint_visibility_changed.emit(showing)
 	# FOLLOW ME: a visible hint hides the follow marks. The stream's counts
 	# and the lost crosses keep off the marked cells.
@@ -10906,6 +11197,19 @@ func _try_is_lost() -> bool:
 	for index: int in level.collectors.size():
 		holds.append(session.zone_delivered(index))
 	return session.too_little_left(holds, session.turn_index)
+
+
+## _try_is_lost() for the wave before the one being planned, as a rewind would
+## bring it back: with what each Observer held before the last pulse (what it
+## holds now less what that pulse brought). False on wave 1.
+func _wave_before_is_lost() -> bool:
+	if session == null or session.is_finished or session.turn_index < 1 or session.last_result == null:
+		return false
+	var brought: PackedInt32Array = session.last_result.zone_delivered
+	var held: PackedInt32Array = PackedInt32Array()
+	for index: int in level.collectors.size():
+		held.append(session.zone_delivered(index) - brought[index])
+	return session.too_little_left(held, session.turn_index - 1)
 
 
 ## Tells the hint overlay what a plan does not know: the Emitters' and
@@ -11000,10 +11304,13 @@ func _level_hint_text() -> String:
 
 
 ## The way back from a try that can't be won any more: Hud.WAY_REWIND where
-## the level shows Rewind and the stamina is there for a wave back, else
+## the level shows Rewind, the stamina is there for a wave back and the wave
+## before this one is not lost as well (_wave_before_is_lost()), else
 ## Hud.WAY_RESTART.
 func _way_back() -> StringName:
 	if session == null or _stamina == null or not HudReveal.shown(&"RewindControl", level, _show_all_controls()):
+		return Hud.WAY_RESTART
+	if _wave_before_is_lost():
 		return Hud.WAY_RESTART
 	return Hud.WAY_REWIND if _stamina.refusal(false, session.turn_index, true) == RewindStamina.REASON_NONE else Hud.WAY_RESTART
 
@@ -11087,14 +11394,35 @@ func _hint_note(pos: Vector2i) -> String:
 	return HintPlanner.describe(_hint_plan, _hint_tier)
 
 
-## The level's written hint is part of the Hint button's description on every
-## wave (on screen it is the first press's line where it is about the wave).
-func _refresh_hint_note() -> void:
-	var text: String = _level_hint_text()
+## The level's written hint is part of the Hint button's description while a
+## first press of Hint would write it (_hint_note_text()). Asked again in the
+## frame after every change of the board, of the wave or of the session
+## (_mark_preview_dirty()), and as a pulse begins. `always` false writes it
+## only when it is another text.
+func _refresh_hint_note(always: bool = true) -> void:
+	_hint_note_due = false
+	var text: String = _hint_note_text()
+	if not always and _hint != null and _hint.accessibility_description == text:
+		return
 	if _hud != null:
 		_hud.set_hint_note(text)
 	if _hint != null:
 		_hint.accessibility_description = text
+
+
+## The level's own hint text while the first press of Hint would write it for
+## the board as it stands, else "" (also while nothing is planned: Hint does
+## nothing then). A wave the text is not about, and one from which the stored
+## line wins no more, are answered without a plan, whose search for another
+## line is slow.
+func _hint_note_text() -> String:
+	if level == null or session == null or session.is_finished or _replaying or _ending:
+		return ""
+	if not HintPlanner.text_is_for(level, {"route": HintPlanner.ROUTE_SOLUTION, "turn": session.turn_index}) or not _follow_line_wins(session.turn_index):
+		return ""
+	var plan: Dictionary = HintPlanner.plan(session)
+	var first: int = HintPlanner.next_tier(plan, HintPlanner.TIER_NONE)
+	return _level_hint_text() if first == HintPlanner.TIER_BROAD and HintPlanner.text_is_for(level, plan) else ""
 
 
 ## What the status line says when no way to win is known any more (spec
@@ -11108,7 +11436,8 @@ static func dead_end_words(way: StringName, sure: bool) -> String:
 ## attempt and the board as it stands is not what the hint would pulse with
 ## ("" otherwise): the hints of a level are not over after the first wave,
 ## and a pulse hides them. A board that wins as it stands needs no change,
-## whatever the hint would play. `written`: no key name while key hints are
+## whatever the hint would play, and neither does one whose pulse still leads
+## to a win (_still_leads_to_a_win()). `written`: no key name while key hints are
 ## hidden (spec 15.23); false for the spoken form.
 func _hint_nudge(written: bool = true) -> String:
 	if session == null or session.is_finished or session.hints_used <= 0 or session.turn_index <= 0:
@@ -11120,17 +11449,31 @@ func _hint_nudge(written: bool = true) -> String:
 		return dead_end_words(_way_back(), _try_is_lost())
 	if tier != HintPlanner.TIER_BROAD and tier != HintPlanner.TIER_CELL:
 		return ""
+	if _still_leads_to_a_win():
+		return ""
 	var key: String = KeyBindings.label(KeyBindings.HINT)
 	if written:
 		key = _shown_key(key)
 	var ask: String = I18n.t("Tap the bulb to see where.") if key.is_empty() else I18n.t("Press %s for the hint.") % key
-	return I18n.t("This wave needs a change.") + " " + ask
+	return I18n.t("The hint has a change.") + " " + ask
+
+
+## True where this wave can be pulsed as the board stands and the level still
+## be won: with the board held to the end, or with the stored line's waves
+## after this one. The hint may have a better board for the wave all the same
+## (level 35, wave 2: 2 stars this way, 3 with the change).
+func _still_leads_to_a_win() -> bool:
+	var line: Array = HintPlanner.target_arrangements(level, 0, session.turns_total - 1).slice(session.turn_index)
+	if line.is_empty():
+		return false
+	line[0] = HintPlanner.arrangement_of(session)
+	return HintPlanner.line_wins(session, line) or HintPlanner.line_wins(session, [line[0]])
 
 
 ## The shorter form of a nudge on the status line (`text`), where the whole
 ## one would be cut ("" for any other line).
 func _hint_nudge_short(text: String) -> String:
-	return I18n.t("This wave needs a change.") if text.begins_with(I18n.t("This wave needs a change.")) else ""
+	return I18n.t("The hint has a change.") if text.begins_with(I18n.t("The hint has a change.")) else ""
 
 
 # ----------------------------------------------------------------------------
@@ -11190,6 +11533,9 @@ func _log_add(kind: String, extra: Dictionary = {}) -> void:
 		if not _stays_on_walk(kind, extra):
 			_cursor_walked = false
 			_key_emptied = NO_CELL
+			# The act wrote its line while the walk still held: from now on
+			# the keys may act on the framed piece (THE LINES STAY TRUE).
+			_keep_line_true(true)
 		# Which keys its description names hangs on this.
 		_update_cell_a11y(_cursor)
 		_armed_used = kind != "select"

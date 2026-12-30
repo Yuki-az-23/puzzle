@@ -4,7 +4,7 @@
   "name": "Thin Line",
   "world": 2,
   "intro": "Cool with one Tide, avoid Basis, and end near the hot edge.",
-  "hint": "Wave 1: the Tide halves the 6s from above. Wave 2: a Kin, then the Tide, on the Amplitude row. Wave 3: take the Tide off, or Basis. Wave 4: loop that row again; end near the hot edge.",
+  "hint": "Wave 1: the Tide halves the 6s from above. Wave 2: a Kin, then the Tide, on the Amplitude row. Wave 3: Tide off; too cold on the 6s. Wave 4: loop that row again; end near the hot edge.",
   "tutorial": [
     {
       "caption": "This time the hot edge: | [good:bonus points]",

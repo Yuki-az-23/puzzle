@@ -26,7 +26,14 @@ extends SceneTree
 ##     (synthesised, unlocked, enabled);
 ##   - Continue, Confirm (ui_accept, on the button and with nothing focused),
 ##     Escape (ui_cancel) and a back request each lead to level 1 on a save
-##     with no star and to the title on a save with one; a routed start
+##     with no star and to the title on a save with one; Continue's
+##     description and tooltip say where it leads ("Starts level 1, First
+##     Pulse." / "Opens the title screen."; on a returning save with a first
+##     stretch lead "Starts level 2, Downstream.", in all seven languages
+##     and with key hints hidden, and Continue opens that level); the press
+##     goes where the words say also when the save has changed since they
+##     were written (a star, a new lead, a lead cleared), and words written
+##     again follow the save, with the press; a routed start
 ##     survives Settings, a language change and a layout flip; the
 ##     music starts some frames after the first Continue, and no way of
 ##     leaving the splash keeps the music held; the routed start is level
@@ -97,6 +104,7 @@ const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
 const FilmLayer := preload("res://src/ui/look/film_layer.gd")
 const LookLevel := preload("res://src/ui/look/look_level.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const KeyHints := preload("res://src/ui/key_hints.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_splash_smoke_save.cfg"
@@ -251,6 +259,8 @@ func _run() -> void:
 	await _test_normal_start()
 	await _test_continue_paths()
 	await _test_continue_with_a_star()
+	await _test_continue_with_a_lead()
+	await _test_words_and_press_agree()
 	await _test_routed_start_survives_reloads()
 	await _test_shown_once()
 	await _test_arrival()
@@ -336,6 +346,11 @@ func _test_normal_start() -> void:
 	var key: String = KeyBindings.label(KeyBindings.ACCEPT)
 	_check(button != null and not key.is_empty() and Keycap.key_of(button) == key, "Continue shows the confirm key as a keycap (%s)" % key)
 	_check(button != null and button.accessibility_name == "Continue" and button.accessibility_description.contains("Shortcut: %s." % key), "Continue names its key in words for screen readers")
+	# A save with no star: Continue leads to level 1, and says so from the
+	# moment the screen is built.
+	_check(button != null and button.accessibility_description == "Starts level 1, First Pulse. Shortcut: %s." % key,
+		"on a save with no star Continue says where it leads ('%s')" % (button.accessibility_description if button != null else ""))
+	_check(button != null and button.tooltip_text == "Starts level 1, First Pulse.", "and so does its tooltip ('%s')" % (button.tooltip_text if button != null else ""))
 	var picture: BlanketIllustration = _find("Illustration") as BlanketIllustration
 	_check(picture != null and picture.is_visible_in_tree(), "the drawing is shown")
 	_check(picture != null and picture.accessibility_name == "Drawing" and picture.accessibility_description == BlanketIllustration.DESCRIPTION, "the drawing is named \"Drawing\" and has its description in words")
@@ -568,7 +583,10 @@ func _test_continue_with_a_star() -> void:
 	_save.call(&"record_result", 1, 100, 1)
 	_check(int(_save.call(&"total_stars")) >= 1, "(one star is saved)")
 	await _navigate(&"splash")
-	(_find("ContinueButton") as Button).pressed.emit()
+	var says: Button = _find("ContinueButton") as Button
+	_check(says.accessibility_description == "Opens the title screen. Shortcut: %s." % KeyBindings.label(KeyBindings.ACCEPT)
+		and says.tooltip_text == "Opens the title screen.", "with a star Continue says that it opens the title ('%s', '%s')" % [says.accessibility_description, says.tooltip_text])
+	says.pressed.emit()
 	await _frames(3)
 	_check(_screen_id() == &"title", "pressing Continue opens the title")
 	await _navigate(&"splash")
@@ -590,6 +608,158 @@ func _test_continue_with_a_star() -> void:
 	_save.call(&"reset_progress")
 	_check(int(_save.call(&"total_stars")) == 0, "(the scratch save is clean again)")
 	await _navigate(&"title")
+
+
+## A returning save with a first stretch lead (a version 4 save with stars,
+## migrated: SaveManager.first_stretch_lead() is 2): Continue leads to level
+## 2 and says so, in every language and with key hints hidden. The scratch
+## save is a fresh one again afterwards.
+func _test_continue_with_a_lead() -> void:
+	_section("continuing with a first stretch lead (a returning save)")
+	_save.call(&"flush")
+	var old: ConfigFile = ConfigFile.new()
+	old.set_value("meta", "levels_version", 4)
+	for key: String in ["stars_1", "stars_2", "stars_3"]:
+		old.set_value("progress", key, 2)
+	_check(old.save(SCRATCH_SAVE) == OK, "(a version 4 save with stars is written to the scratch file)")
+	_save.call(&"load_from_disk")
+	var lead: int = int(_save.call(&"first_stretch_lead", Callable()))
+	_check(lead == 2 and int(_save.call(&"total_stars")) > 0, "(the migrated save has stars and leads to level 2: %d)" % lead)
+	var key: String = KeyBindings.label(KeyBindings.ACCEPT)
+	await _navigate(&"splash")
+	var button: Button = _find("ContinueButton") as Button
+	_check(button.accessibility_description == "Starts level 2, Downstream. Shortcut: %s." % key,
+		"Continue says that it starts the lead's level ('%s')" % button.accessibility_description)
+	_check(button.tooltip_text == "Starts level 2, Downstream.", "and so does its tooltip ('%s')" % button.tooltip_text)
+	# In every language (a language change reopens the splash).
+	for code: StringName in [&"nl", &"he", &"ru", &"pl", &"uk", &"rm"]:
+		_settings.call(&"set_language", code)
+		await _frames(6)
+		button = _find("ContinueButton") as Button
+		var wanted: String = I18n.t("Starts level %d, %s.") % [2, I18n.t_data("Downstream")]
+		var title_words: String = I18n.t("Opens the title screen.")
+		_check(_screen_id() == &"splash" and button != null and wanted != "Starts level 2, Downstream." and wanted != title_words
+			and button.tooltip_text == wanted and button.accessibility_description == wanted + " " + I18n.t("Shortcut: %s.") % key,
+			"%s: Continue says '%s' ('%s')" % [code, wanted, button.accessibility_description if button != null else ""])
+	_settings.call(&"set_language", I18n.ENGLISH)
+	I18n.clear_cache()
+	await _frames(6)
+	# With key hints hidden (a touch phone, spec 15.23): the tooltip has no
+	# key, what is spoken keeps it, and both name the level.
+	KeyHints.touch_override = 1
+	KeyHints.shared().reset()
+	await _navigate(&"splash")
+	button = _find("ContinueButton") as Button
+	_check(not Keycap.hints_shown() and button.tooltip_text == "Starts level 2, Downstream."
+		and button.accessibility_description == "Starts level 2, Downstream. Shortcut: %s." % key,
+		"with key hints hidden Continue still names the level ('%s', '%s')" % [button.tooltip_text, button.accessibility_description])
+	KeyHints.touch_override = -1
+	KeyHints.shared().reset()
+	await _frames(2)
+	_check(Keycap.hints_shown(), "(key hints are shown again)")
+	button = _find("ContinueButton") as Button
+	button.pressed.emit()
+	await _frames(3)
+	var board: Control = _screen()
+	_check(_screen_id() == &"game" and board != null and int(board.get(&"level_number")) == 2,
+		"and Continue opens level 2 (%s)" % (str(board.get(&"level_number")) if board != null else "no screen"))
+	await _navigate(&"title")
+	# A fresh scratch save again.
+	_save.call(&"flush")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SCRATCH_SAVE))
+	_save.call(&"load_from_disk")
+	_check(int(_save.call(&"total_stars")) == 0 and int(_save.call(&"first_stretch_lead", Callable())) == 0, "(the scratch save is fresh again)")
+
+
+## Writes the scratch save as an older build left it at `version` and loads
+## it (the migration then gives a returning save its first stretch lead).
+func _seed_save(version: int, progress: Dictionary) -> void:
+	_save.call(&"flush")
+	var old: ConfigFile = ConfigFile.new()
+	old.set_value("meta", "levels_version", version)
+	for key: String in progress:
+		old.set_value("progress", key, progress[key])
+	_check(old.save(SCRATCH_SAVE) == OK, "(a version %d save is written to the scratch file)" % version)
+	_save.call(&"load_from_disk")
+
+
+## A fresh scratch save, loaded.
+func _fresh_save() -> void:
+	_save.call(&"flush")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SCRATCH_SAVE))
+	_save.call(&"load_from_disk")
+
+
+## "title", or "level N" on a board.
+func _where() -> String:
+	var screen: Control = _screen()
+	if _screen_id() == &"game" and screen != null:
+		return "level %d" % int(screen.get(&"level_number"))
+	return String(_screen_id())
+
+
+## The words on Continue and the press never part: the route is read when the
+## words are written, and the press goes where they say. No player can change
+## the save while the splash is open today; a later change that lets them must
+## not make the button say one place and open another.
+func _test_words_and_press_agree() -> void:
+	_section("Continue goes where its words say")
+	var key: String = KeyBindings.label(KeyBindings.ACCEPT)
+	# [what, the save before, the change while the splash is open, the words
+	# on entry, where they lead, the words after they are written again,
+	# where those lead].
+	var star: Callable = func() -> void: _save.call(&"record_result", 1, 100, 1)
+	var further: Callable = func() -> void:
+		_save.call(&"record_result", 2, 100, 3)
+		_save.call(&"record_result", 3, 100, 3)
+	var cleared: Callable = func() -> void: _save.call(&"clear_first_stretch_lead")
+	var cases: Array = [
+		["a first star while open", {}, star, "Starts level 1, First Pulse.", "level 1", "Opens the title screen.", "title"],
+		["the lead moves on while open", {"stars_1": 2, "stars_2": 2, "stars_3": 2}, further, "Starts level 2, Downstream.", "level 2", "Starts level 4, Detour.", "level 4"],
+		["the lead is cleared while open", {"stars_1": 2}, cleared, "Starts level 2, Downstream.", "level 2", "Opens the title screen.", "title"],
+	]
+	for case: Array in cases:
+		var what: String = case[0]
+		var progress: Dictionary = case[1]
+		for written_again: bool in [false, true]:
+			if progress.is_empty():
+				_fresh_save()
+			else:
+				_seed_save(4, progress)
+			await _navigate(&"splash")
+			var button: Button = _find("ContinueButton") as Button
+			_check(_screen_id() == &"splash" and button != null and button.tooltip_text == str(case[3]),
+				"%s: on entry Continue says '%s' ('%s')" % [what, case[3], button.tooltip_text if button != null else ""])
+			(case[2] as Callable).call()
+			await _frames(3)
+			var says: String = str(case[3])
+			var leads: String = str(case[4])
+			if written_again:
+				# Any setting change writes the words again.
+				await _set_setting(&"reduced_motion", true)
+				await _set_setting(&"reduced_motion", false)
+				says = str(case[5])
+				leads = str(case[6])
+			button = _find("ContinueButton") as Button
+			var splash: Control = _screen()
+			_check(button.tooltip_text == says and button.accessibility_description == "%s Shortcut: %s." % [says, key],
+				"%s%s: Continue says '%s' ('%s', '%s')" % [what, ", words written again" if written_again else "", says, button.tooltip_text, button.accessibility_description])
+			var warm: StringName = splash.call(&"next_screen")
+			_check(warm == (&"title" if leads == "title" else &"game"), "%s: the screen warmed next is the one the words name (%s)" % [what, warm])
+			button.pressed.emit()
+			await _frames(3)
+			_check(_where() == leads, "%s%s: the press opens %s, as the words say (%s)" % [what, ", words written again" if written_again else "", leads, _where()])
+			await _navigate(&"title")
+	# The same through the keys: Confirm goes where the words say.
+	_fresh_save()
+	await _navigate(&"splash")
+	star.call()
+	await _frames(2)
+	await _tap(&"ui_accept")
+	_check(_where() == "level 1", "Confirm opens level 1, as the words said, after a star was saved (%s)" % _where())
+	await _navigate(&"title")
+	_fresh_save()
+	_check(int(_save.call(&"total_stars")) == 0 and int(_save.call(&"first_stretch_lead", Callable())) == 0, "(the scratch save is fresh again)")
 
 
 ## A routed start is an ordinary board: Settings, a language change and a
